@@ -134,7 +134,8 @@
           recording</a>.</td></tr>
         <tr><td>Speakers</td><td>"Speakers: auto", or "1 speaker" to "8 speakers"</td><td>A value
           for the speaker labels. With "auto", the app calculates the number from the audio. If you
-          give the correct number, the speaker labels are more accurate.</td></tr>
+          give the correct number, the speaker labels are more accurate. The app keeps this value
+          when you click "Hide transcript".</td></tr>
       </tbody>
     </table></div>
 
@@ -176,6 +177,40 @@
         the corrected text again. In other installs, the app removes the old translation, because
         the old translation is not correct.</p></li>
     </ol>
+
+    <h2 id="search">Search the transcript</h2>
+    <p>The search field is below the header of the transcript panel. The field shows when the
+      transcript contains one or more segments. The search finds words in the text of each
+      segment, in its translation, and in its speaker label.</p>
+    <p>Uppercase and lowercase letters match. A letter with an accent matches the same letter
+      without the accent. For example, "cafe" finds "Café". Each keyword finds the words that
+      start with that keyword. For example, "budg" finds "budget". A segment matches when one or
+      more keywords match.</p>
+    <p>The search also finds a word with incorrect letters. The search compares the keyword with
+      the full word. An error is one letter that is different, added, or missing. Two letters that
+      change position are also one error.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Length of the keyword</th><th>Errors that the search accepts</th></tr></thead>
+      <tbody>
+        <tr><td>1 to 3 letters</td><td>0</td></tr>
+        <tr><td>4 to 7 letters</td><td>1</td></tr>
+        <tr><td>8 or more letters</td><td>2</td></tr>
+      </tbody>
+    </table></div>
+    <p>To find a phrase, put the words in quotation marks. Then the search finds only the full
+      words, in that sequence. For example, <code>"launch date"</code> does not find "launching
+      date". Punctuation between the words does not stop the match.</p>
+    <ol class="steps">
+      <li><h4>Type the keywords</h4><p>Type one or more keywords in the search field. The
+        transcript goes to the first segment that matches.</p></li>
+      <li><h4>Go to the next match</h4><p>Press <kbd>Enter</kbd> or <kbd>↓</kbd>. To go to the
+        previous match, press <kbd>Shift</kbd>+<kbd>Enter</kbd> or <kbd>↑</kbd>.</p></li>
+      <li><h4>Clear the search</h4><p>Press <kbd>Esc</kbd>, or click the "×" button.</p></li>
+    </ol>
+    <p>The counter next to the field shows the position of the current match, for example
+      "2 of 5". If no segment matches, the counter shows "No matches". The current segment has a
+      different color. After the last match, the search goes to the first match again. When you
+      click "Hide transcript", the app keeps the search and the current match.</p>
 
     <h2 id="speaker-labels">Speaker labels and names</h2>
     <p>The app identifies the speakers on this Mac. It gives each segment a label, for example
