@@ -676,6 +676,66 @@ body.ws-embed-drag embed {
 
 .transcript-segments { display: flex; flex-direction: column; gap: 4px; }
 
+/* Search row pinned under the transcript header (TranscriptSearchBar.tsx).
+ * Same field chrome as the sidebar's session search. */
+.transcript-search {
+    display: flex; align-items: center; gap: 6px;
+    margin: 0 18px 8px; padding: 4px 6px 4px 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--bg-inset);
+    color: var(--text-muted);
+    flex-shrink: 0;
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+.transcript-search:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-dim);
+}
+.transcript-search-input {
+    flex: 1; min-width: 0;
+    border: none; background: none; outline: none;
+    color: var(--text-primary);
+    font-size: var(--fs-small); font-family: inherit;
+    padding: 2px 0;
+}
+.transcript-search-input::placeholder { color: var(--text-muted); }
+.transcript-search-count {
+    flex-shrink: 0; white-space: nowrap;
+    font-family: var(--font-mono); font-size: 11px;
+    letter-spacing: 0.4px; color: var(--text-muted);
+}
+.transcript-search-nav,
+.transcript-search-clear {
+    flex-shrink: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 22px; height: 22px; padding: 0;
+    border: none; border-radius: 4px; background: none;
+    color: var(--text-muted); cursor: pointer;
+}
+.transcript-search-clear { font-size: 1.05em; line-height: 1; }
+.transcript-search-nav:hover:not(:disabled),
+.transcript-search-clear:hover { color: var(--text-primary); background: var(--bg-hover); }
+.transcript-search-nav:disabled { opacity: 0.4; cursor: default; }
+/* A search hit inside a line, and the line the search has stepped to: the
+ * active line gets the accent tint, and its hits turn solid accent. */
+.transcript-hit {
+    background: color-mix(in srgb, var(--accent) 24%, transparent);
+    color: inherit;
+    border-radius: 2px;
+    padding: 0 1px; margin: 0 -1px;
+}
+.transcript-segment.search-current,
+.transcript-segment.search-current:hover {
+    background: var(--accent-dim);
+    box-shadow: inset 2px 0 0 var(--accent);
+}
+.transcript-segment.search-current .transcript-hit {
+    background: var(--accent);
+    color: var(--on-accent);
+}
+
+
 .transcript-segment {
     display: flex; gap: 12px;
     animation: fadeSlideIn 0.25s ease-out;

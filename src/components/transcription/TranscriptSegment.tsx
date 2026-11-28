@@ -2,12 +2,18 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { TranscriptSegment as TranscriptSegmentType } from '@/types/session';
 import { formatSegmentTimestamp } from '@/utils/formatTimestamp';
 import { SEGMENT_EDIT_EVENT } from '@/utils/uiEvents';
+import { translationText, type HitRange, type SegmentHighlights } from '@/utils/transcriptSearch';
 
 export interface TranscriptSegmentProps {
   segment: TranscriptSegmentType;
   speakerName: string;
   onTextEdit: (segmentId: string, newText: string) => void;
   onSpeakerRename: (originalKey: string, newName: string) => void;
+  /** Search hits in this segment; absent when no search is active or the
+   *  segment does not match. */
+  highlights?: SegmentHighlights;
+  /** This segment is the match the search bar has stepped to. */
+  isCurrentMatch?: boolean;
 }
 
 /**
@@ -36,6 +42,24 @@ const WORD_STAGGER_MS = 55;
 // Ceiling for the auto-grown edit textarea; beyond it the box scrolls instead
 // of laying out a giant element on every keystroke (freeze guard for big blocks).
 const MAX_EDIT_TEXTAREA_PX = 400;
+
+/** Wrap each search hit (sorted, non-overlapping ranges) in a <mark>. */
+function renderHits(text: string, ranges: HitRange[] | undefined): React.ReactNode {
+  if (!ranges || ranges.length === 0) return text;
+  const parts: React.ReactNode[] = [];
+  let at = 0;
+  ranges.forEach((r, i) => {
+    if (r.start > at) parts.push(text.slice(at, r.start));
+    parts.push(
+      <mark key={i} className="transcript-hit">
+        {text.slice(r.start, r.end)}
+      </mark>,
+    );
+    at = r.end;
+  });
+  if (at < text.length) parts.push(text.slice(at));
+  return parts;
+}
 
 function renderSegmentText(segment: TranscriptSegmentType): React.ReactNode {
   const { text, receivedAt, freshIndex } = segment;
@@ -82,6 +106,8 @@ const TranscriptSegmentImpl: React.FC<TranscriptSegmentProps> = ({
   speakerName,
   onTextEdit,
   onSpeakerRename,
+  highlights,
+  isCurrentMatch = false,
 }) => {
   const [isEditingSpeaker, setIsEditingSpeaker] = useState(false);
   const [speakerEditValue, setSpeakerEditValue] = useState(speakerName);
@@ -179,7 +205,10 @@ const TranscriptSegmentImpl: React.FC<TranscriptSegmentProps> = ({
   );
 
   return (
-    <div className="transcript-segment" data-segment-id={segment.id}>
+    <div
+      className={`transcript-segment${highlights ? ' search-match' : ''}${isCurrentMatch ? ' search-current' : ''}`}
+      data-segment-id={segment.id}
+    >
       {segment.timestamp > 0 && (
         <span className="segment-timestamp">{formatSegmentTimestamp(segment.timestamp)}</span>
       )}
@@ -205,7 +234,7 @@ const TranscriptSegmentImpl: React.FC<TranscriptSegmentProps> = ({
           style={{ cursor: 'pointer' }}
           title="Click to rename"
         >
-          {speakerName}
+          {renderHits(speakerName, highlights?.speaker)}
         </div>
       )}
       <div className="segment-body">
@@ -251,10 +280,14 @@ const TranscriptSegmentImpl: React.FC<TranscriptSegmentProps> = ({
             style={{ cursor: 'text' }}
             title="Double-click to edit. Right-click for more options."
           >
-            {renderSegmentText(segment)}
+            {/* Hits replace the word-by-word reveal: a matching line
+                shows its highlights at once. */}
+            {highlights?.text.length
+              ? renderHits(segment.text, highlights.text)
+              : renderSegmentText(segment)}
           </div>
         )}
-        <SegmentTranslation segment={segment} />
+        <SegmentTranslation segment={segment} hits={highlights?.translation} />
       </div>
     </div>
   );
@@ -275,9 +308,13 @@ export const TranscriptSegment = React.memo(TranscriptSegmentImpl);
  *  translated text of the segment's chunks (in chunk order) plus a "Translating…" tail while any
  *  chunk's translation is still decoding. Renders nothing for segments with
  *  no translation activity, so non-translated transcripts are unchanged. */
-const SegmentTranslation: React.FC<{ segment: TranscriptSegmentType }> = ({ segment }) => {
+const SegmentTranslation: React.FC<{ segment: TranscriptSegmentType; hits?: HitRange[] }> = ({
+  segment,
+  hits,
+}) => {
   const entries = segment.translations ?? [];
-  const text = entries.map((t) => t.text).join(' ');
+  // The same string the search matched, so hit offsets line up.
+  const text = translationText(segment);
   const pending = (segment.pendingTranslations?.length ?? 0) > 0;
   if (!text && !pending) return null;
   // Badge shows the translation's language (mixed targets within one segment
@@ -287,7 +324,7 @@ const SegmentTranslation: React.FC<{ segment: TranscriptSegmentType }> = ({ segm
     <div className="segment-translation">
       <span className="segment-translation-badge" aria-label={`${badge} translation`}>{badge}</span>
       <span className="segment-translation-text">
-        {text}
+        {renderHits(text, hits)}
         {pending && <em className="segment-translation-pending">{text ? ' ' : ''}Translating…</em>}
       </span>
     </div>
