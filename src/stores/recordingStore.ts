@@ -111,6 +111,11 @@ export interface RecordingState {
    *  recording controller from the shell's per-chunk rms. 0 when idle or
    *  when the native source is silent. Drives the activity indicators. */
   nativeLevel: number;
+  /** Diarization participant-count hint from the transcript panel's
+   *  Speakers dropdown; 0 means automatic estimation. Held here, not in the
+   *  panel, because hiding the transcript unmounts the panel while the
+   *  recording controller keeps sending this value to the server. */
+  speakerCount: number;
   // Actions
   setRecording: (recording: boolean) => void;
   setRecordingSession: (sessionId: string | null) => void;
@@ -125,6 +130,7 @@ export interface RecordingState {
   /** Update the live native-capture level (no-op when the quantized value
    *  is unchanged, so chunk-rate calls don't thrash subscribers). */
   setNativeLevel: (level: number) => void;
+  setSpeakerCount: (count: number) => void;
   /** Capture a browser tab's audio (Chrome/Edge only). Requests display
    *  media WITH video so Chrome offers the "Also share tab audio"
    *  checkbox, then keeps only the audio track. Rejects with
@@ -200,6 +206,7 @@ export const useRecordingStore = create<RecordingState>()((set, get) => ({
   ...loadCapturePrefs(),
   activeSourceLabel: null,
   nativeLevel: 0,
+  speakerCount: 0,
 
   setRecording: (recording: boolean) => {
     set({ isRecording: recording });
@@ -234,6 +241,10 @@ export const useRecordingStore = create<RecordingState>()((set, get) => ({
   setNativeLevel: (level: number) => {
     const quantized = quantizeLevel(level);
     if (get().nativeLevel !== quantized) set({ nativeLevel: quantized });
+  },
+
+  setSpeakerCount: (count: number) => {
+    set({ speakerCount: count });
   },
 
   acquireTabAudio: async () => {

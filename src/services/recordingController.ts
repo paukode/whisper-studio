@@ -59,7 +59,6 @@ let tabSourceNode: MediaStreamAudioSourceNode | null = null;
 let pcmBuffer: Float32Array[] = [];
 let pcmBufferLen = 0;
 let chunkSamples = WHISPER_CHUNK_SAMPLES;
-let speakerCount = 0;
 let watchdogTimer: ReturnType<typeof setInterval> | null = null;
 let pingTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -503,6 +502,7 @@ function connectWS(t: Take): void {
       }),
     );
     // Apply a participant-count hint chosen before recording started.
+    const speakerCount = useRecordingStore.getState().speakerCount;
     if (speakerCount > 0) {
       newWs.send(JSON.stringify({ type: 'set_speakers', count: speakerCount }));
     }
@@ -1177,11 +1177,10 @@ export function initRecordingControllerEvents(): void {
     }
   });
 
-  // Participant-count hint: kept for sockets opened later, relayed live
-  // to an open one.
+  // Participant-count hint: the panel keeps it in recordingStore (read at
+  // connect by sockets opened later); an open socket gets it relayed live.
   window.addEventListener('whisper-set-speakers', (e: Event) => {
     const count = (e as CustomEvent<{ count?: number }>).detail?.count ?? 0;
-    speakerCount = count;
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: 'set_speakers', count }));
     }

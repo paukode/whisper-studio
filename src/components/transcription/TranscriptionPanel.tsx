@@ -3,6 +3,7 @@ import { CHAT_INSERT_EVENT, SEGMENT_EDIT_EVENT } from '@/utils/uiEvents';
 import { createPortal } from 'react-dom';
 import { getActiveTranscriptionStore, useActiveTranscriptionStore } from '@/stores/sessionRuntimes';
 import { useSessionStore } from '@/stores/sessionStore';
+import { useRecordingStore } from '@/stores/recordingStore';
 import { useUIStore } from '@/stores/uiStore';
 import { toError } from '@/utils/toError';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -10,6 +11,8 @@ import { useChatStream } from '@/hooks/useChatStream';
 import { put } from '@/api/client';
 import { enrollSpeaker } from '@/api/speakers';
 import { TranscriptSegment, getSpeakerClass } from './TranscriptSegment';
+import { TranscriptSearchBar } from './TranscriptSearchBar';
+import { useTranscriptSearch } from '@/hooks/useTranscriptSearch';
 import { downloadFile } from '@/utils/downloadFile';
 import { isNativeTranslationAvailable, translateNative } from '@/services/nativeTranslation';
 
@@ -380,6 +383,35 @@ export const TranscriptionPanel: React.FC = () => {
     }
   }, [segments, interimText]);
 
+  // Center a search match in the transcript area. Only this area scrolls
+  // (scrollIntoView would also move the panels around it), and the follow
+  // state is set from the target position, because a smooth scroll reports
+  // in-between positions.
+  const scrollToSegment = useCallback((id: string) => {
+    const area = transcriptAreaRef.current;
+    const row = area?.querySelector<HTMLElement>(
+      `[data-segment-id="${id.replace(/["\\]/g, '\\$&')}"]`,
+    );
+    if (!area || !row) return;
+    const areaTop = area.getBoundingClientRect().top;
+    const rowBox = row.getBoundingClientRect();
+    const maxTop = area.scrollHeight - area.clientHeight;
+    const target = Math.max(
+      0,
+      Math.min(maxTop, area.scrollTop + rowBox.top - areaTop - (area.clientHeight - rowBox.height) / 2),
+    );
+    const atBottom = isNearBottom({
+      scrollTop: target,
+      scrollHeight: area.scrollHeight,
+      clientHeight: area.clientHeight,
+    });
+    followRef.current = atBottom;
+    setShowJump(!atBottom);
+    area.scrollTop = target;
+  }, []);
+
+  const search = useTranscriptSearch(segments, speakerNames, scrollToSegment);
+
   const handleTextEdit = useCallback(
     (segmentId: string, newText: string) => {
       // Read the segment from the store at call time rather than closing over
@@ -495,12 +527,14 @@ export const TranscriptionPanel: React.FC = () => {
     window.dispatchEvent(new CustomEvent(SET_TRANSLATE_EVENT, { detail: { mode, target } }));
   }, []);
 
-  // Diarization participant-count hint. 0 = auto. recordingController keeps
-  // the latest value and sends it on the recording WebSocket (on change while
-  // recording, and at connect for hints set beforehand).
-  const [speakerCount, setSpeakerCount] = useState(0);
+  // Diarization participant-count hint. 0 = auto. The value lives in
+  // recordingStore, not in this component: hiding the transcript unmounts
+  // the panel, and the hint must survive that because recordingController
+  // keeps sending it on the recording WebSocket (relayed live on change,
+  // and read at connect for hints set beforehand).
+  const speakerCount = useRecordingStore((s) => s.speakerCount);
   const handleSpeakerCountChange = useCallback((count: number) => {
-    setSpeakerCount(count);
+    useRecordingStore.getState().setSpeakerCount(count);
     window.dispatchEvent(new CustomEvent(SET_SPEAKERS_EVENT, { detail: { count } }));
   }, []);
 
@@ -603,6 +637,7 @@ export const TranscriptionPanel: React.FC = () => {
           </button>
         </div>
       </div>
+      {hasSegments && <TranscriptSearchBar search={search} />}
       {/* Pinned ABOVE the scroll area — the transcript auto-scrolls to the
        *  bottom on every new segment, which would push an in-flow tile out
        *  of view immediately. */}
@@ -677,6 +712,8 @@ export const TranscriptionPanel: React.FC = () => {
               speakerName={getSpeakerDisplayName(segment.speaker)}
               onTextEdit={handleTextEdit}
               onSpeakerRename={handleSpeakerRename}
+              highlights={search.highlights.get(segment.id)}
+              isCurrentMatch={segment.id === search.currentId}
             />
           ))}
           {/* Live, word-by-word draft from the streaming backend (Parakeet).
