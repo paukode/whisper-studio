@@ -3,6 +3,7 @@ import { CHAT_INSERT_EVENT, SEGMENT_EDIT_EVENT } from '@/utils/uiEvents';
 import { createPortal } from 'react-dom';
 import { getActiveTranscriptionStore, useActiveTranscriptionStore } from '@/stores/sessionRuntimes';
 import { useSessionStore } from '@/stores/sessionStore';
+import { useRecordingStore } from '@/stores/recordingStore';
 import { useUIStore } from '@/stores/uiStore';
 import { toError } from '@/utils/toError';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -495,12 +496,14 @@ export const TranscriptionPanel: React.FC = () => {
     window.dispatchEvent(new CustomEvent(SET_TRANSLATE_EVENT, { detail: { mode, target } }));
   }, []);
 
-  // Diarization participant-count hint. 0 = auto. recordingController keeps
-  // the latest value and sends it on the recording WebSocket (on change while
-  // recording, and at connect for hints set beforehand).
-  const [speakerCount, setSpeakerCount] = useState(0);
+  // Diarization participant-count hint. 0 = auto. The value lives in
+  // recordingStore, not in this component: hiding the transcript unmounts
+  // the panel, and the hint must survive that because recordingController
+  // keeps sending it on the recording WebSocket (relayed live on change,
+  // and read at connect for hints set beforehand).
+  const speakerCount = useRecordingStore((s) => s.speakerCount);
   const handleSpeakerCountChange = useCallback((count: number) => {
-    setSpeakerCount(count);
+    useRecordingStore.getState().setSpeakerCount(count);
     window.dispatchEvent(new CustomEvent(SET_SPEAKERS_EVENT, { detail: { count } }));
   }, []);
 
