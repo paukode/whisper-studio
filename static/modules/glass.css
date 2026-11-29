@@ -13,6 +13,13 @@
         color-mix(in srgb, var(--accent) 30%, var(--bg-primary)) 0%,
         color-mix(in srgb, var(--accent) 20%, var(--bg-primary)) 45%,
         color-mix(in srgb, var(--accent) 15%, var(--bg-primary)) 100%);
+    /* A bar across the top: it starts at the rail's top color, so the app
+       header and the sidebar read as one piece of glass. */
+    --glass-bar: linear-gradient(180deg,
+        color-mix(in srgb, var(--accent) 30%, var(--bg-primary)) 0%,
+        color-mix(in srgb, var(--accent) 22%, var(--bg-primary)) 100%);
+    /* A quieter bar for a strip inside the page (tabs, a panel header). */
+    --glass-bar-soft: color-mix(in srgb, var(--accent) 14%, var(--bg-primary));
     /* The lit top edge of a glass surface. */
     --glass-edge: rgba(255, 255, 255, 0.13);
     /* The hover highlight: strong under the pointer, faint elsewhere. */
@@ -30,12 +37,18 @@
     --ind-h: 0px;
     /* The radius of a selection pill and of its curved joins. */
     --pill-radius: 14px;
+    /* The same for a tab that runs down into its panel. */
+    --tab-radius: 10px;
 }
 :root[data-theme="light"] {
     --glass-rail: linear-gradient(180deg,
         color-mix(in srgb, var(--accent) 24%, var(--bg-primary)) 0%,
         color-mix(in srgb, var(--accent) 15%, var(--bg-primary)) 45%,
         color-mix(in srgb, var(--accent) 11%, var(--bg-primary)) 100%);
+    --glass-bar: linear-gradient(180deg,
+        color-mix(in srgb, var(--accent) 24%, var(--bg-primary)) 0%,
+        color-mix(in srgb, var(--accent) 17%, var(--bg-primary)) 100%);
+    --glass-bar-soft: color-mix(in srgb, var(--accent) 10%, var(--bg-primary));
     --glass-edge: rgba(255, 255, 255, 0.85);
     --glass-sheen: rgba(255, 255, 255, 0.4);
     --glass-sheen-strong: rgba(255, 255, 255, 0.9);
@@ -86,7 +99,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .settings-rail, .settings-rail-pill, .settings-subtabs::before,
+    .settings-rail, .settings-rail-pill, .settings-subtabs::before, .ws-tab-pill,
     .settings-group-title, .settings-rail-label { transition: none !important; }
     .settings-body { animation: none !important; }
 }
