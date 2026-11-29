@@ -453,6 +453,49 @@ def test_conversion_flattens_blocks_and_keeps_tool_fidelity():
     assert msgs[3] == {"role": "tool", "tool_call_id": "c1", "name": "read", "content": "body"}
 
 
+def test_picture_tool_result_reaches_the_model_as_caption_and_note():
+    """A screenshot result is an image block plus a caption. The model cannot
+    see pictures, so it reads the caption and a note, never the payload."""
+    from server.local.server_stream import IMAGE_NOT_SHOWN
+
+    payload = "QUJD" * 5000
+    msgs = _adapter().to_openai_messages(
+        [
+            {
+                "role": "assistant",
+                "content": [
+                    {"type": "tool_use", "id": "c1", "name": "preview_screenshot", "input": {}}
+                ],
+            },
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": "c1",
+                        "content": [
+                            {
+                                "type": "image",
+                                "source": {
+                                    "type": "base64",
+                                    "media_type": "image/jpeg",
+                                    "data": payload,
+                                },
+                            },
+                            {"type": "text", "text": "Screenshot of the page"},
+                        ],
+                    }
+                ],
+            },
+        ]
+    )
+    tool = next(m for m in msgs if m["role"] == "tool")
+    assert payload not in tool["content"]
+    assert "Screenshot of the page" in tool["content"]
+    assert IMAGE_NOT_SHOWN in tool["content"]
+    assert len(tool["content"]) < len(payload)
+
+
 def test_empty_completion_after_a_tool_result_keeps_the_tool_wording(monkeypatch):
     calls = [{"id": "c1", "name": "ws_read_file", "input": {"path": "a.py"}}]
     blob, fake = _run_local_turn(
