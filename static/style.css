@@ -622,6 +622,20 @@ body.ws-embed-drag embed {
     background: var(--glass-bar-soft);
     box-shadow: inset 0 1px 0 var(--glass-edge);
 }
+/* In a tight panel the controls no longer trail off to the right in rows of
+   uneven width: the title takes its own row, each select runs the full
+   width, and Export and Clear share the last row as equal halves. */
+#transcriptPanel .panel-header { container: transcript-header / inline-size; flex-wrap: wrap; }
+@container transcript-header (max-width: 460px) {
+    #transcriptPanel .panel-header h2 { flex: 0 0 100%; }
+    #transcriptPanel .panel-header-actions {
+        flex: 0 0 100%;
+        display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    #transcriptPanel .panel-header-actions > select,
+    #transcriptPanel .panel-header-actions > .translate-unavailable { grid-column: 1 / -1; width: 100%; }
+    #transcriptPanel .panel-header-actions > .btn { justify-content: center; text-align: center; }
+}
 .panel-header h2 {
     font-size: var(--fs-caption); font-weight: 600; text-transform: uppercase;
     letter-spacing: 1px; color: var(--text-muted);
@@ -4707,6 +4721,25 @@ button.ws-git-status-badge:hover {
     font-size: var(--fs-caption);
     color: var(--text-muted);
     line-height: 1.4;
+}
+
+/* Three tiles with their words need about 150px each. In less room the words
+   would be cut or stacked one per line, so each tile is its icon alone and the
+   three sit together in the middle; the words stay for screen readers and
+   show as the tile's tooltip. */
+.welcome-actions-wrap { width: 100%; container: welcome-actions / inline-size; }
+@container welcome-actions (max-width: 540px) {
+    .welcome-actions { display: flex; justify-content: center; gap: var(--space-3); }
+    .welcome-action {
+        position: relative; align-items: center;
+        padding: 6px; border-radius: var(--radius-md);
+    }
+    .welcome-action-icon { margin-bottom: 0; }
+    .welcome-action strong,
+    .welcome-action > span:last-child {
+        position: absolute; width: 1px; height: 1px;
+        overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+    }
 }
 
 /* ---- Loading skeletons (Phase 3) ---- */
