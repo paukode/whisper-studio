@@ -4,6 +4,10 @@ import { getFileIcon } from '@/utils/fileIcons';
 import { useSlidingIndicator } from '@/hooks/useSlidingIndicator';
 import { trackSheen } from '@/utils/sheen';
 
+/** Room kept beside the open tab when the strip scrolls to it, so the curved
+ *  join at its foot stays in view. */
+const TAB_SCROLL_MARGIN = 14;
+
 /**
  * Tab bar:
  *   icon | name | dirty dot | diff/src toggle (if dirty) | close button
@@ -62,6 +66,19 @@ export const EditorTabs: React.FC = () => {
   // One pill under the open tab; it slides when another tab opens.
   const barRef = useRef<HTMLDivElement>(null);
   useSlidingIndicator(barRef, '.ws-tab.active', [activeTabPath, editorTabs.length]);
+
+  // Keep the open tab in view: a tab opened from the file tree or reached with
+  // Ctrl+Tab can sit past either end of a crowded strip. The strip scrolls
+  // itself (never scrollIntoView, which may also move an ancestor).
+  useEffect(() => {
+    const bar = barRef.current;
+    const tab = bar?.querySelector<HTMLElement>('.ws-tab.active');
+    if (!bar || !tab) return;
+    const start = tab.offsetLeft - TAB_SCROLL_MARGIN;
+    const end = tab.offsetLeft + tab.offsetWidth + TAB_SCROLL_MARGIN;
+    if (start < bar.scrollLeft) bar.scrollLeft = Math.max(0, start);
+    else if (end > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = end - bar.clientWidth;
+  }, [activeTabPath, editorTabs.length]);
 
   if (editorTabs.length === 0) return null;
 
