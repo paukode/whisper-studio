@@ -164,10 +164,36 @@ def _tool_results_to_messages(tool_results: list[dict], names_by_id: dict[str, s
                 "role": "tool",
                 "tool_call_id": tid,
                 "name": names_by_id.get(tid, "tool"),
-                "content": str(r.get("content", "")),
+                "content": _result_text(r.get("content", "")),
             }
         )
     return msgs
+
+
+# What an on-device model reads in place of a picture a tool returned.
+IMAGE_NOT_SHOWN = "[Picture not shown: this model cannot see images.]"
+
+
+def _result_text(content) -> str:
+    """One tool result as the text an on-device model reads.
+
+    A result is a string, or the block list a picture tool returns (an image
+    block plus its caption). Vision is not wired locally, so the text blocks
+    pass and each picture becomes one short note: the base64 payload as text
+    would cost the context tens of thousands of tokens and show the model
+    nothing.
+    """
+    if not isinstance(content, list):
+        return "" if content is None else str(content)
+    parts: list[str] = []
+    for b in content:
+        if not isinstance(b, dict):
+            parts.append(str(b))
+        elif isinstance(b.get("text"), str):
+            parts.append(b["text"])
+        elif b.get("type") == "image":
+            parts.append(IMAGE_NOT_SHOWN)
+    return "\n".join(p for p in parts if p)
 
 
 class _CallAccumulator:
