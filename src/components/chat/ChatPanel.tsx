@@ -77,7 +77,7 @@ const PendingNotes: React.FC = () => {
  *     div.panel-body.chat-messages#chatMessages
  *       div.chat-welcome-center#chatWelcomeCenter (shown when no messages)
  *     form.chat-input-area#chatForm (ChatInput)
- *     div.welcome-actions (no messages: the tiles sit under the composer,
+ *     div.welcome-actions-wrap > div.welcome-actions (no messages: the tiles sit under the composer,
  *       on its width)
  */
 export const ChatPanel: React.FC = () => {
@@ -432,47 +432,52 @@ export const ChatPanel: React.FC = () => {
        *  names one of the product's pillars and triggers the real surface,
        *  so a first-run user learns the app in three clicks. */}
       {!hasMessages && (
-        <div className="welcome-actions">
-          <button
-            type="button"
-            className="welcome-action"
-            onClick={() => window.dispatchEvent(new CustomEvent('whisper-start-recording'))}
-          >
-            <span className="welcome-action-icon" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
-                <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
-              </svg>
-            </span>
-            <strong>Transcribe</strong>
-            <span>Live, on your Mac</span>
-          </button>
-          <button
-            type="button"
-            className="welcome-action"
-            onClick={() => useUIStore.getState().openWorkspaceConnect()}
-          >
-            <span className="welcome-action-icon" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
-              </svg>
-            </span>
-            <strong>Workspace</strong>
-            <span>Chat with your code</span>
-          </button>
-          <button
-            type="button"
-            className="welcome-action"
-            onClick={() => useUIStore.getState().openSettings('skills')}
-          >
-            <span className="welcome-action-icon" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
-              </svg>
-            </span>
-            <strong>Skills</strong>
-            <span>Commands and automations</span>
-          </button>
+        <div className="welcome-actions-wrap">
+          <div className="welcome-actions">
+            <button
+              type="button"
+              className="welcome-action"
+              title="Transcribe: Live, on your Mac"
+              onClick={() => window.dispatchEvent(new CustomEvent('whisper-start-recording'))}
+            >
+              <span className="welcome-action-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                  <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                </svg>
+              </span>
+              <strong>Transcribe</strong>
+              <span>Live, on your Mac</span>
+            </button>
+            <button
+              type="button"
+              className="welcome-action"
+              title="Workspace: Chat with your code"
+              onClick={() => useUIStore.getState().openWorkspaceConnect()}
+            >
+              <span className="welcome-action-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+                </svg>
+              </span>
+              <strong>Workspace</strong>
+              <span>Chat with your code</span>
+            </button>
+            <button
+              type="button"
+              className="welcome-action"
+              title="Skills: Commands and automations"
+              onClick={() => useUIStore.getState().openSettings('skills')}
+            >
+              <span className="welcome-action-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
+                </svg>
+              </span>
+              <strong>Skills</strong>
+              <span>Commands and automations</span>
+            </button>
+          </div>
         </div>
       )}
     </div>
