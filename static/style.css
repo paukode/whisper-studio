@@ -2493,7 +2493,8 @@ input.segment-speaker {
 .settings-subtab.active { color: var(--on-accent); }
 
 .settings-body {
-    flex: 1; overflow-y: auto; padding: 16px 20px;
+    /* No sideways scroll: a hidden help tip near the edge must not add one. */
+    flex: 1; overflow-y: auto; overflow-x: hidden; padding: 16px 20px;
     /* A gutter for the right-edge resize handle, clear of the scrollbar. */
     margin-right: 6px;
     /* No fill mode: a transform left on the body would become the containing
@@ -3232,7 +3233,9 @@ input.segment-speaker {
     line-height: 1.55; text-align: left;
     padding: 10px 12px; border-radius: var(--radius-md); box-shadow: var(--shadow-lg);
     opacity: 0; pointer-events: none; transition: opacity 0.12s ease; z-index: 60;
-    white-space: normal; text-transform: none; letter-spacing: normal;
+    /* pre-line: a tip may list several facts, one per line. */
+    white-space: pre-line; overflow-wrap: anywhere;
+    text-transform: none; letter-spacing: normal;
 }
 .help-tip:hover .help-tip-bubble, .help-tip:focus .help-tip-bubble { opacity: 1; pointer-events: auto; }
 
@@ -5145,7 +5148,28 @@ button.ws-git-status-badge:hover {
 }
 /* min-width:0 lets the search box shrink below its content width so the
    Select button (flex-shrink:0) always stays visible while typing. */
-.session-toolbar .session-search { flex: 1; margin: 0; min-width: 0; }
+.session-toolbar .session-search { flex: 1; margin: 0; min-width: 0; cursor: text; }
+/* A narrow sidebar has no room for a usable box next to the two buttons, so
+   the search is its icon alone. A click (the box is a label, so it focuses
+   the field) or a query opens it across the whole row, and the buttons come
+   back when it is left empty. */
+.session-toolbar { container: session-toolbar / inline-size; }
+@container session-toolbar (max-width: 230px) {
+    .session-toolbar .session-search:not(:focus-within):not(.has-query) {
+        flex: 0 0 34px; height: 34px; gap: 0; padding: 0; margin-right: auto;
+        justify-content: center; border-radius: 50%; cursor: pointer;
+    }
+    .session-toolbar .session-search:not(:focus-within):not(.has-query):hover {
+        color: var(--text-primary); border-color: var(--text-muted);
+    }
+    .session-toolbar .session-search:not(:focus-within):not(.has-query) .session-search-input {
+        flex: 0 0 0; width: 0; padding: 0; opacity: 0;
+    }
+    .session-toolbar:has(.session-search:focus-within) .session-select-toggle,
+    .session-toolbar:has(.session-search.has-query) .session-select-toggle {
+        display: none;
+    }
+}
 .session-select-toggle {
     padding: 6px 10px;
     font-size: var(--fs-caption);
