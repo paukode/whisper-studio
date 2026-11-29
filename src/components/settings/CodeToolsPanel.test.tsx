@@ -81,15 +81,21 @@ describe('CodeToolsPanel', () => {
       expect(api.put).toHaveBeenCalledWith('/api/feature-flags/code_checks', { enabled: true }));
   });
 
-  it('shows what each tool powers, its state, version and command', async () => {
+  it('shows each tool\'s state and version, with the detail behind its help tip', async () => {
     api.get.mockResolvedValue(STATUS);
     renderPanel();
     const ruff = await screen.findByTestId('code-tool-ruff');
     expect(within(ruff).getByText('Working')).toBeInTheDocument();
     expect(within(ruff).getByText('0.14.2')).toBeInTheDocument();
-    expect(within(ruff).getByText(STATUS.tools[0].powers)).toBeInTheDocument();
-    expect(within(ruff).getByText('/App/python3 -m ruff')).toBeInTheDocument();
-    expect(within(ruff).getByRole('note')).toHaveTextContent('formats the file');
+    // A working tool's row carries no paragraph of its own.
+    expect(within(ruff).queryByRole('note')).not.toBeInTheDocument();
+    const tip = within(ruff).getByRole('tooltip');
+    expect(tip).toHaveTextContent(STATUS.tools[0].powers);
+    expect(tip).toHaveTextContent('formats the file');
+    expect(tip).toHaveTextContent('/App/python3 -m ruff');
+    expect(within(ruff).getByRole('button', { name: 'Help' })).toHaveAccessibleDescription(
+      /\/App\/python3 -m ruff/,
+    );
   });
 
   it('gives the reason for a tool that does not work', async () => {

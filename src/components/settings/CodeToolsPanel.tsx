@@ -10,7 +10,17 @@ import {
   type CodeToolsStatusResponse,
 } from '@/types/schemas/codeTools.schema';
 
-/** One tool: what it powers, whether it works here, and why not. */
+/** What the tool powers, any note on how it runs here, and the exact command,
+ *  one per line: the detail behind the row's "?". */
+function toolHelp(tool: CodeToolStatus): string {
+  const lines = [tool.powers];
+  if (tool.ok && tool.note) lines.push(tool.note);
+  lines.push(tool.command ? `${tool.source}: ${tool.command}` : tool.source);
+  return lines.filter(Boolean).join('\n');
+}
+
+/** One tool: its name, version and whether it works here. Why it does not
+ *  work stays on the row; the rest of the detail is behind the "?". */
 const CodeToolRow: React.FC<{ tool: CodeToolStatus }> = ({ tool }) => (
   <div className="settings-item" data-testid={`code-tool-${tool.id}`}>
     <div className="settings-item-info">
@@ -21,28 +31,13 @@ const CodeToolRow: React.FC<{ tool: CodeToolStatus }> = ({ tool }) => (
           <span className={`ws-lsp-dot ${tool.ok ? 'connected' : 'error'}`} aria-hidden="true" />
           {tool.ok ? 'Working' : 'Not available'}
         </span>
+        <HelpTip text={toolHelp(tool)} />
       </div>
-      <div className="settings-item-desc">{tool.powers}</div>
-      {tool.ok
-        ? tool.note && (
-            <span className="settings-hint" role="note">
-              {tool.note}
-            </span>
-          )
-        : (
-            <span className="settings-hint settings-hint--warn" role="note">
-              {tool.reason}
-            </span>
-          )}
-      <div className="settings-item-desc">
-        {tool.source}
-        {tool.command && (
-          <>
-            {': '}
-            <code className="code-tool-command">{tool.command}</code>
-          </>
-        )}
-      </div>
+      {!tool.ok && (
+        <span className="settings-hint settings-hint--warn" role="note">
+          {tool.reason}
+        </span>
+      )}
     </div>
   </div>
 );
