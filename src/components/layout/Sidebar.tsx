@@ -12,6 +12,7 @@ import { formatMessageTimestamp, formatSegmentTimestamp } from '@/utils/formatTi
 import { stripMarkdownTitle } from '@/utils/stripMarkdownTitle';
 import { downloadFile, downloadUrl } from '@/utils/downloadFile';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
+import { trackSheen } from '@/utils/sheen';
 
 type ExportFormat = 'conversation-txt' | 'transcript-txt' | 'combined-md';
 
@@ -723,7 +724,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
         </label>
       )}
 
-      <div className="session-list" id="sessionList">
+      <div
+        className="session-list"
+        id="sessionList"
+        onMouseMove={(e) => trackSheen(e, '.session-item')}
+      >
         {sessions.length === 0 && (
           <div className="session-list-empty">
             <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">

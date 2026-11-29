@@ -1,8 +1,11 @@
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useUIStore } from '@/stores/uiStore';
 import { useDismiss, useFocusTrap } from '@/hooks/useDismiss';
 import { useResizableDialog, type ResizeEdges } from '@/hooks/useResizableDialog';
+import { useLocalStorage } from '@/hooks/useLocalStorage';
+import { useSlidingIndicator } from '@/hooks/useSlidingIndicator';
 import { STORAGE_KEYS } from '@/utils/storageKeys';
+import { trackSheen } from '@/utils/sheen';
 import { GeneralSettings } from './GeneralSettings';
 import { MCPSettings } from './MCPSettings';
 import { CodeToolsPanel } from './CodeToolsPanel';
@@ -280,6 +283,12 @@ export const SettingsModal: React.FC = () => {
   } = useResizableDialog(STORAGE_KEYS.SETTINGS_GEOMETRY, { defaultW: 960, minW: 640, minH: 420 });
   const railRef = useRef<HTMLElement>(null);
   const subTabsRef = useRef<HTMLDivElement>(null);
+  // The rail folds to a strip of icons; the choice is kept across opens.
+  const [railCollapsed, setRailCollapsed] = useLocalStorage<boolean>(
+    STORAGE_KEYS.SETTINGS_RAIL_COLLAPSED,
+    false,
+  );
+  const toggleRail = useCallback(() => setRailCollapsed((was) => !was), [setRailCollapsed]);
 
   const route = TAB_ROUTE[settingsTab] ?? DEFAULT_ROUTE;
   const activeItem = useMemo(
@@ -289,6 +298,28 @@ export const SettingsModal: React.FC = () => {
   const activeSub =
     activeItem.subTabs.find((st) => st.id === route.sub) ?? activeItem.subTabs[0];
   const hasSubTabs = activeItem.subTabs.length > 1;
+
+  // The selection is one shape that slides between items: the rail's pill
+  // flows into the content panel, the sub-tab pill moves along its strip.
+  useSlidingIndicator(railRef, '.settings-rail-item.active', [settingsOpen, activeItem.id], {
+    stretch: true,
+  });
+  useSlidingIndicator(subTabsRef, '.settings-subtab.active', [
+    settingsOpen,
+    activeItem.id,
+    activeSub.id,
+  ]);
+
+  // Which way the new panel comes in: from below when the selection moved
+  // down the rail (or right along the sub-tabs), from above otherwise.
+  const order =
+    ALL_RAIL_ITEMS.indexOf(activeItem) * 100 + activeItem.subTabs.indexOf(activeSub);
+  const [entered, setEntered] = useState<{ order: number; dir: 'down' | 'up' }>({
+    order,
+    dir: 'down',
+  });
+  const enterDir = order === entered.order ? entered.dir : order > entered.order ? 'down' : 'up';
+  if (order !== entered.order) setEntered({ order, dir: enterDir });
 
   // Escape closes (a deliberate, explicit gesture). The modal does NOT close on
   // a backdrop click, a mouse-leave, or focus loss — the overlay has no dismiss
@@ -349,7 +380,9 @@ export const SettingsModal: React.FC = () => {
   return (
     <div className="settings-overlay" role="presentation">
       <div
-        className={`settings-container settings-container--rail${sized ? ' is-sized' : ''}`}
+        className={`settings-container settings-container--rail${sized ? ' is-sized' : ''}${
+          railCollapsed ? ' rail-collapsed' : ''
+        }`}
         ref={modalRef}
         style={dialogStyle}
         role="dialog"
@@ -365,7 +398,21 @@ export const SettingsModal: React.FC = () => {
             if (!onHeaderButton(e)) resetDialog();
           }}
         >
-          <h2 id="settings-title">Settings</h2>
+          <div className="settings-header-lead">
+            <button
+              className="btn-icon settings-rail-toggle"
+              onClick={toggleRail}
+              aria-label={railCollapsed ? 'Show section names' : 'Show icons only'}
+              aria-expanded={!railCollapsed}
+              title={railCollapsed ? 'Show section names' : 'Show icons only'}
+              type="button"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M15 6l-6 6 6 6" />
+              </svg>
+            </button>
+            <h2 id="settings-title">Settings</h2>
+          </div>
           <button
             className="btn-icon settings-close"
             onClick={closeSettings}
@@ -382,7 +429,9 @@ export const SettingsModal: React.FC = () => {
             aria-label="Settings sections"
             ref={railRef}
             onKeyDown={onRailKey}
+            onMouseMove={(e) => trackSheen(e, '.settings-rail-item')}
           >
+            <div className="settings-rail-pill" aria-hidden="true" />
             {RAIL_GROUPS.map((group) => (
               <div className="settings-group" role="group" aria-label={group.label} key={group.label}>
                 <div className="settings-group-title" aria-hidden="true">
@@ -396,6 +445,7 @@ export const SettingsModal: React.FC = () => {
                       type="button"
                       className={`settings-rail-item${active ? ' active' : ''}`}
                       aria-current={active ? 'page' : undefined}
+                      title={railCollapsed ? item.label : undefined}
                       onClick={() => openSettings(item.id)}
                     >
                       <span className="settings-rail-icon">{item.icon}</span>
@@ -438,7 +488,8 @@ export const SettingsModal: React.FC = () => {
             )}
 
             <div
-              className="settings-body"
+              key={panelId}
+              className={`settings-body settings-body--from-${enterDir}`}
               role="tabpanel"
               id={panelId}
               aria-labelledby={hasSubTabs ? subTabId(activeSub.id) : undefined}
