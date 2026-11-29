@@ -66,14 +66,17 @@ body {
     width: 272px;
     min-width: 180px;
     max-width: 480px;
-    background: var(--bg-primary);
+    background: var(--glass-rail);
+    box-shadow: inset 0 1px 0 var(--glass-edge);
     display: flex;
     flex-direction: column;
     position: relative;
     transition: width 0.3s cubic-bezier(0.4,0,0.2,1),
                 min-width 0.3s cubic-bezier(0.4,0,0.2,1);
-    overflow: hidden;
-    position: relative;
+    /* clip, not hidden: the resize handle hangs 3px past the edge, and a
+       hidden box could still be scrolled to it (focus, scrollIntoView), which
+       pulls the open session's pill off the chat it joins. */
+    overflow: clip;
     z-index: 10;
 }
 .sidebar.collapsed {
@@ -97,7 +100,7 @@ body {
 .sidebar-scrim { display: none; }
 .sidebar-header {
     display: flex; align-items: center; justify-content: space-between;
-    padding: 16px 18px; border-bottom: 1px solid var(--border);
+    padding: 16px 18px;
 }
 .sidebar-brand {
     display: flex; align-items: center; gap: 8px;
@@ -115,16 +118,17 @@ body {
 }
 .session-list { flex: 1; overflow-y: auto; padding: 8px; }
 
+/* The hover highlight and the open session's curved joins come from
+   static/modules/glass.css. The open session is a pill in the chat's own
+   color that runs to the sidebar's edge, so it reads as part of the chat. */
 .session-item {
-    padding: 9px 12px; border-radius: var(--radius-md); cursor: pointer;
-    transition: background 0.12s ease, box-shadow 0.12s ease; margin-bottom: 2px; position: relative;
-}
-.session-item:hover {
-    background: var(--bg-hover);
+    padding: 9px 12px; border-radius: var(--pill-radius); cursor: pointer;
+    margin-bottom: 2px; position: relative;
 }
 .session-item.active {
-    background: var(--bg-surface);
-    box-shadow: var(--shadow-sm);
+    --pill-color: var(--bg-primary);
+    border-radius: var(--pill-radius) 0 0 var(--pill-radius);
+    margin-right: -8px; padding-right: 20px;
 }
 .session-item.active .session-item-title { color: var(--text-heading); font-weight: 600; }
 .session-item-title {
@@ -2356,18 +2360,32 @@ input.segment-speaker {
 .settings-container {
     position: relative;
     max-width: calc(100vw - 32px); max-height: 85vh;
-    background: var(--bg-surface); border-radius: var(--radius-lg);
+    background: var(--glass-rail); border-radius: var(--radius-xl);
     display: flex; flex-direction: column;
-    box-shadow: var(--shadow-lg);
+    box-shadow: var(--shadow-lg), inset 0 1px 0 var(--glass-edge);
     border: 1px solid var(--border);
     overflow: hidden;
+    animation: wdDialogIn 0.34s var(--ease-spring);
 }
 .settings-container.is-sized { max-height: calc(100vh - 32px); }
 .settings-header { user-select: none; }
 .settings-header {
     display: flex; align-items: center; justify-content: space-between;
-    padding: 16px 20px; border-bottom: 1px solid var(--border);
+    padding: 12px 14px 8px 12px;
 }
+.settings-header-lead { display: flex; align-items: center; gap: 10px; }
+/* Folds the rail to a strip of icons; the chevron turns to point back out. */
+.settings-rail-toggle {
+    width: 28px; height: 28px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--text-secondary); border: none; cursor: pointer;
+    background: var(--glass-sheen);
+    box-shadow: inset 0 1px 0 var(--glass-edge);
+    transition: background 0.15s, color 0.15s;
+}
+.settings-rail-toggle:hover { background: var(--glass-sheen-strong); color: var(--text-primary); }
+.settings-rail-toggle svg { transition: transform 0.38s var(--ease-spring); }
+.rail-collapsed .settings-rail-toggle svg { transform: rotate(180deg); }
 .settings-header h2 {
     font-size: var(--fs-title); font-weight: 600; color: var(--text-primary);
 }
@@ -2379,61 +2397,113 @@ input.segment-speaker {
 }
 .settings-close:hover { background: var(--bg-hover); color: var(--text-primary); }
 
-/* ---- Grouped left rail (replaces the wrapping top tab strip) ----
-   Below the header the dialog splits into a fixed, non-scrolling rail of
-   grouped sections and a content pane that scrolls. Each rail item may render
-   several existing panels under a secondary sub-tab strip. */
+/* ---- Grouped left rail ----
+   Below the header the dialog is a glass rail of grouped sections and a
+   content card that scrolls. The selection is one pill in the card's color
+   (.settings-rail-pill, placed by useSlidingIndicator) that runs into the
+   card, so the open section reads as part of its content. The rail folds to
+   a strip of icons (.rail-collapsed), where the pill floats on its own.
+   Each rail item may render several panels under a sub-tab strip. */
 .settings-layout {
     display: flex; flex: 1; min-height: 0;
+    padding: 0 8px 8px 0;
 }
 .settings-rail {
+    position: relative;
     flex: 0 0 214px; width: 214px;
-    border-right: 1px solid var(--border);
-    padding: 14px 10px; overflow: hidden;
-    display: flex; flex-direction: column; gap: 16px;
+    padding: 6px 0 14px 10px; overflow: hidden;
+    display: flex; flex-direction: column; gap: 14px;
+    transition: flex-basis 0.38s var(--ease-spring), width 0.38s var(--ease-spring);
 }
+.rail-collapsed .settings-rail { flex-basis: 58px; width: 58px; }
+.settings-rail-pill {
+    --pill-color: var(--bg-surface);
+    position: absolute; top: 0; left: 10px; right: 0;
+    height: var(--ind-h); transform: translateY(var(--ind-y));
+    border-radius: var(--pill-radius) 0 0 var(--pill-radius);
+    opacity: 0;
+}
+.settings-rail[data-ind="on"] .settings-rail-pill {
+    opacity: 1;
+    transition: transform 0.26s var(--ease-spring), height 0.26s var(--ease-spring),
+                right 0.38s var(--ease-spring), border-radius 0.38s ease;
+}
+.rail-collapsed .settings-rail-pill { right: 10px; border-radius: var(--pill-radius); }
+.rail-collapsed .settings-rail-pill::before,
+.rail-collapsed .settings-rail-pill::after { opacity: 0; }
 .settings-group { display: flex; flex-direction: column; gap: 2px; }
 .settings-group-title {
     font-family: var(--font-mono); font-size: 12px; font-weight: 400;
-    text-transform: uppercase; letter-spacing: 0.1em;
+    text-transform: uppercase; letter-spacing: 0.1em; line-height: 16px;
     color: var(--text-muted); padding: 0 10px 3px;
+    height: 19px; white-space: nowrap; overflow: hidden;
+    transition: height 0.38s var(--ease-spring), opacity 0.2s ease, padding 0.38s var(--ease-spring);
 }
+.rail-collapsed .settings-group-title { height: 0; padding-bottom: 0; opacity: 0; }
 .settings-rail-item {
+    position: relative; z-index: 1;
     display: flex; align-items: center; gap: 9px;
-    width: 100%; text-align: left;
-    padding: 7px 10px; border-radius: var(--radius-md);
-    background: none; border: none; cursor: pointer;
+    width: calc(100% - 10px); text-align: left;
+    padding: 7px 11px; border-radius: var(--pill-radius);
+    background: none; border: none; cursor: pointer; overflow: hidden;
     color: var(--text-secondary); font-size: var(--fs-small); font-weight: 500;
-    transition: background 0.15s, color 0.15s;
+    transition: color 0.2s;
 }
-.settings-rail-item:hover { background: var(--bg-hover); color: var(--text-primary); }
-.settings-rail-item.active { background: var(--accent-dim); color: var(--accent); }
+.settings-rail-item:hover { color: var(--text-primary); }
+.settings-rail-item.active { color: var(--accent); }
 .settings-rail-item.active .settings-rail-icon { color: var(--accent); }
 .settings-rail-icon { display: inline-flex; color: var(--text-muted); flex-shrink: 0; }
 .settings-rail-label {
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    transition: opacity 0.2s ease;
 }
+.rail-collapsed .settings-rail-label { opacity: 0; }
 
 .settings-main {
     display: flex; flex-direction: column; flex: 1; min-width: 0;
+    background: var(--bg-surface); border-radius: var(--radius-lg);
+    overflow: hidden;
 }
+/* A segmented strip; its ::before is the pill under the open sub-tab. */
 .settings-subtabs {
+    position: relative; align-self: flex-start;
     display: flex; gap: 2px; flex-wrap: wrap;
-    padding: 8px 16px 0; border-bottom: 1px solid var(--border);
+    margin: 14px 20px 0; padding: 3px; border-radius: 999px;
+    background: color-mix(in srgb, var(--text-muted) 14%, transparent);
+    box-shadow: inset 0 1px 0 var(--glass-sheen);
+}
+.settings-subtabs::before {
+    content: ""; position: absolute; top: 0; left: 0;
+    width: var(--ind-w); height: var(--ind-h);
+    transform: translate(var(--ind-x), var(--ind-y));
+    border-radius: 999px; background: var(--accent);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+.settings-subtabs[data-ind="on"]::before {
+    transition: transform 0.34s var(--ease-spring), width 0.34s var(--ease-spring);
 }
 .settings-subtab {
-    padding: 7px 12px; font-size: var(--fs-small); font-weight: 500;
+    position: relative; z-index: 1;
+    padding: 5px 14px; font-size: var(--fs-small); font-weight: 500;
     color: var(--text-muted); background: none; border: none;
-    border-bottom: 2px solid transparent; cursor: pointer;
-    transition: color 0.15s, border-color 0.15s;
+    border-radius: 999px; cursor: pointer;
+    transition: color 0.2s;
 }
-.settings-subtab:hover { color: var(--text-secondary); }
-.settings-subtab.active { color: var(--accent); border-bottom-color: var(--accent); }
+.settings-subtab:hover { color: var(--text-primary); }
+.settings-subtab.active { color: var(--on-accent); }
 
 .settings-body {
     flex: 1; overflow-y: auto; padding: 16px 20px;
     /* A gutter for the right-edge resize handle, clear of the scrollbar. */
     margin-right: 6px;
+    /* No fill mode: a transform left on the body would become the containing
+       block of any fixed-position child a panel opens. */
+    animation: settingsBodyIn 0.3s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+.settings-body--from-up { --body-enter: -12px; }
+.settings-body--from-down { --body-enter: 12px; }
+@keyframes settingsBodyIn {
+    from { opacity: 0; transform: translateY(var(--body-enter)); }
 }
 /* The resize handles, placed for the 20px corner radius. */
 .settings-container .ws-rz-e,
@@ -4500,17 +4570,9 @@ button.ws-git-status-badge:hover {
     animation: none;
 }
 
-/* ---- Settings modal: same elevation language as the dialog ---- */
+/* ---- Settings modal: the dialog's backdrop ---- */
 .settings-overlay {
     background: rgba(20, 19, 42, 0.45);
-}
-
-.settings-container {
-    background: var(--bg-surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-xl);
-    box-shadow: var(--shadow-lg);
-    animation: wdDialogIn 0.34s var(--ease-spring);
 }
 
 /* ---- Message actions: revealed on hover or keyboard focus ---- */
