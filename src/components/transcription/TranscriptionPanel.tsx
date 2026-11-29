@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { trackSheen } from '@/utils/sheen';
 import { CHAT_INSERT_EVENT, SEGMENT_EDIT_EVENT } from '@/utils/uiEvents';
 import { createPortal } from 'react-dom';
 import { getActiveTranscriptionStore, useActiveTranscriptionStore } from '@/stores/sessionRuntimes';
@@ -704,7 +705,11 @@ export const TranscriptionPanel: React.FC = () => {
             </div>
           </div>
         )}
-        <div className="transcript-segments" id="transcriptSegments">
+        <div
+          className="transcript-segments"
+          id="transcriptSegments"
+          onMouseMove={(e) => trackSheen(e, '.transcript-segment')}
+        >
           {segments.map((segment) => (
             <TranscriptSegment
               key={segment.id}

@@ -213,9 +213,16 @@ body {
 .header {
     display: flex; align-items: center; justify-content: space-between;
     padding: 10px 20px;
-    background: var(--bg-primary);
+    background: var(--glass-bar);
+    box-shadow: inset 0 1px 0 var(--glass-edge);
     gap: 12px; flex-shrink: 0;
 }
+/* On the glass bar the round buttons are glass too, with no outline. */
+.header .btn-icon {
+    border-color: transparent; background: var(--glass-sheen);
+    box-shadow: inset 0 1px 0 var(--glass-edge);
+}
+.header .btn-icon:hover { background: var(--glass-sheen-strong); border-color: transparent; }
 .header-left, .header-center, .header-right {
     display: flex; align-items: center; gap: 10px;
 }
@@ -502,7 +509,8 @@ body {
     background: var(--accent-gradient); color: var(--on-accent);
     border: none; border-radius: var(--radius-pill);
     width: 40px; height: 40px;
-    box-shadow: var(--shadow-sm);
+    box-shadow: var(--shadow-sm), inset 0 1px 0 rgba(255, 255, 255, 0.4),
+        0 0 12px color-mix(in srgb, var(--accent) 45%, transparent);
     display: flex; align-items: center; justify-content: center;
     cursor: pointer; flex-shrink: 0; padding: 0;
     transition: background 0.15s ease;
@@ -608,6 +616,11 @@ body.ws-embed-drag embed {
     padding: 10px 18px;
     background: var(--bg-primary);
     flex-shrink: 0;
+}
+/* The transcript's header is a glass bar, lighter than the app header above it. */
+#transcriptPanel .panel-header {
+    background: var(--glass-bar-soft);
+    box-shadow: inset 0 1px 0 var(--glass-edge);
 }
 .panel-header h2 {
     font-size: var(--fs-caption); font-weight: 600; text-transform: uppercase;
@@ -748,7 +761,9 @@ body.ws-embed-drag embed {
     transition: background 0.1s;
 }
 .transcript-segment:hover {
-    background: var(--bg-elevated);
+    background: radial-gradient(160px circle at var(--mx) 50%,
+        var(--glass-sheen-strong), var(--glass-sheen));
+    box-shadow: inset 0 1px 0 var(--glass-edge);
 }
 @keyframes fadeSlideIn {
     from { opacity: 0; transform: translateY(4px); }
@@ -756,9 +771,13 @@ body.ws-embed-drag embed {
 }
 
 .segment-speaker {
-    flex-shrink: 0; width: 88px; padding-left: 10px;
-    border-left: 2px solid var(--speaker-1);
-    font-size: var(--fs-caption); font-weight: 600; padding-top: 3px;
+    /* A glass tag in the speaker's own color. */
+    flex-shrink: 0; width: 88px; align-self: flex-start;
+    padding: 3px 10px; border-radius: var(--radius-pill);
+    background: color-mix(in srgb, currentColor 15%, transparent);
+    box-shadow: inset 0 1px 0 var(--glass-edge);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: var(--fs-caption); font-weight: 600;
     letter-spacing: 0.5px; text-transform: uppercase;
 }
 .segment-text {
@@ -841,8 +860,12 @@ body.ws-embed-drag embed {
 .transcript-segment-live {
     animation: none;
 }
+.transcript-segment-live,
 .transcript-segment-live:hover {
-    background: transparent;
+    /* The line being spoken: an accent sheen that fades along the row. */
+    background: linear-gradient(90deg,
+        color-mix(in srgb, var(--accent) 20%, transparent), var(--glass-sheen));
+    box-shadow: inset 0 1px 0 var(--glass-edge);
 }
 .transcript-segment-live .segment-text {
     color: var(--text-muted);
@@ -930,12 +953,12 @@ input.segment-speaker {
     outline: none;
     text-transform: none;
 }
-.speaker-1 { border-left-color: var(--speaker-1); color: var(--speaker-1); }
-.speaker-2 { border-left-color: var(--speaker-2); color: var(--speaker-2); }
-.speaker-3 { border-left-color: var(--speaker-3); color: var(--speaker-3); }
-.speaker-4 { border-left-color: var(--speaker-4); color: var(--speaker-4); }
-.speaker-5 { border-left-color: var(--speaker-5); color: var(--speaker-5); }
-.speaker-6 { border-left-color: var(--speaker-6); color: var(--speaker-6); }
+.speaker-1 { color: var(--speaker-1); }
+.speaker-2 { color: var(--speaker-2); }
+.speaker-3 { color: var(--speaker-3); }
+.speaker-4 { color: var(--speaker-4); }
+.speaker-5 { color: var(--speaker-5); }
+.speaker-6 { color: var(--speaker-6); }
 
 .transcript-segment.interim { opacity: 0.45; }
 .transcript-segment.interim .segment-text {
@@ -1316,10 +1339,15 @@ input.segment-speaker {
     display: flex; flex-direction: column; gap: 8px;
     width: 100%; max-width: var(--page-width, 860px); margin: 0 auto;
     padding: 14px 14px 10px;
-    background: var(--bg-surface);
+    /* Glass: the accent washes in from the top under a lit edge, inside a
+       faint accent ring and glow. */
+    background: linear-gradient(180deg,
+        color-mix(in srgb, var(--accent) 12%, var(--bg-surface)) 0%,
+        var(--bg-surface) 60%);
     border-radius: var(--radius-xl);
-    box-shadow: var(--shadow-md);
-    transition: box-shadow 0.2s;
+    box-shadow: var(--shadow-md), inset 0 1px 0 var(--glass-edge),
+        0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent),
+        0 0 22px color-mix(in srgb, var(--accent) 16%, transparent);
 }
 /* Typing changes nothing about the box: no focus ring on it or the field. */
 .chat-input:focus, .chat-input:focus-visible { outline: none; }
@@ -2078,6 +2106,7 @@ input.segment-speaker {
     display: inline-flex; align-items: center; min-width: 0; max-width: 100%;
     padding: 2px; border: none; border-radius: var(--radius-pill);
     background: var(--chip); color: var(--text-secondary);
+    box-shadow: inset 0 1px 0 var(--glass-edge);
     font-family: inherit; cursor: pointer; overflow: hidden;
     transition: background 0.12s, box-shadow 0.12s;
 }
@@ -2850,24 +2879,59 @@ input.segment-speaker {
 .ws-editor-pane {
     flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0;
 }
+/* A glass strip. The open tab is one pill in the editor's color
+   (.ws-tab-pill, placed by useSlidingIndicator) that runs down into the
+   editor and slides between tabs. */
 .ws-tab-bar {
-    display: flex; overflow-x: auto; flex-shrink: 0;
-    background: var(--bg-secondary); border-bottom: 1px solid var(--border);
+    position: relative;
+    display: flex; gap: 2px; overflow-x: auto; flex-shrink: 0;
+    padding: 6px 10px 0;
+    background: var(--glass-bar-soft);
+    box-shadow: inset 0 1px 0 var(--glass-edge);
     scrollbar-width: none;
 }
 .ws-tab-bar::-webkit-scrollbar { display: none; }
+.ws-tab-pill {
+    position: absolute; left: 0; bottom: 0;
+    width: var(--ind-w); height: var(--ind-h);
+    transform: translateX(var(--ind-x));
+    background: var(--bg-primary);
+    border-radius: var(--tab-radius) var(--tab-radius) 0 0;
+    opacity: 0; pointer-events: none;
+}
+.ws-tab-bar[data-ind="on"] .ws-tab-pill {
+    opacity: 1;
+    transition: transform 0.32s var(--ease-spring), width 0.32s var(--ease-spring);
+}
+/* The curved joins where the pill meets the editor. */
+.ws-tab-pill::before, .ws-tab-pill::after {
+    content: ""; position: absolute; bottom: 0;
+    width: var(--tab-radius); height: var(--tab-radius);
+}
+.ws-tab-pill::before {
+    left: calc(var(--tab-radius) * -1);
+    background: radial-gradient(circle at 0 0,
+        transparent calc(var(--tab-radius) - 0.5px), var(--bg-primary) var(--tab-radius));
+}
+.ws-tab-pill::after {
+    right: calc(var(--tab-radius) * -1);
+    background: radial-gradient(circle at 100% 0,
+        transparent calc(var(--tab-radius) - 0.5px), var(--bg-primary) var(--tab-radius));
+}
 .ws-tab {
+    position: relative; z-index: 1;
     display: flex; align-items: center; gap: 6px;
-    padding: 6px 10px; font-size: var(--fs-caption); cursor: pointer;
-    border-right: 1px solid var(--border); white-space: nowrap;
+    padding: 6px 12px; font-size: var(--fs-caption); cursor: pointer;
+    border-radius: var(--tab-radius) var(--tab-radius) 0 0; white-space: nowrap;
     color: var(--text-muted); user-select: none; flex-shrink: 0;
-    border-bottom: 2px solid transparent;
+    transition: color 0.15s ease;
 }
-.ws-tab:hover { background: var(--bg-hover); color: var(--text-primary); }
-.ws-tab.active {
-    background: var(--bg-primary); color: var(--text-primary);
-    border-bottom-color: var(--accent);
+.ws-tab:hover:not(.active) {
+    background: radial-gradient(90px circle at var(--mx) 50%,
+        var(--glass-sheen-strong), var(--glass-sheen));
+    color: var(--text-primary);
 }
+.ws-tab.active { color: var(--text-heading); }
 .ws-tab-name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
 .ws-tab-dirty {
     width: 8px; height: 8px; border-radius: 50%;
@@ -4586,14 +4650,6 @@ button.ws-git-status-badge:hover {
 .chat-msg-wrap:hover .msg-actions,
 .msg-actions:focus-within {
     opacity: 1;
-}
-
-/* ---- Workspace editor tabs: smooth state changes ---- */
-.ws-tab {
-    transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
-}
-.ws-tab.active {
-    box-shadow: inset 0 -2px 0 var(--accent);
 }
 
 /* ---- Welcome screen: teaching starter actions (Phase 3) ---- */

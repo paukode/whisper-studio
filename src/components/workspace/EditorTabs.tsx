@@ -1,6 +1,8 @@
-import React, { useCallback, useEffect } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { getFileIcon } from '@/utils/fileIcons';
+import { useSlidingIndicator } from '@/hooks/useSlidingIndicator';
+import { trackSheen } from '@/utils/sheen';
 
 /**
  * Tab bar:
@@ -57,10 +59,22 @@ export const EditorTabs: React.FC = () => {
     return () => window.removeEventListener('keydown', handler);
   }, [editorTabs, activeTabPath, setActiveTab]);
 
+  // One pill under the open tab; it slides when another tab opens.
+  const barRef = useRef<HTMLDivElement>(null);
+  useSlidingIndicator(barRef, '.ws-tab.active', [activeTabPath, editorTabs.length]);
+
   if (editorTabs.length === 0) return null;
 
   return (
-    <div className="ws-tab-bar" id="wsTabBar" role="tablist" aria-label="Open files">
+    <div
+      className="ws-tab-bar"
+      id="wsTabBar"
+      role="tablist"
+      aria-label="Open files"
+      ref={barRef}
+      onMouseMove={(e) => trackSheen(e, '.ws-tab')}
+    >
+      <div className="ws-tab-pill" aria-hidden="true" />
       {editorTabs.map((tab) => {
         // Diff tabs use a synthetic "<left> ↔ <right>" path key — label them
         // with both basenames; everything else is a real file path.
