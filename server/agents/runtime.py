@@ -871,6 +871,8 @@ async def _run_agent_loop(
         current_attachments=current_attachments,
         # Offline invariant for local runs: no permission-explainer model.
         tool_exec_model_id=("" if _is_local_agent else model_id),
+        # An agent's own agents run on its model.
+        agent_model_id=model_id,
         effort_label=effort_label,
         # Agents do not run interactive chat's post-turn memory hooks (auto
         # memory, session memory, dream consolidation).

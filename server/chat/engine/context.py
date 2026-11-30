@@ -54,6 +54,11 @@ class TurnContext:
     # ctx.model_id; the local path passes "" so the permission explainer and
     # auto-mode classifier stay offline (they gate on a truthy model id).
     tool_exec_model_id: str | None = None
+    # Model id the agents of this turn run on (spawn_agent, teams, skills,
+    # workflows). None means the tool-exec model id above. The local path
+    # sets it because its tool-exec id is "": with an empty id every agent
+    # ran on the default chat model, a cloud model in Hybrid mode.
+    agent_model_id: str | None = None
     # Post-turn memory hooks override; None uses the engine's generic hooks.
     # The local path supplies its own (offline-aware model_mode gating).
     memory_hooks: Callable[[list], None] | None = None

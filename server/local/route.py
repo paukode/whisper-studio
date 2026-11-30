@@ -43,7 +43,7 @@ def local_chat_response(
     is_disconnected=None,
     ws_latch=None,
 ) -> StreamingResponse | None:
-    from server.local.runtime import build_local_system_prompt, is_local_model
+    from server.local.runtime import build_local_system_prompt, is_local_model, local_model_meta
 
     if not is_local_model(model_key):
         return None
@@ -178,6 +178,8 @@ def local_chat_response(
                 # local-aware memory hooks (model_mode gating) instead of the
                 # generic cloud ones.
                 tool_exec_model_id="",
+                # Agents run on the model this chat runs on.
+                agent_model_id=local_model_meta(model_key).get("id"),
                 memory_hooks=lambda msgs: _spawn_memory_hooks(model_key, msgs, session_id, ws_path),
             )
             async for chunk in run_turn(turn_ctx):

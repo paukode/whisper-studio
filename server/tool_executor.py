@@ -326,6 +326,9 @@ async def execute_tool_batch(
     plan_mode: bool,
     tool_schemas: dict,
     mode: str = "default",
+    # The model the agents these tools start run on, when it is not model_id
+    # (TurnContext.agent_model_id).
+    agent_model_id: str | None = None,
     effort_label: str | None = None,
     unattended: bool = False,
     guard_scope: str = "",
@@ -545,7 +548,7 @@ async def execute_tool_batch(
                     transcript=transcript,
                     attachments=attachments,
                     session_id=session_id,
-                    model_id=model_id,
+                    model_id=model_id if agent_model_id is None else agent_model_id,
                     tool_use_id=state.tool_id,
                     effort_label=effort_label,
                     event_channel=event_channel,

@@ -636,6 +636,16 @@ body.ws-embed-drag embed {
     #transcriptPanel .panel-header-actions > .translate-unavailable { grid-column: 1 / -1; width: 100%; }
     #transcriptPanel .panel-header-actions > .btn { justify-content: center; text-align: center; }
 }
+/* In a tight chat panel the actions no longer stack one per row beside the
+   title: the title and the mode take the first row, and the actions share
+   the rows under it, each row filled edge to edge. */
+#chatPanelHeader { container: chat-header / inline-size; flex-wrap: wrap; }
+@container chat-header (max-width: 460px) {
+    #chatPanelHeader .panel-header-actions { flex: 0 0 100%; justify-content: flex-start; gap: 4px; }
+    #chatPanelHeader .panel-header-actions > .btn {
+        flex: 1 1 auto; justify-content: center; padding-inline: 6px; white-space: nowrap;
+    }
+}
 .panel-header h2 {
     font-size: var(--fs-caption); font-weight: 600; text-transform: uppercase;
     letter-spacing: 1px; color: var(--text-muted);
@@ -710,7 +720,19 @@ body.ws-embed-drag embed {
     font-size: var(--fs-caption); color: var(--text-muted); font-weight: 400;
 }
 
-.transcript-segments { display: flex; flex-direction: column; gap: 4px; }
+.transcript-segments {
+    display: flex; flex-direction: column; gap: 4px;
+    container: transcript-lines / inline-size;
+}
+/* The time and the speaker tag take about 190px. In a narrow panel that
+   leaves the text a column one word wide, so the text gets its own row
+   under them and the tag is as wide as its name. */
+@container transcript-lines (max-width: 400px) {
+    .transcript-segment { flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+    .transcript-segment .segment-body { flex: 0 0 100%; }
+    .transcript-segment .segment-speaker { width: auto; max-width: 100%; }
+    .transcript-segment .segment-timestamp { min-width: 0; }
+}
 
 /* Search row pinned under the transcript header (TranscriptSearchBar.tsx).
  * Same field chrome as the sidebar's session search. */
@@ -791,8 +813,9 @@ body.ws-embed-drag embed {
 
 .segment-speaker {
     /* A glass tag in the speaker's own color. */
-    flex-shrink: 0; width: 88px; align-self: flex-start;
-    padding: 3px 10px; border-radius: var(--radius-pill);
+    /* 104px holds "Speaker 12" in full. */
+    flex-shrink: 0; width: 104px; align-self: flex-start;
+    padding: 3px 8px; border-radius: var(--radius-pill);
     background: color-mix(in srgb, currentColor 15%, transparent);
     box-shadow: inset 0 1px 0 var(--glass-edge);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -952,15 +975,15 @@ textarea.segment-text {
 
 .segment-speaker:hover { opacity: 0.7; }
 input.segment-speaker {
-    /* Match the 88px column the static .segment-speaker label occupies.
+    /* Match the 104px column the static .segment-speaker label occupies.
      * Without the cap, ``width: 100%`` made the input absorb the flex
      * row and push the transcript text off the right edge as soon as
      * the user clicked to rename. ``box-sizing: border-box`` keeps the
-     * padding + border inside that 88px budget. Long names that exceed
+     * padding + border inside that 104px budget. Long names that exceed
      * the column scroll horizontally inside the input rather than
      * stretching the row. */
     width: auto;
-    max-width: 88px;
+    max-width: 104px;
     box-sizing: border-box;
     background: var(--bg-primary);
     border: 1px solid var(--accent);
