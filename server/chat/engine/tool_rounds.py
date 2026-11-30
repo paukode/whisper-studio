@@ -146,6 +146,7 @@ async def run_tool_round(
             session_id=session_id,
             session_denials=ctx.session_denials,
             model_id=ctx.model_id if ctx.tool_exec_model_id is None else ctx.tool_exec_model_id,
+            agent_model_id=ctx.agent_model_id,
             plan_mode=ctx.plan_mode,
             mode=ctx.mode,
             # Subagents inherit the turn's clamped effort so an
