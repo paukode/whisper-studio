@@ -309,3 +309,53 @@ def test_a_different_voice_creates_a_speaker_under_redimnet(monkeypatch):
     t = SpeakerSession()
     t.assign(0, basis(0), 5.0, "a real sentence")
     assert t.assign(1, mix(0.30, 0, 0.954, 1), 5.0, "another real sentence") == "Speaker 1"
+
+
+# ── Labels number on from the transcript (a restarted server) ───────────
+
+
+def test_a_fresh_session_numbers_its_speakers_after_the_transcript():
+    # The transcript already shows Speaker 1..3 from a process that is gone.
+    # This one knows nobody, so its first two voices must not reuse them.
+    s = SpeakerSession()
+    s.start_labels_after(3)
+    assert s.fallback_label() == "Speaker 4"
+    assert s.assign(0, basis(0)) == "Speaker 4"
+    assert s.assign(1, basis(1)) == "Speaker 5"
+    assert s.assign(2, basis(0)) == "Speaker 4"
+    assert len(s.embeddings_for("Speaker 4")) == 2
+    assert s.embeddings_for("Speaker 1") == []
+
+
+def test_a_session_with_speakers_keeps_its_numbering():
+    # A later take, or a reconnect, reports the labels this very session
+    # made. They are not somebody else's: the numbering must not move.
+    s = SpeakerSession()
+    s.assign(0, basis(0))
+    s.assign(1, basis(1))
+    s.start_labels_after(2)
+    assert s.assign(2, basis(0)) == "Speaker 1"
+    assert s.assign(3, basis(2)) == "Speaker 3"
+
+
+def test_recluster_corrections_use_the_moved_numbering():
+    s = SpeakerSession()
+    s.start_labels_after(2)
+    for i in range(5):
+        s.assign(i, basis(0))
+    v_b = mix(0.30, 0, 0.954, 1)
+    assert s.assign(5, v_b) == "Speaker 3"
+    for i in range(6, 10):
+        s.assign(i, v_b)
+    changes = {}
+    for _ in range(3):
+        changes.update(s.maybe_recluster())
+    assert set(changes.values()) <= {"Speaker 3", "Speaker 4"}
+    assert s.fallback_label() in {"Speaker 3", "Speaker 4"}
+
+
+def test_no_report_or_zero_leaves_the_numbering_alone():
+    s = SpeakerSession()
+    s.start_labels_after(None)
+    s.start_labels_after(0)
+    assert s.assign(0, basis(0)) == "Speaker 1"

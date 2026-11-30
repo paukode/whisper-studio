@@ -110,9 +110,9 @@ async def _translate_on_canary(audio, language: str | None, target: str) -> str:
 # mis-routing corrections to the wrong chunk.
 #
 # We keep the last-used counter here, keyed by session_id, and read it at
-# connect so a reconnect resumes instead of colliding. Reset in lockstep
-# with diarization.drop_session (explicit stop): a brand-new session then
-# starts fresh at 0. Kept in this module (not on SpeakerSession) because
+# connect so a reconnect, or the next recording take of the session,
+# resumes instead of colliding. Like the speaker state it lasts as long as
+# this process. Kept in this module (not on SpeakerSession) because
 # dictation connections carry a chunk id but no speaker state, and this
 # store must not depend on one existing.
 _chunk_counters: dict[str, int] = {}
@@ -121,8 +121,8 @@ _chunk_counters_lock = threading.Lock()
 
 def _next_chunk_start(session_id: str | None) -> int:
     """First chunk id a connection for this session should use: 0 for a
-    brand-new session, or the next unused id if the session's speaker
-    memory survived a reconnect. An id-less connection is always ephemeral
+    brand-new session, or the next unused id if the session has recorded
+    before in this process. An id-less connection is always ephemeral
     (nobody else shares its state) and starts at 0."""
     if not session_id:
         return 0
@@ -131,23 +131,13 @@ def _next_chunk_start(session_id: str | None) -> int:
 
 
 def _record_chunk_counter(session_id: str | None, next_id: int) -> None:
-    """Persist the next unused chunk id so a reconnect for this session
+    """Persist the next unused chunk id so the session's next connection
     resumes from it rather than restarting at 0. No-op without a session
     id (ephemeral connection)."""
     if not session_id:
         return
     with _chunk_counters_lock:
         _chunk_counters[session_id] = next_id
-
-
-def _reset_chunk_counter(session_id: str | None) -> None:
-    """Forget a session's chunk counter (explicit stop / session end), so a
-    later session under the same id starts fresh at 0 — kept in lockstep
-    with diarization.drop_session. No-op without a session id."""
-    if not session_id:
-        return
-    with _chunk_counters_lock:
-        _chunk_counters.pop(session_id, None)
 
 
 # ── The in-flight utterance survives a dropped socket ───────────────────
@@ -314,7 +304,8 @@ async def websocket_endpoint(
     take: str | None = None,
 ):
     """``session_id`` is read from the query string (e.g. ``/ws?session_id=…``)
-    so speaker labels survive reconnects within the server's lifetime. We
+    so speaker labels survive reconnects and later takes within the server's
+    lifetime. We
     use a plain Python default rather than ``fastapi.Query(None)`` because
     ``Query`` on a WebSocket endpoint can — depending on FastAPI/Starlette
     version — reject connections that omit the param entirely. Omitting it is
@@ -373,17 +364,13 @@ async def websocket_endpoint(
     # of the stream the client is already rendering.
     split_setting = config_get("speaker_split_turns")
     split_turns = True if split_setting is None else bool(split_setting)
-    # Chunk ids must stay monotonic across reconnects within a session (see
+    # Chunk ids must stay monotonic across a session's connections (see
     # the _chunk_counters note above): resume from the highest id already
-    # used for this session so a reconnect never reuses an id that keys an
-    # earlier chunk's speaker state. A dictation connection carries a chunk
+    # used for this session so a later connection never reuses an id that
+    # keys an earlier chunk's speaker state. A dictation connection carries a chunk
     # id but no speaker state, so it neither reads nor persists the shared
     # counter — it just starts at 0, and its ids never feed speaker memory.
     chunk_counter = 0 if skip_speaker else _next_chunk_start(session_id)
-    # The user-provided participant count. Kept locally so it survives the
-    # speaker-state reset on stop (the client only sends it on change).
-    expected_speakers: int | None = None
-
     # Translate-to-English companion pass. translate_mode is seeded from
     # config so a pre-armed choice applies from the first utterance; the
     # panel's Translate dropdown updates it (and reports whether the Apple
@@ -728,12 +715,16 @@ async def websocket_endpoint(
                     continue
 
                 if msg.get("type") == "set_speakers":
-                    # Participant-count hint from the transcript panel.
-                    # 0 / null / absent = back to automatic estimation.
+                    # Participant-count hint from the transcript panel, sent
+                    # at every connect and on change. 0 / null / absent =
+                    # automatic estimation. `labels_used` (connect only) is
+                    # the highest speaker number the client's transcript
+                    # shows: a session this process has not labelled yet
+                    # numbers its speakers after it.
                     raw = msg.get("count")
-                    expected_speakers = int(raw) if raw else None
                     if speakers is not None:
-                        speakers.set_expected(expected_speakers)
+                        speakers.set_expected(int(raw) if raw else None)
+                        speakers.start_labels_after(msg.get("labels_used"))
                     continue
 
                 if msg.get("type") == "stop":
@@ -758,23 +749,10 @@ async def websocket_endpoint(
                     if pending_translations:
                         await asyncio.gather(*tuple(pending_translations), return_exceptions=True)
                     await send_json({"type": "session_ended"})
-                    # Explicit user stop — drop speaker state so a later
-                    # session under the same id starts fresh at Speaker 1
-                    # instead of inheriting old speaker memory. Dictation
-                    # connections never own speaker state, so they must not
-                    # clear the meeting recorder's.
-                    if not skip_speaker:
-                        diarization.drop_session(session_id)
-                        # Drop the chunk counter alongside the speaker state
-                        # so the next session under this id starts fresh at 0
-                        # rather than resuming the finished recording's ids.
-                        _reset_chunk_counter(session_id)
-                        speakers = diarization.get_session(session_id)
-                        # The participant count outlives the speaker state:
-                        # the meeting didn't change size because the user
-                        # stopped and restarted the recorder.
-                        speakers.set_expected(expected_speakers)
-                    chunk_counter = 0
+                    # The speaker state and the chunk counter stay: the next
+                    # take of this session is the same meeting, and a voice
+                    # must keep the label (and the name) the transcript
+                    # already shows for it. Deleting the session drops them.
                     # Free the socket server-side instead of waiting on the
                     # client's close, which can race or fail and leave the
                     # connection (and one of the browser's ~6 per-host slots)
