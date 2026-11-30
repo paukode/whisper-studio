@@ -89,6 +89,23 @@ export function nextChunkId(
   return next;
 }
 
+/** The highest N among the "Speaker N" labels this transcript shows, in its
+ *  segments and its rename map; 0 when it shows none. The server's speaker
+ *  memory does not outlive its process, so a restarted server would call its
+ *  first voice "Speaker 1" again; it numbers on from this instead, and an
+ *  unrelated person never lands under a label (or a name) already in use. */
+export function highestSpeakerNumber(
+  state: Pick<TranscriptionState, 'segments' | 'speakerNames'>,
+): number {
+  let highest = 0;
+  const labels = [...state.segments.map((seg) => seg.speaker), ...Object.keys(state.speakerNames)];
+  for (const label of labels) {
+    const n = Number(/^Speaker (\d+)$/.exec(label)?.[1] ?? 0);
+    if (n > highest) highest = n;
+  }
+  return highest;
+}
+
 /** Everything an edit of `segmentId` makes stale: its chunks' machine lines,
  *  including the ones still decoding, and the lines it already shows. */
 function supersede(state: TranscriptionState, segmentId: string): number[] {

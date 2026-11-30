@@ -71,6 +71,9 @@ class _Speakers:
     def __init__(self):
         self.label = "Speaker 1"
         self.assigned: list[int] = []
+        self.expected: list = []
+        self.dropped: list = []
+        self.labels_after: list = []
 
     def fallback_label(self):
         return "Speaker 1"
@@ -89,7 +92,10 @@ class _Speakers:
         return {}
 
     def set_expected(self, count):
-        pass
+        self.expected.append(count)
+
+    def start_labels_after(self, highest):
+        self.labels_after.append(highest)
 
 
 @dataclass
@@ -120,7 +126,7 @@ def harness(monkeypatch):
     monkeypatch.setattr(ws_mod, "config_get", lambda key, default=None: conf.get(key, default))
     monkeypatch.setattr(diarization, "embed", embed)
     monkeypatch.setattr(diarization, "get_session", lambda sid: speakers)
-    monkeypatch.setattr(diarization, "drop_session", lambda sid: None)
+    monkeypatch.setattr(diarization, "drop_session", speakers.dropped.append)
     ws_mod._chunk_counters.clear()
     ws_mod._carryover.clear()
     app = FastAPI()
@@ -225,3 +231,82 @@ def test_a_labelling_error_reaches_the_client_once(harness, monkeypatch):
     errors = [f for f in frames if f["type"] == "speaker_error"]
     assert errors == [{"type": "speaker_error", "message": "Speaker ID model could not load"}]
     assert [f["speaker"] for f in frames if f["type"] == "transcript"] == ["Speaker 1"] * 2
+
+
+def test_the_next_take_of_a_session_keeps_its_speakers(harness):
+    """Field data: a session recorded in two takes showed the second take's
+    first voice as "Speaker 1" again, an unrelated person under a label (and
+    a name) the first take gave to somebody else. A stop must keep the
+    session's speaker state and its chunk numbering."""
+    client, backend, speakers, _, _ = harness
+    backend.script = [[_final("One.")]]
+    with client.websocket_connect("/ws?session_id=labels-takes&take=a") as ws:
+        ws.send_bytes(_PCM)
+        first = _until(ws, "transcript")[-1]["chunk_id"]
+        ws.send_json({"type": "stop"})
+        _until(ws, "session_ended")
+    backend.script = [[_final("Two.")]]
+    with client.websocket_connect("/ws?session_id=labels-takes&take=b") as ws:
+        ws.send_bytes(_PCM)
+        second = _until(ws, "transcript")[-1]["chunk_id"]
+        ws.send_json({"type": "stop"})
+        _until(ws, "session_ended")
+    assert speakers.dropped == []
+    # The second take's sentence is a new key in the same speaker memory.
+    assert second > first
+    assert speakers.assigned == [first, second]
+
+
+def test_the_speaker_count_and_the_used_labels_reach_the_session(harness):
+    """Automatic (0) is said too: the session keeps its count between takes,
+    so a count that was only sent when above zero could never be undone."""
+    client, _, speakers, _, _ = harness
+    with client.websocket_connect("/ws?session_id=labels-count&take=a") as ws:
+        ws.send_json({"type": "set_speakers", "count": 3, "labels_used": 4})
+        ws.send_json({"type": "set_speakers", "count": 0})
+        ws.send_json({"type": "ping"})
+        _until(ws, "pong")
+    assert speakers.expected == [3, None]
+    assert speakers.labels_after == [4, None]
+
+
+def test_a_voice_keeps_its_label_across_takes_and_a_restart(harness, monkeypatch):
+    """The real speaker memory behind the socket: the same voice has the same
+    label in the next take, and after a restart (the memory is gone) a voice
+    is numbered after the labels the client says its transcript shows."""
+    from server.diarization import speakers as speakers_mod
+
+    client, backend, _, _, _ = harness
+    voices = {1: np.array([1, 0, 0, 0], np.float32), 2: np.array([0, 1, 0, 0], np.float32)}
+    monkeypatch.setattr(diarization, "embed", lambda audio: voices[int(audio[0])])
+    monkeypatch.setattr(diarization, "get_session", speakers_mod.get_session)
+    sid = "labels-real-memory"
+
+    def say(voice: int) -> dict:
+        return {"kind": "final", "text": "A whole sentence.", "audio": np.full(48000, voice)}
+
+    def take(name: str, spoken: list[int], labels_used: int) -> list[str]:
+        backend.script = [[say(v)] for v in spoken]
+        labels: dict[int, str] = {}
+        with client.websocket_connect(f"/ws?session_id={sid}&take={name}") as ws:
+            ws.send_json({"type": "set_speakers", "count": 0, "labels_used": labels_used})
+            for _ in spoken:
+                ws.send_bytes(_PCM)
+            ws.send_json({"type": "stop"})
+            for frame in _until(ws, "session_ended"):
+                if frame["type"] == "transcript":
+                    labels[frame["chunk_id"]] = frame["speaker"]
+                for update in frame.get("updates", []):
+                    labels[update["chunk_id"]] = update["speaker"]
+        return [labels[k] for k in sorted(labels)]
+
+    try:
+        assert take("a", [1, 2], 0) == ["Speaker 1", "Speaker 2"]
+        # The second take opens with the second voice: still Speaker 2.
+        assert take("b", [2, 1], 2) == ["Speaker 2", "Speaker 1"]
+        # The server restarts: its memory and its chunk numbering are gone.
+        speakers_mod.drop_session(sid)
+        ws_mod._chunk_counters.clear()
+        assert take("c", [2, 1], 2) == ["Speaker 3", "Speaker 4"]
+    finally:
+        speakers_mod.drop_session(sid)

@@ -71,7 +71,7 @@
         than real time, so awaiting each frame inline keeps ordering trivial without dropping audio.</li>
       <li><b>Text frames</b> are JSON control messages: <code>ping</code>, <code>set_model</code> (a live engine
         switch), <code>set_translate</code> (translator and
-        target changes mid-recording), <code>set_speakers</code> (a participant-count hint), and
+        target changes mid-recording), <code>set_speakers</code> (the participant count, sent at each connection and when it changes), and
         <code>stop</code>.</li>
     </ul>
 
@@ -308,8 +308,7 @@
     <p>When the connection carries <code>dictation=1</code> (the chat-input microphone), speaker
       identification is skipped entirely: dictation is single-user, so diarization is pointless and its
       compute would be wasted. Every utterance is simply labeled and returned; no speaker embedding, no
-      clustering. A dictation connection never owns speaker state, so it also never clears the meeting
-      recorder's.</p>
+      clustering. A dictation connection never owns speaker state.</p>
 
     <h2 id="summarization">From transcript to summary</h2>
     <p>Once you have a transcript, three summarizers turn it into something you can act on: one
@@ -328,11 +327,14 @@
     <h2 id="session-memory">Session memory and privacy</h2>
     <p>Speaker labels are <b>session-scoped</b> and live in <b>RAM only</b>, keyed by
       <code>session_id</code> in a per-session registry. A reconnect or a second tab on the same
-      conversation keeps its labels; a server restart starts fresh at "Speaker 1". There is no disk
-      persistence of speaker state by design: labels are inherently session-scoped ("Speaker 1" today
-      and "Speaker 1" tomorrow are unrelated), so a fresh start is fine. An explicit <code>stop</code>
-      drops the session's speaker state (though a user-set participant count outlives it, since stopping
-      and restarting the recorder does not change the meeting's size).</p>
+      conversation keeps its labels. The server does not write speaker state to disk.</p>
+    <p>A <code>stop</code> keeps the speaker state and the participant count of the session. The next
+      recording of the same session gives each voice the label that the transcript already shows for
+      it. The server drops the speaker state only when you delete the session.</p>
+    <p>A server restart removes the speaker state. At each connection, the client sends the highest
+      speaker number that the transcript shows, in the <code>labels_used</code> field of
+      <code>set_speakers</code>. The restarted server gives its first new speaker the next number. Thus
+      a new voice does not get a label, or a name, that a different person already has.</p>
     <div class="callout callout--warn">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg></span>
       <div class="callout__body"><p><b>Audio never leaves the machine.</b> Recognition and speaker
