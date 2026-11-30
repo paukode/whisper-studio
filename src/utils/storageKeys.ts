@@ -19,6 +19,8 @@ export const STORAGE_KEYS = {
   GIT_DIFF_GEOMETRY: 'whisper_git_diff_geometry',
   /** Settings dialog size + position (resizable popup) */
   SETTINGS_GEOMETRY: 'whisper_settings_geometry',
+  /** Settings rail folded to a strip of icons: boolean */
+  SETTINGS_RAIL_COLLAPSED: 'whisper_settings_rail_collapsed',
   /** Git diff viewer layout: 'split' or 'unified' */
   GIT_DIFF_LAYOUT: 'whisper_git_diff_layout',
   /** Index explorer first-run note dismissed */
