@@ -3,8 +3,9 @@
 Backend-agnostic: consumes the float32 utterance audio that any ASR
 backend attaches to its final events (see server/asr/base.py) and never
 imports backend code. Labels are session-scoped ("Speaker 1" today and
-"Speaker 1" tomorrow are unrelated) and live in RAM only: a reconnect
-within the server's lifetime keeps its labels, a restart starts fresh.
+"Speaker 1" tomorrow are unrelated) and live in RAM only: a reconnect or
+a later recording take within the server's lifetime keeps its labels, and
+a restarted server numbers its speakers after the transcript's labels.
 
 Two-stage design:
 
@@ -202,6 +203,26 @@ class SpeakerSession:
         # the ones the caller has not been told about yet.
         self._names: dict[int, str] = {}
         self._pending_names: dict[int, str] = {}
+        # Added to every cluster index when it becomes a label. Above zero
+        # only for a session whose transcript already shows labels this
+        # process never made (see start_labels_after).
+        self._label_offset = 0
+
+    def _label(self, idx: int) -> str:
+        return _label(idx + self._label_offset)
+
+    def start_labels_after(self, highest: int | None) -> None:
+        """Number this session's speakers after ``highest``.
+
+        Speaker state lives in RAM, so a restarted server knows nobody, and
+        its first voice would be "Speaker 1" again: an unrelated person under
+        a label (and a name) the transcript already gave to somebody else.
+        The client reports the highest label number its transcript shows,
+        and a session that has labelled nothing yet starts after it. A
+        session that already has speakers keeps its numbering.
+        """
+        if highest and not self._embeddings and self._n_clusters == 0:
+            self._label_offset = max(0, int(highest))
 
     def set_expected(self, count: int | None) -> None:
         """Set how many speakers the meeting actually has. The user knows
@@ -217,7 +238,7 @@ class SpeakerSession:
         """Best label for an utterance with no usable embedding: speaker
         continuity (the previous utterance's label) beats a hardcoded
         'Speaker 1' once the meeting is underway."""
-        return self._last_label or _label(0)
+        return self._last_label or self._label(0)
 
     def _cluster_scores(self, emb: np.ndarray) -> np.ndarray:
         """Score each cluster as the MEDIAN of its top-3 member
@@ -254,8 +275,9 @@ class SpeakerSession:
             best = int(np.argmax(scores))
             cap = min(self._expected or MAX_SPEAKERS, MAX_SPEAKERS)
             too_short = duration_sec is not None and duration_sec < MIN_NEW_SPEAKER_SEC
+            create_below = _thresholds()["new"]
             if (
-                scores[best] >= _thresholds()["new"]
+                scores[best] >= create_below
                 or self._n_clusters >= cap
                 or too_short
                 or is_filler(text)
@@ -265,13 +287,24 @@ class SpeakerSession:
                 idx = self._n_clusters
                 self._n_clusters += 1
                 self._new_speaker_pending = True
+                # Numbers only: what a threshold change would be judged on.
+                log.info(
+                    "%s created: best match %.2f with %s (a new speaker below %.2f), "
+                    "%s utterance, %d speakers now",
+                    self._label(idx),
+                    float(scores[best]),
+                    self._label(best),
+                    create_below,
+                    "unknown length" if duration_sec is None else f"{duration_sec:.1f} s",
+                    len(set(self._assignments.values())) + 1,
+                )
 
         self._embeddings[chunk_id] = emb
         self._assignments[chunk_id] = idx
         if duration_sec is not None:
             self._durations[chunk_id] = float(duration_sec)
         self._since_recluster += 1
-        self._last_label = _label(idx)
+        self._last_label = self._label(idx)
         self._maybe_name(idx)
         return self._last_label
 
@@ -311,25 +344,25 @@ class SpeakerSession:
 
     def take_new_names(self) -> dict[str, str]:
         """Names discovered since the last call, as {label: name}."""
-        found = {_label(idx): name for idx, name in self._pending_names.items()}
+        found = {self._label(idx): name for idx, name in self._pending_names.items()}
         self._pending_names.clear()
         return found
 
     def known_names(self) -> dict[str, str]:
         """Every {label: name} resolved so far (for a reconnecting client)."""
-        return {_label(idx): name for idx, name in self._names.items()}
+        return {self._label(idx): name for idx, name in self._names.items()}
 
     def embeddings_for(self, label: str) -> list[np.ndarray]:
         """Every embedding behind a label like "Speaker 2" (enrollment input)."""
         for idx in range(self._n_clusters):
-            if _label(idx) == label:
+            if self._label(idx) == label:
                 return self._members(idx)
         return []
 
     def adopt_name(self, label: str, name: str) -> None:
         """Record a user-assigned name so the gallery is not re-queried for it."""
         for idx in range(self._n_clusters):
-            if _label(idx) == label:
+            if self._label(idx) == label:
                 self._names[idx] = name
                 self._pending_names.pop(idx, None)
                 return
@@ -420,12 +453,18 @@ class SpeakerSession:
         for cid, g in zip(chunk_ids, groups, strict=False):
             idx = mapping[g]
             if self._assignments[cid] != idx:
-                changes[cid] = _label(idx)
+                changes[cid] = self._label(idx)
             self._assignments[cid] = idx
 
+        log.info(
+            "Re-cluster of %d sentences: %d speakers, %d labels changed",
+            len(chunk_ids),
+            len(set(groups)),
+            len(changes),
+        )
         if self._embeddings:
             last_chunk = max(self._embeddings.keys())
-            self._last_label = _label(self._assignments[last_chunk])
+            self._last_label = self._label(self._assignments[last_chunk])
         for idx in range(self._n_clusters):
             self._maybe_name(idx)
         return changes
@@ -464,12 +503,21 @@ def _agglomerative(
 
     link = linkage(matrix, method="average", metric="cosine")
     heights = link[:, 2]
+    # The last merges, tightest first: the distances every rule below reads.
+    top = ", ".join(f"{h:.2f}" for h in heights[-5:])
 
     if heights[-1] <= single_cluster_dist:
+        log.info(
+            "Speaker tree of %d (last merges %s): one speaker, the final merge is within %.2f",
+            n,
+            top,
+            single_cluster_dist,
+        )
         return [0] * n
 
     if expected is not None:
         flat = fcluster(link, t=min(expected, n), criterion="maxclust")
+        log.info("Speaker tree of %d (last merges %s): cut at the set count %d", n, top, expected)
         return _compact([int(g) - 1 for g in flat])
 
     best_gap, cut = 0.0, None
@@ -480,11 +528,21 @@ def _agglomerative(
         gap = float(heights[i + 1] - heights[i])
         if gap > best_gap:
             best_gap, cut = gap, float(heights[i] + heights[i + 1]) / 2
-    if cut is None or best_gap < MIN_GAP:
+    by_gap = cut is not None and best_gap >= MIN_GAP
+    if not by_gap:
         cut = distance_threshold
 
     flat = fcluster(link, t=cut, criterion="distance")
     groups = [int(g) - 1 for g in flat]
+    log.info(
+        "Speaker tree of %d (last merges %s): %d groups, cut at %.2f (%s, widest gap %.2f)",
+        n,
+        top,
+        len(set(groups)),
+        cut,
+        "the widest gap" if by_gap else f"no gap of {MIN_GAP:.2f}, the fixed cut",
+        best_gap,
+    )
 
     uniq = sorted(set(groups))
     if len(uniq) > MAX_SPEAKERS:
@@ -509,9 +567,10 @@ def _compact(groups: list[int]) -> list[int]:
 
 
 # ── Per-session registry (RAM only) ─────────────────────────────────────
-# Keyed by session_id so a reconnect or second tab on the same conversation
-# keeps its speaker labels. No disk persistence: labels are session-scoped
-# by design, and a server restart starting fresh at "Speaker 1" is fine.
+# Keyed by session_id so a reconnect, a second tab or the next recording
+# take of the same conversation keeps its speaker labels. No disk
+# persistence: a restarted server knows nobody, and numbers the session's
+# new speakers after the labels its transcript shows (start_labels_after).
 
 _sessions: dict[str, SpeakerSession] = {}
 _sessions_lock = threading.Lock()
@@ -531,7 +590,7 @@ def get_session(session_id: str | None) -> SpeakerSession:
 
 
 def drop_session(session_id: str | None) -> None:
-    """Forget a session's speaker state (explicit stop / session delete)."""
+    """Forget a session's speaker state (the session was deleted)."""
     if not session_id:
         return
     with _sessions_lock:
