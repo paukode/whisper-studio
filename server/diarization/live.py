@@ -72,6 +72,8 @@ class LiveLabeller:
         # The last labelling error sent to the client, so a failure that
         # repeats on every sentence shows once, not once per sentence.
         self._reported_error: str | None = None
+        # A sentence is being labelled right now (it has left the queue).
+        self._labelling = False
         # A new recording tries a failed speaker model load again.
         diarization.embedder.forget_load_error()
 
@@ -93,10 +95,18 @@ class LiveLabeller:
         provisional labels on the client."""
         if self._worker is not None:
             self._worker.cancel()
+        waiting = self._queue.qsize() + (1 if self._labelling else 0)
+        if waiting:
+            log.info(
+                "%d sentence(s) keep the label they were sent under: "
+                "the connection closed before their speaker was decided",
+                waiting,
+            )
 
     async def _run(self) -> None:
         while True:
             pending = await self._queue.get()
+            self._labelling = True
             try:
                 await self._label(pending)
             except asyncio.CancelledError:
@@ -109,6 +119,7 @@ class LiveLabeller:
                     self._reported_error = str(e)
                     await self._send({"type": "speaker_error", "message": str(e)})
             finally:
+                self._labelling = False
                 self._queue.task_done()
 
     async def _label(self, pending: Pending) -> None:
@@ -141,6 +152,8 @@ class LiveLabeller:
                     {"type": "transcript_split", "chunk_id": pending.chunk_id, "parts": parts}
                 )
             labels = [p["speaker"] for p in parts]
+            if len(labels) > 1 and len(set(labels)) == 1:
+                log.info("Every turn of that split went to %s", labels[0])
         else:
             label = await self._assign(pending.chunk_id, None, pending.audio, pending.text)
             if label != pending.provisional:

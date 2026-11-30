@@ -15,7 +15,6 @@ from server.websocket import (
     _chunk_counters,
     _next_chunk_start,
     _record_chunk_counter,
-    _reset_chunk_counter,
 )
 
 
@@ -70,20 +69,10 @@ def test_sessions_are_independent():
     assert _next_chunk_start("sess-x") == 7
 
 
-def test_reset_returns_to_zero():
-    # Explicit stop drops speaker state and the counter together, so a
-    # later session under the same id starts fresh.
-    _drain("sess-c", _next_chunk_start("sess-c"), 4)
-    assert _next_chunk_start("sess-c") == 4
-    _reset_chunk_counter("sess-c")
-    assert _next_chunk_start("sess-c") == 0
-
-
 def test_no_session_id_is_ephemeral_and_never_persists():
     # An id-less (or dictation) connection always starts at 0 and its
-    # record/reset calls are harmless no-ops that touch no shared state.
+    # record call is a harmless no-op that touches no shared state.
     assert _next_chunk_start(None) == 0
     _record_chunk_counter(None, 9)
-    _reset_chunk_counter(None)
     assert _next_chunk_start(None) == 0
     assert _chunk_counters == {}

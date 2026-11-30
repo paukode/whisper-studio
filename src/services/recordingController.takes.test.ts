@@ -227,6 +227,27 @@ describe('recordingController: takes', () => {
     expect(rows(all.slice(before.length))).toEqual([['Speaker 2', 'Cztery.', ['Four.']]]);
   });
 
+  it('every connection reports the speaker count and the labels the transcript shows', async () => {
+    const sid = 'speaker-count-session';
+    const setSpeakers = (sock: ServerSocket) =>
+      sock.sent().map((m) => JSON.parse(m)).filter((m) => m.type === 'set_speakers');
+
+    useRecordingStore.setState({ speakerCount: 3 });
+    let sock = await startTake(sid);
+    expect(setSpeakers(sock)).toEqual([{ type: 'set_speakers', count: 3, labels_used: 0 }]);
+    sock._receiveMessage(final(0, 'Raz.', 'Speaker 1'));
+    sock._receiveMessage(final(1, 'Dwa.', 'Speaker 4'));
+    getTranscriptionStore(sid).getState().renameSpeaker('Speaker 6', 'Anna');
+    await stopTake();
+
+    // Back to automatic between takes: the server kept 3 for this session,
+    // so the 0 must be sent. The highest label in use is the renamed one.
+    useRecordingStore.setState({ speakerCount: 0 });
+    sock = await startTake(sid);
+    expect(setSpeakers(sock)).toEqual([{ type: 'set_speakers', count: 0, labels_used: 6 }]);
+    await stopTake();
+  });
+
   it('a reconnect to a server that kept counting still corrects the earlier chunks', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const sid = 'resumed-server-session';

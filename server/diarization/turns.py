@@ -302,6 +302,18 @@ def _boundaries(matrix: np.ndarray, centres: np.ndarray, duration: float) -> lis
             continue
         if all(abs(cut - taken) >= MIN_SEPARATION_SEC for taken in chosen):
             chosen.append(cut)
+    if chosen:
+        # Numbers only: what a change to the floor would be judged on.
+        log.info(
+            "Speaker handover: %d cut(s), highest distance %.2f against a bar of %.2f "
+            "(floor %.2f, this utterance's baseline %.2f, spread %.2f)",
+            len(chosen),
+            float(distances.max()),
+            bar,
+            CHANGE_DISTANCE,
+            baseline,
+            spread,
+        )
     return sorted(chosen)
 
 

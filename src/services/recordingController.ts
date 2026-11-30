@@ -29,7 +29,11 @@ import { NativeAudioMixer } from '@/services/nativeAudioMixer';
 import { acquireNativeMic, isNativeMicAvailable, releaseNativeMic } from '@/services/nativeMicSource';
 import { isNativeTranslationAvailable, translateNative } from '@/services/nativeTranslation';
 import { countActiveSessions, getTranscriptionStore } from '@/stores/sessionRuntimes';
-import { nextChunkId, type TranscriptionState } from '@/stores/transcriptionStore';
+import {
+  highestSpeakerNumber,
+  nextChunkId,
+  type TranscriptionState,
+} from '@/stores/transcriptionStore';
 import type { StoreApi } from 'zustand/vanilla';
 import { MAX_ACTIVE_SESSIONS } from '@/hooks/useChatStream';
 import { createStartGuard, StartCancelled } from '@/utils/startGuard';
@@ -501,11 +505,12 @@ function connectWS(t: Take): void {
         apple_available: isNativeTranslationAvailable(),
       }),
     );
-    // Apply a participant-count hint chosen before recording started.
+    // The participant count (0, automatic, is sent too: the server keeps a
+    // session's count between takes) and the highest speaker number the
+    // transcript shows, which a restarted server numbers on from.
     const speakerCount = useRecordingStore.getState().speakerCount;
-    if (speakerCount > 0) {
-      newWs.send(JSON.stringify({ type: 'set_speakers', count: speakerCount }));
-    }
+    const labelsUsed = highestSpeakerNumber(t.store.getState());
+    newWs.send(JSON.stringify({ type: 'set_speakers', count: speakerCount, labels_used: labelsUsed }));
     // A live switch whose gate finished while this socket was connecting.
     if (engineOf(activeBackend) !== engineOf(openedOn)) {
       newWs.send(JSON.stringify({ type: 'set_model', backend: activeBackend }));
