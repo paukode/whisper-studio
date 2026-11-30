@@ -66,14 +66,17 @@ body {
     width: 272px;
     min-width: 180px;
     max-width: 480px;
-    background: var(--bg-primary);
+    background: var(--glass-rail);
+    box-shadow: inset 0 1px 0 var(--glass-edge);
     display: flex;
     flex-direction: column;
     position: relative;
     transition: width 0.3s cubic-bezier(0.4,0,0.2,1),
                 min-width 0.3s cubic-bezier(0.4,0,0.2,1);
-    overflow: hidden;
-    position: relative;
+    /* clip, not hidden: the resize handle hangs 3px past the edge, and a
+       hidden box could still be scrolled to it (focus, scrollIntoView), which
+       pulls the open session's pill off the chat it joins. */
+    overflow: clip;
     z-index: 10;
 }
 .sidebar.collapsed {
@@ -97,7 +100,7 @@ body {
 .sidebar-scrim { display: none; }
 .sidebar-header {
     display: flex; align-items: center; justify-content: space-between;
-    padding: 16px 18px; border-bottom: 1px solid var(--border);
+    padding: 16px 18px;
 }
 .sidebar-brand {
     display: flex; align-items: center; gap: 8px;
@@ -115,16 +118,17 @@ body {
 }
 .session-list { flex: 1; overflow-y: auto; padding: 8px; }
 
+/* The hover highlight and the open session's curved joins come from
+   static/modules/glass.css. The open session is a pill in the chat's own
+   color that runs to the sidebar's edge, so it reads as part of the chat. */
 .session-item {
-    padding: 9px 12px; border-radius: var(--radius-md); cursor: pointer;
-    transition: background 0.12s ease, box-shadow 0.12s ease; margin-bottom: 2px; position: relative;
-}
-.session-item:hover {
-    background: var(--bg-hover);
+    padding: 9px 12px; border-radius: var(--pill-radius); cursor: pointer;
+    margin-bottom: 2px; position: relative;
 }
 .session-item.active {
-    background: var(--bg-surface);
-    box-shadow: var(--shadow-sm);
+    --pill-color: var(--bg-primary);
+    border-radius: var(--pill-radius) 0 0 var(--pill-radius);
+    margin-right: -8px; padding-right: 20px;
 }
 .session-item.active .session-item-title { color: var(--text-heading); font-weight: 600; }
 .session-item-title {
@@ -209,9 +213,16 @@ body {
 .header {
     display: flex; align-items: center; justify-content: space-between;
     padding: 10px 20px;
-    background: var(--bg-primary);
+    background: var(--glass-bar);
+    box-shadow: inset 0 1px 0 var(--glass-edge);
     gap: 12px; flex-shrink: 0;
 }
+/* On the glass bar the round buttons are glass too, with no outline. */
+.header .btn-icon {
+    border-color: transparent; background: var(--glass-sheen);
+    box-shadow: inset 0 1px 0 var(--glass-edge);
+}
+.header .btn-icon:hover { background: var(--glass-sheen-strong); border-color: transparent; }
 .header-left, .header-center, .header-right {
     display: flex; align-items: center; gap: 10px;
 }
@@ -498,7 +509,8 @@ body {
     background: var(--accent-gradient); color: var(--on-accent);
     border: none; border-radius: var(--radius-pill);
     width: 40px; height: 40px;
-    box-shadow: var(--shadow-sm);
+    box-shadow: var(--shadow-sm), inset 0 1px 0 rgba(255, 255, 255, 0.4),
+        0 0 12px color-mix(in srgb, var(--accent) 45%, transparent);
     display: flex; align-items: center; justify-content: center;
     cursor: pointer; flex-shrink: 0; padding: 0;
     transition: background 0.15s ease;
@@ -601,9 +613,28 @@ body.ws-embed-drag embed {
 
 .panel-header {
     display: flex; align-items: center; justify-content: space-between;
-    padding: 10px 18px;
+    padding: 10px 18px; gap: 8px 12px;
     background: var(--bg-primary);
     flex-shrink: 0;
+}
+/* The transcript's header is a glass bar, lighter than the app header above it. */
+#transcriptPanel .panel-header {
+    background: var(--glass-bar-soft);
+    box-shadow: inset 0 1px 0 var(--glass-edge);
+}
+/* In a tight panel the controls no longer trail off to the right in rows of
+   uneven width: the title takes its own row, each select runs the full
+   width, and Export and Clear share the last row as equal halves. */
+#transcriptPanel .panel-header { container: transcript-header / inline-size; flex-wrap: wrap; }
+@container transcript-header (max-width: 460px) {
+    #transcriptPanel .panel-header h2 { flex: 0 0 100%; }
+    #transcriptPanel .panel-header-actions {
+        flex: 0 0 100%;
+        display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    #transcriptPanel .panel-header-actions > select,
+    #transcriptPanel .panel-header-actions > .translate-unavailable { grid-column: 1 / -1; width: 100%; }
+    #transcriptPanel .panel-header-actions > .btn { justify-content: center; text-align: center; }
 }
 .panel-header h2 {
     font-size: var(--fs-caption); font-weight: 600; text-transform: uppercase;
@@ -611,13 +642,18 @@ body.ws-embed-drag embed {
     display: flex; align-items: center; gap: 7px;
 }
 .panel-header h2 svg { opacity: 0.5; }
-/* flex-wrap: the transcript header carries four controls (engine select,
- * speaker-count select, Export, Clear) which overflow a narrow panel,
- * wrapping onto a second row beats clipping them. */
+/* flex-wrap: the transcript header carries up to seven controls (engine,
+ * translation and speaker-count selects, Export, Clear), more than a narrow
+ * panel holds on one row; wrapping onto more rows beats clipping them.
+ * min-width: 0 is what lets it wrap: without it the row keeps the width of
+ * all its controls side by side and runs past the panel's edge. */
 .panel-header-actions {
     display: flex; gap: 6px; align-items: center;
+    flex: 1 1 0; min-width: 0;
     flex-wrap: wrap; justify-content: flex-end;
 }
+.panel-header h2 { flex-shrink: 0; }
+.panel-header-actions > * { max-width: 100%; }
 /* Live transcription-engine switch, styled to sit alongside the .btn-sm
  * Export/Clear buttons in the transcript panel header. */
 .transcript-engine-select {
@@ -744,7 +780,9 @@ body.ws-embed-drag embed {
     transition: background 0.1s;
 }
 .transcript-segment:hover {
-    background: var(--bg-elevated);
+    background: radial-gradient(160px circle at var(--mx) 50%,
+        var(--glass-sheen-strong), var(--glass-sheen));
+    box-shadow: inset 0 1px 0 var(--glass-edge);
 }
 @keyframes fadeSlideIn {
     from { opacity: 0; transform: translateY(4px); }
@@ -752,9 +790,13 @@ body.ws-embed-drag embed {
 }
 
 .segment-speaker {
-    flex-shrink: 0; width: 88px; padding-left: 10px;
-    border-left: 2px solid var(--speaker-1);
-    font-size: var(--fs-caption); font-weight: 600; padding-top: 3px;
+    /* A glass tag in the speaker's own color. */
+    flex-shrink: 0; width: 88px; align-self: flex-start;
+    padding: 3px 10px; border-radius: var(--radius-pill);
+    background: color-mix(in srgb, currentColor 15%, transparent);
+    box-shadow: inset 0 1px 0 var(--glass-edge);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: var(--fs-caption); font-weight: 600;
     letter-spacing: 0.5px; text-transform: uppercase;
 }
 .segment-text {
@@ -837,8 +879,12 @@ body.ws-embed-drag embed {
 .transcript-segment-live {
     animation: none;
 }
+.transcript-segment-live,
 .transcript-segment-live:hover {
-    background: transparent;
+    /* The line being spoken: an accent sheen that fades along the row. */
+    background: linear-gradient(90deg,
+        color-mix(in srgb, var(--accent) 20%, transparent), var(--glass-sheen));
+    box-shadow: inset 0 1px 0 var(--glass-edge);
 }
 .transcript-segment-live .segment-text {
     color: var(--text-muted);
@@ -926,12 +972,12 @@ input.segment-speaker {
     outline: none;
     text-transform: none;
 }
-.speaker-1 { border-left-color: var(--speaker-1); color: var(--speaker-1); }
-.speaker-2 { border-left-color: var(--speaker-2); color: var(--speaker-2); }
-.speaker-3 { border-left-color: var(--speaker-3); color: var(--speaker-3); }
-.speaker-4 { border-left-color: var(--speaker-4); color: var(--speaker-4); }
-.speaker-5 { border-left-color: var(--speaker-5); color: var(--speaker-5); }
-.speaker-6 { border-left-color: var(--speaker-6); color: var(--speaker-6); }
+.speaker-1 { color: var(--speaker-1); }
+.speaker-2 { color: var(--speaker-2); }
+.speaker-3 { color: var(--speaker-3); }
+.speaker-4 { color: var(--speaker-4); }
+.speaker-5 { color: var(--speaker-5); }
+.speaker-6 { color: var(--speaker-6); }
 
 .transcript-segment.interim { opacity: 0.45; }
 .transcript-segment.interim .segment-text {
@@ -1312,10 +1358,15 @@ input.segment-speaker {
     display: flex; flex-direction: column; gap: 8px;
     width: 100%; max-width: var(--page-width, 860px); margin: 0 auto;
     padding: 14px 14px 10px;
-    background: var(--bg-surface);
+    /* Glass: the accent washes in from the top under a lit edge, inside a
+       faint accent ring and glow. */
+    background: linear-gradient(180deg,
+        color-mix(in srgb, var(--accent) 12%, var(--bg-surface)) 0%,
+        var(--bg-surface) 60%);
     border-radius: var(--radius-xl);
-    box-shadow: var(--shadow-md);
-    transition: box-shadow 0.2s;
+    box-shadow: var(--shadow-md), inset 0 1px 0 var(--glass-edge),
+        0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent),
+        0 0 22px color-mix(in srgb, var(--accent) 16%, transparent);
 }
 /* Typing changes nothing about the box: no focus ring on it or the field. */
 .chat-input:focus, .chat-input:focus-visible { outline: none; }
@@ -2074,6 +2125,7 @@ input.segment-speaker {
     display: inline-flex; align-items: center; min-width: 0; max-width: 100%;
     padding: 2px; border: none; border-radius: var(--radius-pill);
     background: var(--chip); color: var(--text-secondary);
+    box-shadow: inset 0 1px 0 var(--glass-edge);
     font-family: inherit; cursor: pointer; overflow: hidden;
     transition: background 0.12s, box-shadow 0.12s;
 }
@@ -2356,18 +2408,32 @@ input.segment-speaker {
 .settings-container {
     position: relative;
     max-width: calc(100vw - 32px); max-height: 85vh;
-    background: var(--bg-surface); border-radius: var(--radius-lg);
+    background: var(--glass-rail); border-radius: var(--radius-xl);
     display: flex; flex-direction: column;
-    box-shadow: var(--shadow-lg);
+    box-shadow: var(--shadow-lg), inset 0 1px 0 var(--glass-edge);
     border: 1px solid var(--border);
     overflow: hidden;
+    animation: wdDialogIn 0.34s var(--ease-spring);
 }
 .settings-container.is-sized { max-height: calc(100vh - 32px); }
 .settings-header { user-select: none; }
 .settings-header {
     display: flex; align-items: center; justify-content: space-between;
-    padding: 16px 20px; border-bottom: 1px solid var(--border);
+    padding: 12px 14px 8px 12px;
 }
+.settings-header-lead { display: flex; align-items: center; gap: 10px; }
+/* Folds the rail to a strip of icons; the chevron turns to point back out. */
+.settings-rail-toggle {
+    width: 28px; height: 28px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--text-secondary); border: none; cursor: pointer;
+    background: var(--glass-sheen);
+    box-shadow: inset 0 1px 0 var(--glass-edge);
+    transition: background 0.15s, color 0.15s;
+}
+.settings-rail-toggle:hover { background: var(--glass-sheen-strong); color: var(--text-primary); }
+.settings-rail-toggle svg { transition: transform 0.38s var(--ease-spring); }
+.rail-collapsed .settings-rail-toggle svg { transform: rotate(180deg); }
 .settings-header h2 {
     font-size: var(--fs-title); font-weight: 600; color: var(--text-primary);
 }
@@ -2379,61 +2445,114 @@ input.segment-speaker {
 }
 .settings-close:hover { background: var(--bg-hover); color: var(--text-primary); }
 
-/* ---- Grouped left rail (replaces the wrapping top tab strip) ----
-   Below the header the dialog splits into a fixed, non-scrolling rail of
-   grouped sections and a content pane that scrolls. Each rail item may render
-   several existing panels under a secondary sub-tab strip. */
+/* ---- Grouped left rail ----
+   Below the header the dialog is a glass rail of grouped sections and a
+   content card that scrolls. The selection is one pill in the card's color
+   (.settings-rail-pill, placed by useSlidingIndicator) that runs into the
+   card, so the open section reads as part of its content. The rail folds to
+   a strip of icons (.rail-collapsed), where the pill floats on its own.
+   Each rail item may render several panels under a sub-tab strip. */
 .settings-layout {
     display: flex; flex: 1; min-height: 0;
+    padding: 0 8px 8px 0;
 }
 .settings-rail {
+    position: relative;
     flex: 0 0 214px; width: 214px;
-    border-right: 1px solid var(--border);
-    padding: 14px 10px; overflow: hidden;
-    display: flex; flex-direction: column; gap: 16px;
+    padding: 6px 0 14px 10px; overflow: hidden;
+    display: flex; flex-direction: column; gap: 14px;
+    transition: flex-basis 0.38s var(--ease-spring), width 0.38s var(--ease-spring);
 }
+.rail-collapsed .settings-rail { flex-basis: 58px; width: 58px; }
+.settings-rail-pill {
+    --pill-color: var(--bg-surface);
+    position: absolute; top: 0; left: 10px; right: 0;
+    height: var(--ind-h); transform: translateY(var(--ind-y));
+    border-radius: var(--pill-radius) 0 0 var(--pill-radius);
+    opacity: 0;
+}
+.settings-rail[data-ind="on"] .settings-rail-pill {
+    opacity: 1;
+    transition: transform 0.26s var(--ease-spring), height 0.26s var(--ease-spring),
+                right 0.38s var(--ease-spring), border-radius 0.38s ease;
+}
+.rail-collapsed .settings-rail-pill { right: 10px; border-radius: var(--pill-radius); }
+.rail-collapsed .settings-rail-pill::before,
+.rail-collapsed .settings-rail-pill::after { opacity: 0; }
 .settings-group { display: flex; flex-direction: column; gap: 2px; }
 .settings-group-title {
     font-family: var(--font-mono); font-size: 12px; font-weight: 400;
-    text-transform: uppercase; letter-spacing: 0.1em;
+    text-transform: uppercase; letter-spacing: 0.1em; line-height: 16px;
     color: var(--text-muted); padding: 0 10px 3px;
+    height: 19px; white-space: nowrap; overflow: hidden;
+    transition: height 0.38s var(--ease-spring), opacity 0.2s ease, padding 0.38s var(--ease-spring);
 }
+.rail-collapsed .settings-group-title { height: 0; padding-bottom: 0; opacity: 0; }
 .settings-rail-item {
+    position: relative; z-index: 1;
     display: flex; align-items: center; gap: 9px;
-    width: 100%; text-align: left;
-    padding: 7px 10px; border-radius: var(--radius-md);
-    background: none; border: none; cursor: pointer;
+    width: calc(100% - 10px); text-align: left;
+    padding: 7px 11px; border-radius: var(--pill-radius);
+    background: none; border: none; cursor: pointer; overflow: hidden;
     color: var(--text-secondary); font-size: var(--fs-small); font-weight: 500;
-    transition: background 0.15s, color 0.15s;
+    transition: color 0.2s;
 }
-.settings-rail-item:hover { background: var(--bg-hover); color: var(--text-primary); }
-.settings-rail-item.active { background: var(--accent-dim); color: var(--accent); }
+.settings-rail-item:hover { color: var(--text-primary); }
+.settings-rail-item.active { color: var(--accent); }
 .settings-rail-item.active .settings-rail-icon { color: var(--accent); }
 .settings-rail-icon { display: inline-flex; color: var(--text-muted); flex-shrink: 0; }
 .settings-rail-label {
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    transition: opacity 0.2s ease;
 }
+.rail-collapsed .settings-rail-label { opacity: 0; }
 
 .settings-main {
     display: flex; flex-direction: column; flex: 1; min-width: 0;
+    background: var(--bg-surface); border-radius: var(--radius-lg);
+    overflow: hidden;
 }
+/* A segmented strip; its ::before is the pill under the open sub-tab. */
 .settings-subtabs {
+    position: relative; align-self: flex-start;
     display: flex; gap: 2px; flex-wrap: wrap;
-    padding: 8px 16px 0; border-bottom: 1px solid var(--border);
+    margin: 14px 20px 0; padding: 3px; border-radius: 999px;
+    background: color-mix(in srgb, var(--text-muted) 14%, transparent);
+    box-shadow: inset 0 1px 0 var(--glass-sheen);
+}
+.settings-subtabs::before {
+    content: ""; position: absolute; top: 0; left: 0;
+    width: var(--ind-w); height: var(--ind-h);
+    transform: translate(var(--ind-x), var(--ind-y));
+    border-radius: 999px; background: var(--accent);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+.settings-subtabs[data-ind="on"]::before {
+    transition: transform 0.34s var(--ease-spring), width 0.34s var(--ease-spring);
 }
 .settings-subtab {
-    padding: 7px 12px; font-size: var(--fs-small); font-weight: 500;
+    position: relative; z-index: 1;
+    padding: 5px 14px; font-size: var(--fs-small); font-weight: 500;
     color: var(--text-muted); background: none; border: none;
-    border-bottom: 2px solid transparent; cursor: pointer;
-    transition: color 0.15s, border-color 0.15s;
+    border-radius: 999px; cursor: pointer;
+    transition: color 0.2s;
 }
-.settings-subtab:hover { color: var(--text-secondary); }
-.settings-subtab.active { color: var(--accent); border-bottom-color: var(--accent); }
+.settings-subtab:hover { color: var(--text-primary); }
+.settings-subtab.active { color: var(--on-accent); }
 
 .settings-body {
-    flex: 1; overflow-y: auto; padding: 16px 20px;
+    /* No sideways scroll: a hidden help tip near the edge must not add one. */
+    flex: 1; overflow-y: auto; overflow-x: hidden; padding: 16px 20px;
     /* A gutter for the right-edge resize handle, clear of the scrollbar. */
     margin-right: 6px;
+    /* No fill mode: a transform left on the body would become the containing
+       block of any fixed-position child a panel opens. */
+    animation: settingsBodyIn 0.3s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+.settings-body--from-up { --body-enter: -12px; }
+.settings-body--from-down { --body-enter: 12px; }
+@keyframes settingsBodyIn {
+    from { opacity: 0; transform: translateY(var(--body-enter)); }
 }
 /* The resize handles, placed for the 20px corner radius. */
 .settings-container .ws-rz-e,
@@ -2779,24 +2898,59 @@ input.segment-speaker {
 .ws-editor-pane {
     flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0;
 }
+/* A glass strip. The open tab is one pill in the editor's color
+   (.ws-tab-pill, placed by useSlidingIndicator) that runs down into the
+   editor and slides between tabs. */
 .ws-tab-bar {
-    display: flex; overflow-x: auto; flex-shrink: 0;
-    background: var(--bg-secondary); border-bottom: 1px solid var(--border);
-    scrollbar-width: none;
+    position: relative;
+    display: flex; gap: 2px; overflow-x: auto; flex-shrink: 0;
+    padding: 6px 10px 0;
+    background: var(--glass-bar-soft);
+    box-shadow: inset 0 1px 0 var(--glass-edge);
+    scrollbar-width: none; scroll-behavior: smooth;
 }
 .ws-tab-bar::-webkit-scrollbar { display: none; }
+.ws-tab-pill {
+    position: absolute; left: 0; bottom: 0;
+    width: var(--ind-w); height: var(--ind-h);
+    transform: translateX(var(--ind-x));
+    background: var(--bg-primary);
+    border-radius: var(--tab-radius) var(--tab-radius) 0 0;
+    opacity: 0; pointer-events: none;
+}
+.ws-tab-bar[data-ind="on"] .ws-tab-pill {
+    opacity: 1;
+    transition: transform 0.32s var(--ease-spring), width 0.32s var(--ease-spring);
+}
+/* The curved joins where the pill meets the editor. */
+.ws-tab-pill::before, .ws-tab-pill::after {
+    content: ""; position: absolute; bottom: 0;
+    width: var(--tab-radius); height: var(--tab-radius);
+}
+.ws-tab-pill::before {
+    left: calc(var(--tab-radius) * -1);
+    background: radial-gradient(circle at 0 0,
+        transparent calc(var(--tab-radius) - 0.5px), var(--bg-primary) var(--tab-radius));
+}
+.ws-tab-pill::after {
+    right: calc(var(--tab-radius) * -1);
+    background: radial-gradient(circle at 100% 0,
+        transparent calc(var(--tab-radius) - 0.5px), var(--bg-primary) var(--tab-radius));
+}
 .ws-tab {
+    position: relative; z-index: 1;
     display: flex; align-items: center; gap: 6px;
-    padding: 6px 10px; font-size: var(--fs-caption); cursor: pointer;
-    border-right: 1px solid var(--border); white-space: nowrap;
+    padding: 6px 12px; font-size: var(--fs-caption); cursor: pointer;
+    border-radius: var(--tab-radius) var(--tab-radius) 0 0; white-space: nowrap;
     color: var(--text-muted); user-select: none; flex-shrink: 0;
-    border-bottom: 2px solid transparent;
+    transition: color 0.15s ease;
 }
-.ws-tab:hover { background: var(--bg-hover); color: var(--text-primary); }
-.ws-tab.active {
-    background: var(--bg-primary); color: var(--text-primary);
-    border-bottom-color: var(--accent);
+.ws-tab:hover:not(.active) {
+    background: radial-gradient(90px circle at var(--mx) 50%,
+        var(--glass-sheen-strong), var(--glass-sheen));
+    color: var(--text-primary);
 }
+.ws-tab.active { color: var(--text-heading); }
 .ws-tab-name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
 .ws-tab-dirty {
     width: 8px; height: 8px; border-radius: 50%;
@@ -3162,7 +3316,9 @@ input.segment-speaker {
     line-height: 1.55; text-align: left;
     padding: 10px 12px; border-radius: var(--radius-md); box-shadow: var(--shadow-lg);
     opacity: 0; pointer-events: none; transition: opacity 0.12s ease; z-index: 60;
-    white-space: normal; text-transform: none; letter-spacing: normal;
+    /* pre-line: a tip may list several facts, one per line. */
+    white-space: pre-line; overflow-wrap: anywhere;
+    text-transform: none; letter-spacing: normal;
 }
 .help-tip:hover .help-tip-bubble, .help-tip:focus .help-tip-bubble { opacity: 1; pointer-events: auto; }
 
@@ -4500,17 +4656,9 @@ button.ws-git-status-badge:hover {
     animation: none;
 }
 
-/* ---- Settings modal: same elevation language as the dialog ---- */
+/* ---- Settings modal: the dialog's backdrop ---- */
 .settings-overlay {
     background: rgba(20, 19, 42, 0.45);
-}
-
-.settings-container {
-    background: var(--bg-surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-xl);
-    box-shadow: var(--shadow-lg);
-    animation: wdDialogIn 0.34s var(--ease-spring);
 }
 
 /* ---- Message actions: revealed on hover or keyboard focus ---- */
@@ -4521,14 +4669,6 @@ button.ws-git-status-badge:hover {
 .chat-msg-wrap:hover .msg-actions,
 .msg-actions:focus-within {
     opacity: 1;
-}
-
-/* ---- Workspace editor tabs: smooth state changes ---- */
-.ws-tab {
-    transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
-}
-.ws-tab.active {
-    box-shadow: inset 0 -2px 0 var(--accent);
 }
 
 /* ---- Welcome screen: teaching starter actions (Phase 3) ---- */
@@ -4581,6 +4721,25 @@ button.ws-git-status-badge:hover {
     font-size: var(--fs-caption);
     color: var(--text-muted);
     line-height: 1.4;
+}
+
+/* Three tiles with their words need about 150px each. In less room the words
+   would be cut or stacked one per line, so each tile is its icon alone and the
+   three sit together in the middle; the words stay for screen readers and
+   show as the tile's tooltip. */
+.welcome-actions-wrap { width: 100%; container: welcome-actions / inline-size; }
+@container welcome-actions (max-width: 540px) {
+    .welcome-actions { display: flex; justify-content: center; gap: var(--space-3); }
+    .welcome-action {
+        position: relative; align-items: center;
+        padding: 6px; border-radius: var(--radius-md);
+    }
+    .welcome-action-icon { margin-bottom: 0; }
+    .welcome-action strong,
+    .welcome-action > span:last-child {
+        position: absolute; width: 1px; height: 1px;
+        overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+    }
 }
 
 /* ---- Loading skeletons (Phase 3) ---- */
@@ -5083,7 +5242,28 @@ button.ws-git-status-badge:hover {
 }
 /* min-width:0 lets the search box shrink below its content width so the
    Select button (flex-shrink:0) always stays visible while typing. */
-.session-toolbar .session-search { flex: 1; margin: 0; min-width: 0; }
+.session-toolbar .session-search { flex: 1; margin: 0; min-width: 0; cursor: text; }
+/* A narrow sidebar has no room for a usable box next to the two buttons, so
+   the search is its icon alone. A click (the box is a label, so it focuses
+   the field) or a query opens it across the whole row, and the buttons come
+   back when it is left empty. */
+.session-toolbar { container: session-toolbar / inline-size; }
+@container session-toolbar (max-width: 230px) {
+    .session-toolbar .session-search:not(:focus-within):not(.has-query) {
+        flex: 0 0 34px; height: 34px; gap: 0; padding: 0; margin-right: auto;
+        justify-content: center; border-radius: 50%; cursor: pointer;
+    }
+    .session-toolbar .session-search:not(:focus-within):not(.has-query):hover {
+        color: var(--text-primary); border-color: var(--text-muted);
+    }
+    .session-toolbar .session-search:not(:focus-within):not(.has-query) .session-search-input {
+        flex: 0 0 0; width: 0; padding: 0; opacity: 0;
+    }
+    .session-toolbar:has(.session-search:focus-within) .session-select-toggle,
+    .session-toolbar:has(.session-search.has-query) .session-select-toggle {
+        display: none;
+    }
+}
 .session-select-toggle {
     padding: 6px 10px;
     font-size: var(--fs-caption);

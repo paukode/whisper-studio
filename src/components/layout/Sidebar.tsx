@@ -12,6 +12,7 @@ import { formatMessageTimestamp, formatSegmentTimestamp } from '@/utils/formatTi
 import { stripMarkdownTitle } from '@/utils/stripMarkdownTitle';
 import { downloadFile, downloadUrl } from '@/utils/downloadFile';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
+import { trackSheen } from '@/utils/sheen';
 
 type ExportFormat = 'conversation-txt' | 'transcript-txt' | 'combined-md';
 
@@ -669,7 +670,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
             </div>
           ) : (
             <>
-              <div className="session-search">
+              <label className={`session-search${query ? ' has-query' : ''}`}>
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
                   <circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.5" y2="16.5" />
                 </svg>
@@ -677,13 +678,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
                   type="text"
                   className="session-search-input"
                   placeholder="Search conversations…"
+                  aria-label="Search conversations"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                 />
                 {query && (
                   <button type="button" className="session-search-clear" onClick={() => setQuery('')} aria-label="Clear search">×</button>
                 )}
-              </div>
+              </label>
               <button
                 type="button"
                 className="session-select-toggle"
@@ -723,7 +725,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
         </label>
       )}
 
-      <div className="session-list" id="sessionList">
+      <div
+        className="session-list"
+        id="sessionList"
+        onMouseMove={(e) => trackSheen(e, '.session-item')}
+      >
         {sessions.length === 0 && (
           <div className="session-list-empty">
             <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">

@@ -29,6 +29,11 @@ button.ws-lsp-status {
 .code-tool-name {
     display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
 }
+/* The row's "?" opens its tip across the row, not from the button: a tip as
+   wide as the default would run past the panel's edge in a narrow dialog. */
+.code-tool-name { position: relative; }
+.code-tool-name .help-tip { position: static; }
+.code-tool-name .help-tip-bubble { left: 0; right: 0; width: auto; max-width: none; }
 .code-tool-version {
     font-weight: 400; color: var(--text-muted); font-size: var(--fs-caption);
 }

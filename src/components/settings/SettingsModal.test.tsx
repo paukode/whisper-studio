@@ -205,3 +205,59 @@ describe('SettingsModal: resizing', () => {
     expect(saved()).toMatchObject({ x: 12, y: 60 });
   });
 });
+
+describe('SettingsModal: the rail', () => {
+  const railToggle = () => screen.getByRole('button', { name: /show (icons only|section names)/i });
+
+  beforeEach(() => {
+    localStorage.removeItem(STORAGE_KEYS.SETTINGS_RAIL_COLLAPSED);
+  });
+
+  it('folds to icons and back, and names each icon while folded', () => {
+    render(<SettingsModal />);
+    const dialog = screen.getByRole('dialog');
+    const general = screen.getByRole('button', { name: 'General' });
+    expect(dialog).not.toHaveClass('rail-collapsed');
+    expect(general).not.toHaveAttribute('title');
+
+    fireEvent.click(railToggle());
+    expect(dialog).toHaveClass('rail-collapsed');
+    expect(railToggle()).toHaveAttribute('aria-expanded', 'false');
+    // The label is hidden by the stylesheet only, so the name stays.
+    expect(screen.getByRole('button', { name: 'General' })).toHaveAttribute('title', 'General');
+
+    fireEvent.click(railToggle());
+    expect(dialog).not.toHaveClass('rail-collapsed');
+    expect(railToggle()).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('opens folded when it was closed folded', () => {
+    const first = render(<SettingsModal />);
+    fireEvent.click(railToggle());
+    first.unmount();
+
+    render(<SettingsModal />);
+    expect(screen.getByRole('dialog')).toHaveClass('rail-collapsed');
+  });
+
+  it('does not move the dialog when the fold button is pressed', () => {
+    render(<SettingsModal />);
+    const dialog = screen.getByRole('dialog');
+    const before = dialog.getAttribute('style');
+    fireEvent.pointerDown(railToggle(), { clientX: 10, clientY: 10, button: 0 });
+    fireEvent.pointerMove(window, { clientX: 80, clientY: 90 });
+    fireEvent.pointerUp(window);
+    expect(dialog.getAttribute('style')).toBe(before);
+  });
+
+  it('brings the next panel in from the side the selection moved to', () => {
+    const { container } = render(<SettingsModal />);
+    const body = () => container.querySelector('.settings-body')!;
+
+    fireEvent.click(screen.getByRole('button', { name: 'Costs' }));
+    expect(body()).toHaveClass('settings-body--from-down');
+
+    fireEvent.click(screen.getByRole('button', { name: 'General' }));
+    expect(body()).toHaveClass('settings-body--from-up');
+  });
+});
