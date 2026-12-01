@@ -226,7 +226,6 @@ def _card_payload(payload, *, unsandboxed):
         with bypass_sandbox.entered(unsandboxed):
             return await process_tool_results(
                 [_State(payload)],
-                budget_fn=lambda _n, out: out,
                 config={},
                 model_id="",
                 recent_messages=[],

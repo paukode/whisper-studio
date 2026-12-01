@@ -135,7 +135,6 @@ def _gate(tool_name, payload, *, mode, unattended=False):
     results, events, _pending, _q = asyncio.run(
         process_tool_results(
             [_State(tool_name, payload)],
-            budget_fn=lambda _n, out: out,
             # A blanket "Yes, all" never covers a secret read.
             session_approvals={"cli": "allow", secret_reads.SECRET_READ_CATEGORY: "allow"},
             config={},

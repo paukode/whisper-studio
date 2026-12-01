@@ -10,7 +10,6 @@ export interface ToastProps {
   count: number;
   leaving?: boolean;
   shownAt?: number;
-  action?: { label: string; href: string };
   onClose: (id: string) => void;
 }
 
@@ -30,7 +29,6 @@ export const Toast: React.FC<ToastProps> = ({
   count,
   leaving,
   shownAt,
-  action,
   onClose,
 }) => {
   const progressRef = useRef<HTMLDivElement>(null);
@@ -73,16 +71,6 @@ export const Toast: React.FC<ToastProps> = ({
         {title && <strong className="whisper-toast__title">{title}</strong>}
         {message}
       </span>
-      {action && (
-        <a
-          className="whisper-toast__action"
-          href={action.href}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          {action.label}
-        </a>
-      )}
       {count > 1 && <span className="whisper-toast__count">&times;{count}</span>}
       <button
         className="whisper-toast__close"

@@ -65,7 +65,7 @@ def _fake_tool_pipeline(monkeypatch, results_by_id=None, pending=False, capture=
             capture["batch_kwargs"] = kw
         return list(tool_uses)
 
-    async def fake_process(states, budget_fn, **kw):
+    async def fake_process(states, **kw):
         if capture is not None:
             capture["process_kwargs"] = kw
         results = [

@@ -82,7 +82,7 @@ def _tool_pipeline(monkeypatch, *, pending=False):
     async def fake_batch(tool_uses, **kw):
         return list(tool_uses)
 
-    async def fake_process(states, budget_fn, **kw):
+    async def fake_process(states, **kw):
         results = [{"type": "tool_result", "tool_use_id": t["id"], "content": "ok"} for t in states]
         return (results, [], pending, False)
 

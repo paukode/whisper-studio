@@ -17,18 +17,22 @@ refuses every other name, and tool_search finds nothing outside it. A call to
 an entitled tool that is not offered yet still runs, as in chat: the boundary
 is the entitlement, not the loading step.
 
-OFFERED, rebuilt every round from the entitlement: a whitelisted agent gets
-its whole list. A whitelist is short and complete by construction, and
-deferral left the memory agents without the memory tools they exist to use
-(tool_search is not on their list). Any other agent gets the core set, the
-parent session's activations and its own, and the deferred index lists the
-rest. Its tool_search loads land in its own activation set, so they are
-offered from its next round (GPT agents can only call tools they were
-offered) and the parent chat's tools array is left alone.
+OFFERED, fixed for the run (a run is one turn, and its tools array never
+changes inside a turn: server/chat/tool_pool.fixed_for_turn): a whitelisted
+agent gets its whole list. A whitelist is short and complete by construction,
+and deferral left the memory agents without the memory tools they exist to
+use (tool_search is not on their list). Any other agent gets the core set,
+the parent session's activations and its own, and the deferred index lists
+the rest. A tool it loads with tool_search is called in the same run through
+the dispatcher (use_tool, a core tool; GPT agents can only call tools they
+were offered), and the load lands in its own activation set, so a resumed
+run is offered it and the parent chat's tools array is left alone.
 
 The rules are fixed for the run; the catalog they apply to is read again each
 round, so an MCP server that connects mid-run is available to the agent from
-its next round, through the same filters. An agent started from a plan-mode
+its next round through the dispatcher, through the same filters. A dispatcher
+call is judged by the tool it names (server/tool_executor.py): an agent
+reaches nothing through it that it could not call directly. An agent started from a plan-mode
 turn or by a read-only agent runs read-only (read_only_scope, applied in
 run_agent), and so does anything it starts or resumes. Refused calls
 count: REFUSAL_STREAK_LIMIT of them in a row, the executor's scope refusals

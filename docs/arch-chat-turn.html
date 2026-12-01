@@ -156,7 +156,9 @@
         <a href="arch-hooks.html">hooks</a> run, and the context they return is appended to your
         message.</li>
       <li><b>Build the tool catalogue.</b> <code>activate_from_history</code> replays the session's
-        tool activations, <code>assemble_partitioned_pool</code> splits the pool into an advertised
+        tool activations and, at a new turn, adds the tools found in the turn before to the
+        advertised list. The tools array then stays the same for the full turn.
+        <code>assemble_partitioned_pool</code> splits the pool into an advertised
         core plus a deferred index, and the index is placed in the cached system block. See
         <a href="arch-tools.html#progressive-disclosure">progressive tool disclosure</a>.</li>
     </ul>
@@ -213,10 +215,10 @@
       <tbody>
         <tr><td><code>text</code></td><td>Appends a token to the live assistant bubble.</td></tr>
         <tr><td><code>thinking</code></td><td>Streams an adaptive-thinking block (shown collapsed).</td></tr>
-        <tr><td><code>skill</code> / <code>skill_input</code> / <code>skill_result</code></td><td>A tool call started, its parsed input, and its output, rendered as a live tool trace.</td></tr>
+        <tr><td><code>skill</code> / <code>skill_input</code> / <code>skill_result</code></td><td>A tool call started, its parsed input, and its output, rendered as a live tool trace. For a call that the model sent through <code>use_tool</code>, <code>skill_input</code> and <code>skill_result</code> carry the name and the input of the tool that ran.</td></tr>
         <tr><td><code>skill_progress</code></td><td>Arguments for this call are still arriving; the running step shows how much has landed so far. A whole generated app can take minutes to stream.</td></tr>
         <tr><td><code>approval_request</code></td><td>Raises the approval card and pauses on your consent (see below).</td></tr>
-        <tr><td><code>usage</code></td><td>Updates the token counters and cost estimate.</td></tr>
+        <tr><td><code>usage</code></td><td>Updates the token counters and cost estimate. The totals count each model call of the turn, also a call that failed.</td></tr>
         <tr><td><code>[DONE]</code></td><td>Signals the stream is complete.</td></tr>
       </tbody>
     </table></div>

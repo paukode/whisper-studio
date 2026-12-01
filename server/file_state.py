@@ -1,5 +1,17 @@
 """
-Per-session file read tracking: dedup, staleness detection, write gate.
+Per-session file read tracking: repeat reads, staleness detection, write gate.
+
+A repeat read (the same file and the same range, the file unchanged) gets
+one sentence that points at the earlier result, never the content a second
+time. That is only true while the earlier result is in the conversation the
+model sees, so the turn engine says which reads are (``reads_in_context``,
+set for each tool batch from the live message list by
+server/chat/engine/tool_rounds.py). Whatever removes results from the
+conversation (a summary, the clearing of old results after a long pause, a
+new turn, which is rebuilt from text only) therefore resets it with no call
+from here: the result is gone from the list, so the read returns the content
+again. A caller that sets nothing (a workflow, the memory review) never gets
+the sentence.
 
 The gate is for a whole-file write (ws_write_file): the session must know
 the whole file as it is on disk, or the write replaces content the model
@@ -15,6 +27,58 @@ dependencies on other server modules.
 """
 
 import os
+import re
+from contextvars import ContextVar
+
+# The (path as the call gave it, offset, limit) of each ws_read_file call
+# whose result, with file text in it, is still in the running turn's
+# messages. None: no conversation is known, so no read counts as a repeat.
+reads_in_context: ContextVar[frozenset[tuple[str, int | None, int | None]] | None] = ContextVar(
+    "reads_in_context", default=None
+)
+
+# What a repeat read returns opens with this (server/tool_meta.py reads it).
+UNCHANGED_PREFIX = "File unchanged since the earlier read"
+# One line of a ws_read_file result: a line number, a tab, the text.
+_NUMBERED_LINE_RE = re.compile(r"^ *\d+\t", re.MULTILINE)
+
+
+def read_key(tool_input: dict) -> tuple[str, int | None, int | None]:
+    """How one ws_read_file call names what it reads, the same for the call
+    that runs now and for the calls found in the messages."""
+    return (
+        str(tool_input.get("path", "")).strip(),
+        tool_input.get("offset", 1),
+        tool_input.get("limit"),
+    )
+
+
+def reads_in_messages(messages: list) -> frozenset[tuple[str, int | None, int | None]]:
+    """The ws_read_file calls of ``messages`` whose result still holds file
+    text (not an error, not the repeat-read sentence, not a cleared marker)."""
+    from server.tool_dispatch import resolved_call
+
+    calls: dict[str, tuple[str, int | None, int | None]] = {}
+    found: set[tuple[str, int | None, int | None]] = set()
+    for message in messages:
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(content, list):
+            continue
+        for block in content:
+            if not isinstance(block, dict):
+                continue
+            if block.get("type") == "tool_use":
+                # A read sent through the dispatcher is the same read.
+                name, given = resolved_call(block)
+                if name == "ws_read_file" and isinstance(block.get("input"), dict):
+                    calls[str(block.get("id") or "")] = read_key(given)
+            elif block.get("type") == "tool_result":
+                key = calls.get(str(block.get("tool_use_id") or ""))
+                text = block.get("content")
+                if key and isinstance(text, str) and _NUMBERED_LINE_RE.search(text):
+                    found.add(key)
+    return frozenset(found)
+
 
 _read_state: dict[tuple[str, str], dict] = {}
 
@@ -46,15 +110,12 @@ def record_read(
         return
     key = _key(session_id, abs_path)
     previous = _read_state.get(key)
+    ranges: set = set()
     if previous is not None and previous["mtime"] == mtime:
         full_read = full_read or previous["full_read"]
-    _read_state[key] = {
-        "mtime": mtime,
-        "offset": offset,
-        "limit": limit,
-        "full_read": full_read,
-        "line_count": line_count,
-    }
+        ranges = previous["ranges"]
+    ranges.add((offset, limit))
+    _read_state[key] = {"mtime": mtime, "full_read": full_read, "ranges": ranges}
 
 
 def record_write(session_id: str, abs_path: str, whole: bool = True):
@@ -68,7 +129,8 @@ def record_write(session_id: str, abs_path: str, whole: bool = True):
     file it never read whole leaves a whole-file write still asking for a
     read. Only the write itself counts: a formatter that changes the file
     afterwards moves the mtime, and the next write asks for a re-read. A
-    later read still returns the content, never the dedup stub."""
+    later read returns the content, never the repeat-read sentence: the
+    session read no range of the file as it is now."""
     try:
         mtime = os.path.getmtime(abs_path)
     except OSError:
@@ -77,11 +139,8 @@ def record_write(session_id: str, abs_path: str, whole: bool = True):
     previous = _read_state.get(key)
     _read_state[key] = {
         "mtime": mtime,
-        "offset": None,
-        "limit": None,
         "full_read": whole or bool(previous and previous["full_read"]),
-        "line_count": None,
-        "written": True,
+        "ranges": set(),
     }
 
 
@@ -113,24 +172,31 @@ def check_write_allowed(session_id: str, abs_path: str) -> tuple[bool, str]:
     return True, ""
 
 
-def check_dedup(
+def check_repeat_read(
     session_id: str,
     abs_path: str,
-    offset: int | None,
-    limit: int | None,
+    tool_input: dict,
 ) -> str | None:
-    """Return stub string if file unchanged since last read with same params."""
-    entry = _read_state.get(_key(session_id, abs_path))
-    if entry is None or entry.get("written"):
+    """The sentence for a repeat read, or None when the content must be
+    returned: this session read the same range of the file, the file did not
+    change since, and that result is still in the conversation
+    (``reads_in_context``)."""
+    in_context = reads_in_context.get()
+    key = read_key(tool_input)
+    if not in_context or key not in in_context:
         return None
-    if entry["offset"] != offset or entry["limit"] != limit:
+    entry = _read_state.get(_key(session_id, abs_path))
+    if entry is None or (key[1], key[2]) not in entry["ranges"]:
         return None
     try:
         if os.path.getmtime(abs_path) != entry["mtime"]:
             return None
     except OSError:
         return None
-    return f"(file previously read — {entry['line_count']} lines, unchanged since last read)"
+    return (
+        f"{UNCHANGED_PREFIX} of {key[0]} in this conversation. "
+        "Use that result: it is still current."
+    )
 
 
 def clear_session(session_id: str):

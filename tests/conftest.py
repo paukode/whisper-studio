@@ -207,10 +207,6 @@ def _drop_cached_bedrock_clients():
     if recall is not None:
         with recall._RECALL_CLIENT_LOCK:
             recall._RECALL_CLIENTS.clear()
-    labels = sys.modules.get("server.chat.engine.activity_labels")
-    if labels is not None:
-        with labels._CLIENT_LOCK:
-            labels._CLIENTS.clear()
 
 
 @pytest.fixture(autouse=True)
@@ -290,26 +286,6 @@ def _preview_browser_present(monkeypatch):
     from server.preview import capability
 
     monkeypatch.setattr(capability, "preview_capability_ok", lambda: True)
-
-
-@pytest.fixture(autouse=True)
-def _no_live_activity_labels(monkeypatch):
-    """A chat turn with a tool round asks the auxiliary model for an activity
-    caption (server/chat/engine/activity_labels.py). In a unit test that call
-    would reach whatever Bedrock client the test faked for the turn itself,
-    or a real one. Refused here, so the caption falls back to None (the
-    deterministic label) and no frame is added; tests of the labeller patch
-    in their own fake. Imported, not looked up in sys.modules, so the guard
-    also holds for a test that imports the engine inside its body. Each test
-    also starts with no call in a thread, so one test's abandoned caption
-    cannot skip the next test's."""
-    from server.chat.engine import activity_labels
-
-    def refuse(*a, **k):
-        raise RuntimeError("no live activity label calls in unit tests")
-
-    monkeypatch.setattr(activity_labels, "aux_one_shot", refuse)
-    monkeypatch.setattr(activity_labels, "_in_thread", {})
 
 
 @pytest.fixture(autouse=True, scope="session")

@@ -1,11 +1,17 @@
-"""Pure compaction helpers: sizing, pruning and tool-pair boundaries."""
+"""Pure compaction helpers: sizing, idle clearing and tool-pair boundaries."""
+
+import copy
 
 from server.chat.compaction import (
+    IDLE_CLEAR_SECONDS,
+    KEEP_TOOL_RESULTS,
+    RESULT_CLEARED,
     _is_clean_user_start,
     _safe_recent_split,
+    clear_idle_tool_results,
+    clear_old_tool_results,
     ensure_valid_start,
     estimate_message_size,
-    microcompact_messages,
     sanitize_tool_pairs,
 )
 
@@ -74,37 +80,81 @@ def test_estimate_size_list_content_sums_blocks():
     assert estimate_message_size(msgs) == 27
 
 
-def test_microcompact_noop_under_keep_recent():
-    msgs = [{"role": "user", "content": f"m{i}"} for i in range(4)]
-    assert microcompact_messages(msgs, keep_recent=6) == msgs
-
-
-def test_microcompact_preserves_message_count_and_recent_tail():
-    # 12 messages, keep last 6 untouched. Older user tool_result blocks get
-    # truncated but no message is ever dropped.
-    msgs = []
-    for _ in range(12):
+def _results_history(count):
+    msgs = [{"role": "user", "content": "start"}]
+    for i in range(count):
+        msgs.append(
+            {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": f"t{i}", "name": "x", "input": {"n": i}}],
+            }
+        )
         msgs.append(
             {
                 "role": "user",
-                "content": [{"type": "tool_result", "content": "X" * 5000}],
+                "content": [
+                    {"type": "tool_result", "tool_use_id": f"t{i}", "content": f"{i}" * 5000}
+                ],
             }
         )
-    out = microcompact_messages(msgs, keep_recent=6)
+    return msgs
+
+
+def _result_texts(msgs):
+    return [
+        b["content"]
+        for m in msgs
+        if isinstance(m["content"], list)
+        for b in m["content"]
+        if b.get("type") == "tool_result"
+    ]
+
+
+def test_clearing_keeps_the_newest_results_and_marks_the_older_ones():
+    msgs = _results_history(KEEP_TOOL_RESULTS + 4)
+    snapshot = copy.deepcopy(msgs)
+    out = clear_old_tool_results(msgs)
+    assert msgs == snapshot  # the caller's history is never changed
     assert len(out) == len(msgs)
-    # Last 6 are kept intact (same object identity / content).
-    assert out[-6:] == msgs[-6:]
-    # At least one older tool_result was shrunk.
-    first_block = out[0]["content"][0]["content"]
-    assert len(first_block) < 5000
+    before, after = _result_texts(msgs), _result_texts(out)
+    assert after[-KEEP_TOOL_RESULTS:] == before[-KEEP_TOOL_RESULTS:]
+    assert set(after[:-KEEP_TOOL_RESULTS]) == {RESULT_CLEARED}
+    # Calls, their arguments and every tool pair stay.
+    assert [m for m in out if m["role"] == "assistant"] == [
+        m for m in msgs if m["role"] == "assistant"
+    ]
+    assert sanitize_tool_pairs(out) == out
 
 
-def test_microcompact_leaves_assistant_messages_intact():
-    msgs = [{"role": "assistant", "content": [{"type": "text", "text": "T" * 9000}]}]
-    msgs += [{"role": "user", "content": f"m{i}"} for i in range(8)]
-    out = microcompact_messages(msgs, keep_recent=6)
-    # The assistant message (non-user) is never rewritten by microcompact.
-    assert out[0] == msgs[0]
+def test_clearing_with_few_results_returns_the_same_list():
+    msgs = _results_history(KEEP_TOOL_RESULTS)
+    assert clear_old_tool_results(msgs) is msgs
+
+
+def test_clearing_twice_gives_the_same_bytes():
+    once = clear_old_tool_results(_results_history(KEEP_TOOL_RESULTS + 3))
+    assert clear_old_tool_results(once) == once
+
+
+def test_old_results_are_cleared_only_after_the_idle_time():
+    msgs = _results_history(KEEP_TOOL_RESULTS + 4)
+    assert clear_idle_tool_results(msgs, 0) is msgs
+    assert clear_idle_tool_results(msgs, IDLE_CLEAR_SECONDS - 1) is msgs
+    cleared = clear_idle_tool_results(msgs, IDLE_CLEAR_SECONDS)
+    assert cleared == clear_old_tool_results(msgs) != msgs
+
+
+def test_no_compaction_step_shortens_single_results_while_a_turn_runs(monkeypatch):
+    """Pressure with no place to cut for a summary leaves the history as it
+    is: old tool results are not shortened to make room (prompt cache)."""
+    import asyncio
+
+    from server.chat import compaction
+
+    monkeypatch.setattr(compaction, "thresholds_for", lambda *_a, **_k: (1_000, 2_000))
+    msgs = _results_history(3)  # one turn, shorter than the kept tail
+    out = asyncio.run(compaction.compact_messages_with_claude(msgs, "model-id", model_key="k"))
+    assert out == msgs
 
 
 def test_sanitize_passes_well_formed_history_unchanged():

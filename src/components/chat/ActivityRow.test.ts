@@ -1,6 +1,5 @@
 import { afterEach, describe, it, expect } from 'vitest';
 import { groupAgentTools, groupForActivity, isActivityEntry } from './AgentCard';
-import { labelCommit } from '@/hooks/chatStream/activityLabels';
 import { readSSEStream } from '@/hooks/chatStream/sseStream';
 import { dropRuntime, getChatStore, useRuntimeIndex } from '@/stores/sessionRuntimes';
 import { iconFor } from './activityIcons';
@@ -99,9 +98,9 @@ describe('groupForActivity', () => {
       tool('ws_read_file', { toolId: 'tu_y', round: 5, input: { path: 'b.ts' } }),
     ];
     expect(groupIds(tools)).toEqual([['stop_hook_block'], ['tu_x', 'tu_y']]);
-    const round = describeGroup(tools.slice(1), 'Read both halves of the fold');
+    const round = describeGroup(tools.slice(1));
     expect(round.state).toBe('done');
-    expect(round.label).toBe('Read both halves of the fold');
+    expect(round.label).toBe('Read 2 files');
   });
 
   it('keeps activity-exempt tools (workspace picker, ask-user) standalone', () => {
@@ -481,60 +480,25 @@ describe('group label', () => {
     expect(g.tail).not.toContain('Stopped by you');
   });
 
-  it('a written label takes the label; the deterministic sentence becomes the tail and the title', () => {
-    const tools = [
-      tool('ws_edit_file', { input: { path: 'ActivityRow.tsx' } }),
-      run('npx tsc --noEmit'),
+  it('a tool with no wording of its own is named by its tool name, in every state', () => {
+    // No model writes a label: a tool the vocabulary does not know (an MCP
+    // tool, a plugin tool) still reads by its name with the underscores out.
+    const states: Array<Partial<ToolUseEvent>> = [
+      { status: 'complete', result: 'ok' },
+      { status: 'running', result: undefined },
+      { status: 'error', isError: true, result: 'boom' },
     ];
-    const g = describeGroup(tools, 'Named each activity group; tests green');
-    expect(g.label).toBe('Named each activity group; tests green');
-    expect(g.tail).toBe('Edited ActivityRow.tsx, ran npx tsc --noEmit');
-    expect(g.title).toBe(g.tail);
-  });
-
-  it('a failed group keeps its failure as the label; a written label becomes the tail', () => {
-    const failed = [run('venv/bin/ruff check .', { status: 'error', exitCode: 1, result: 'E501\nFound 1 error.' })];
-    const g = describeGroup(failed, 'Checked the new rows for lint');
-    expect(g.state).toBe('error');
-    expect(g.label).toBe('ruff check failed');
-    expect(g.tail).toBe('Checked the new rows for lint');
-    // The title starts with the failure and keeps the command, which the
-    // collapsed row no longer shows.
-    expect(g.title).toBe('ruff check failed\nvenv/bin/ruff check .');
-    // Every other state: the written label takes the label, as before.
-    const others: ToolUseEvent[][] = [
-      [run('npm test', { status: 'running', exitCode: undefined })],
-      [read('a.ts'), tool('ws_read_file', { input: { path: 'b.ts' }, status: 'stopped', result: '[Stopped by user]' })],
-      [read('a.ts')],
-    ];
-    for (const tools of others) {
-      const other = describeGroup(tools, 'Checked the new rows for lint');
-      expect(other.state).not.toBe('error');
-      expect(other.label).toBe('Checked the new rows for lint');
-      expect(other.tail).toBe(other.sentence);
+    for (const state of states) {
+      const g = describeGroup([tool('demo_plugin_lookup', { input: { city: 'Lisbon' }, ...state })]);
+      expect(g.label.toLowerCase()).toContain('demo plugin lookup');
     }
   });
 
-  it('a streamed caption is the written label of the group that holds its calls, with the deterministic tail', () => {
-    // The caption names the round's second call; the committed view reads it
-    // under the group's first call, the way ChatMessage looks it up.
-    const edit = tool('ws_edit_file', { toolId: 'tu_edit', input: { path: 'ActivityRow.tsx' } });
-    const check = run('npx tsc --noEmit', { toolId: 'tu_tsc' });
-    const pending = [{ ids: ['tu_tsc'], label: 'Named each activity group; tests green' }];
-    const message = labelCommit({ role: 'assistant', content: '', timestamp: 't', toolUse: [edit, check] }, [], pending);
-    const [group] = groupForActivity(groupAgentTools(message.toolUse ?? []), { minRun: ACTIVITY_MIN_RUN })
-      .filter(isActivityEntry);
-    const g = describeGroup(group.tools, message.activityLabels?.[group.tools[0].toolId]);
-    expect(g.label).toBe('Named each activity group; tests green');
-    expect(g.tail).toBe('Edited ActivityRow.tsx, ran npx tsc --noEmit');
-    expect(pending).toEqual([]);
-  });
-
-  it('without a caption the deterministic sentence stays the label', () => {
-    const edit = tool('ws_edit_file', { toolId: 'tu_edit', input: { path: 'ActivityRow.tsx' } });
-    const message = labelCommit({ role: 'assistant', content: '', timestamp: 't', toolUse: [edit] }, [], []);
-    expect(message.activityLabels).toBeUndefined();
-    expect(describeGroup([edit], message.activityLabels?.tu_edit).label).toBe('Edited ActivityRow.tsx');
+  it('the label is fixed text from the tool name and its input', () => {
+    expect(describeGroup([read('notes/plan.md')]).label).toBe('Read plan.md');
+    expect(describeGroup([run('npm test')]).label).toBe('Ran npm test');
+    const again = describeGroup([read('notes/plan.md')]);
+    expect(again).toEqual(describeGroup([read('notes/plan.md')]));
   });
 
   it('a synthetic goal card keeps its verdict label', () => {

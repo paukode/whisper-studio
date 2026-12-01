@@ -74,8 +74,6 @@ export interface Toast {
   priority: ToastPriority;
   key?: string;
   count: number;
-  /** Optional action link rendered as a button (opens href in a new tab) */
-  action?: { label: string; href: string };
   /** Timestamp when toast was shown (for progress bar) */
   shownAt?: number;
   /** Whether toast is exiting (for animation) */

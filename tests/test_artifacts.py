@@ -220,6 +220,9 @@ def test_router_records_created_artifacts_and_dispatches_edits():
         asyncio.run(_go())
     finally:
         executor.shutdown(wait=False)
+    # Found while the turn ran: the next turn's tools array carries them.
+    assert not {"read_artifact", "edit_artifact"} & set(TA.get_ordered("route-1"))
+    TA.begin_turn("route-1")
     assert {"read_artifact", "edit_artifact"} <= set(TA.get_ordered("route-1"))
     assert A.latest_artifact("route-1")["html"].endswith("<h1>13:00</h1>")
 

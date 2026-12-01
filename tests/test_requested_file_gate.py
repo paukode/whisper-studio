@@ -611,7 +611,7 @@ def test_the_engine_asks_for_a_file_requested_mid_turn(_gate_env, monkeypatch, r
     async def batch(tool_uses, **kw):
         return list(tool_uses)
 
-    async def process(states, budget_fn, **kw):
+    async def process(states, **kw):
         results = [
             {"type": "tool_result", "tool_use_id": t["id"], "content": f"Saved to {report}"}
             for t in states

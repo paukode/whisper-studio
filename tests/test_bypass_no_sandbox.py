@@ -207,7 +207,6 @@ def _gate(payload, *, mode, unattended=False):
     results, _events, _pending, _q = asyncio.run(
         process_tool_results(
             [_State(payload)],
-            budget_fn=lambda _n, out: out,
             config={},
             model_id="",
             recent_messages=[],

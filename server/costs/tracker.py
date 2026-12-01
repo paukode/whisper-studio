@@ -442,7 +442,15 @@ def record_turn(
         log.error("Failed to record cost: %s", e)
 
 
-_EMPTY_USAGE = {"prompt_tokens": 0, "output_tokens": 0, "cost_usd": 0.0, "rounds": 0}
+_EMPTY_USAGE = {
+    "prompt_tokens": 0,
+    # The part of prompt_tokens read from the prompt cache: the readout shows
+    # new and cached input apart.
+    "cache_read_tokens": 0,
+    "output_tokens": 0,
+    "cost_usd": 0.0,
+    "rounds": 0,
+}
 
 
 def get_session_usage(session_id: str) -> dict:
@@ -479,10 +487,49 @@ def get_session_usage(session_id: str) -> dict:
         model = r["model"]
         inp, rd, wr = r["input_tokens"] or 0, r["cache_read"] or 0, r["cache_write"] or 0
         out["prompt_tokens"] += prompt_tokens_for(model, inp, rd, wr)
+        out["cache_read_tokens"] += rd
         out["output_tokens"] += r["output_tokens"] or 0
         out["cost_usd"] += estimate_cost(
             model, inp, r["output_tokens"] or 0, rd, wr, long_context=bool(r["long_ctx"])
         )
         out["rounds"] += r["rounds"] or 0
     out["cost_usd"] = round(out["cost_usd"], 6)
+    return out
+
+
+def get_session_cache_breaks(session_id: str) -> dict:
+    """How often this session lost its prompt cache, and the prompt tokens
+    that were billed in full because of it.
+
+    The prompt-cache watch (server/chat/engine/cache_watch.py) writes a
+    ``cache_break`` entry (an unexpected loss) or a ``cache_reset`` entry (a
+    loss with a known reason: a new turn, a compaction) into the
+    ``count_detail`` of the call's own cost row, so no table is added.
+    Raises CostLogUnreadable when the log cannot be read."""
+    out = {"breaks": 0, "tokens_lost": 0, "resets": 0, "reset_tokens_lost": 0}
+    try:
+        with _get_conn() as conn:
+            rows = conn.execute(
+                "SELECT count_detail FROM session_costs "
+                "WHERE session_id = ? AND count_detail LIKE '%\"cache_%'",
+                (session_id,),
+            ).fetchall()
+    except Exception as e:
+        log.error("Cost cache-break query failed: %s", e)
+        raise CostLogUnreadable("this session's cache breaks", e) from e
+    for row in rows:
+        try:
+            detail = json.loads(row["count_detail"])
+        except ValueError:
+            continue
+        if not isinstance(detail, dict):
+            continue
+        for entry, count, lost in (
+            ("cache_break", "breaks", "tokens_lost"),
+            ("cache_reset", "resets", "reset_tokens_lost"),
+        ):
+            note = detail.get(entry)
+            if isinstance(note, dict):
+                out[count] += 1
+                out[lost] += int(note.get("lost") or 0)
     return out

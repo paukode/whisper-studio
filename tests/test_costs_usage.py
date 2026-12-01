@@ -288,11 +288,13 @@ def test_the_session_readout_keeps_its_shape():
     _row(session="shape", model="opus5.5", inp=4, out=50, read=9000, write=1000)
     assert set(tracker.get_session_usage("shape")) == {
         "prompt_tokens",
+        "cache_read_tokens",
         "output_tokens",
         "cost_usd",
         "rounds",
     }
     assert tracker.get_session_usage("shape")["prompt_tokens"] == 10_004
+    assert tracker.get_session_usage("shape")["cache_read_tokens"] == 9000
 
 
 def test_the_session_readout_carries_the_gpt_note_and_estimates(client):

@@ -215,7 +215,6 @@ def test_an_inline_write_appends_the_note_to_the_tool_result_not_the_row():
     results, sse_events, pending, _q = asyncio.run(
         te.process_tool_results(
             [state],
-            budget_fn=lambda n, o: o,
             session_approvals={"test-note": "allow"},
             config={},
             model_id="test-model",

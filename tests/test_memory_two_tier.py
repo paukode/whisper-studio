@@ -319,10 +319,12 @@ def fresh_extract_state():
     XT._cursors.clear()
     XT._turn_counters.clear()
     XT._inflight.clear()
+    XT._queued.clear()
     yield
     XT._cursors.clear()
     XT._turn_counters.clear()
     XT._inflight.clear()
+    XT._queued.clear()
 
 
 def _messages(n):
@@ -581,7 +583,7 @@ def test_a_run_a_limit_stopped_gives_its_slice_back(mem_dirs, fresh_extract_stat
     assert len(tasks) == 1
 
 
-def test_inflight_guard_skips_overlapping_extraction(mem_dirs, fresh_extract_state, monkeypatch):
+def test_inflight_guard_holds_overlapping_extraction(mem_dirs, fresh_extract_state, monkeypatch):
     import server.agents.runtime as RT
 
     calls = []
@@ -599,14 +601,18 @@ def test_inflight_guard_skips_overlapping_extraction(mem_dirs, fresh_extract_sta
                 messages=_messages(5), session_id="busy", ws_path=None, model_id="m"
             )
         )
+    # Nothing starts beside the running review, and one review waits for it.
     assert calls == []
+    assert set(XT._queued) == {"busy"}
 
 
 def test_drop_session_clears_extraction_state(fresh_extract_state):
     XT._cursors["gone"] = 7
     XT._turn_counters["gone"] = 2
     XT._inflight.add("gone")
+    XT._queued["gone"] = {}
     XT.drop_session("gone")
+    assert "gone" not in XT._queued
     assert "gone" not in XT._cursors
     assert "gone" not in XT._turn_counters
     assert "gone" not in XT._inflight

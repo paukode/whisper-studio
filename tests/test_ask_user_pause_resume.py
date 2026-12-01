@@ -29,15 +29,10 @@ class _State:
         self.status = "pending"
 
 
-def _budget_passthrough(_name, output):
-    return output
-
-
 def _run(states):
     return asyncio.run(
         process_tool_results(
             states,
-            budget_fn=_budget_passthrough,
             session_approvals={},
             config={},
             model_id="test-model",

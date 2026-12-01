@@ -104,10 +104,12 @@ def fresh_extract_state():
     XT._cursors.clear()
     XT._turn_counters.clear()
     XT._inflight.clear()
+    XT._queued.clear()
     yield
     XT._cursors.clear()
     XT._turn_counters.clear()
     XT._inflight.clear()
+    XT._queued.clear()
 
 
 # ── Local turn wiring: memory hooks at end of turn (engine path) ─────────────
@@ -122,7 +124,7 @@ def _local_turn(monkeypatch, msgs, session_id, ws_path=None, pending=False):
     async def fake_batch(tool_uses, **kw):
         return list(tool_uses)
 
-    async def fake_process(states, budget_fn, **kw):
+    async def fake_process(states, **kw):
         results = [{"type": "tool_result", "tool_use_id": t["id"], "content": "ok"} for t in states]
         return (results, [], pending, False)
 
@@ -320,6 +322,7 @@ def _restart():
     XT._cursors.clear()
     XT._turn_counters.clear()
     XT._inflight.clear()
+    XT._queued.clear()
 
 
 def test_turn_counter_survives_restart(mem_dirs, fresh_extract_state, monkeypatch):

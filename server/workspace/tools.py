@@ -72,7 +72,16 @@ def get_workspace_tools() -> list[dict]:
     read_tools = [
         {
             "name": "ws_read_file",
-            "description": "[Workspace] Read a file from the connected codebase, or any other readable file on this Mac by absolute path. Returns the COMPLETE file content with line numbers. Always reads the entire file in one call; do NOT use offset/limit unless the file is very large (2000+ lines).",
+            "description": (
+                "[Workspace] Read a file from the connected codebase, or any other readable file "
+                "on this Mac by absolute path. Returns the content with line numbers: the whole "
+                "file by default. When you already know which part you need, read only that part "
+                "with offset and limit. A large file (over about 25,000 tokens or 256 KB) is not "
+                "returned whole: the call returns its size, and you then read a range or find "
+                "the part with ws_grep. A repeat of a read whose result is still in this "
+                "conversation returns one sentence while the file is unchanged, so use the "
+                "earlier result."
+            ),
             "input_schema": {
                 "type": "object",
                 "properties": {
@@ -82,11 +91,11 @@ def get_workspace_tools() -> list[dict]:
                     },
                     "offset": {
                         "type": "integer",
-                        "description": "Start line (1-based). ONLY use for files over 2000 lines.",
+                        "description": "Start line (1-based). Give it with limit to read one part of the file.",
                     },
                     "limit": {
                         "type": "integer",
-                        "description": "Max lines. ONLY use for files over 2000 lines.",
+                        "description": "Max lines to return, from offset (or from the first line).",
                     },
                 },
                 "required": ["path"],
@@ -275,7 +284,15 @@ def get_workspace_write_tools() -> list[dict]:
     return [
         {
             "name": "ws_write_file",
-            "description": "[Workspace] Modify an existing file. Provide the full new content. Requires user approval before writing. If no workspace is connected, a relative path is in this session's scratch folder.",
+            "description": (
+                "[Workspace] Replace the whole content of an existing file. Provide the full new "
+                "content. Use it only for a real complete rewrite: to change part of a file, "
+                "prefer ws_edit_file, which sends only the changed text. The result is one line "
+                "with the path, and you then know the file as you wrote it: do not read it "
+                "again to check. May ask the user for approval, depending on the permission mode. "
+                "If no workspace is "
+                "connected, a relative path is in this session's scratch folder."
+            ),
             "input_schema": {
                 "type": "object",
                 "properties": {
@@ -291,7 +308,9 @@ def get_workspace_write_tools() -> list[dict]:
         {
             "name": "ws_create_file",
             "description": (
-                "[Workspace] Create a new file. Requires user approval. "
+                "[Workspace] Create a new file (to change an existing one, prefer "
+                "ws_edit_file). May ask the user for approval, depending on the permission "
+                "mode. "
                 "Parent directories are created automatically, so never create them "
                 "as a separate step. Do not read the file first; it does not exist yet. "
                 "If a workspace is connected, `path` is workspace-relative; the scratch folder is "
@@ -369,7 +388,9 @@ def get_workspace_write_tools() -> list[dict]:
             "name": "ws_edit_file",
             "description": (
                 "[Workspace] Edit an existing file by replacing a specific string. "
-                "More efficient than ws_write_file for small changes: it sends only the diff. "
+                "Prefer it over ws_write_file for every change that is not a complete rewrite: "
+                "it sends only the changed text. The result is one line with the path and the "
+                "number of replacements, so do not read the file again to check the edit. "
                 "The old_string must match EXACTLY (including indentation). "
                 "The old_string must be unique in the file. "
                 "No ws_read_file is needed first when you already know the exact text. "
@@ -429,11 +450,13 @@ def _run_command_tool() -> list[dict]:
                 "ended (a `cd` carries over to later calls), in the workspace folder at "
                 "first; the ws_* file tools always resolve relative paths from the "
                 "workspace folder. "
-                "Requires user approval for write commands. Read-only commands run directly. "
+                "A write command may ask the user for approval, depending on the permission "
+                "mode. Read-only commands run directly. "
                 "Its python3 is the system one and lacks this app's libraries, so prefer "
                 "run_python for Python and office_script for documents; do not reuse other "
                 "projects' virtualenvs or look for interpreters, and put any package a shell "
-                "task needs into a fresh .venv here. "
+                "task needs into a fresh virtualenv in this session's scratch folder, not in "
+                "the workspace. "
                 "Commands that take longer than 30s keep running as a background task (the "
                 "same process is handed off, not restarted). Set run_in_background=true to "
                 "start in background immediately for known long-running commands. In a "

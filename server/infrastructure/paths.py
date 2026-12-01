@@ -94,7 +94,7 @@ def config_dir() -> str:
 
 
 def data_root() -> str:
-    """Where app data (result cache, config stores, DBs) lives. Env beats
+    """Where app data (saved tool results, config stores, DBs) lives. Env beats
     config beats the app-home default. Resolved on every call so tests
     and long-lived processes see env/config changes without a restart."""
     env = os.environ.get("WHISPER_DATA_DIR", "").strip()
@@ -245,9 +245,9 @@ def bootstrap_home() -> None:
         shutil.copytree(skills_src, skills_root())
         log.info("Seeded skills into %s", skills_root())
     # Plugins are seeded per-file, every boot: user edits survive (existing
-    # files are never overwritten), but a deleted file is restored — the
-    # PROTECTED security_checks plugin is part of the safety contract and
-    # must not be lost when the code dir is a read-only bundle.
+    # files are never overwritten), but a deleted shipped file is restored,
+    # so the shipped plugins stay available when the code dir is a read-only
+    # bundle. Seeding a file does not enable it (server/plugins.py).
     plugins_src = os.path.join(repo_root(), "plugins")
     for entry in os.listdir(plugins_src):
         if entry.endswith((".py", ".md")):

@@ -49,8 +49,8 @@ BACKGROUND_TASK_TOOLS: list[dict] = [
         "description": (
             "Read a background task's output (shell command output, or an "
             "agent task's progress log). Returns the last tail_lines lines "
-            "(default 200). Large outputs are budgeted with the full text "
-            "available via read_cached_result."
+            "(default 200). An output over the size limit is saved to a file, "
+            "and the result gives its path and a preview."
         ),
         "input_schema": {
             "type": "object",

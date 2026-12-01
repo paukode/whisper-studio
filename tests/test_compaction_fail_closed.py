@@ -128,16 +128,15 @@ def long_turn(result_chars=6000, pairs=10):
     return messages
 
 
-def test_one_long_turn_prunes_its_old_tool_results_under_pressure():
+def test_one_long_turn_keeps_its_old_tool_results_when_the_summary_fails(monkeypatch):
+    """Pressure never shortens single results inside a running turn: with no
+    summary the history goes on byte for byte (the prompt cache stays valid)."""
+    monkeypatch.setattr(oneshot, "one_shot", Mock(side_effect=RuntimeError("no")))
     messages = long_turn()
     original = deepcopy(messages)
     out = compact(messages, "pressure")
     assert messages == original
-    assert len(out) == len(messages)
-    assert out[0] == messages[0]
-    assert out[-compaction.KEEP_RECENT :] == messages[-compaction.KEEP_RECENT :]
-    assert compaction.estimate_message_size(out) < compaction.estimate_message_size(messages)
-    assert compaction.sanitize_tool_pairs(out) == out
+    assert out == original
 
 
 def test_one_long_turn_is_summarized_inside_the_turn_keeping_the_prompt(monkeypatch):
@@ -145,7 +144,6 @@ def test_one_long_turn_is_summarized_inside_the_turn_keeping_the_prompt(monkeypa
     monkeypatch.setattr(oneshot, "one_shot", call)
     messages = long_turn()
     original = deepcopy(messages)
-    # An overflow skips pruning; before this change it raised for want of a cut.
     out = compact(messages)
     assert messages == original
     assert call.call_count == 1
@@ -161,7 +159,7 @@ def test_one_long_turn_is_summarized_inside_the_turn_keeping_the_prompt(monkeypa
     assert compaction.sanitize_tool_pairs(out) == out
 
 
-def test_a_turn_too_large_for_the_summary_model_is_summarized_from_its_pruned_part(
+def test_a_turn_too_large_for_the_summary_model_is_summarized_from_its_cleared_part(
     models, monkeypatch
 ):
     models["auxiliary_models"] = {"compaction": "gpt"}
@@ -176,8 +174,8 @@ def test_a_turn_too_large_for_the_summary_model_is_summarized_from_its_pruned_pa
     out = compact(messages)
     assert call.call_count == 1
     prompt = call.call_args.args[1]
-    assert "x" * 8000 not in prompt  # the old part was pruned to fit
-    assert "removed for compaction" in prompt
+    assert "x" * 8000 not in prompt  # the summary reads the old part without its results
+    assert compaction.RESULT_CLEARED in prompt
     assert out[0]["content"].startswith("begin the audit")
 
 
@@ -398,6 +396,7 @@ def test_claude_partial_response_records_cost_before_rejection(monkeypatch, reas
     client.invoke_model.return_value = {"body": io.BytesIO(json.dumps(payload).encode())}
     record = Mock()
     monkeypatch.setattr("server.costs.calls.record_invoke", record)
+    monkeypatch.setattr("server.chat.infra._get_bedrock_client", lambda: client)
     with pytest.raises(RuntimeError, match="incomplete or refused"):
         oneshot.one_shot(
             "sys",
@@ -407,7 +406,6 @@ def test_claude_partial_response_records_cost_before_rejection(monkeypatch, reas
             cloud_model_key="claude",
             source="compaction",
             session_id="sid",
-            get_bedrock_client=lambda: client,
         )
     assert client.invoke_model.call_count == record.call_count == 1
     assert record.call_args.kwargs["source"] == "compaction"
@@ -497,6 +495,7 @@ def test_one_shot_rejects_whitespace(monkeypatch, provider):
     monkeypatch.setattr("server.openai_bedrock.runtime.build_sync_client", lambda region: client)
     monkeypatch.setattr("server.openai_bedrock.runtime.region_for", lambda key: "us-east-1")
     monkeypatch.setattr("server.costs.calls.record_responses", Mock())
+    monkeypatch.setattr("server.chat.infra._get_bedrock_client", lambda: client)
     with pytest.raises(RuntimeError):
         oneshot.one_shot(
             "sys",
@@ -505,7 +504,6 @@ def test_one_shot_rejects_whitespace(monkeypatch, provider):
             engine=provider if provider == "local_test" else "cloud",
             cloud_model_key=provider,
             source="compaction",
-            get_bedrock_client=lambda: client,
         )
 
 
@@ -569,6 +567,7 @@ def test_complete_response_stays_on_selected_model(monkeypatch, provider):
     monkeypatch.setattr("server.openai_bedrock.runtime.region_for", lambda key: "us-east-1")
     monkeypatch.setattr("server.costs.calls.record_responses", Mock())
     monkeypatch.setattr("server.costs.calls.record_invoke", Mock())
+    monkeypatch.setattr("server.chat.infra._get_bedrock_client", lambda: bedrock)
     out = oneshot.one_shot(
         "sys",
         "usr",
@@ -576,7 +575,6 @@ def test_complete_response_stays_on_selected_model(monkeypatch, provider):
         engine=provider if provider == "local_test" else "cloud",
         cloud_model_key=provider,
         source="compaction",
-        get_bedrock_client=lambda: bedrock,
     )
     assert out == "Complete summary"
     assert bedrock.invoke_model.call_count == int(provider == "claude")
@@ -602,9 +600,6 @@ def test_failed_summary_does_not_commit_successful_prepass(monkeypatch):
     messages = history()
     messages[0]["content"] = [{"type": "tool_result", "tool_use_id": "old", "content": "x" * 9000}]
     original = deepcopy(messages)
-    assert compaction.estimate_message_size(
-        compaction.microcompact_messages(messages)
-    ) < compaction.estimate_message_size(messages)
     call = Mock(side_effect=RuntimeError("provider overflow"))
     monkeypatch.setattr(oneshot, "one_shot", call)
     with pytest.raises(compaction.CompactionError):
@@ -613,12 +608,11 @@ def test_failed_summary_does_not_commit_successful_prepass(monkeypatch):
     assert call.call_count == 1
 
 
-def test_microcompact_copies_nested_inputs_and_preserves_recent():
-    messages = history()
-    messages[0]["content"] = [{"type": "tool_result", "tool_use_id": "t", "content": "x" * 5000}]
+def test_clearing_copies_the_history_it_changes():
+    messages = [
+        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t", "content": "x"}]}
+    ]
     original = deepcopy(messages)
-    out = compaction.microcompact_messages(messages)
+    out = compaction.clear_old_tool_results(messages, keep=0)
     assert messages == original
-    assert out[-6:] == messages[-6:]
-    out[0]["content"][0]["content"] = "changed"
-    assert messages == original
+    assert out[0]["content"][0]["content"] == compaction.RESULT_CLEARED

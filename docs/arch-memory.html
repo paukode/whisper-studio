@@ -165,9 +165,12 @@
         returns nothing when it is off, so the whole pipeline (and recall) short-circuits.</li>
       <li><b>Throttle.</b> The review runs only every <code>DEFAULT_EXTRACT_INTERVAL</code> (3) turns.
         The counter is persisted, so a short session keeps accruing toward the cadence across restarts.</li>
-      <li><b>Mutual exclusion.</b> If the model already called <code>memory_write</code> this turn, the
-        cursor advances and the review is skipped, so the model and the reviewer never fight over the store.</li>
-      <li><b>In-flight.</b> Only one review runs per session at a time.</li>
+      <li><b>Mutual exclusion.</b> If the model saved or deleted a memory itself after the cursor
+        (a <code>memory_write</code> or <code>memory_delete</code> call that succeeded), the cursor
+        advances and no review runs. A call that was refused or that failed does not count.</li>
+      <li><b>In-flight.</b> Only one review runs per session at a time. If a review comes due while
+        one runs, it waits. A later one replaces it, so at most one review waits, and it reads the
+        latest messages.</li>
       <li><b>Cursor.</b> Cursors are keyed by session id and persisted in the global tier; only messages
         after this session's saved cursor are considered. The cursor is claimed <em>before</em> the
         review runs, so overlapping turns cannot double-write.</li>
@@ -192,7 +195,16 @@
         <code>tool_search</code>. That is why the four memory tools sit in the progressive-disclosure
         core set, and <code>skill_manage</code> does while <code>skill_self_improvement</code> is on
         (see <a href="arch-tools.html#progressive-disclosure">Progressive tool disclosure</a>).</li>
-      <li>At most <code>MAX_ROUNDS</code> (6) rounds.</li>
+      <li>At most <code>MAX_ROUNDS</code> (5) rounds.</li>
+      <li>The review message carries the list of the existing memory files (scope, name, type and
+        description, sorted by name), so the review does not use a round on <code>memory_list</code>.</li>
+      <li>The request is the turn's own: the fork sets no effort, output limit or tool choice, and it
+        never changes the tools array.</li>
+      <li>Each tool result goes through the same size limits as a chat turn
+        (<code class="path">server/chat/result_store.py</code>). A workspace read has a lower limit in the
+        review: <code>REVIEW_READ_CAP</code> (12,000 characters, about 3,000 tokens). A larger file read
+        gets a short refusal that tells the model to read a smaller range. A larger search result is
+        saved to a file and the model gets a preview.</li>
       <li>It never touches the live conversation and never emits SSE. Its usage <em>is</em> recorded
         against the session, at turn numbers counted from <code>REVIEW_TURN_BASE</code> (900), so the
         cost shows up in the Costs panel instead of hiding.</li>

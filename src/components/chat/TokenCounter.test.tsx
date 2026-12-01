@@ -28,8 +28,10 @@ function primeActiveSession() {
     inputTokens: 0,
     outputTokens: 0,
     estimatedCost: 0,
+    cacheReadTokens: null,
     sessionInputTokens: 0,
     sessionOutputTokens: 0,
+    sessionCacheReadTokens: null,
     sessionCost: 0,
     sessionCostNote: '',
     sessionEstimatedRounds: 0,
@@ -129,6 +131,27 @@ describe('TokenCounter', () => {
     const title = container.querySelector('.token-counter')?.getAttribute('title') ?? '';
     expect(title).toContain('AWS billed GPT on Bedrock at $0 for this account as of 2026-09-23');
     expect(container.querySelector('.tc-cost')).not.toHaveClass('usage-est');
+  });
+
+  it('shows new and cached input apart once the cached part is known', async () => {
+    // One "in" number read as if the whole prompt was billed at the full rate.
+    primeActiveSession();
+    api.get.mockResolvedValue({
+      prompt_tokens: 27_500_000,
+      cache_read_tokens: 20_600_000,
+      output_tokens: 306_118,
+      cost_usd: 61.5,
+      note: '',
+    });
+    await refreshSessionUsage(SID);
+    const { container } = render(<TokenCounter />);
+    const text = container.textContent ?? '';
+    expect(text).toContain('6.9M new in');
+    expect(text).toContain('20.6M cached in');
+    expect(text).toContain('306K out');
+    const title = container.querySelector('.token-counter')?.getAttribute('title') ?? '';
+    expect(title).toContain('6,900,000 prompt tokens billed at the full input rate');
+    expect(title).toContain('20,600,000 prompt tokens read from the cache');
   });
 
   it('shows a Claude-only session without the GPT note', async () => {

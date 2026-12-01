@@ -1,67 +1,109 @@
 """Per-session activation registry for deferred tools.
 
-In-memory and lock-guarded (like engine/pause.paused_sessions): a tool_search
-hit activates tools for the session, and because the chat loop reassembles
-the pool every round, an activation in round N is advertised in round N+1
-with no other plumbing.
+The tools array is fixed for a whole turn: it sits at the front of every
+request, so a change to it costs the provider's prompt cache for everything
+after it. The registry therefore keeps two ordered lists per key. ADVERTISED
+is what the running turn's tools array holds after the core set, and nothing
+adds to it while the turn runs. FOUND is what the turn has loaded since it
+began: a tool_search match, the artifact tools after create_artifact, a
+skill. A found tool is callable at once through the dispatcher
+(server/tool_dispatch.py) and joins ADVERTISED when the next turn begins
+(``begin_turn``), appended in the order it was found.
 
-Durability without persistence: `activate_from_history` re-derives the set
-from the conversation itself at turn start: any tool the model already
-called in visible history re-activates in first-seen order. Restarts and
-approval pauses are self-healing, activation order stays deterministic
-(cache-friendly), and nothing touches the database.
+In-memory and lock-guarded (like engine/pause.paused_sessions). Durability
+without persistence: ``activate_from_history`` re-derives the set from the
+conversation itself at turn start: any tool the model already called in
+visible history counts as found, in first-seen order. Restarts are
+self-healing, the order stays deterministic (cache-friendly), and nothing
+touches the database.
 """
 
 import threading
 
 _lock = threading.Lock()
-# session_id -> append-only ordered activations
-_activated: dict[str, list[str]] = {}
+# key -> the names the running turn advertises after the core set (append-only)
+_advertised: dict[str, list[str]] = {}
+# key -> the names found since that turn began, in the order they were found
+_found: dict[str, list[str]] = {}
 _MAX_SESSIONS = 512
 
 
+def _evict_for(session_id: str) -> None:
+    """Make room for a new key (caller holds the lock)."""
+    if session_id in _advertised or session_id in _found:
+        return
+    keys = list(dict.fromkeys([*_advertised, *_found]))
+    if len(keys) >= _MAX_SESSIONS:
+        _advertised.pop(keys[0], None)
+        _found.pop(keys[0], None)
+
+
 def activate(session_id: str, names: list[str]) -> list[str]:
-    """Activate tools for a session; returns the names newly added."""
+    """Record tools as found for a session; returns the names newly added.
+
+    They are not advertised to the running turn: its tools array is fixed.
+    The next turn advertises them (``begin_turn``)."""
     if not session_id or not names:
         return []
     with _lock:
-        if len(_activated) >= _MAX_SESSIONS and session_id not in _activated:
-            victim = next(iter(_activated))
-            _activated.pop(victim, None)
-        current = _activated.pop(session_id, [])
+        _evict_for(session_id)
+        known = set(_advertised.get(session_id, ()))
+        found = _found.setdefault(session_id, [])
         added = []
         for name in names:
-            if name and name not in current:
-                current.append(name)
+            if name and name not in known and name not in found:
+                found.append(name)
                 added.append(name)
-        _activated[session_id] = current  # reinsert: LRU-by-update order
         return added
 
 
-def get_ordered(session_id: str) -> list[str]:
+def begin_turn(session_id: str) -> list[str]:
+    """A new turn starts: everything found so far joins the advertised list,
+    after what is already there. Returns the names that joined. Called before
+    the turn's first request and never again while it runs (an approval
+    continuation is the same turn and does not call it)."""
+    if not session_id:
+        return []
     with _lock:
-        return list(_activated.get(session_id, ()))
+        joined = _found.pop(session_id, [])
+        if joined:
+            # Reinsert: the eviction order follows the last use.
+            current = _advertised.pop(session_id, [])
+            _advertised[session_id] = current + [n for n in joined if n not in current]
+        return joined
+
+
+def get_ordered(session_id: str) -> list[str]:
+    """The names the running turn advertises after the core set."""
+    with _lock:
+        return list(_advertised.get(session_id, ()))
 
 
 def forget(session_id: str) -> None:
     """Drop a key's activations: an agent run's own set when the run ends."""
     with _lock:
-        _activated.pop(session_id, None)
+        _advertised.pop(session_id, None)
+        _found.pop(session_id, None)
 
 
-def activate_from_history(session_id: str, messages: list[dict]) -> list[str]:
-    """Re-activate every tool name the model already used in this history.
+def activate_from_history(
+    session_id: str, messages: list[dict], *, new_turn: bool = True
+) -> list[str]:
+    """The turn-start step: every tool the model already used in this history
+    counts as found, and a new turn then advertises what was found.
 
-    Scans assistant tool_use blocks in first-seen order. Bedrock does not
-    require historical tool_use names to be in the current tools array, but
-    a tool the model already reached for should stay callable regardless of
-    server restarts or approval-pause resumes.
+    Scans assistant tool_use blocks in first-seen order; a dispatcher call
+    counts as the tool it named. ``new_turn`` False is a continuation of a
+    paused turn (an approval, an answered question): the history is still
+    read, and the tools array stays as the paused turn had it.
     """
-    if not session_id or not messages:
+    if not session_id:
         return []
+    from server.tool_dispatch import DISPATCH_TOOL_NAME, resolved_name
+
     names: list[str] = []
     seen: set[str] = set()
-    for msg in messages:
+    for msg in messages or []:
         if msg.get("role") != "assistant":
             continue
         # An artifact delivered earlier (persisted as programArtifact on the
@@ -76,8 +118,8 @@ def activate_from_history(session_id: str, messages: list[dict]) -> list[str]:
             continue
         for block in content:
             if isinstance(block, dict) and block.get("type") == "tool_use":
-                name = block.get("name", "")
-                if name and name not in seen:
+                name = resolved_name(block)
+                if name and name != DISPATCH_TOOL_NAME and name not in seen:
                     seen.add(name)
                     names.append(name)
     # Tool families: using one member advertises the rest.
@@ -88,4 +130,7 @@ def activate_from_history(session_id: str, messages: list[dict]) -> list[str]:
             if member not in seen:
                 seen.add(member)
                 names.append(member)
-    return activate(session_id, names)
+    added = activate(session_id, names)
+    if new_turn:
+        begin_turn(session_id)
+    return added

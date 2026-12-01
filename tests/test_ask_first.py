@@ -135,7 +135,6 @@ def _sent_to_round_two(monkeypatch, **kw) -> str:
 
     monkeypatch.setattr("server.tool_executor.execute_tool_batch", batch)
     monkeypatch.setattr("server.tool_executor.process_tool_results", gate)
-    monkeypatch.setattr("server.chat.engine.activity_labels.start_label_task", lambda *a, **k: None)
     adapter = _Builder()
     ctx = TurnContext(
         cost_source="chat",

@@ -1,5 +1,5 @@
 """
-Streaming tool executor — lifecycle management, batching, and result processing.
+Streaming tool executor: lifecycle management, batching, and result processing.
 
 Responsibilities:
   - Per-tool state tracking (queued → executing → completed | skipped)
@@ -8,9 +8,9 @@ Responsibilities:
   - Hook lifecycle (PreToolUse / PostToolUse / PostToolUseFailure)
   - Sibling abort on command errors
   - Permission and denial checks
-  - Result post-processing (approvals, budgeting, SSE formatting)
+  - Result post-processing (approvals, the size cap, SSE formatting)
 
-This module has NO knowledge of individual tool handlers — that's tool_router.py.
+This module has NO knowledge of individual tool handlers: that's tool_router.py.
 """
 
 import asyncio
@@ -189,8 +189,9 @@ def _result_frame(
 ) -> str:
     """The skill_result frame: the preview the UI shows, the id that pairs it
     with its skill frame, the outcome read from the FULL output, and the meta
-    (server/tool_meta.py). ``sent`` is the budgeted text the model receives
-    when the budget cut the output; None means it received ``output``."""
+    (server/tool_meta.py). ``sent`` is the text the model receives when the
+    output was over its cap and was saved to a file
+    (server/chat/result_store.py); None means it received ``output``."""
     outcome = tool_outcome(state.tool_name, output)
     sent_output = output if sent is None else sent
     return ndjson_dumps(
@@ -207,7 +208,7 @@ def _result_frame(
 
 
 def _reply(state: "ToolState", text: str, tool_results: list, sse_events: list) -> None:
-    """Answer ``state`` with ``text`` as is (no budget, it is the gate's own
+    """Answer ``state`` with ``text`` as is (no cap, it is the gate's own
     line): the tool_result the model reads and the skill_result frame its row
     shows, so no call is left looking as if it ran."""
     sse_events.append(_result_frame(state, text, text))
@@ -224,7 +225,7 @@ def _append_hook_context(state: "ToolState", outcome) -> None:
 
 
 # ---------------------------------------------------------------------------
-# ToolState — per-tool tracking
+# ToolState: per-tool tracking
 # ---------------------------------------------------------------------------
 
 
@@ -342,8 +343,9 @@ async def execute_tool_batch(
     may execute. A call to any name outside ``tool_scope.permitted`` is
     refused with a synthetic result before hooks, approvals or the router see
     it, whatever name the model emitted: the tools array only decides what
-    the model is shown, and agents approve their own writes. None (every
-    non-agent turn) leaves calls unscoped.
+    the model is shown, and agents approve their own writes. A dispatcher
+    call is judged by the tool it names, never by the dispatcher's own name.
+    None (every non-agent turn) leaves calls unscoped.
 
     ``workspace_latch`` (server.workspace.state.WorkspaceLatch) is the
     workspace the turn was assembled against. Every call in the batch runs
@@ -371,6 +373,13 @@ async def execute_tool_batch(
     # Preflight the argument round before any hooks, router or approvals.
     # Schemas are the issued round's snapshot, never rebuilt here.
     validate_call_ids(tool_uses)
+    # A dispatcher call (server/tool_dispatch.py) becomes the call it stands
+    # for here, before every other step: the scope, the hooks, plan mode, the
+    # approvals, the loop guard, the batching and the result frame below all
+    # see the real tool name and input, as for a direct call.
+    from server.tool_dispatch import resolve_calls, schema_hint
+
+    tool_uses, undispatched, dispatched = resolve_calls(tool_uses, tool_schemas)
     states = [ToolState(tool_use=tu) for tu in tool_uses]
     state_by_id = {s.tool_id: s for s in states}
     # A call whose arguments fail the check never runs; the other calls of the
@@ -379,12 +388,17 @@ async def execute_tool_batch(
     # type.
     invalid: dict[str, str] = {}
     for state in states:
+        if state.tool_id in undispatched:
+            continue  # refused below: it names no tool to check arguments for
         if tool_scope is not None and state.tool_name not in tool_scope.permitted:
             continue  # the scope refusal below needs no argument processing
         try:
             validate_tool_input(state.tool_name, state.tool_use.get("input"), tool_schemas)
         except ToolInputError as exc:
             invalid[state.tool_id] = str(exc)
+            if state.tool_id in dispatched:
+                # The model has this schema only from a tool_search result.
+                invalid[state.tool_id] += " " + schema_hint(state.tool_name, tool_schemas)
 
     # Shared abort flag, set when a command tool fails.
     command_error: str | None = None
@@ -394,6 +408,14 @@ async def execute_tool_batch(
         nonlocal command_error
         tool_name = state.tool_name
         state.status = "executing"
+
+        # A dispatcher call that named no tool of this session.
+        if state.tool_id in undispatched:
+            state.status = "skipped"
+            state.output = f"[Refused] This call did not run. {undispatched[state.tool_id]}"
+            if tool_scope is not None:
+                tool_scope.refused()
+            return
 
         # Agent tool scope: a name outside the run's entitlement never runs.
         if tool_scope is not None and tool_name not in tool_scope.permitted:
@@ -426,7 +448,7 @@ async def execute_tool_batch(
             state.output = f"[Skipped] Prior command failed: {command_error}"
             return
 
-        # Plan mode block — emit SSE so frontend can offer the upgrade dialog
+        # Plan mode block: emit SSE so frontend can offer the upgrade dialog
         if plan_mode and tool_name in _PLAN_MODE_BLOCKED:
             state.status = "skipped"
             state.output = (
@@ -562,7 +584,7 @@ async def execute_tool_batch(
                 if _waits:
                     tool_scope.waited(_elapsed)
             # Text from outside the app (an MCP server's reply, a file, a
-            # cached result) that starts with an app marker stays text: only
+            # saved tool result) that starts with an app marker stays text: only
             # an AppRequest the app made is a request (server/approval/markers.py).
             output = as_plain_text(_explain_lost_workspace(output))
             if is_app_request(output, APPROVAL):
@@ -596,7 +618,7 @@ async def execute_tool_batch(
                 if _notice:
                     state.output = f"{state.output}{_notice}"
 
-            # Hook: PostToolUse — additionalContext is fed back to the model by
+            # Hook: PostToolUse: additionalContext is fed back to the model by
             # appending it to the tool result the model reads next turn.
             post = await run_hooks(
                 "PostToolUse",
@@ -689,7 +711,6 @@ def _explain_lost_workspace(output):
 
 async def process_tool_results(
     states: list[ToolState],
-    budget_fn: callable,
     *,
     session_approvals: dict | None = None,
     config: dict | None = None,
@@ -705,7 +726,6 @@ async def process_tool_results(
 
     Args:
         states: Completed ToolState objects in request order.
-        budget_fn: Function (tool_name, output) -> budgeted_output for large results.
         session_approvals: Category-level pre-approvals from frontend (e.g. {"write": "allow"}).
         session_id: Keys the auto-mode circuit breaker (server.security.permissions).
             Empty is treated as "no breaker tracking" (matches existing test callers
@@ -716,11 +736,11 @@ async def process_tool_results(
             logged under, so they count toward its budget and readout.
         unattended: True for a turn with no human present (subagents). Every
             pause-inducing outcome resolves to a refusal instead of a pause:
-            [WS_APPROVAL] executes immediately (agent=True, unconditional —
+            [WS_APPROVAL] executes immediately (agent=True, unconditional:
             no category gate, no classifier), [WS_WORKSPACE_PROMPT] and any
             ask_user_question-style pause (SIDE_EFFECT_PAUSE) become a plain
             error tool_result. has_pending_approval/has_user_question stay
-            False in this mode by construction — there is nothing to resume,
+            False in this mode by construction: there is nothing to resume,
             since no continuation turn from a human is coming.
 
         workspace_latch: The turn's server.workspace.state.WorkspaceLatch, the
@@ -747,7 +767,6 @@ async def process_tool_results(
         with bypass_sandbox.entered(bypass_sandbox.is_bypass(mode)):
             return await _process_tool_results(
                 states,
-                budget_fn,
                 session_approvals=session_approvals,
                 config=config,
                 model_id=model_id,
@@ -763,7 +782,6 @@ async def process_tool_results(
 
 async def _process_tool_results(
     states: list[ToolState],
-    budget_fn: callable,
     *,
     session_approvals: dict | None,
     config: dict | None,
@@ -775,6 +793,13 @@ async def _process_tool_results(
     unattended: bool,
 ) -> tuple[list[dict], list[str], bool, bool]:
     """process_tool_results' body, run under the turn's workspace latch."""
+    from server.chat import result_store
+
+    # The chat session owns the files of results saved for their size.
+    store_session = cost_session_id or session_id
+    # Where each call's skill_result frame sits, with the output it was read
+    # from: a result the round cap saves at the end gets its frame again.
+    frames: dict[str, tuple[int, ToolState, str]] = {}
     if session_approvals is None:
         session_approvals = {}
 
@@ -821,7 +846,7 @@ async def _process_tool_results(
         # picker to the user; stream resumes on continuation turn.
         if is_app_request(tool_output, WORKSPACE_PROMPT):
             if unattended:
-                # No human to show a folder picker to — refuse and keep going.
+                # No human to show a folder picker to: refuse and keep going.
                 _reply(
                     state,
                     "Error: no workspace connected and cannot prompt "
@@ -884,12 +909,12 @@ async def _process_tool_results(
         # Preview screenshot detection: preview_screenshot's executor returns
         # a sentinel carrying base64 JPEG bytes + a caption. Unlike every
         # other tool (whose content is a plain string), this ONE tool_result
-        # must be a list of Anthropic content blocks — an image block plus a
-        # sibling text block — so the model actually sees the pixels, not a
+        # must be a list of Anthropic content blocks (an image block plus a
+        # sibling text block) so the model actually sees the pixels, not a
         # wall of base64 text. Matches the shape already used for
         # user-uploaded image attachments (server/chat/routes.py). Placed
-        # before budget_fn below: truncating a base64 payload would corrupt
-        # the image.
+        # before the size cap below: a picture is never saved to a file in
+        # its place.
         if is_app_request(tool_output, PREVIEW_IMAGE):
             img_data = tool_output[len(PREVIEW_IMAGE) :]
             try:
@@ -932,28 +957,25 @@ async def _process_tool_results(
             state.status = "yielded"
             continue
 
-        # Budget large results — but NOT for tools whose result is a model
-        # prompt (prompt/folder skills, and content executors like
-        # summarize_transcript / analyze_document). Their instructions sit at
-        # the payload tail, so head-truncation would silently strip them and
-        # leave the model unable to act on the remaining transcript. See
-        # server.skills.produces_model_prompt and server.chat.budget.
-        full_output = tool_output if isinstance(tool_output, str) else str(tool_output)
-        if isinstance(tool_output, str):
-            from server.skills import produces_model_prompt
-
-            if not produces_model_prompt(state.tool_name):
-                tool_output = budget_fn(state.tool_name, tool_output)
-
-        # Emit result preview as SSE; the outcome is read from the full
-        # output, before the budget cut it, and the meta sees both texts.
+        # The size of the result is decided here, once: over its cap it is
+        # saved to a file and the model receives the size, the path and a
+        # preview (server/chat/result_store.py, which also exempts a result
+        # that is a model prompt and the file read tool).
         if not isinstance(tool_output, str):
             tool_output = str(tool_output)
-        preview = _preview(state, tool_output, cost_session_id or session_id)
-        # A write's formatter note is the model's alone: after the budget and
+        full_output = tool_output
+        tool_output = result_store.cap_result(
+            store_session, state.tool_id, state.tool_name, tool_output
+        )
+
+        # Emit result preview as SSE; the outcome is read from the full
+        # output, before the cap, and the meta sees both texts.
+        preview = _preview(state, tool_output, store_session)
+        # A write's formatter note is the model's alone: after the cap and
         # the preview, so the row shows the write like any other.
         if model_note:
             tool_output = f"{tool_output}\n\n{model_note}"
+        frames[state.tool_id] = (len(sse_events), state, full_output)
         sse_events.append(_result_frame(state, full_output, preview, sent=tool_output))
 
         tool_results.append(
@@ -964,7 +986,7 @@ async def _process_tool_results(
             }
         )
 
-        # Mark as yielded — result has been emitted to the stream
+        # Mark as yielded: result has been emitted to the stream
         state.status = "yielded"
 
     # Bedrock requires a tool_result for every tool_use in the preceding
@@ -974,8 +996,6 @@ async def _process_tool_results(
     # well-formed. The placeholder is later overwritten with the real
     # answer / approval outcome on the continuation turn.
     if has_pending_approval:
-        from server.skills import produces_model_prompt
-
         emitted_ids = {r["tool_use_id"] for r in tool_results}
         not_executed_msg = (
             "[Not executed] A prior tool call in this turn is "
@@ -987,7 +1007,7 @@ async def _process_tool_results(
                 continue
             out = state.output if isinstance(state.output, str) else str(state.output)
             # The tool that TRIGGERED the pause carries an internal approval
-            # sentinel as its output and hasn't truly run — its real result
+            # sentinel as its output and hasn't truly run: its real result
             # arrives on the continuation turn once the user approves. Keep the
             # not-executed placeholder for it.
             awaiting_approval = is_app_request(out, APPROVAL) or is_app_request(
@@ -1000,10 +1020,11 @@ async def _process_tool_results(
                 # overwrites the approved tool's id, so a "[Not executed]"
                 # placeholder here would never be corrected and would prompt a
                 # duplicate call.)
-                content = out
-                if not produces_model_prompt(state.tool_name):
-                    content = budget_fn(state.tool_name, content)
-                preview = _preview(state, content, cost_session_id or session_id)
+                content = result_store.cap_result(
+                    store_session, state.tool_id, state.tool_name, out
+                )
+                preview = _preview(state, content, store_session)
+                frames[state.tool_id] = (len(sse_events), state, out)
                 sse_events.append(_result_frame(state, out, preview, sent=content))
                 tool_results.append(
                     {
@@ -1058,5 +1079,17 @@ async def _process_tool_results(
                     "content": ASK_PAUSE_MARKER,
                 }
             )
+
+    # The results of the round together: over the round cap the largest are
+    # saved too, and their rows say so.
+    names = {s.tool_id: s.tool_name for s in states}
+    for tool_id in result_store.cap_round(store_session, tool_results, names):
+        if tool_id not in frames:
+            continue
+        index, state, full_output = frames[tool_id]
+        sent = next(r["content"] for r in tool_results if r["tool_use_id"] == tool_id)
+        sse_events[index] = _result_frame(
+            state, full_output, _preview(state, sent, store_session), sent=sent
+        )
 
     return tool_results, sse_events, has_pending_approval, has_user_question

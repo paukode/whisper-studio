@@ -1,27 +1,7 @@
-"""Workspace-mode prompt — injected when a code workspace is connected."""
+"""Workspace-mode prompt, injected when a code workspace is connected."""
 
-# The two branches of the ``code_output_rule`` prompt section. Exactly one is
-# emitted per request, chosen on whether a workspace is connected (see
-# ``server.prompts._build_code_output_rule``). They are mutually exclusive: the
-# generic rule asks for complete fenced code in the reply because there is
-# nowhere to write it, and the workspace rule asks for ws_* edits instead.
-CODE_OUTPUT_RULE_GENERIC = (
-    "\n\nCRITICAL CODE OUTPUT RULE: When generating or modifying HTML, CSS, JavaScript, Python, or any code, "
-    "you MUST wrap the COMPLETE code in a fenced code block using triple backticks with the language tag "
-    "(e.g. ```html ... ```). Never output raw HTML or code outside of a code fence. "
-    "When modifying an existing app, always output the FULL updated code in a single ```html code block. "
-    "Do not output partial snippets or raw HTML mixed with explanation text."
-)
-
-CODE_OUTPUT_RULE_WORKSPACE = (
-    "\n\nCODE OUTPUT RULE: A workspace is connected, so modify code with the ws_* tools rather than printing it. "
-    "Do NOT output full files in code blocks. Use code blocks only for short snippets when explaining something."
-)
-
-
-# The resume markers a paused write comes back with. Shared by both branches of
-# the WRITE APPROVAL paragraph, so a card that does appear in Bypass is read the
-# same way as in every other mode.
+# The resume markers a paused write comes back with. Shared by every WRITE
+# APPROVAL paragraph, so a card is read the same way in every mode.
 _RESUME_MARKERS = (
     "  \u2022 '[User approved]' plus the real filesystem result: continue to the next change.\n"
     "  \u2022 '[User denied]': that change did not run. Do not propose the same call again; take "
@@ -31,17 +11,69 @@ _RESUME_MARKERS = (
     "call will fail identically.\n"
 )
 
-# Every mode except Bypass: each write pauses the turn for a card.
-_WRITE_APPROVAL_GUARDED = (
-    "\n\nWRITE APPROVAL: Each write, create, edit, and delete pauses the turn. The user sees "
-    "your proposed change and decides, then the turn resumes with one of:\n"
-    + _RESUME_MARKERS
-    + "Because of that pause, propose only ONE write-type call per turn. Reads and searches have "
-    "no such limit and are worth batching. Session pre-approval only removes the human click, "
-    "so keep the same one-change-per-turn pacing either way."
+# What a call that needs a card does to the rest of its round
+# (server/tool_executor.py process_tool_results): the calls of the round that
+# need the approval gate and come after it are canceled, reads keep their
+# results.
+_PAUSE_STOPS_ROUND = (
+    "A call that pauses stops its round: a write, delete or command after it in the same round "
+    "comes back '[Not executed]' and must be sent again."
 )
 
-# Bypass: writes run at once, so the one-change-per-turn pacing does not apply.
+# One WRITE APPROVAL paragraph per permission mode, each the behaviour of
+# server/security/permissions.py resolve_static_decision for a file create,
+# write or edit inside the connected workspace. tests/test_permission_mode_prompt.py
+# pins the relation: no text says a write pauses where the gate runs it inline.
+
+# Manual (and Plan with no known base mode, whose writes are refused before
+# this rule applies): the gate asks for every write.
+_WRITE_APPROVAL_MANUAL = (
+    "\n\nWRITE APPROVAL: In Manual mode, each create, write, edit and delete, and each command "
+    "that is not read-only, pauses the turn for a card. The user sees the change and decides, "
+    "then the turn resumes with one of:\n"
+    + _RESUME_MARKERS
+    + _PAUSE_STOPS_ROUND
+    + " So send only ONE such call per round. Reads and searches have no such limit and are "
+    "worth batching. Two kinds of write run at once with no card, and you can send several of "
+    "them in one round: a file written in this session's scratch folder, and a kind of change "
+    "the user answered with 'Yes, all' (its results then come back without '[User approved]')."
+)
+
+# Accept edits: the write category runs inline; delete and cli still ask.
+_WRITE_APPROVAL_ACCEPT_EDITS = (
+    "\n\nWRITE APPROVAL: In Accept edits mode, a file create, write or edit runs at once and "
+    "the turn does not pause, so send file changes that do not depend on each other in the same "
+    "round. A delete, and a command that is not read-only, still pauses the turn for a card. "
+    "The user decides, then the turn resumes with one of:\n"
+    + _RESUME_MARKERS
+    + _PAUSE_STOPS_ROUND
+    + " So send a delete or such a command last in its round, or in a round of its own."
+)
+
+# Auto: the classifier decides (server/auto_mode.py); a non-allow asks.
+_WRITE_APPROVAL_AUTO = (
+    "\n\nWRITE APPROVAL: In Auto mode, a classifier reads each create, write, edit, delete and "
+    "command that is not read-only before it runs. What it allows runs at once and the turn "
+    "does not pause; that is the usual result for a change inside the workspace, so send "
+    "changes that do not depend on each other in the same round. What it does not allow pauses "
+    "the turn for a card. The user decides, then the turn resumes with one of:\n"
+    + _RESUME_MARKERS
+    + _PAUSE_STOPS_ROUND
+)
+
+# Don't ask: nothing asks; what the session did not allow is denied inline.
+_WRITE_APPROVAL_DONT_ASK = (
+    "\n\nWRITE APPROVAL: In Don't ask mode, no card appears for a create, write, edit, delete "
+    "or command, and the turn does not pause on one. A file written in this session's scratch "
+    "folder runs at once, and so does a kind of change the user allowed for the whole session. "
+    "Every other one is refused at once with '[Denied by session rule]': it did not run. Do "
+    "not send the same call again; take the next safe path, and say in your reply what was "
+    "refused. Send calls that do not depend on each other in the same round. If a card does "
+    "appear (a delete outside the workspace, a command that asks to leave the sandbox, an MCP "
+    "server marked approve), the turn resumes with one of:\n" + _RESUME_MARKERS.rstrip("\n")
+)
+
+# Bypass: writes run at once, so no pacing rule applies.
 # It must not contradict the permission-mode line on the MODE layer.
 _WRITE_APPROVAL_BYPASS = (
     "\n\nWRITE APPROVAL: In Bypass, writes, creates, edits, and deletes run at once and the "
@@ -50,12 +82,25 @@ _WRITE_APPROVAL_BYPASS = (
     + _RESUME_MARKERS.rstrip("\n")
 )
 
-# The permissions.json value for Bypass (server.security.permissions.MODE_BYPASS).
-_BYPASS = "bypassPermissions"
+# Keyed by the permissions.json values (server.security.permissions MODE_*),
+# spelled out so the prompt package does not import the security module; a
+# test pins that every mode but Plan has its own text. Plan is not listed: its
+# static sections read as the mode the session came from
+# (server/prompts/__init__.py _static_permission_mode), and the plan-mode text
+# on the dynamic layer says that the workspace write tools are refused.
+WRITE_APPROVAL_BY_MODE = {
+    "default": _WRITE_APPROVAL_MANUAL,
+    "acceptEdits": _WRITE_APPROVAL_ACCEPT_EDITS,
+    "auto": _WRITE_APPROVAL_AUTO,
+    "dontAsk": _WRITE_APPROVAL_DONT_ASK,
+    "bypassPermissions": _WRITE_APPROVAL_BYPASS,
+}
 
 
 def _write_approval(permission_mode: str) -> str:
-    return _WRITE_APPROVAL_BYPASS if permission_mode == _BYPASS else _WRITE_APPROVAL_GUARDED
+    """The paragraph of the mode. An unknown mode, and Plan with no known
+    base mode, get the Manual text: the gate asks for every write there."""
+    return WRITE_APPROVAL_BY_MODE.get(permission_mode, _WRITE_APPROVAL_MANUAL)
 
 
 def workspace_prompt(ws_path: str, session_id: str = "default", permission_mode: str = "") -> str:
@@ -65,17 +110,19 @@ def workspace_prompt(ws_path: str, session_id: str = "default", permission_mode:
     that parent directories are created for you all live in the tool
     descriptions, which load with the tools instead of on every turn. What
     survives here is the part no tool description can express on its own: the
-    turn is PAUSED mid-flight by the harness, and the model has to recognise the
-    resume markers and, outside Bypass, the one-write-per-turn pacing that
-    follows from them. Bypass gets its own WRITE APPROVAL paragraph so the
-    cached block never tells a Bypass session that every write pauses.
+    harness can PAUSE the turn mid-flight, and the model has to recognise the
+    resume markers and know when a write pauses. That differs per permission
+    mode, so each mode has its own WRITE APPROVAL paragraph: the cached block
+    never tells a session that a write pauses when the gate runs it inline,
+    which cost one model round per write. The block changes only when the
+    user changes the mode.
     """
     from server.workspace.paths import get_scratch_dir
 
     scratch_dir = get_scratch_dir(session_id)
     return (
         f"\n\nCODE WORKSPACE: A code workspace is connected at '{ws_path}'. "
-        "Edit it with the ws_* tools rather than asking the user where to save."
+        "It is your working folder: do not ask the user where to save."
         + _write_approval(permission_mode)
         + f"\n\nSCRATCH FILES: '{scratch_dir}' is this session's own scratch folder. Use it, not "
         "the connected workspace root, for anything intermediate or throwaway: temp scripts, "

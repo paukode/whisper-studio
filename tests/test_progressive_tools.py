@@ -12,7 +12,8 @@ from server.chat.tool_partition import CORE_TOOLS, core_names, partition_pool
 @pytest.fixture(autouse=True)
 def clean_activation():
     with tool_activation._lock:
-        tool_activation._activated.clear()
+        tool_activation._advertised.clear()
+        tool_activation._found.clear()
     yield
 
 
@@ -78,15 +79,67 @@ def test_core_names_config_overrides(monkeypatch):
     assert "tool_search" in names  # never deferrable, even via config
 
 
+def test_the_dispatcher_can_never_be_deferred(monkeypatch):
+    from server.infrastructure import config as config_mod
+    from server.tool_dispatch import DISPATCH_TOOL_NAME
+
+    real = config_mod.load_config
+    monkeypatch.setattr(
+        config_mod,
+        "load_config",
+        lambda: {**real(), "progressive_tools_defer_extra": [DISPATCH_TOOL_NAME]},
+    )
+    assert DISPATCH_TOOL_NAME in core_names()
+    assert DISPATCH_TOOL_NAME in core_names(chat=False)
+
+
 # ── activation registry ──────────────────────────────────────────────────────
 
 
 def test_activation_order_and_dedup():
     assert tool_activation.activate("s1", ["a", "b"]) == ["a", "b"]
     assert tool_activation.activate("s1", ["b", "c"]) == ["c"]
+    tool_activation.begin_turn("s1")
     assert tool_activation.get_ordered("s1") == ["a", "b", "c"]
     assert tool_activation.activate("s1", ["a"]) == []
+    tool_activation.begin_turn("s1")
     assert tool_activation.get_ordered("s1") == ["a", "b", "c"]  # no change
+
+
+def test_a_tool_found_in_a_turn_is_advertised_from_the_next_turn():
+    tool_activation.activate("s-turn", ["a"])
+    tool_activation.begin_turn("s-turn")
+    start = tool_activation.get_ordered("s-turn")
+    # Found while the turn runs: the turn's list does not move.
+    assert tool_activation.activate("s-turn", ["b", "c"]) == ["b", "c"]
+    assert tool_activation.get_ordered("s-turn") == start == ["a"]
+    # The next turn appends them in the order they were found.
+    assert tool_activation.begin_turn("s-turn") == ["b", "c"]
+    assert tool_activation.get_ordered("s-turn") == ["a", "b", "c"]
+
+
+def test_a_continuation_of_a_paused_turn_keeps_the_turns_list():
+    used = [
+        {
+            "role": "assistant",
+            "content": [{"type": "tool_use", "id": "1", "name": "lsp_hover", "input": {}}],
+        }
+    ]
+    tool_activation.activate_from_history("s-cont", [])
+    tool_activation.activate("s-cont", ["cron_create"])
+    tool_activation.activate_from_history("s-cont", used, new_turn=False)
+    assert tool_activation.get_ordered("s-cont") == []
+    tool_activation.activate_from_history("s-cont", used)
+    assert tool_activation.get_ordered("s-cont") == ["cron_create", "lsp_hover"]
+
+
+def test_forget_drops_both_lists():
+    tool_activation.activate("s-f", ["a"])
+    tool_activation.begin_turn("s-f")
+    tool_activation.activate("s-f", ["b"])
+    tool_activation.forget("s-f")
+    assert tool_activation.begin_turn("s-f") == []
+    assert tool_activation.get_ordered("s-f") == []
 
 
 def test_activate_from_history_first_seen_order():
@@ -107,6 +160,26 @@ def test_activate_from_history_first_seen_order():
     ]
     added = tool_activation.activate_from_history("s2", messages)
     assert added == ["lsp_hover", "cron_create"]
+    assert tool_activation.get_ordered("s2") == ["lsp_hover", "cron_create"]
+
+
+def test_history_replay_reads_a_dispatcher_call_as_the_tool_it_named():
+    messages = [
+        {
+            "role": "assistant",
+            "content": [
+                {
+                    "type": "tool_use",
+                    "id": "1",
+                    "name": "use_tool",
+                    "input": {"name": "cron_create", "arguments": {"name": "demo"}},
+                },
+                {"type": "tool_use", "id": "2", "name": "use_tool", "input": {}},
+            ],
+        },
+    ]
+    tool_activation.activate_from_history("s-d", messages)
+    assert tool_activation.get_ordered("s-d") == ["cron_create"]
 
 
 # ── index ────────────────────────────────────────────────────────────────────
@@ -117,6 +190,8 @@ def test_index_deterministic_and_instructive():
     idx = build_deferred_index(deferred)
     assert "Additional tools (not loaded)" in idx
     assert "tool_search" in idx  # the instruction mentions the way back
+    assert "use_tool" in idx  # and how to call what it finds in this turn
+    assert "\u2014" not in idx
     lines = [ln for ln in idx.split("\n") if ln.startswith("- ")]
     assert lines == sorted(lines)
     assert build_deferred_index([]) == ""
@@ -162,22 +237,34 @@ def test_progressive_pool_includes_activated():
     full_names = {t["name"] for t in assemble_full_catalog()}
     target = next(iter(full_names - core_names()))
     tool_activation.activate("s-act", [target])
+    advertised, deferred, _core = assemble_partitioned_pool(session_id="s-act")
+    assert target in {t["name"] for t in deferred}  # found mid-turn: not yet
+    tool_activation.begin_turn("s-act")
     advertised, _deferred, _core = assemble_partitioned_pool(session_id="s-act")
-    assert target in {t["name"] for t in advertised}
+    assert [t["name"] for t in advertised][-1] == target
 
 
 # ── tool_search ──────────────────────────────────────────────────────────────
 
 
-def test_tool_search_select_form_activates_and_returns_schema():
+def test_tool_search_returns_what_a_call_needs_and_advertises_next_turn():
     from server.agent_tools import execute_tool_search
+    from server.tool_dispatch import DISPATCH_TOOL_NAME
 
+    catalog = _catalog()
     out = json.loads(
-        execute_tool_search({"query": "select:cron_create,lsp_hover"}, _catalog(), session_id="s3")
+        execute_tool_search({"query": "select:cron_create,lsp_hover"}, catalog, session_id="s3")
     )
     assert [m["name"] for m in out["matches"]] == ["cron_create", "lsp_hover"]
-    assert all("input_schema" in m for m in out["matches"])
-    assert out["activated"] == ["cron_create", "lsp_hover"]
+    by_name = {t["name"]: t for t in catalog}
+    for match in out["matches"]:
+        assert match["description"] == by_name[match["name"]]["description"]
+        assert match["input_schema"] == by_name[match["name"]]["input_schema"]
+    assert DISPATCH_TOOL_NAME in out["how_to_call"]
+    assert out["next_turn"] == ["cron_create", "lsp_hover"]
+    # This turn's tools array is untouched; the next turn's carries them.
+    assert tool_activation.get_ordered("s3") == []
+    tool_activation.begin_turn("s3")
     assert tool_activation.get_ordered("s3") == ["cron_create", "lsp_hover"]
 
 
@@ -188,22 +275,68 @@ def test_tool_search_keyword_activation_and_opt_out():
         execute_tool_search({"query": "notebook", "activate": False}, _catalog(), session_id="s4")
     )
     assert [m["name"] for m in out["matches"]] == ["notebook_edit"]
-    assert "activated" not in out
-    assert tool_activation.get_ordered("s4") == []
+    assert "next_turn" not in out
+    assert tool_activation.begin_turn("s4") == []
 
 
-def test_tool_search_activation_batch_cap():
-    from server.agent_tools.search_tools import _ACTIVATE_BATCH_MAX, execute_tool_search
+def test_tool_search_with_no_match_gives_no_call_instruction():
+    from server.agent_tools import execute_tool_search
 
-    catalog = [_tool(f"widget_{i}", "widget maker") for i in range(10)]
+    out = json.loads(execute_tool_search({"query": "zzz"}, _catalog(), session_id="s6"))
+    assert out["matches"] == []
+    assert "how_to_call" not in out
+
+
+def test_tool_search_limits_full_schemas_and_lists_the_rest_by_name():
+    from server.agent_tools.search_tools import BRIEF_MAX, FULL_MAX, execute_tool_search
+
+    catalog = [_tool(f"widget_{i:02d}", "widget maker") for i in range(FULL_MAX + BRIEF_MAX + 3)]
     out = json.loads(
-        execute_tool_search({"query": "widget", "max_results": 10}, catalog, session_id="s5")
+        execute_tool_search(
+            {"query": "widget", "max_results": len(catalog)}, catalog, session_id="s5"
+        )
     )
-    assert len(out["activated"]) == _ACTIVATE_BATCH_MAX
+    assert len(out["matches"]) == FULL_MAX
+    assert len(out["more"]) == BRIEF_MAX
+    assert all("input_schema" not in m for m in out["more"])
+    assert out["not_listed"] == 3
+    # Only what came back with a schema joins the next turn's tools.
+    assert out["next_turn"] == [m["name"] for m in out["matches"]]
+
+
+def test_tool_search_result_stays_under_the_search_cap():
+    """Whatever the query, the result fits the per-result cap, so the model
+    reads the schemas and not a preview of a saved file."""
+    from server.agent_tools.search_tools import FULL_CHARS_MAX, execute_tool_search
+    from server.chat.result_store import SEARCH_CAP, cap_for
+    from server.chat.tool_pool import assemble_full_catalog
+
+    catalog = assemble_full_catalog(ultracode=True)
+    assert cap_for("tool_search") == SEARCH_CAP
+    everything = "select:" + ",".join(t["name"] for t in catalog)
+    by_size = sorted(catalog, key=lambda t: -len(json.dumps(t)))
+    largest = "select:" + ",".join(t["name"] for t in by_size)
+    for query in (everything, largest, "file", "create", "git", "preview"):
+        text = execute_tool_search({"query": query, "max_results": 50}, catalog)
+        assert len(text) <= SEARCH_CAP, query
+        full = json.loads(text)["matches"]
+        assert full, query
+        assert len(json.dumps(full[1:])) <= FULL_CHARS_MAX
+
+
+def test_tool_search_returns_one_oversized_match_in_full():
+    from server.agent_tools.search_tools import FULL_CHARS_MAX, execute_tool_search
+
+    big = _tool("big_tool", "x" * (FULL_CHARS_MAX + 100))
+    out = json.loads(
+        execute_tool_search({"query": "select:big_tool,lsp_hover"}, [big, *_catalog()])
+    )
+    assert [m["name"] for m in out["matches"]] == ["big_tool"]
+    assert [m["name"] for m in out["more"]] == ["lsp_hover"]
 
 
 def test_core_set_contains_the_essentials():
-    assert {"tool_search", "skill_invoke", "spawn_agent", "team_create"} <= CORE_TOOLS
+    assert {"tool_search", "use_tool", "skill_invoke", "spawn_agent", "team_create"} <= CORE_TOOLS
 
 
 @pytest.mark.parametrize("on", [True, False])

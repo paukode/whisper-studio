@@ -1,5 +1,4 @@
 import React from 'react';
-import { captionIn } from '@/components/chat/turnEntries';
 import type { ChatMessage, ToolUseEvent } from '@/types/chat';
 import { MarkdownRenderer } from '@/components/markdown/MarkdownRenderer';
 import { ProgramArtifactCard } from '@/components/chat/ProgramArtifactCard';
@@ -83,9 +82,6 @@ const TurnSegmentView: React.FC<TurnSegmentProps> = ({ rows, indices, taskCheckp
     );
   const rowOf = (tool: ToolUseEvent | undefined) => rows[(tool && owner.get(tool)) ?? 0];
 
-  // A group's written caption is keyed by its first call's id, on whichever
-  // row of the run committed it (captionIn).
-  const writtenLabelOf = (tools: ToolUseEvent[]) => captionIn(rows, tools[0]?.toolId ?? '');
   // A screenshot's dragged size is keyed by the call's place in its row's
   // toolUse, which never changes once the row is committed.
   const mediaFor = (tool: ToolUseEvent) => {
@@ -190,7 +186,6 @@ const TurnSegmentView: React.FC<TurnSegmentProps> = ({ rows, indices, taskCheckp
                 <ActivityRow
                   key={`activity-${idx}`}
                   tools={entry.tools}
-                  writtenLabel={writtenLabelOf(entry.tools)}
                   mediaFor={mediaFor}
                 />
               );
@@ -238,7 +233,6 @@ const TurnSegmentView: React.FC<TurnSegmentProps> = ({ rows, indices, taskCheckp
               <ActivityRow
                 key={`${tool.toolName}-${idx}`}
                 tools={[tool]}
-                writtenLabel={writtenLabelOf([tool])}
                 mediaFor={mediaFor}
               />
             );

@@ -10,7 +10,6 @@ import pathlib
 
 import server.executors.code  # noqa: F401
 import server.executors.content  # noqa: F401
-import server.executors.result_cache  # noqa: F401
 import server.executors.terminal_run  # noqa: F401
 import server.executors.web  # noqa: F401
 import server.git.executor  # noqa: F401

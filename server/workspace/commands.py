@@ -1,15 +1,8 @@
 """Shell-execution helpers for ws_run_command (server/workspace/executors.py)
 and the approved command executor (server/approval/executors.py): command
-validation, stdin redirection, output truncation and exit-code meanings.
+validation, stdin redirection and exit-code meanings. The size of a command's
+output is decided where it enters the history (server/chat/result_store.py).
 """
-
-import os
-import time
-
-from .paths import DATA_DIR
-
-_SHELL_OUTPUT_MAX = 50_000
-_SHELL_OUTPUT_DIR = os.path.join(DATA_DIR, "shell_output")
 
 _EXIT_CODE_MEANINGS = {
     "grep": {1: "no matches found"},
@@ -105,25 +98,3 @@ def _is_silent_command(command: str) -> bool:
     """Check if command is typically silent on success."""
     base = command.split()[0].rsplit("/", 1)[-1] if command.strip() else ""
     return base in _SILENT_COMMANDS
-
-
-def _truncate_shell_output(output: str) -> str:
-    """Truncate large output, persisting full version to disk."""
-    if len(output) <= _SHELL_OUTPUT_MAX:
-        return output
-    os.makedirs(_SHELL_OUTPUT_DIR, exist_ok=True)
-    filename = f"output_{int(time.time() * 1000)}.txt"
-    filepath = os.path.join(_SHELL_OUTPUT_DIR, filename)
-    try:
-        with open(filepath, "w") as f:
-            f.write(output)
-    except Exception:
-        filepath = "(failed to persist)"
-    head = output[:2000]
-    tail = output[-2000:]
-    return (
-        f"{head}\n\n"
-        f"... ({len(output)} chars total, truncated) ...\n\n"
-        f"{tail}\n"
-        f"Full output saved to: {filepath}"
-    )

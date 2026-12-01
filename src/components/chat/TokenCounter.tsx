@@ -1,5 +1,6 @@
 import React from 'react';
 import { useActiveChatStore } from '@/stores/sessionRuntimes';
+import { usageHint, usageParts } from '@/utils/usageLine';
 
 /** 940 · 4.0K · 118K · 1.2M — compact enough that a session-long total fits the
  *  composer strip without wrapping, exact below 1K where the digits still fit. */
@@ -32,6 +33,7 @@ export const formatTokenCount = (n: number): string => {
 export const TokenCounter: React.FC = () => {
   const inputTokens = useActiveChatStore((s) => s.sessionInputTokens);
   const outputTokens = useActiveChatStore((s) => s.sessionOutputTokens);
+  const cacheReadTokens = useActiveChatStore((s) => s.sessionCacheReadTokens);
   const cost = useActiveChatStore((s) => s.sessionCost);
   const contextUsed = useActiveChatStore((s) => s.contextUsed);
   const contextMax = useActiveChatStore((s) => s.contextMax);
@@ -43,14 +45,19 @@ export const TokenCounter: React.FC = () => {
   const contextPct =
     contextMax > 0 ? Math.min(100, Math.round((contextUsed / contextMax) * 100)) : 0;
   const estimated = estimatedRounds > 0;
+  // New and cached input apart, as on each turn (src/utils/usageLine.ts).
+  const usage = {
+    input_tokens: inputTokens,
+    output_tokens: outputTokens,
+    cache_read_tokens: cacheReadTokens ?? undefined,
+  };
 
   return (
     <span
       className="token-counter"
       id="tokenCounter"
       title={
-        `Session: ${inputTokens.toLocaleString()} prompt tokens in, ` +
-        `${outputTokens.toLocaleString()} out, $${cost.toFixed(4)} estimated at list rates ` +
+        `Session\n${usageHint(usage)}\n$${cost.toFixed(4)} estimated at list rates ` +
         '(Settings > Usage and advanced > Costs has the per-model notes)' +
         (costNote ? `\n${costNote}` : '') +
         (estimated
@@ -63,9 +70,12 @@ export const TokenCounter: React.FC = () => {
           : '')
       }
     >
-      {formatTokenCount(inputTokens)} in
-      <span className="tc-sep">&middot;</span>
-      {formatTokenCount(outputTokens)} out
+      {usageParts(usage, formatTokenCount).map((part, i) => (
+        <React.Fragment key={part}>
+          {i > 0 && <span className="tc-sep">&middot;</span>}
+          {part}
+        </React.Fragment>
+      ))}
       {contextMax > 0 && (
         <>
           <span className="tc-sep">&middot;</span>

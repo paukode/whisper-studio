@@ -23,7 +23,7 @@ from server.approval import registry
 from server.approval.markers import approval_request, preview_image
 from server.approval.router import router as approval_router
 from server.approval.spec import ApprovalOutcome, ApprovalSpec
-from server.chat.budget import TOOL_RESULT_BUDGET_BYTES, make_budget_tool_result
+from server.chat import result_store
 from server.tool_meta import read_file_lines, result_meta
 from tests.test_ask_user_pause_resume import _run, _State
 
@@ -34,16 +34,19 @@ META_KEYS = ("duration_ms", "output_chars", "truncated", "lines", "bytes", "adde
 NUMBERED = "    1\timport os\n    2\t\n    3\tprint(os.sep)"
 
 
-def _dedup_stub() -> str:
-    """What ws_read_file returns for an unchanged re-read (server/file_state.py)."""
-    file_state.record_read("meta-test", __file__, None, None, 3)
+def _repeat_read_sentence() -> str:
+    """What ws_read_file returns for an unchanged repeat read (server/file_state.py)."""
+    call = {"path": __file__}
+    file_state.record_read("meta-test", __file__, 1, None, 3)
+    token = file_state.reads_in_context.set(frozenset({file_state.read_key(call)}))
     try:
-        return file_state.check_dedup("meta-test", __file__, None, None)
+        return file_state.check_repeat_read("meta-test", __file__, call)
     finally:
+        file_state.reads_in_context.reset(token)
         file_state.clear_session("meta-test")
 
 
-STUB = _dedup_stub()
+STUB = _repeat_read_sentence()
 
 
 def _frames(sse_events, key):
@@ -150,20 +153,16 @@ def test_a_read_that_returned_no_file_text_has_no_line_count(tmp_path, monkeypat
     assert _meta(sse_events, "tu_empty")["lines"] == 0
 
 
-# ── The budget ──────────────────────────────────────────────────────────────
+# ── The size cap ────────────────────────────────────────────────────────────
 
 
-def test_output_chars_and_truncated_describe_what_the_model_received(monkeypatch):
-    from server.infrastructure import result_cache
-
-    monkeypatch.setattr(result_cache, "write", lambda name, output: "cached.txt")
-    big = "y" * (TOOL_RESULT_BUDGET_BYTES + 100)
+def test_output_chars_and_truncated_describe_what_the_model_received(monkeypatch, tmp_path):
+    monkeypatch.setenv("WHISPER_DATA_DIR", str(tmp_path))
+    big = "y" * (result_store.cap_for("ws_grep") + 100)
     small = "fine"
-    events: list[dict] = []
     results, sse_events, _p, _q = asyncio.run(
         te.process_tool_results(
             [_State("tu_big", "ws_grep", big), _State("tu_small", "ws_grep", small)],
-            budget_fn=make_budget_tool_result(events),
             session_approvals={},
             config={},
             model_id="test-model",
@@ -281,7 +280,6 @@ def test_an_inline_write_puts_its_stats_in_the_meta_and_keeps_its_id():
     results, sse_events, pending, _q = asyncio.run(
         te.process_tool_results(
             [state],
-            budget_fn=lambda n, o: o,
             session_approvals={"test-meta": "allow"},
             config={},
             model_id="test-model",
@@ -320,7 +318,6 @@ def test_an_inline_run_counts_in_the_duration():
         _results, sse_events, _p, _q = asyncio.run(
             te.process_tool_results(
                 [state],
-                budget_fn=lambda n, o: o,
                 session_approvals=approvals,
                 config={},
                 model_id="test-model",
@@ -341,7 +338,6 @@ def test_an_unattended_inline_write_does_the_same():
     _results, sse_events, _p, _q = asyncio.run(
         te.process_tool_results(
             [state],
-            budget_fn=lambda n, o: o,
             session_approvals={},
             config={},
             model_id="test-model",
@@ -362,7 +358,6 @@ def test_an_action_with_no_stats_leaves_the_write_keys_null():
     _results, sse_events, _p, _q = asyncio.run(
         te.process_tool_results(
             [state],
-            budget_fn=lambda n, o: o,
             session_approvals={"test-meta": "allow"},
             config={},
             model_id="test-model",

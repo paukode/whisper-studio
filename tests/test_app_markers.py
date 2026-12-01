@@ -108,7 +108,6 @@ def _turn(monkeypatch, output, *, mode, unattended=False):
         )
         return await te.process_tool_results(
             states,
-            budget_fn=lambda _n, out: out,
             session_approvals={},
             config={},
             model_id="test-model",

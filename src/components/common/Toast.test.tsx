@@ -3,24 +3,14 @@ import { describe, it, expect, vi } from 'vitest';
 import { Toast } from './Toast';
 
 describe('Toast', () => {
-  it('renders an action link opening in a new tab when provided', () => {
+  it('shows its title and message, and repeats as a count', () => {
     render(
-      <Toast
-        id="t1"
-        type="info"
-        message='Tool "aws_boto3" produced ~53 KB; a trimmed ~47 KB (head+tail) was sent to the model.'
-        count={1}
-        action={{ label: 'View full output', href: '/api/result-cache/aws_boto3_1.txt' }}
-        onClose={vi.fn()}
-      />
+      <Toast id="t1" type="info" title="Build" message="plain toast" count={3} onClose={vi.fn()} />
     );
-    const link = screen.getByRole('link', { name: 'View full output' });
-    expect(link).toHaveAttribute('href', '/api/result-cache/aws_boto3_1.txt');
-    expect(link).toHaveAttribute('target', '_blank');
-  });
-
-  it('renders no action link by default', () => {
-    render(<Toast id="t2" type="info" message="plain toast" count={1} onClose={vi.fn()} />);
+    const toast = screen.getByRole('alert');
+    expect(toast).toHaveTextContent('Build');
+    expect(toast).toHaveTextContent('plain toast');
+    expect(toast).toHaveTextContent('\u00d73');
     expect(screen.queryByRole('link')).toBeNull();
   });
 });

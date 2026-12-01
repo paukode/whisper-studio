@@ -125,6 +125,12 @@ def test_bulky_result_is_spilled_in_the_journal(monkeypatch, tmp_path):
     assert entry["bytes"] == 50_000
     # The DURABLE copy is a preview, not the whole 50k.
     assert len(entry["preview"]) <= WorkflowRun._TOOL_LOG_PREVIEW
+    # The whole result is a file of the session, which the file tools read.
+    from server.chat import result_store
+
+    assert os.path.dirname(entry["saved_to"]) == result_store.session_folder("s1")
+    with open(entry["saved_to"], encoding="utf-8") as f:
+        assert len(f.read()) == entry["bytes"]
 
 
 async def _async_noop(*a, **k):

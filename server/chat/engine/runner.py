@@ -15,10 +15,6 @@ must behave identically across Claude/GPT/local and chat/subagents/cron:
   - approval / ask_user pauses via the unified pause store
   - completion gate (Stop hooks + goal evaluator), per-round cost accounting,
     and the post-turn memory hooks
-  - the activity captions of the chat turn (activity_labels.py): sent in
-    round order as they land while the next round streams, the rest as they
-    land in one bounded wait at the end of the turn, before the mid-turn
-    inbox closes (none at a pause)
 
 The SSE frame vocabulary is pinned by tests/golden_fixtures — change frames
 only with an intentional GOLDEN_RECORD refresh.
@@ -29,12 +25,11 @@ import functools
 import itertools
 import logging
 import time
-from contextlib import aclosing
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
+from server.tool_dispatch import resolved_call
 from server.utils import BoundedUUIDSet, ndjson_dumps
 
-from .activity_labels import PendingLabels
 from .context import TurnContext
 from .continuation import CONTINUE_AFTER_MAX_TOKENS, continuable_assistant, strip_partial_tool_use
 from .events import (
@@ -53,6 +48,7 @@ from .events import (
 )
 from .policy import round_cap
 from .tool_rounds import ToolRound, run_tool_round
+from .turn_usage import TurnUsage
 
 log = logging.getLogger("whisper-studio")
 
@@ -92,36 +88,6 @@ def _send_back(messages: list, reply, feedback: str) -> None:
     engine row (deliverables reads the prefix as one)."""
     messages.append({"role": "assistant", "content": continuable_assistant(reply)})
     messages.append({"role": "user", "content": f"[completion gate] {feedback}"})
-
-
-def _record_unfinished_round(ctx: "TurnContext", round_num: int) -> None:
-    """Record the spend of a round attempt that produced no RoundResult, from
-    the adapter's inflight_usage (None when nothing was billed). Never raises:
-    it runs in the round's finally, on cancellation too."""
-    probe = getattr(ctx.adapter, "inflight_usage", None)
-    try:
-        usage = probe() if callable(probe) else None
-        if usage is None and ctx.claims is not None:
-            # Finished, but stopped while the claim guard sent its held text.
-            usage = ctx.claims.held_usage()
-        if usage is None:
-            return
-        from server.costs.tracker import record_turn
-
-        record_turn(
-            session_id=ctx.session_id,
-            turn_number=round_num,
-            model=ctx.model_key,
-            input_tokens=usage.input_tokens,
-            output_tokens=usage.output_tokens,
-            cache_read_tokens=usage.cache_read_tokens,
-            cache_creation_tokens=usage.cache_write_tokens,
-            source=ctx.cost_source,
-            estimated=usage.estimated,
-            detail=usage.detail,
-        )
-    except Exception as e:  # noqa: BLE001 - a cost write never costs the turn
-        log.error("Could not record the unfinished round %d: %s", round_num, e)
 
 
 @dataclass
@@ -182,8 +148,12 @@ def _midturn_text(entry) -> str:
 
 
 def _assemble_round_tools(ctx: TurnContext) -> tuple[list, int | None]:
-    """Per-round tool catalog with progressive disclosure — reassembled every
-    round so a tool_search activation in round N is advertised in round N+1."""
+    """The tools array of a chat turn: the core set and the tools the session
+    activated before the turn began. The routes wrap this in
+    ``tool_pool.fixed_for_turn``, so it is built once and every round of the
+    turn sends the same array. A tool that tool_search finds mid-turn is
+    called through the dispatcher (server/tool_dispatch.py) and joins the
+    array when the next turn begins."""
     from server.chat.tool_partition import partition_pool
     from server.chat.tool_pool import assemble_full_catalog
     from server.infrastructure.effort import is_ultracode
@@ -198,7 +168,7 @@ def _assemble_round_tools(ctx: TurnContext) -> tuple[list, int | None]:
         # workflow_run" (server/prompts/ultracode.py) while the tool itself was
         # never advertised, leaving spawn_agent as the only orchestration it
         # could actually call. The route builds its own ultracode-aware pool,
-        # but only for the deferred index and the SSE counts — never for this.
+        # but only for the deferred index and the SSE counts, never for this.
         # Callers that supply their own tool_catalog (cron, agents, headless)
         # never reach here, so nested workflows stay impossible.
         ultracode=is_ultracode(ctx.effort_label),
@@ -221,12 +191,10 @@ class _TurnEnd:
     # The turn stopped for an approval or a question: its continuation is
     # the same turn and still reads what was queued for it.
     paused: bool = False
-    # The activity captions still on their way (activity_labels.py).
-    labels: PendingLabels = field(default_factory=PendingLabels)
 
 
 def _turn_end_frames(ctx: TurnContext, end: _TurnEnd) -> list[str]:
-    """The frames to send before [DONE], after the captions' wait: the claim
+    """The frames to send before [DONE]: the claim
     guard's last text and notes, then, unless the turn paused, the close of
     the chat turn's mid-turn inbox (midturn_inbox.close_and_announce)."""
     frames = ctx.claims.finish(paused=end.paused)
@@ -244,19 +212,7 @@ async def run_turn(ctx: TurnContext):
     failed round, the cost cap) closes the chat turn's mid-turn inbox here
     and hands on what it accepted but never read, so nothing a turn accepted
     is left behind unread and unannounced. A pause for approval does not:
-    its continuation reads what was queued.
-
-    The activity captions still running get one bounded wait (at most
-    activity_labels.LABEL_TIMEOUT_S), sent as they land, while the inbox is
-    still open. After an answer, the round loop waits right before its last
-    look: before the round cap, a composer message or an agent report that
-    arrives in the wait gets one more round of this turn, and one that is
-    already pending skips the wait and gets that round at once. Every other
-    exit waits here. Both waits come before the close, which hands on what
-    arrived and was not read. The claim guard's last frames come after the
-    wait. A turn with no caption running does not wait, and
-    a paused turn never waits: it sends the captions that landed and drops
-    the rest, so its card can be answered at once."""
+    its continuation reads what was queued."""
     end = _TurnEnd()
     if ctx.claims is None:
         from server.chat.claim_guard import ClaimGuard
@@ -266,22 +222,10 @@ async def run_turn(ctx: TurnContext):
     try:
         async for chunk in rounds:
             if chunk == _DONE:
-                # The captions still running get one bounded wait before the
-                # inbox closes (see the docstring). After an answer the round
-                # loop already waited, so there is none left to wait for, and
-                # a pause never waits.
-                if end.paused:
-                    for frame in end.labels.flush():
-                        yield frame
-                else:
-                    async with aclosing(end.labels.drain()) as labels:
-                        async for frame in labels:
-                            yield frame
                 for frame in _turn_end_frames(ctx, end):
                     yield frame
             yield chunk
     finally:
-        end.labels.cancel()
         await rounds.aclose()
 
 
@@ -294,8 +238,6 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
         estimate_message_size,
         thresholds_for,
     )
-    from server.costs.tracker import call_cost, prompt_token_total
-    from server.costs.tracker import record_turn as _record_cost_turn
     from server.infrastructure.errors import PromptTooLongError, WhisperAPIError
 
     messages = ctx.messages
@@ -317,19 +259,19 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
     # max_tokens continuation) doesn't re-inject the same reminder every time.
     _deadline_finalized = False
 
-    total_input_tokens = 0
-    total_output_tokens = 0
-    total_cache_read = 0
-    total_cache_creation = 0
-    # The turn's cost so far: each round priced at its own tier (call_cost),
-    # never the summed counts, which could cross a long-context threshold no
-    # single round did.
-    total_cost = 0.0
-    # Prompt tokens actually sent, summed over rounds and normalized across the
-    # two cache-reporting conventions (see prompt_token_total). This is the only
-    # one of these that means "tokens in" to a reader: total_input_tokens counts
-    # just the UNCACHED remainder, which with caching on is near zero.
-    total_prompt_tokens = 0
+    # Every model call of the turn, the failed ones too (turn_usage.py).
+    turn_usage = TurnUsage(ctx)
+    # The prompt-cache watch learns whose calls the adapter makes
+    # (cache_watch.py); a new user turn may start on a cold cache.
+    from . import cache_watch
+
+    cache_watch.bind(
+        ctx.adapter,
+        session_id=session_id,
+        scope_id=_scope_id,
+        source=ctx.cost_source,
+        new_turn=ctx.is_new_turn,
+    )
 
     # Completion gate: how many times the gate forced this turn to keep
     # going. Capped so a stuck check can't loop forever.
@@ -428,9 +370,9 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
         # Deadline enforcement: the FIRST round observed past the wall-clock
         # deadline gets a "finalize now" reminder, exactly once (a later
         # max_tokens/pause_turn continuation must not repeat it every round).
-        # Tool availability is forced off below (as for the cost cap), so
-        # this round is genuinely terminal for tools, regardless of
-        # provider, rather than merely continuing with is_last_round=True.
+        # The round is sent as the last one (is_last_round), which every
+        # adapter turns into a request that cannot call a tool, as for the
+        # cost cap.
         if deadline_hit and not _deadline_finalized:
             _deadline_finalized = True
             _deadline_reminder = (
@@ -439,7 +381,7 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                 "further tool calls will not execute.</system-reminder>"
             )
             _remind(messages, _deadline_reminder)
-            log.info("Deadline hit: injected finalize-now reminder and forced a no-tools round")
+            log.info("Deadline hit: injected finalize-now reminder and forced a last round")
             if ctx.final_round_hint:
                 _remind(messages, ctx.final_round_hint)
 
@@ -490,13 +432,16 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                 "not execute.</system-reminder>"
             )
             _remind(messages, _budget_reminder)
-            log.info("Cost cap hit: injected finalize-now reminder and forced a no-tools round")
+            log.info("Cost cap hit: injected finalize-now reminder and forced a last round")
             if ctx.final_round_hint:
                 _remind(messages, ctx.final_round_hint)
 
-        if deadline_hit or budget_final:
-            tools, core_count = [], None
-        elif ctx.tool_catalog is not None:
+        # A final round forced by the deadline or the cost cap keeps the
+        # tools array of the rounds before it: the tools are part of the
+        # cached prefix, and a request without them reads nothing from the
+        # cache. is_last_round is what stops the calls, in every adapter
+        # (tool_choice "none" for GPT and on-device, no tools for Claude).
+        if ctx.tool_catalog is not None:
             tools, core_count = ctx.tool_catalog()
         else:
             tools, core_count = _assemble_round_tools(ctx)
@@ -542,6 +487,7 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
         try:
             # ── One model round via the provider adapter ─────────────────────
             round_result: RoundResult | None = None
+            turn_usage.open_attempt()
             try:
                 adapter_round = ctx.adapter.stream_round(
                     messages, tools, core_count, round_num, is_last_round
@@ -561,10 +507,6 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                 retry_round = False
                 text_streamed = False
                 async for ev in round_events:
-                    # Captions of earlier rounds go out as they land, in
-                    # round order.
-                    for _label_frame in end.labels.ready():
-                        yield _label_frame
                     if isinstance(ev, TextDelta):
                         text_streamed = True
                         yield f"data: {ndjson_dumps({'text': ev.text})}\n\n"
@@ -599,7 +541,13 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                             _p["input"] = ev.named
                         yield f"data: {ndjson_dumps({'skill_progress': _p})}\n\n"
                     elif isinstance(ev, ToolCall):
-                        _f = {"skill_input": ev.name, "input": ev.input, "tool_use_id": ev.id}
+                        # A dispatcher call (server/tool_dispatch.py) is
+                        # resolved here, the one place for the frame path:
+                        # the UI, an agent's journal, cron and headless
+                        # readers all get the real tool and its input, the
+                        # same name the skill_result frame carries.
+                        _name, _input = resolved_call({"name": ev.name, "input": ev.input})
+                        _f = {"skill_input": _name, "input": _input, "tool_use_id": ev.id}
                         yield f"data: {ndjson_dumps(_f)}\n\n"
                     elif isinstance(ev, Heartbeat):
                         yield ": hb\n\n"
@@ -642,6 +590,10 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                                 round_retries,
                                 ev.message,
                             )
+                            # The failed call was billed: its usage frame
+                            # goes out before the error ends the stream.
+                            if _lost := turn_usage.unfinished(round_num):
+                                yield _lost
                             yield f"data: {ndjson_dumps({'error': ev.message})}\n\n"
                             yield "data: [DONE]\n\n"
                             errored = True
@@ -696,6 +648,8 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                 continue
             except WhisperAPIError as api_err:
                 log.warning("Round %d failed with API error: %s", round_num, api_err)
+                if _lost := turn_usage.unfinished(round_num):
+                    yield _lost
                 yield f"data: {ndjson_dumps({'error': api_err.user_message})}\n\n"
                 yield "data: [DONE]\n\n"
                 return
@@ -706,18 +660,22 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                 # frame and the client showed a bare network error. Stop and
                 # a client disconnect are BaseException and still propagate.
                 log.exception("Round %d failed unexpectedly", round_num)
+                if _lost := turn_usage.unfinished(round_num):
+                    yield _lost
                 yield f"data: {ndjson_dumps({'error': str(exc) or exc.__class__.__name__})}\n\n"
                 yield "data: [DONE]\n\n"
                 return
             finally:
                 # An attempt that ended with no RoundResult (a mid-stream
                 # error, a retry, a Stop or disconnect) was still billed for
-                # what the provider processed: record it as its own row.
-                if round_result is None:
-                    _record_unfinished_round(ctx, round_num)
+                # what the provider processed: record it as its own row. Its
+                # counts join the turn totals of the next usage frame.
+                _lost = turn_usage.unfinished(round_num) if round_result is None else None
 
             if round_result is None:
                 log.warning("Adapter round ended without a result — ending stream")
+                if _lost:
+                    yield _lost
                 yield "data: [DONE]\n\n"
                 return
 
@@ -732,48 +690,12 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
             result_content = round_result.content
 
             # ── Usage frame + cost accounting ────────────────────────────────
-            round_input_tokens = usage.input_tokens
-            round_output_tokens = usage.output_tokens
-            round_cache_read = usage.cache_read_tokens
-            round_cache_creation = usage.cache_write_tokens
-            total_input_tokens += round_input_tokens
-            total_output_tokens += round_output_tokens
-            total_cache_read += round_cache_read
-            total_cache_creation += round_cache_creation
-            _cached_in_input = getattr(ctx.adapter, "cached_in_input", False)
-            total_cost += call_cost(
-                ctx.model_key,
-                round_input_tokens,
-                round_output_tokens,
-                round_cache_read,
-                round_cache_creation,
-            )
             from server.chat.loop_hints import context_window_for, note_prompt_tokens
 
             _ctx_max = context_window_for(ctx.model_key)
-            _prompt_tokens = prompt_token_total(
-                round_input_tokens,
-                round_cache_read,
-                round_cache_creation,
-                cached_in_input=_cached_in_input,
-            )
-            total_prompt_tokens += _prompt_tokens
+            _usage_frame, _prompt_tokens = turn_usage.finished(usage, round_num, _ctx_max)
             note_prompt_tokens(_scope_id, _prompt_tokens, _ctx_max)
-            # Logged before the usage frame: a Stop or disconnect during that
-            # send closes this generator there, and the round was billed.
-            _record_cost_turn(
-                session_id=session_id,
-                turn_number=round_num,
-                model=ctx.model_key,
-                input_tokens=round_input_tokens,
-                output_tokens=round_output_tokens,
-                cache_read_tokens=round_cache_read,
-                cache_creation_tokens=round_cache_creation,
-                source=ctx.cost_source,
-                estimated=usage.estimated,
-                detail=usage.detail,
-            )
-            yield f"data: {ndjson_dumps({'usage': {'input_tokens': round_input_tokens, 'output_tokens': round_output_tokens, 'total_input': total_input_tokens, 'total_output': total_output_tokens, 'total_prompt': total_prompt_tokens, 'cache_read_tokens': round_cache_read, 'cache_creation_tokens': round_cache_creation, 'total_cache_read': total_cache_read, 'total_cache_creation': total_cache_creation, 'estimated_cost_usd': round(total_cost, 6), 'model': ctx.model_key, 'context_used': _prompt_tokens, 'context_max': _ctx_max}})}\n\n"
+            yield _usage_frame
 
             # Validate round identities before replay filtering can hide a
             # duplicate sibling. Usage above is still accounted exactly once.
@@ -862,7 +784,7 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                 # What reaches the inbox after this round's drain (a message
                 # the user sent, agent reports) was accepted by the route and
                 # would never be read. The last look happens below, after the
-                # completion gate, the captions' wait and their awaits, in the
+                # completion gate and its awaits, in the
                 # same synchronous step that ends the turn: close_if_empty
                 # closes the inbox only when nothing is pending, so a push that
                 # comes later is refused and starts the next turn instead of
@@ -955,18 +877,6 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                     if _unchecked:
                         yield f"data: {ndjson_dumps(_unchecked)}\n\n"
 
-                # The captions still running get their one bounded wait here,
-                # sent as they land, before the last look: the inbox is still
-                # open, so a message sent during the wait is read below and
-                # answered in this turn (a round is left). A message already
-                # pending skips the wait: its round starts at once, and that
-                # round's ready() sends the captions as they land (each one
-                # keeps its own LABEL_TIMEOUT_S cap).
-                if not (ctx.midturn_inbox and not is_last_round and _inbox.has_pending(session_id)):
-                    async with aclosing(end.labels.drain()) as _labels:
-                        async for _label_frame in _labels:
-                            yield _label_frame
-
                 # The last look. No await from here to run_turn's close of
                 # the inbox, which hands on whatever is still queued when no
                 # round is left to spend on it.
@@ -1057,7 +967,6 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
             )
             async for _frame in _tool_round:
                 yield _frame
-            end.labels.add(_outcome.label)
 
             if _outcome.paused:
                 end.paused = True
@@ -1073,7 +982,7 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
         except CompactionError as exc:
             # All three mid-turn boundaries land here: reactive overflow,
             # output-limit continuation and the tool phase. Keep messages and
-            # streamed output intact; [DONE] uses run_turn's label/inbox drain.
+            # streamed output intact; [DONE] uses run_turn's inbox close.
             log.warning("Round %d stopped: context compaction failed", round_num)
             yield f"data: {ndjson_dumps({'error': str(exc), 'error_code': 'COMPACTION_FAILED'})}\n\n"
             if ctx.policy.completion_gate:

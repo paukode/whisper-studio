@@ -235,10 +235,6 @@ def do_run_python(payload: dict) -> tuple[bool, str]:
     if result.stderr:
         output += ("\n" if output else "") + result.stderr
     output = output.strip() or "(no output)"
-    # Cap like the AWS executors (aws_boto3 100k, aws_cli 10k) so a runaway
-    # print loop can't flood the model's context with unbounded output.
-    if len(output) > 100_000:
-        output = output[:100_000] + "\n... (truncated)"
     if result.returncode not in (0, None) and not bypass_sandbox.active():
         from server.sandbox import classify_sandbox_denial
 
@@ -310,8 +306,6 @@ def exec_aws_boto3(tool_input, transcript, current_attachments):
         result = fn(**params)
         result.pop("ResponseMetadata", None)
         output = json.dumps(result, indent=2, default=str)
-        if len(output) > 100000:
-            output = output[:100000] + "\n... (truncated)"
         return output
     except Exception as e:
         return f"Error: {e}"

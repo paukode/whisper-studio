@@ -100,15 +100,6 @@ export const SSEEventDataSchema = z.object({
     added: z.number().nullable().optional(),
     removed: z.number().nullable().optional(),
   }).optional(),
-  /** A model-written caption for the activity group that holds the calls
-   *  of one round (server/chat/engine/activity_labels.py), keyed by the
-   *  round's first labelled call. A nested z.object drops undeclared keys,
-   *  so each is named. */
-  activity_label: z.object({
-    tool_use_id: z.string(),
-    tool_use_ids: z.array(z.string()).optional(),
-    label: z.string(),
-  }).optional(),
   /** Tool-call arguments still streaming (a large artifact): size so far.
    *  A nested z.object drops undeclared keys, so the id is named here too.
    *  input: the arguments that name the result (path, filename, title) when
@@ -259,14 +250,6 @@ export const SSEEventDataSchema = z.object({
     timestamp: z.string(),
   }).passthrough().optional(),
 
-  // Tool result truncation
-  tool_result_truncated: z.object({
-    tool_name: z.string().optional(),
-    full_size: z.number().optional(),
-    kept_bytes: z.number().optional(),
-    cache_filename: z.string().nullable().optional(),
-  }).optional(),
-
   // Usage/tokens
   usage: z.object({
     input_tokens: z.number().optional(),
@@ -274,6 +257,8 @@ export const SSEEventDataSchema = z.object({
     total_input: z.number().optional(),
     total_output: z.number(),
     total_prompt: z.number(),
+    total_cache_read: z.number().optional(),
+    total_cache_creation: z.number().optional(),
     estimated_cost_usd: z.number(),
     context_used: z.number().optional(),
     context_max: z.number().optional(),

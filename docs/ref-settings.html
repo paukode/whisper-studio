@@ -284,7 +284,7 @@
         <tr><td><code>cron_timezone</code></td><td>string</td><td><code>""</code></td><td>No field. The timezone wall-clock cron schedules fire in. Blank means the host timezone, read from <code>$TZ</code> then <code class="path">/etc/localtime</code>. A per-job <code>schedule.tz</code> always wins</td></tr>
         <tr><td><code>cron_max_runs_per_job</code></td><td>number</td><td><code>200</code></td><td>No field. How many past runs of one job are kept in the run history</td></tr>
         <tr><td><code>cron_misfire_grace_sec</code></td><td>number</td><td><code>3600</code></td><td>No field. How late a fire missed while the app was off may still run. Booting at 09:15 still runs a 09:00 job; booting at 11:00 skips it</td></tr>
-        <tr><td><code>data_dir</code></td><td>string</td><td><code>""</code></td><td>No field. Where app data lives: the JSON stores (<code class="path">permissions.json</code> among them), the result cache, scratch, memory and workflows. Blank means the <code class="path">data</code> folder in your user folder: <code class="path">~/.whisper/data</code> for the Mac app, <code class="path">data/</code> in the checkout for a source install. <code class="path">sessions.db</code> and the indexes stay in the app storage folder. The <code>WHISPER_DATA_DIR</code> environment variable wins over it</td></tr>
+        <tr><td><code>data_dir</code></td><td>string</td><td><code>""</code></td><td>No field. Where app data lives: the JSON stores (<code class="path">permissions.json</code> among them), the saved tool results, scratch, memory and workflows. Blank means the <code class="path">data</code> folder in your user folder: <code class="path">~/.whisper/data</code> for the Mac app, <code class="path">data/</code> in the checkout for a source install. <code class="path">sessions.db</code> and the indexes stay in the app storage folder. The <code>WHISPER_DATA_DIR</code> environment variable wins over it</td></tr>
         <tr><td><code>mode_notice_seen</code></td><td>boolean</td><td><code>false</code></td><td>Set to <code>true</code> when you dismiss the first-run model-mode notice. It lives in config rather than browser storage because browser storage belongs to the page origin, which changes when the app has to use a port other than its usual one</td></tr>
         <tr><td><code>map_reduce_summary</code></td><td>object</td><td>the block in <code class="path">config.example.json</code></td><td>No field. See <a href="#map-reduce">Transcript condensation keys</a></td></tr>
       </tbody>
@@ -324,7 +324,7 @@
     <p>The <code>auxiliary_models</code> map names the model for each side call the assistant makes
       on your behalf: a value is a <code>chat_models</code> key, and the special value
       <code>"main"</code> means the session's own model. A task absent from the map uses the default
-      in the table below, so the empty default map runs every task on its default. The ten tasks, from
+      in the table below, so the empty default map runs every task on its default. The nine tasks, from
       <code class="path">server/infrastructure/auxiliary.py</code>:</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Task</th><th>Default</th><th>What it does</th></tr></thead>
@@ -336,7 +336,6 @@
         <tr><td><code>permission_explainer</code></td><td>Haiku</td><td>Writes the risk level and explanation on an approval card.</td></tr>
         <tr><td><code>query_rewrite</code></td><td>Haiku</td><td>Rewrites a follow-up question into a standalone search query before grounding.</td></tr>
         <tr><td><code>ci_diagnose</code></td><td>Haiku</td><td>Reads a failing CI run and says what broke.</td></tr>
-        <tr><td><code>activity_label</code></td><td>Haiku</td><td>Writes a caption of maximum eight words for the tool calls of each round in a chat turn. Each round of tool calls gets its own activity group. Thus a caption goes on one group. If the group failed, the failure stays the label, and the caption becomes the tail. If the caption call fails or does not return in 3 s, the group keeps its deterministic label. A round that stops for an approval or a question gets no caption. If this task uses an on-device model, the server does not write captions. A chat that uses an on-device model gets no captions, whatever model this task uses.</td></tr>
         <tr><td><code>compaction</code></td><td>the session model</td><td>Summarizes older turns when the context window fills.</td></tr>
         <tr><td><code>learning_review</code></td><td>the session model</td><td>The post-turn review that turns corrections into memories and skills.</td></tr>
       </tbody>
@@ -345,8 +344,7 @@
       Bedrock directly and need a cloud model: <code>memory_recall</code>,
       <code>auto_mode_classifier</code>, <code>permission_explainer</code>,
       <code>query_rewrite</code> and <code>title</code>. Given an on-device key, they use their
-      default model instead. <code>activity_label</code> writes no caption when its key is an
-      on-device model. In Local mode no side task calls the cloud: a session keeps its default title,
+      default model instead. In Local mode no side task calls the cloud: a session keeps its default title,
       the auto-mode classifier asks you, the permission explainer and query rewriting do nothing, and
       memory recall returns the newest memories.</p>
 
@@ -391,7 +389,6 @@
         <tr><td><code>requested_file_check</code></td><td><code>true</code></td><td>When you asked for a file in this turn and none was made, the completion gate asks for it once before the turn ends, so a request for a document, diagram or export is not answered in chat only.</td></tr>
         <tr><td><code>deliverable_check</code></td><td><code>true</code></td><td>Check every delivery a reply claims (a file saved, a folder, a removal, an artifact card, a push, commit, pull request, merge, issue, upload, message, deploy, schedule, link, memory or setting) against the disk and the turn's successful tool calls (a recap of earlier work against what earlier replies verified), and hold back from the chat each sentence whose claim does not hold. The turn continues with the held sentences named to the model, and ends with a note on what did not happen. Off, replies stream unchecked.</td></tr>
         <tr><td><code>code_checks</code></td><td><code>false</code></td><td>The switch for the code tools on the code that the assistant writes. It is the same switch as "Check the assistant's code" in Settings, Tools and automation, Code tools. On: ruff, Prettier and ESLint fix and format each code file after the assistant writes it. When a chat turn that changed code files ends, a card asks if the app must run ruff and ESLint on those files. If you select "Run checks", the app runs the tools. If the tools find issues, the chat sends the issues to the assistant as your next message. If the tools find no issues, the chat shows a notice and sends nothing. Off: the app runs no linter and no formatter on the code of the assistant.</td></tr>
-        <tr><td><code>activity_labels</code></td><td><code>true</code></td><td>Write a short caption for the tool calls of each round in a chat turn, with the <code>activity_label</code> model. Each round of tool calls gets its own activity group. Thus a caption goes on one group. If the group failed, the failure stays the label, and the caption becomes the tail. Only a cloud model writes captions. A chat that uses an on-device model gets no captions. In Local mode, the flag is off, and the Feature flags panel shows the reason. The deterministic label stays when the caption call is refused, fails, or does not return in 3 s.</td></tr>
         <tr><td><code>tool_loop_guard</code></td><td><code>true</code></td><td>Refuse a tool call that repeats the same arguments after two identical results, one that already failed three times unchanged, or a repeating cycle of calls; cap runaway web searches and delegation per turn. See <a href="#loop-caps">Loop-guard caps</a>.</td></tr>
         <tr><td><code>cron_verify</code></td><td><code>true</code></td><td>Verify a cron run actually achieved its prompt before pushing an "ok" status.</td></tr>
         <tr><td><code>dream_consolidation</code></td><td><code>true</code></td><td>Cross-session memory distillation after 24 hours and 5 sessions. Off in Local mode, because it runs on a cloud model.</td></tr>

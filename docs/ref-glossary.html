@@ -492,8 +492,9 @@
         <tr>
           <td>progressive tool disclosure</td>
           <td>Sending the model a <b>core</b> tool set plus any session-activated tools, with everything
-            else represented only by a compact index in the cached prompt block; deferred tools are
-            pulled in on demand via <code>tool_search</code>
+            else represented only by a compact index in the cached prompt block. The model finds a
+            deferred tool with <code>tool_search</code> and calls it in the same turn with
+            <code>use_tool</code>
             (<code class="path">server/chat/tool_partition.py</code>). This cuts roughly 60-75% of the
             tool-schema tokens per turn. Gated by the <code>progressive_tools</code> feature flag. See
             <a href="ref-settings.html#feature-flags">Settings &amp; config keys</a>.</td>

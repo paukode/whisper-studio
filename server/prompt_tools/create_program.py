@@ -1,4 +1,4 @@
-"""create_program — the browser-app builder flow as a native prompt tool."""
+"""create_program: the browser-app builder flow as a native prompt tool."""
 
 from server.executors import register_executor
 from server.prompt_tools._render import render_prompt
@@ -8,9 +8,13 @@ TOOL = {
     "description": (
         "Builds a browser-based app, game, tool, dashboard, widget, or web page in "
         "HTML/CSS/JS. Use for new requests to create or make an app when the user "
-        "has not already chosen a file layout; it first asks whether they want a "
-        "single self-contained HTML page (delivered as an inline artifact card with "
-        "preview and download) or a modular multi-file project saved to a folder. Do "
+        "has not already chosen where it goes; it first asks whether they want a "
+        "single self-contained HTML page shown in the chat (an artifact card with "
+        "preview and download, held by the app and not written to a folder) or "
+        "files saved to a folder. One rule decides: a page the user wants to see "
+        "in the chat is a card; anything the user wants in a folder or under a "
+        "file name, and anything with more than one file, is written with the "
+        "file tools. The same app is never delivered both ways. Do "
         "not use for slide decks or presentations, or for non-web programs such as "
         "Python scripts or CLI tools (build those with workspace tools or "
         "run_python). For a single chart of data use create_chart, and for a "
@@ -41,12 +45,26 @@ You help users create browser-based programs and apps.
 If the request is for a non-web program (a Python script, CLI tool, backend service),
 say so and build it with workspace tools or run_python instead of forcing the HTML flow.
 
-## Step 1: Determine the project type
+## Step 1: Determine where the app goes
 
-Skip the question ONLY when the user explicitly named a format ("single page",
-"one html file", "artifact", "multi-file", "modular") or gave a target folder. A
-plain request like "make me a timer app" does not imply a format: ask. The user
-chose this ask-first design so they keep control over where code ends up.
+There are two homes for an app, and each app has exactly one:
+
+- **A card in the chat** (`create_artifact`): one self-contained HTML page that the
+  user looks at and tries in the chat. The app keeps it; nothing is written to a
+  folder. Step 2A.
+- **Files in a folder** (the file tools): everything the user wants on disk. That is
+  an app the user gave a folder or a file name for, an app that belongs to the
+  project in the connected workspace, and every app with more than one file. Step 2B,
+  also when it is a single HTML file.
+
+Never deliver the same app both ways, and never move it from one home to the other
+unless the user asks.
+
+Skip the question ONLY when the user's words already decide it: "artifact", "in the
+chat" or "preview" mean the card; a folder, a file name, "save", "multi-file" or
+"modular" mean files. A plain request like "make me a timer app" does not decide
+it: ask. The user chose this ask-first design so they keep control over where
+code ends up.
 
 Call `ask_user_question` with:
 - question: "What type of project would you like?"
@@ -56,7 +74,7 @@ Call `ask_user_question` with:
 
 Wait for the user's response before continuing.
 
-## Step 2A: Single HTML page
+## Step 2A: Single HTML page as a card
 
 1. If the request mentions a person, company, product, or URL, use `web_search` or
    `web_fetch` to gather context first.
@@ -87,15 +105,16 @@ most of the file.
 - Complete `<!DOCTYPE html>` document with `<html>`, `<head>`, `<body>`
 - All CSS in a single `<style>` block, with CSS variables for the color palette
 - All JS in a single `<script>` block at the end of `<body>`, no inline event handlers
-- Colors and fonts come from the user's active Whisper theme: the artifact card
-  adds it as `--ws-*` CSS variables, which the `create_artifact` html field lists.
-  Build the palette from them and add no font `<link>`, unless the user asks for a
-  different look
+- The card adds the user's active Whisper theme as `--ws-*` CSS variables, which
+  the `create_artifact` html field lists. Build the page's base on them
+  (background, text, surfaces, accent) and add no font `<link>`, so the card
+  follows the app in light and dark mode. Use other colors or fonts when the user
+  asks for a different look
 - Responsive layout that works on mobile and desktop
 - `const` and `let` only, no `var`; no inline `style=""` attributes
 - No external JS/CSS dependencies
 
-## Step 2B: Modular app
+## Step 2B: Files in a folder
 
 1. **Location.** If the user has not already named a target folder, ask with
    `ask_user_question` where the project should be saved. When a workspace is
@@ -108,13 +127,14 @@ most of the file.
    when the project has more than a couple of files.
 3. **Gather context.** If the request mentions a person, company, product, or
    URL, use `web_search` or `web_fetch` first, as in Step 2A.
-4. **Create each file with `ws_create_file`** (one call per file, so the user
-   approves each write). Follow the same code quality rules as Step 2A, with
-   CSS and JS in their own files instead of inline blocks; link them relatively
-   from `index.html` so the folder opens and runs from disk. No card adds the
-   theme to a folder, so define the palette yourself in `:root` variables:
-   Google Fonts via CDN `<link>` with distinctive fonts, a dark background
-   with sharp accent colors, unless the user asks otherwise.
+4. **Create each file with `ws_create_file`** (one call per file). Follow the
+   same code quality rules as Step 2A, with CSS and JS in their own files
+   instead of inline blocks (a single-file app keeps them inline); link them
+   relatively from `index.html` so the folder opens and runs from disk. The
+   `--ws-*` theme variables exist only inside a card, so do not use them
+   here: files are opened outside the app and carry their own complete look.
+   Design it yourself to fit the subject, with the palette in `:root`
+   variables, unless the user asks for a specific look.
 5. **Close with a short summary**: the folder path, each created file with a
    one-line purpose, and how to open or serve the app."""
 

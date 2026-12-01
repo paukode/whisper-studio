@@ -210,13 +210,6 @@ describe('ActivityRow', () => {
     expect(container.querySelector('.activity-spinner')).toBeNull();
   });
 
-  it('puts a written label first and keeps the deterministic sentence as the tail and the title', () => {
-    const { container } = render(<ActivityRow tools={[edit]} writtenLabel="Named each activity group" />);
-    expect(container.querySelector('.activity-label')?.textContent).toBe('Named each activity group');
-    expect(container.querySelector('.activity-tail')?.textContent).toBe('Edited ActivityRow.tsx');
-    expect(summary(container)).toHaveAttribute('title', 'Edited ActivityRow.tsx');
-  });
-
   it('draws its chrome with stroke icons, never emoji or text glyphs', () => {
     const stopped = call('ws_grep', { toolId: 'tu_grep', input: { pattern: 'TODO' }, status: 'stopped', result: '[Stopped by user]' });
     const { container } = render(<ActivityRow tools={[edit, read, stopped]} />);

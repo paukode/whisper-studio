@@ -12,6 +12,8 @@ and keeps no state of its own. An edit to a file that exists is a change, not
 a build, and does not count.
 """
 
+from server.tool_dispatch import resolved_name
+
 ASK_TOOL = "ask_user_question"
 
 # Calls that make a new deliverable: a file, a document, an artifact card.
@@ -44,9 +46,7 @@ def _calls(message: dict) -> list[str]:
     if message.get("role") != "assistant" or not isinstance(content, list):
         return []
     return [
-        str(b.get("name") or "")
-        for b in content
-        if isinstance(b, dict) and b.get("type") == "tool_use"
+        resolved_name(b) for b in content if isinstance(b, dict) and b.get("type") == "tool_use"
     ]
 
 
@@ -78,7 +78,7 @@ def reminder_for(messages: list, tool_uses: list) -> str | None:
     if rows is None:
         return None
     names = [name for row in rows for name in _calls(row)]
-    names += [str(u.get("name") or "") for u in tool_uses if isinstance(u, dict)]
+    names += [resolved_name(u) for u in tool_uses if isinstance(u, dict)]
     if ASK_TOOL in names or not any(name in BUILD_TOOLS for name in names):
         return None
     from server.goals.deliverables import _texts

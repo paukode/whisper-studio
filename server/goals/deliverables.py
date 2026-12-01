@@ -24,6 +24,7 @@ import os
 
 from server.goals.claims import claimed_paths, claims_an_artifact
 from server.goals.tail import _render_blocks
+from server.tool_dispatch import resolved_call, resolved_name
 
 # Claims are read out of prose, so a wrong reading must cost a round, never
 # a loop to the cap: a second nudge only after the model acted on the first
@@ -180,9 +181,10 @@ def last_user_prompt(messages: list) -> str:
 
 def called_tools(rows: list) -> list[str]:
     """The names of the tools the assistant rows among ``rows`` call (their
-    tool_use blocks), in order."""
+    tool_use blocks), in order. A call sent through the dispatcher counts as
+    the tool it named (server/tool_dispatch.py)."""
     return [
-        str(b.get("name") or "")
+        resolved_name(b)
         for m in rows
         if isinstance(m, dict)
         and m.get("role") == "assistant"
@@ -308,9 +310,9 @@ def artifact_claim_unmet(messages: list) -> bool:
 
 
 def call_input(block: dict) -> dict:
-    """A tool_use block's arguments."""
-    given = block.get("input")
-    return given if isinstance(given, dict) else {}
+    """A tool_use block's arguments. For a call sent through the dispatcher,
+    the arguments of the tool it named (server/tool_dispatch.py)."""
+    return resolved_call(block)[1]
 
 
 def _write_targets(name: str, given: dict) -> list[str]:
@@ -353,8 +355,10 @@ def targeted_paths(messages: list, workspace: str | None) -> set[str]:
         and m.get("role") == "assistant"
         and isinstance(m.get("content"), list)
         for b in m["content"]
-        if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") in OUTSIDE_WRITERS
-        for p in _write_targets(str(b["name"]), call_input(b))
+        if isinstance(b, dict) and b.get("type") == "tool_use"
+        for name, given in [resolved_call(b)]
+        if name in OUTSIDE_WRITERS
+        for p in _write_targets(name, given)
         if p
     }
 

@@ -7,12 +7,14 @@ Every key is always present, null when unknown, so the client schema
 
   duration_ms   how long route_tool took (ToolState.duration_ms); null for a
                 call that never ran (refused, skipped, blocked)
-  output_chars  the length of the budgeted output in full, which is what the
-                model received, not the 2000-character preview the UI shows
-  truncated     whether the tool-result budget cut the output
+  output_chars  the length of what the model received (the output, or the
+                block that stands for an output saved to a file for its
+                size), not the 2000-character preview the UI shows
+  truncated     whether the output was over its cap and saved to a file
+                (server/chat/result_store.py)
   lines         ws_read_file only: the numbered lines the full output
-                carries (null for the dedup stub, an error, and a message
-                that holds no file text such as "File not found")
+                carries (null for a repeat read's sentence, an error, and a
+                message that holds no file text such as "File not found")
   bytes         the size of the file after a write
   added         lines added by a write
   removed       lines removed by a write
@@ -30,22 +32,16 @@ from __future__ import annotations
 import re
 
 # One line of a ws_read_file result: a right-aligned line number, a tab, the
-# text (server/workspace/executors.py). The token-budget notes between the
-# head and the tail of a large file carry no number and do not count.
+# text (server/workspace/executors.py).
 _NUMBERED_LINE_RE = re.compile(r"^ *\d+\t", re.MULTILINE)
-# What ws_read_file returns for a file unchanged since the same read
-# (server/file_state.py check_dedup): it carries no lines to count.
-_DEDUP_STUB_PREFIX = "(file previously read"
 
 
 def read_file_lines(output: str) -> int | None:
-    """The numbered lines a ws_read_file result carries; None for the dedup
-    stub, whose line count belongs to the earlier read, and for a message
-    with no numbered line ("File not found: x", "Binary file: x", "No
-    workspace connected.", an outside-roots refusal). An empty string is an
-    empty file (or a range past its end): zero lines."""
-    if output.startswith(_DEDUP_STUB_PREFIX):
-        return None
+    """The numbered lines a ws_read_file result carries; None for a message
+    with no numbered line (a repeat read's sentence, whose lines belong to
+    the earlier read, "File not found: x", "Binary file: x", "No workspace
+    connected.", an outside-roots refusal, a file too large to read whole).
+    An empty string is an empty file (or a range past its end): zero lines."""
     count = len(_NUMBERED_LINE_RE.findall(output))
     if count == 0 and output:
         return None
@@ -54,7 +50,7 @@ def read_file_lines(output: str) -> int | None:
 
 def result_meta(state, full_output: str, sent_output: str, *, is_error: bool) -> dict:
     """The meta of ``state``'s skill_result frame. ``full_output`` is the
-    result before the budget, ``sent_output`` the text the model receives
+    result before the size cap, ``sent_output`` the text the model receives
     (the same string when nothing was cut)."""
     stats = getattr(state, "stats", None) or {}
     lines = None

@@ -211,9 +211,9 @@ async def _execute_cron_prompt(job_id: str) -> None:
 
         # Progressive tool disclosure: re-derive this session's activations
         # from visible history first (self-healing across restarts, exactly
-        # like server/chat/routes.py), then assemble the core+activated pool,
-        # rebuilt every round like a chat turn's so a tool the job loads with
-        # tool_search is offered from its next round, as the index promises.
+        # like server/chat/routes.py), then assemble the core+activated pool.
+        # The tools array is fixed for the run, like a chat turn's: a tool the
+        # job loads with tool_search runs through the dispatcher (use_tool).
         # Everything else is deferred into a compact index folded into the
         # system prompt below.
         activate_from_history(session_id, visible_chat_history(messages))
@@ -229,9 +229,13 @@ async def _execute_cron_prompt(job_id: str) -> None:
         )
         deferred_tool_index = build_deferred_index(deferred)
 
-        def _tool_catalog() -> tuple[list[dict], int | None]:
+        def _round_tools() -> tuple[list[dict], int | None]:
             pool, _deferred, _core = assemble_partitioned_pool(session_id=session_id, chat=False)
             return _assemble_cron_tools(pool), None
+
+        from server.chat.tool_pool import fixed_for_turn
+
+        _tool_catalog = fixed_for_turn(_round_tools)
 
         from server.prompts.rules import append_rules
 

@@ -1,6 +1,6 @@
 ---
 name: presentation_builder
-description: Creates an animated single-file HTML presentation with a custom slide engine featuring keyboard navigation, a progress bar, varied transitions, and animated SVG arrows connecting related ideas. Accepts an attached PowerPoint or markdown file (extracted via analyze_document), a workspace document, meeting context, or a free-text topic, distills it into a 6-12 slide visual story, and delivers the finished deck through create_artifact so the user gets an inline preview and download. Use whenever the user wants a deck, slides, a pitch deck, or a pptx converted to HTML. Do not use for general web apps or dashboards (use create_program) or for plain document summaries (use analyze_document or meeting_notes). Returns the artifact card plus a short description of the deck.
+description: Creates an animated single-file HTML presentation with a custom slide engine featuring keyboard navigation, a progress bar, varied transitions, and animated SVG arrows connecting related ideas. Accepts an attached PowerPoint or markdown file (extracted via analyze_document), a workspace document, meeting context, or a free-text topic, distills it into a 6-12 slide visual story, and writes the finished deck as one HTML file in the working folder that the user opens in a browser. Use whenever the user wants a deck, slides, a pitch deck, or a pptx converted to HTML. Do not use for general web apps or dashboards (use create_program) or for plain document summaries (use analyze_document or meeting_notes). Returns a link to the deck file plus a short description of the deck.
 triggers: presentation, deck, slides, powerpoint, pptx, slideshow, html presentation, convert to slides, make a deck, slide deck, keynote, pitch deck
 input_schema:
   description:
@@ -41,14 +41,21 @@ story visually. Not bullet-point graveyards. Not corporate templates.
 
 ## Output contract
 
-Build the complete standalone HTML document, then call `create_artifact` with:
-- **title**: the deck name
-- **html**: the full document, starting with `<!DOCTYPE html>`, all CSS and JS inline
-- **description**: 1-2 sentences on what the deck covers
+The deck is ONE file, and that file is the only copy.
 
-After the artifact is created, write a brief closing note. **Never output the deck as
-a text code block in the chat**; the artifact card gives the user preview and download
-without flooding the transcript.
+1. Write the complete standalone HTML document (starting with `<!DOCTYPE html>`, all
+   CSS and JS inline) with one `ws_create_file` call. Give it a short name that says
+   what it is, such as `quarterly-review-deck.html`. The path is relative to your
+   working folder (the connected workspace, or the session's scratch folder when no
+   folder is connected). When the user named a place, pass it as `destination_path`.
+2. For every later revision, change that same file with `ws_edit_file` (or
+   `ws_write_file` for a full rewrite). Never save a second file for a new version.
+3. Reply with the link the write result gave you and 1-2 sentences on what the deck
+   covers. When no folder is connected and the user named no place, offer to open the
+   deck or to save it where they want.
+
+Do not also make an artifact card of the deck, and do not put the deck in the reply as
+a code block: a second copy has to be kept in step with the file on every revision.
 
 ## Slide engine requirements
 
@@ -96,4 +103,5 @@ Ideas don't just appear, they connect:
 - Navigation, counter, and progress bar work; numbers count up
 - Consistent CSS-variable palette; responsive on desktop and mobile viewports
 - The deck tells a story, not just displays information
-- Delivered via create_artifact, not pasted into the chat
+- Delivered as one HTML file whose link is in the reply, with no artifact card and no
+  code block of the deck

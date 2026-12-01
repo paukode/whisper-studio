@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { callVerb, commandName, countFromResult, describeCall, isWholeResult, stepLabel, summariseTool } from './activityLabel';
+import {
+  callVerb, commandName, countFromResult, describeCall, isWholeResult, stepLabel,
+  summariseTool,
+} from './activityLabel';
 import { callOutcome, exitCodeOf, groupChips, parseTestSummary } from './activityChips';
 import type { ToolMeta, ToolUseEvent } from '@/types/chat';
 

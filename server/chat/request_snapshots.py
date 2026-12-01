@@ -10,7 +10,7 @@ on turn N" meant reproducing the turn.
 
 Layout: data_root()/request_snapshots/<session_id>/<ts>-r<round>.json.gz
 Retention: files older than RETENTION_DAYS are pruned opportunistically on
-write (the tool-result-cache convention), in the session that wrote and, at
+write, in the session that wrote and, at
 most once per SWEEP_INTERVAL_S, in every other session too: a session that
 ended never writes again, so its snapshots stayed on disk for good. A
 per-session cap bounds pathological turn counts. Writes are best-effort and never fail the turn.

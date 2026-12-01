@@ -73,20 +73,6 @@
     font-size: 0.9em;
 }
 
-.whisper-toast__action {
-    flex-shrink: 0;
-    color: var(--accent);
-    font-size: 0.85em;
-    text-decoration: underline;
-    text-underline-offset: 2px;
-    white-space: nowrap;
-    cursor: pointer;
-}
-
-.whisper-toast__action:hover {
-    color: var(--text-primary);
-}
-
 .whisper-toast__close {
     flex-shrink: 0;
     background: none;

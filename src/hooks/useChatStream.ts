@@ -29,7 +29,6 @@ import type { ChatMessage, ToolUseEvent } from '@/types/chat';
 import { toError } from '@/utils/toError';
 import { ensureRetentionEnabled } from '@/components/chat/dataRetentionConsent';
 import { _sseEventLog, committedToolUse, readSSEStream } from './chatStream/sseStream';
-import { labelCommit } from './chatStream/activityLabels';
 import { emptyResponseFallback } from './chatStream/emptyResponse';
 import { autoTitleFailed, requestAutoTitle } from './chatStream/autoTitle';
 import { pausedTurnSettings, turnModelSettings } from './chatStream/turnSettings';
@@ -435,7 +434,7 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
       (result.hasPendingApprovals || result.flushedSegments > 0) &&
       finalToolUse.length > 0
     ) {
-      store().addMessage(labelCommit({
+      store().addMessage({
         role: 'assistant',
         content: '',
         timestamp: new Date().toISOString(),
@@ -444,7 +443,7 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
         _thinkingMs: result.thinkingMs > 0 ? Math.round(result.thinkingMs) : undefined,
         _thinkingText: result.thinkingText || undefined,
         _thinkingOpen: (result.thinkingText && store().thinkingOpen) || undefined,
-      }, store().messages, result.activityLabels));
+      });
       toolRowAdded = true;
     }
     // That row holds the turn's traces now. A final message still built
@@ -483,17 +482,11 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
           _thinkingMs: result.thinkingMs > 0 ? Math.round(result.thinkingMs) : undefined,
           _thinkingText: result.thinkingText || undefined,
           _thinkingOpen: (result.thinkingText && store().thinkingOpen) || undefined,
-          _usage: (result.inputTokens > 0 || result.outputTokens > 0)
-            ? { input_tokens: result.inputTokens, output_tokens: result.outputTokens }
-            : undefined,
+          _usage: result.usage,
           grounding: result.grounding,
         }
       : undefined;
-    // The captions that landed for the traces it commits ride along.
-    store().finishStream(
-      assistantMsg && labelCommit(assistantMsg, store().messages, result.activityLabels),
-      leg,
-    );
+    store().finishStream(assistantMsg, leg);
 
     // Auto-generate the title ONCE, after the first exchange (fire-and-forget,
     // don't block UI). Reads the OWNING session's metadata, not the viewed one.
@@ -644,10 +637,8 @@ export function useChatStream(): UseChatStreamReturn {
       // last look at the inbox before the request arrived, the backend
       // answers 409 instead of starting a fresh turn from an incomplete
       // body, and that outcome is reported as NOT delivered. That window
-      // opens at the last look and lasts until [DONE], a moment: the turn
-      // waits for its activity captions before the last look, not after it
-      // (server/chat/engine/runner.py), so a message sent in that wait is
-      // still delivered.
+      // opens at the last look and lasts until [DONE], a moment
+      // (server/chat/engine/runner.py).
       const response = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

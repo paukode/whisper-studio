@@ -1,3 +1,4 @@
+import functools
 import json
 import logging
 import os
@@ -244,6 +245,95 @@ def command_runs_trusted_skill(command: str) -> bool:
     return False
 
 
+# ── The skill listing the model sees ──────────────────────────────────────────
+#
+# Every skill is a tool, and a tool that is not loaded shows in the system
+# prompt as one line. A user can import hundreds of skills, so the skill lines
+# get a budget of their own: 1 percent of the model's context window, counted
+# in characters at four per token.
+SKILL_LISTING_FRACTION = 0.01
+SKILL_LISTING_FALLBACK_CHARS = 8000  # the window is unknown
+SKILL_ENTRY_CAP = 250  # one entry, name and description together
+SKILL_MIN_SHARE = 20  # under this an entry says nothing: list names only
+_CHARS_PER_TOKEN = 4
+
+SKILL_LISTING_HEADER = (
+    "## Skills (not loaded)\n"
+    "Each skill is a tool that returns its instructions as the tool result. Find one with "
+    "tool_search (select:name), call it in the same turn with use_tool, and follow what it "
+    "returns.\n"
+)
+
+
+def skill_listing_window(model_key: str) -> int | None:
+    """The model's context window in tokens for the listing budget, or None
+    when it has none on record (an unknown key, an on-device model that is
+    not installed)."""
+    try:
+        from server.chat.engine.windows import context_window
+
+        return int(context_window(model_key)) or None
+    except Exception:
+        return None
+
+
+def skill_listing_budget(window_tokens: int | None) -> int:
+    """Characters the skill listing may take for a model with this window."""
+    if not window_tokens or window_tokens <= 0:
+        return SKILL_LISTING_FALLBACK_CHARS
+    return int(window_tokens * _CHARS_PER_TOKEN * SKILL_LISTING_FRACTION)
+
+
+@functools.lru_cache(maxsize=1)
+def bundled_skill_names() -> frozenset[str]:
+    """Names of the skills this app ships (the ``skills/`` folder of the
+    install, seeded into the user's own folder on first run). They keep their
+    full entry when the listing is over budget."""
+    from server.infrastructure.paths import repo_root
+
+    return frozenset(load_skills(os.path.join(repo_root(), "skills")))
+
+
+def _clip(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[: max(limit - 1, 0)].rstrip() + "\u2026"
+
+
+def _skill_entry(skill: dict, limit: int = SKILL_ENTRY_CAP) -> str:
+    description = " ".join((skill.get("description") or "").split())
+    entry = f"- {skill['name']}: {description}" if description else f"- {skill['name']}"
+    return _clip(entry, limit)
+
+
+def build_skill_listing(
+    skills: list[dict],
+    *,
+    window_tokens: int | None = None,
+    bundled: frozenset[str] | None = None,
+) -> str:
+    """The prompt block that lists the skills the model can load, or "".
+
+    Sorted by name, so the block is byte-stable for a session. Each entry is
+    capped at SKILL_ENTRY_CAP characters. When all entries do not fit the
+    budget, bundled skills keep their full entry and the others share what is
+    left equally; when a share falls under SKILL_MIN_SHARE characters the
+    others are listed by name only.
+    """
+    if not skills:
+        return ""
+    bundled = bundled_skill_names() if bundled is None else bundled
+    ordered = sorted(skills, key=lambda s: s["name"])
+    entries = {s["name"]: _skill_entry(s) for s in ordered}
+    budget = skill_listing_budget(window_tokens)
+    if sum(len(e) + 1 for e in entries.values()) > budget:
+        others = [s for s in ordered if s["name"] not in bundled]
+        kept = sum(len(entries[s["name"]]) + 1 for s in ordered if s["name"] in bundled)
+        share = (max(budget - kept, 0) // len(others) - 1) if others else 0
+        for skill in others:
+            name = skill["name"]
+            entries[name] = f"- {name}" if share < SKILL_MIN_SHARE else _skill_entry(skill, share)
+    return SKILL_LISTING_HEADER + "\n".join(entries[s["name"]] for s in ordered)
+
+
 def rebuild_tools():
     """Rebuild TOOLS list from SKILLS, excluding disabled ones."""
     disabled = set(load_skills_config().get("disabled", []))
@@ -301,14 +391,14 @@ def produces_model_prompt(tool_name: str) -> bool:
     content executor's style hint / question) wrapped around the user's input —
     rather than computed data output.
 
-    Such results MUST bypass the oversize-output budgeter (server.chat.budget):
+    Such results MUST bypass the size cap (server/chat/result_store.py):
     the instructions sit at the payload's tail (see ``_tool_run_skill`` and the
-    content executors), so head-truncation silently discards them and leaves
-    the model with a headless transcript it cannot act on. Ordinary data
-    outputs (command results, file reads, web/AWS calls) are still budgeted.
+    content executors), so a preview of the start silently discards them and
+    leaves the model with a headless transcript it cannot act on. Ordinary data
+    outputs (command results, web/AWS calls) are still capped.
 
-    Fails safe — returns False for unknown/MCP tool names and before skills are
-    loaded (empty ``SKILLS``), so the default remains "budget it".
+    Fails safe: returns False for unknown/MCP tool names and before skills are
+    loaded (empty ``SKILLS``), so the default remains "cap it".
     """
     skill = SKILLS.get(tool_name)
     if skill:
