@@ -8,10 +8,6 @@ interface Plugin {
   name: string;
   description?: string;
   enabled?: boolean;
-  /** Server-side flag for plugins that ship with the product and cannot
-   *  be toggled off (e.g. `security_checks`). The UI renders the switch
-   *  as checked + disabled with an explanatory tooltip. */
-  protected?: boolean;
   version?: string;
   status?: string;
   error?: string | null;
@@ -102,7 +98,7 @@ export const PluginsPanel: React.FC = () => {
           `/api/plugins/${encodeURIComponent(name)}/toggle`,
           { method: 'PATCH' },
         );
-        // The FastAPI `detail` (e.g. the protected-plugin message) verbatim.
+        // The FastAPI `detail` verbatim.
         if (!resp.ok) throw new Error(await readErrorBody(resp));
         const body = (await resp.json()) as { note?: string; restartRequired?: boolean };
         await refetch();
@@ -271,13 +267,10 @@ export const PluginsPanel: React.FC = () => {
             pending[plugin.name] !== undefined
               ? pending[plugin.name]
               : !!plugin.enabled;
-          const isProtected = !!plugin.protected;
           const rowError = toggleError[plugin.name];
-          const tooltip = isProtected
-            ? 'Required for safety: this plugin cannot be disabled.'
-            : isEnabled
-              ? 'Disable: unload this plugin now (its tools stop being offered).'
-              : 'Enable: load this plugin now (its tools are available next message).';
+          const tooltip = isEnabled
+            ? 'Disable: unload this plugin now (its tools stop being offered).'
+            : 'Enable: load this plugin now (its tools are available next message).';
 
           return (
             <div key={plugin.name} className="settings-item">
@@ -289,23 +282,6 @@ export const PluginsPanel: React.FC = () => {
                       v{plugin.version}
                     </span>
                   ) : null}
-                  {isProtected && (
-                    <span
-                      style={{
-                        marginLeft: 6,
-                        fontSize: '0.7em',
-                        padding: '1px 6px',
-                        borderRadius: 4,
-                        background: 'var(--accent)',
-                        color: 'var(--on-accent)',
-                        fontWeight: 600,
-                        letterSpacing: 0.3,
-                      }}
-                      title="Locked on for safety"
-                    >
-                      REQUIRED
-                    </span>
-                  )}
                 </div>
                 <div className="settings-item-desc">{plugin.description ?? ''}</div>
                 {isEnabled && plugin.tools && plugin.tools.length > 0 && (
@@ -324,15 +300,11 @@ export const PluginsPanel: React.FC = () => {
                 )}
               </div>
               <div className="settings-item-actions">
-                <label
-                  className="toggle-switch"
-                  title={tooltip}
-                  style={{ cursor: isProtected ? 'not-allowed' : 'pointer' }}
-                >
+                <label className="toggle-switch" title={tooltip} style={{ cursor: 'pointer' }}>
                   <input
                     type="checkbox"
                     checked={isEnabled}
-                    disabled={isProtected || pending[plugin.name] !== undefined}
+                    disabled={pending[plugin.name] !== undefined}
                     onChange={(e) =>
                       void handleToggle(plugin.name, e.target.checked)
                     }

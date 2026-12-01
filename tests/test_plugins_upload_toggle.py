@@ -157,17 +157,77 @@ def test_toggle_unknown_plugin_404(client):
     assert c.patch("/api/plugins/does_not_exist/toggle").status_code == 404
 
 
-def test_protected_plugin_cannot_be_toggled(client):
+def _shipped_security_checks(pdir):
+    """The shipped plugin file in the test's plugins folder."""
+    import shutil
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parent.parent / "plugins" / "security_checks.py"
+    shutil.copy(source, pdir / "security_checks.py")
+
+
+async def _write_check(content):
+    """What the PreToolUse in-process hooks say about a file write."""
+    from server.infrastructure import plugin_hooks
+
+    payload = {"tool_name": "ws_write_file", "tool_input": {"path": "a.py", "content": content}}
+    return await plugin_hooks.run_inprocess("PreToolUse", payload)
+
+
+def test_security_checks_is_off_until_a_person_turns_it_on(client, monkeypatch):
+    """The shipped security_checks plugin is a plugin like any other: with no
+    stored choice it is off and startup does not load it, so a write it would
+    block passes. One toggle turns it on, and the same write is then denied."""
+    import asyncio
+
+    from server import plugins
+    from server.infrastructure import plugin_hooks
+
     c, pdir = client
-    # Even present on disk, the protected plugin refuses to toggle off.
-    (pdir / "security_checks.py").write_bytes(GOOD_PLUGIN)
+    _shipped_security_checks(pdir)
+    monkeypatch.setattr(plugin_hooks, "_hooks", {})
+    risky = "value = eval(text)\n"
+
+    plugins.init_plugins(c.app)
+    listed = {p["name"]: p for p in c.get("/api/plugins").json()["plugins"]}
+    assert listed["security_checks"]["enabled"] is False
+    assert "security_checks" not in plugins._loaded_plugins
+    assert asyncio.run(_write_check(risky)) == []
+
     r = c.patch("/api/plugins/security_checks/toggle")
-    assert r.status_code == 409 and "safety" in r.json()["detail"].lower()
+    assert r.status_code == 200 and r.json()["enabled"] is True
+    assert plugins.load_plugins_config()["enabled"] == ["security_checks"]
+    results = asyncio.run(_write_check(risky))
+    assert [x["decision"] for x in results] == ["deny"]
+
+    r2 = c.patch("/api/plugins/security_checks/toggle")
+    assert r2.status_code == 200 and r2.json()["enabled"] is False
+    assert plugins.load_plugins_config()["enabled"] == []
+    listed = {p["name"]: p for p in c.get("/api/plugins").json()["plugins"]}
+    assert listed["security_checks"]["enabled"] is False
+
+
+def test_a_stored_choice_loads_security_checks_at_startup(client, monkeypatch):
+    """A person's stored "on" choice is what loads the plugin at startup."""
+    import asyncio
+
+    from server import plugins
+    from server.infrastructure import plugin_hooks
+
+    c, pdir = client
+    _shipped_security_checks(pdir)
+    monkeypatch.setattr(plugin_hooks, "_hooks", {})
+    plugins.save_plugins_config({"enabled": ["security_checks"]})
+
+    plugins.init_plugins(c.app)
+    assert plugins._loaded_plugins["security_checks"]["status"] == "loaded"
+    results = asyncio.run(_write_check("value = eval(text)\n"))
+    assert [x["decision"] for x in results] == ["deny"]
 
 
 def test_a_config_without_an_enabled_list_loads_no_user_plugin(tmp_path, monkeypatch):
-    """The old opt-out shape (or an empty object) enables nothing: only the
-    protected plugins load, never every discovered file."""
+    """The old opt-out shape (or an empty object) enables nothing: no
+    discovered file loads."""
     from server import plugins as P
 
     cfg = tmp_path / "plugins_config.json"

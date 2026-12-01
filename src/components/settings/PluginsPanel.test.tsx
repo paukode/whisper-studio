@@ -19,16 +19,16 @@ function renderPanel() {
 
 const DISABLED_LIST = {
   plugins: [
-    { name: 'security_checks', description: 'Safety', enabled: true, protected: true, version: '1.0.0', tools: [] },
-    { name: 'e2e_plug', description: 'E2E ping plugin', enabled: false, protected: false, version: '2.3.4', tools: [] },
+    { name: 'security_checks', description: 'Safety', enabled: false, version: '1.0.0', tools: [] },
+    { name: 'e2e_plug', description: 'E2E ping plugin', enabled: false, version: '2.3.4', tools: [] },
   ],
   plugins_dir: '/home/user/plugins',
 };
 
 const ENABLED_LIST = {
   plugins: [
-    { name: 'security_checks', description: 'Safety', enabled: true, protected: true, version: '1.0.0', tools: [] },
-    { name: 'e2e_plug', description: 'E2E ping plugin', enabled: true, protected: false, version: '2.3.4', tools: ['e2e_ping'] },
+    { name: 'security_checks', description: 'Safety', enabled: false, version: '1.0.0', tools: [] },
+    { name: 'e2e_plug', description: 'E2E ping plugin', enabled: true, version: '2.3.4', tools: ['e2e_ping'] },
   ],
   plugins_dir: '/home/user/plugins',
 };
@@ -39,18 +39,22 @@ beforeEach(() => {
 });
 
 describe('PluginsPanel', () => {
-  it('lists plugins, locks the protected one on, and shows the folder', async () => {
+  it('lists plugins with a free switch for each, and shows the folder', async () => {
     api.get.mockResolvedValue(DISABLED_LIST);
     renderPanel();
 
     expect(await screen.findByText('e2e_plug')).toBeInTheDocument();
+    expect(screen.getByText('security_checks')).toBeInTheDocument();
     expect(screen.getByText('/home/user/plugins')).toBeInTheDocument();
-    expect(screen.getByText('REQUIRED')).toBeInTheDocument();
 
-    // The protected plugin's switch is checked + disabled; the other is off.
+    // Every plugin, the shipped one too, has a switch a person can use, and
+    // each shows the state the server reports.
     const boxes = screen.getAllByRole('checkbox') as HTMLInputElement[];
-    const protectedBox = boxes.find((b) => b.disabled);
-    expect(protectedBox?.checked).toBe(true);
+    expect(boxes).toHaveLength(DISABLED_LIST.plugins.length);
+    boxes.forEach((box, i) => {
+      expect(box.disabled).toBe(false);
+      expect(box.checked).toBe(DISABLED_LIST.plugins[i].enabled);
+    });
   });
 
   it('uploads a .py file to the upload endpoint and refetches', async () => {
@@ -151,9 +155,9 @@ describe('PluginsPanel', () => {
     renderPanel();
     await screen.findByText('e2e_plug');
 
-    // Flip the non-protected switch on.
+    // Flip the switch of e2e_plug on (the rows keep the list's order).
     const boxes = screen.getAllByRole('checkbox') as HTMLInputElement[];
-    const target = boxes.find((b) => !b.disabled)!;
+    const target = boxes[DISABLED_LIST.plugins.findIndex((p) => p.name === 'e2e_plug')];
     fireEvent.click(target);
 
     await waitFor(() =>

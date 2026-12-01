@@ -192,7 +192,7 @@ def test_config_path_constant_follows_whisper_home(monkeypatch, tmp_path):
     assert config.USER_CONFIG_PATH == os.path.join(paths.repo_root(), "config.user.json")
 
 
-def test_bootstrap_seeds_plugins_and_restores_protected(tmp_path, monkeypatch):
+def test_bootstrap_seeds_plugins_and_restores_a_deleted_one(tmp_path, monkeypatch):
     home, user = _packaged(monkeypatch, tmp_path)
     paths.bootstrap_home()
     seeded = user / "plugins" / "security_checks.py"
@@ -201,7 +201,7 @@ def test_bootstrap_seeds_plugins_and_restores_protected(tmp_path, monkeypatch):
     seeded.write_text("# user-edited")
     paths.bootstrap_home()
     assert seeded.read_text() == "# user-edited"
-    # ...but a deleted protected plugin is restored on the next boot.
+    # ...but a deleted shipped plugin is restored on the next boot.
     seeded.unlink()
     paths.bootstrap_home()
     assert seeded.is_file() and seeded.read_text() != "# user-edited"
