@@ -7,8 +7,8 @@ shell, no sandbox) and can block or add context. This is the single Python-side 
 
 ``register_hook(event, fn)`` where ``async fn(payload) -> dict | None`` returns
 the structured-control dict ({decision, reason, updatedInput, additionalContext})
-or None to pass. ``register_pre_tool_hook`` is kept as a thin adapter so
-plugins/security_checks.py is untouched.
+or None to pass. ``register_pre_tool_hook`` is the short form for a plugin that
+only runs or blocks a tool call (plugins/security_checks.py uses it).
 """
 
 import logging
@@ -60,12 +60,12 @@ async def run_inprocess(event: str, payload: dict) -> list[dict | InProcessHookE
     return results
 
 
-# ── Back-compat adapter (plugins/security_checks.py) ─────────────────────────
+# ── Run-or-block form for plugins ─────────────────────────────────────────────
 
 
 def register_pre_tool_hook(fn):
-    """Adapter: an old-style ``async fn(tool_name, tool_input) -> dict|None``
-    (dict = block with {"reason", "findings"}) registered as a PreToolUse
+    """Register ``async fn(tool_name, tool_input) -> dict|None``
+    (dict = block with {"reason", "findings"}) as a PreToolUse
     in-process hook that emits the structured-control shape."""
 
     async def _adapter(payload: dict):
