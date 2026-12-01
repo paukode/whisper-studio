@@ -108,7 +108,10 @@ def test_a_git_push_option_opens_a_merge_request():
 def test_a_move_removes_its_source_and_writes_its_destination():
     for command in ("mv src/old.ts src/new.ts", "git mv src/old.ts src/new.ts"):
         assert (c.REMOVED, "src/old.ts") in _kinds(W, {"command": command})
-        assert writes_of(W, {"command": command}) == ["src/new.ts"]
+        # The new name, and where the file would land were that name a folder
+        # (acts.py reads words, not the disk); never the source.
+        writes = writes_of(W, {"command": command})
+        assert writes[0] == "src/new.ts" and "src/old.ts" not in writes
 
 
 def test_git_rm_cached_takes_a_file_out_of_git_only(tmp_path):

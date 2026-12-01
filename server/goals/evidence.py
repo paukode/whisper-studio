@@ -5,7 +5,12 @@ the model's word:
 
 - a file must be on disk and not empty, and where the reply says it was
   made, written since the turn began or by a successful call of the turn
-  that named that exact path; a file named by its name alone
+  that named that exact path: a writing tool's path, or a command's
+  redirect, output flag, or copy or move, whose file in a destination
+  folder is the folder joined with the source's name (a moved file keeps
+  its old times, so the command is its evidence; a source the shell
+  expands, "*.pdf" or "$f", stands for the names it fits in that folder
+  only); a file named by its name alone
   (``Claim.bare``) is looked for where the turn's calls wrote or named a
   path, and in the workspace, never across the disk; a folder must hold something, new this turn
   where the reply says it wrote there; a removed file must be gone, and
@@ -44,6 +49,7 @@ Pure functions over the provider-neutral message list, plus stat.
 
 from __future__ import annotations
 
+import fnmatch
 import itertools
 import os
 import re
@@ -212,6 +218,18 @@ _CORRECTION_RE = re.compile(
     re.I,
 )
 _SENTENCES_RE = re.compile(r"(?<=[.!?])\s+|\n")
+
+
+def _names(written: str, path: str) -> bool:
+    """True when ``written``, a path a call of the turn wrote, is ``path``:
+    the same path, or the same folder and a name pattern the shell expanded
+    in the command ("out/*.pdf" for 'mv *.pdf out/') that fits its name."""
+    if written == path:
+        return True
+    folder, name = os.path.split(written)
+    if not any(ch in name for ch in "*?["):
+        return False
+    return folder == os.path.dirname(path) and fnmatch.fnmatchcase(os.path.basename(path), name)
 
 
 @dataclass(frozen=True)
@@ -467,7 +485,7 @@ class Evidence:
         """True when a successful call of the turn wrote ``path`` (or, with
         ``under``, something inside it)."""
         folder = path.rstrip("/") + "/"
-        return any(p == path or (under and p.startswith(folder)) for p in self.written)
+        return any(_names(p, path) or (under and p.startswith(folder)) for p in self.written)
 
     def removed(self, path: str, *, index: bool = False) -> bool:
         """True when a successful call of the turn removed ``path`` (with
@@ -677,7 +695,7 @@ def _path_tried(claim: c.Claim, ev: Evidence) -> bool:
     if not os.path.isabs(os.path.expanduser(claim.target)) and not ev.workspace:
         return False
     path = ev.path(claim.target).rstrip("/")
-    return any(p == path or p.startswith(path + "/") for p in ev.tried_paths)
+    return any(_names(p, path) or p.startswith(path + "/") for p in ev.tried_paths)
 
 
 def _check_folder(claim: c.Claim, ev: Evidence, path: str, shown: str, tried: bool) -> Verdict:
@@ -834,7 +852,7 @@ def _could(claim: c.Claim, x: Call, ev: Evidence) -> bool:
         if claim.bare:
             return any(os.path.basename(p) == claim.target for p in named)
         path = ev.path(claim.target).rstrip("/")
-        return any(p == path or p.startswith(path + "/") for p in named)
+        return any(_names(p, path) or p.startswith(path + "/") for p in named)
     if claim.kind == c.ARTIFACT:
         return x.name in ("create_artifact", "edit_artifact")
     return any(_meets(claim, a) for a in x.acts)

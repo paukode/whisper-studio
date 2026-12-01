@@ -758,16 +758,47 @@ def acts_of(name: str, given: dict, text: str, result: str) -> list[Act]:
 # ── files written ──────────────────────────────────────────────────────────
 
 _PATH_KEYS = ("path", "destination_path", "file_path", "filename", "target_path", "output_path")
-_REDIRECT_RE = re.compile(r"(?:^|[^<>&0-9])>{1,2}\s*([^\s;&|<>]+)")
+# A redirect's target, spaces and all where quotes or backslashes keep them
+# ('> "out dir/a.txt"', "> out\ dir/a.txt").
+_REDIRECT_RE = re.compile(r"(?:^|[^<>&0-9])>{1,2}\s*(\"[^\"\n]+\"|'[^'\n]+'|(?:\\.|[^\s;&|<>\\])+)")
+_ESCAPED_RE = re.compile(r"\\(.)")
+_TARGET_DIR_FLAGS = frozenset({"-t", "--target-directory"})
+# A source the shell expands: its names are known only as a pattern.
+_EXPANDED_RE = re.compile(r"\$\{[^}]*\}|\$\([^)]*\)|\$\w+|`[^`]*`")
 
 
 def _at(cwd: str, target: str) -> str:
     """``target`` as a command in ``cwd`` names it ("" when the command's
     folder is unknown: the caller resolves it against the workspace)."""
-    target = target.strip("'\"")
+    if target[:1] in ("'", '"'):
+        target = target.strip("'\"")
+    else:
+        target = _ESCAPED_RE.sub(r"\1", target)
     if not cwd or target.startswith(("/", "~")):
         return target
     return os.path.normpath(os.path.join(cwd, target))
+
+
+def _landed(args: list[str]) -> list[str]:
+    """Where each source of a copy or move lands when its destination is a
+    folder ('mv a.pdf b.pdf "Out Folder/"' puts Out Folder/a.pdf and Out
+    Folder/b.pdf there): the destination joined with each source's name. A
+    source the shell expands is named as a pattern ("*.pdf" stays, "$f"
+    reads "*"), which evidence.py matches against the names in that folder
+    only. A destination that is a new file name gives a path nothing is at,
+    which credits nothing."""
+    flagged = [args[i + 1] for i, a in enumerate(args[:-1]) if a in _TARGET_DIR_FLAGS]
+    names = _positionals(args, _TARGET_DIR_FLAGS)
+    if flagged:
+        dest, sources = flagged[-1], names
+    else:
+        dest, sources = (names[-1], names[:-1]) if len(names) >= 2 else ("", [])
+    out: list[str] = []
+    for source in sources:
+        name = os.path.basename(_EXPANDED_RE.sub("*", source).rstrip("/"))
+        if name and name not in (".", ".."):
+            out.append(os.path.join(dest, name))
+    return out
 
 
 def _command_writes(command: str, cwd: str) -> list[str]:
@@ -781,14 +812,19 @@ def _command_writes(command: str, cwd: str) -> list[str]:
             continue
         out += [_at(cwd, m.group(1)) for m in _REDIRECT_RE.finditer(part)]
         for argv in _argvs(part):
+            # The body of a loop or a branch: "do cp "$f" out/".
+            while len(argv) > 1 and argv[0] in ("do", "then", "else"):
+                argv = argv[1:]
             argv = _unwrap(argv)
             prog, args = os.path.basename(argv[0]), argv[1:]
             out += [_at(cwd, args[i + 1]) for i, a in enumerate(args[:-1]) if a in _OUTPUT_FLAGS]
             rest = _positionals(args)
             if prog in _WRITERS and rest:
                 out.append(_at(cwd, rest[-1]))
+                out += [_at(cwd, p) for p in _landed(args)]
             if prog == "git" and rest[:1] == ["mv"] and len(rest) >= 3:
                 out.append(_at(cwd, rest[-1]))
+                out += [_at(cwd, p) for p in _landed(args[args.index("mv") + 1 :])]
             if prog in ("touch", "tee", "mkdir"):
                 out += [_at(cwd, p) for p in rest]
     return out

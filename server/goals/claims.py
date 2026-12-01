@@ -118,6 +118,7 @@ def _clause_offsets(line: str) -> list[tuple[int, int]]:
     inside a path's mention (a comma or " - " in a quoted file name) is part
     of the name."""
     spans = _path_spans(line)
+    spans += [f.span for f in _other_paths(line, spans)]
     out: list[tuple[int, int]] = []
     start = 0
     for m in _CLAUSE_SPLIT_RE.finditer(line):
