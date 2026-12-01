@@ -1,5 +1,5 @@
-"""run_headless_turn: per-round tool catalog (a tool_search activation shows up
-next round).
+"""run_headless_turn: the tools array is fixed for the turn, and a tool loaded
+with tool_search runs through the dispatcher.
 Same fixtures as tests/test_headless_turn.py: FakeBedrockClient scripts the real
 AnthropicAdapter, fake route_tool stands in for execution."""
 
@@ -32,7 +32,9 @@ def _patch_common(monkeypatch, fake_stream, catalog):
     monkeypatch.setattr(config_mod, "load_config", lambda *a, **k: dict(CFG))
 
 
-def test_tool_catalog_is_reassembled_every_round(monkeypatch):
+def test_tools_array_is_fixed_and_a_loaded_tool_runs_through_the_dispatcher(monkeypatch):
+    from server.tool_dispatch import DISPATCH_TOOL
+
     fake_stream = FakeBedrockClient(
         [
             [
@@ -42,7 +44,7 @@ def test_tool_catalog_is_reassembled_every_round(monkeypatch):
             ],
             [
                 msg_start(),
-                *tool_use_block("t2", "git_branch_list", {}),
+                *tool_use_block("t2", "use_tool", {"name": "git_branch_list", "arguments": {}}),
                 *msg_end(stop_reason="tool_use"),
             ],
             [msg_start(), *text_block("main, dev"), *msg_end(stop_reason="end_turn")],
@@ -50,6 +52,7 @@ def test_tool_catalog_is_reassembled_every_round(monkeypatch):
     )
     base = [
         {"name": "tool_search", "description": "d", "input_schema": {"type": "object"}},
+        DISPATCH_TOOL,
     ]
     extra = {"name": "git_branch_list", "description": "d", "input_schema": {"type": "object"}}
     calls = {"n": 0}
@@ -57,13 +60,17 @@ def test_tool_catalog_is_reassembled_every_round(monkeypatch):
     def catalog(*a, **k):
         calls["n"] += 1
         # Call 1 is the upfront assembly, call 2 is round 1's catalog; from
-        # round 2 on, pretend tool_search activated the extra tool.
-        tools = base if calls["n"] <= 2 else [*base, extra]
-        return tools, [], len(tools)
+        # round 2 on the pool would advertise the extra tool (a tool loaded
+        # with tool_search, an MCP server that connected).
+        if calls["n"] <= 2:
+            return base, [extra], len(base)
+        return [*base, extra], [], len(base) + 1
 
     _patch_common(monkeypatch, fake_stream, catalog)
+    ran: list[str] = []
 
     async def fake_route_tool(tool_name, tool_input, **kw):
+        ran.append(tool_name)
         return f"{tool_name} ok", []
 
     monkeypatch.setattr("server.tool_executor.route_tool", fake_route_tool)
@@ -76,9 +83,11 @@ def test_tool_catalog_is_reassembled_every_round(monkeypatch):
         )
     )
     assert events[-1]["status"] == "completed"
-    # upfront + one per round (3 rounds)
-    assert calls["n"] >= 4
-    # Round 2's request advertised the newly activated tool; round 1's did not.
+    # Every round of the turn sent the same tools array.
     names_by_round = [[t["name"] for t in req.get("tools", [])] for req in fake_stream.requests]
+    assert names_by_round[0] == names_by_round[1] == names_by_round[2]
     assert "git_branch_list" not in names_by_round[0]
-    assert "git_branch_list" in names_by_round[1]
+    # The loaded tool ran in the same turn, as itself.
+    assert ran == ["tool_search", "git_branch_list"]
+    called = [e["name"] for e in events if e.get("type") == "tool_call"]
+    assert called == ["tool_search", "git_branch_list"]

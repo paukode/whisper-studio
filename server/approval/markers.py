@@ -4,7 +4,7 @@ A tool asks the app for something by returning a marker followed by a JSON
 payload: an approval card ([WS_APPROVAL]), a folder picker
 ([WS_WORKSPACE_PROMPT]) or an image for the model ([WS_PREVIEW_IMAGE]).
 Text from outside the app can start the same way: an MCP server's reply, a
-file, a web page or a cached result that a tool returns as it is. So a marker
+file, a web page or a saved tool result that a tool returns as it is. So a marker
 counts only when the app's own code made it: an AppRequest, from
 approval_request(), workspace_prompt() or preview_image().
 server/tool_executor.py acts on an AppRequest only, and as_plain_text() puts

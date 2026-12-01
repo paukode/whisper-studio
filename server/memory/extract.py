@@ -19,6 +19,7 @@ import os
 
 from server.memory.memdir import ensure_global_memory_dir, ensure_memory_dir
 from server.memory.scan import build_manifest, scan_memory_files
+from server.tool_dispatch import resolved_name
 
 log = logging.getLogger("whisper-studio")
 
@@ -31,6 +32,10 @@ DEFAULT_EXTRACT_INTERVAL = 3
 _cursors: dict[str, int] = {}  # session_id -> last processed message index
 _turn_counters: dict[str, int] = {}  # session_id -> turns since last extraction
 _inflight: set[str] = set()  # session_ids with an extraction agent running
+# The one review that waits behind a running one, per session: the arguments
+# of the latest turn end. A later turn end replaces it, so the waiting review
+# always reads the latest state and never more than one waits.
+_queued: dict[str, dict] = {}
 
 # Cap on persisted per-session cursor entries (oldest dropped first)
 _MAX_CURSOR_SESSIONS = 200
@@ -44,6 +49,7 @@ def drop_session(session_id: str) -> None:
     _cursors.pop(session_id, None)
     _turn_counters.pop(session_id, None)
     _inflight.discard(session_id)
+    _queued.pop(session_id, None)
 
 
 def _trim_state() -> None:
@@ -111,17 +117,46 @@ def _save_state(
         log.warning("Failed to save extraction state: %s", e)
 
 
+# The tools with which a turn changes the memory store, and how a result that
+# changed it starts (server/memory/executor.py).
+_MEMORY_CHANGE_TOOLS = frozenset({"memory_write", "memory_delete"})
+_MEMORY_CHANGED_PREFIXES = ("Memory file saved:", "Memory file deleted:")
+
+
+def _result_text(block: dict) -> str:
+    content = block.get("content", "")
+    if isinstance(content, list):
+        return "".join(
+            str(p.get("text", ""))
+            for p in content
+            if isinstance(p, dict) and p.get("type") == "text"
+        )
+    return content if isinstance(content, str) else ""
+
+
 def _has_memory_writes_in_messages(messages: list[dict], since_index: int) -> bool:
-    """Check if any assistant message since cursor used memory_write."""
+    """True when the model itself changed the memory store since the cursor:
+    a memory_write or memory_delete call whose result says the file was saved
+    or deleted. A refused, blocked or failed call changed nothing, so the
+    review still runs."""
+    call_ids: set[str] = set()
     for msg in messages[since_index:]:
-        if msg.get("role") != "assistant":
-            continue
         content = msg.get("content", "")
-        if isinstance(content, list):
-            for block in content:
-                if isinstance(block, dict) and block.get("type") == "tool_use":
-                    if block.get("name") == "memory_write":
-                        return True
+        if not isinstance(content, list):
+            continue
+        for block in content:
+            if not isinstance(block, dict):
+                continue
+            if msg.get("role") == "assistant" and block.get("type") == "tool_use":
+                if resolved_name(block) in _MEMORY_CHANGE_TOOLS:
+                    call_ids.add(str(block.get("id") or ""))
+            elif (
+                block.get("type") == "tool_result"
+                and str(block.get("tool_use_id") or "") in call_ids
+                and not block.get("is_error")
+                and _result_text(block).startswith(_MEMORY_CHANGED_PREFIXES)
+            ):
+                return True
     return False
 
 
@@ -147,8 +182,11 @@ async def maybe_extract_memory(
        local_mode_note tells the user.
     1. Feature flag must be enabled (via ensure_*_memory_dir)
     2. Throttle: only every N turns
-    3. In-flight: one extraction agent per session at a time
-    4. Mutual exclusion: skip if model already wrote memory in this turn
+    3. In-flight: one review per session at a time. A review that comes due
+       while another runs waits in ``_queued``; a later one replaces it, so at
+       most one waits and it reads the latest messages.
+    4. Mutual exclusion: when the model itself wrote or deleted memory since
+       the cursor, no review runs and the cursor moves as if one had
     5. Cursor: only process new messages; claimed BEFORE the agent runs so
        overlapping turns cannot double-extract the same slice
     """
@@ -160,7 +198,6 @@ async def maybe_extract_memory(
     try:
         # The global dir doubles as the cursor anchor; ensure_* helpers
         # return None when auto_memory is off, gating the whole pipeline.
-        project_dir = ensure_memory_dir(ws_path)
         global_dir = ensure_global_memory_dir()
         if not global_dir:
             return
@@ -178,69 +215,87 @@ async def maybe_extract_memory(
             _trim_state()
             return
 
-        # One extraction agent per session at a time. The agent takes several
-        # LLM turns; quick successive user turns must not stack a second run
-        # over the same message slice.
+        job = {"messages": messages, "ws_path": ws_path, "model_id": model_id, "fork": fork}
+        # One review per session at a time. It takes several model calls; a
+        # turn that ends meanwhile leaves its state for one more review.
         if session_id in _inflight:
-            log.info("Skipping extraction, previous run still in flight")
+            _queued[session_id] = job
+            log.info("Review still in flight: the latest turn waits for it")
             return
-
-        # Load cursor
-        cursor = _cursors.get(session_id)
-        if cursor is None:
-            cursor = _load_cursor(global_dir, session_id)
-            _cursors[session_id] = cursor
-        # A cursor beyond the list means it was persisted by a longer, stale
-        # copy of this session (e.g. the session was truncated); reset.
-        if cursor > len(messages):
-            cursor = 0
-
-        # Mutual exclusion: skip if model wrote memory in recent messages
-        if _has_memory_writes_in_messages(messages, cursor):
-            _cursors[session_id] = len(messages)
-            _save_state(global_dir, session_id, cursor=len(messages))
-            log.info("Skipping extraction, model already wrote memory")
-            return
-
-        # Get new messages since cursor
-        new_messages = messages[cursor:]
-        if not new_messages:
-            return
-
-        # Claim the slice up front: a failed run skips these messages rather
-        # than risking duplicate extraction from a concurrent retry.
-        _cursors[session_id] = len(messages)
-        _save_state(global_dir, session_id, cursor=len(messages))
-        _trim_state()
-
         _inflight.add(session_id)
         try:
-            if fork is not None and _fork_route(fork):
-                await _run_review_fork(
-                    fork,
-                    since_index=cursor,
-                    global_dir=global_dir,
-                    project_dir=project_dir,
-                    session_id=session_id,
-                )
-            else:
-                done = await _run_extraction(
-                    new_messages,
-                    global_dir=global_dir,
-                    project_dir=project_dir,
-                    model_id=model_id,
-                    session_id=session_id,
-                )
-                if not done:
-                    # A limit stopped the run part way: the slice is not done,
-                    # so the next trigger extracts it again.
-                    _cursors[session_id] = cursor
-                    _save_state(global_dir, session_id, cursor=cursor)
+            while job is not None:
+                try:
+                    await _review_slice(session_id=session_id, **job)
+                except Exception as e:
+                    log.error("Memory extraction failed: %s", e, exc_info=True)
+                job = _queued.pop(session_id, None)
         finally:
             _inflight.discard(session_id)
+            _queued.pop(session_id, None)
 
     except Exception as e:
         log.error("Memory extraction failed: %s", e, exc_info=True)
+
+
+async def _review_slice(
+    *, messages: list[dict], session_id: str, ws_path: str | None, model_id: str, fork
+) -> None:
+    """Review the messages after the session's cursor, once. The caller holds
+    the session's in-flight mark."""
+    from server.infrastructure.cloud_guard import cloud_allowed
+
+    # Read again here: a review that waited may start after a switch to Local.
+    global_dir = ensure_global_memory_dir() if cloud_allowed() else None
+    if not global_dir:
+        return
+    project_dir = ensure_memory_dir(ws_path)
+
+    cursor = _cursors.get(session_id)
+    if cursor is None:
+        cursor = _load_cursor(global_dir, session_id)
+        _cursors[session_id] = cursor
+    # A cursor beyond the list means it was persisted by a longer, stale
+    # copy of this session (e.g. the session was truncated); reset.
+    if cursor > len(messages):
+        cursor = 0
+
+    new_messages = messages[cursor:]
+    if not new_messages:
+        return
+
+    # Claim the slice up front: a failed run skips these messages rather
+    # than risking duplicate extraction from a concurrent retry.
+    _cursors[session_id] = len(messages)
+    _save_state(global_dir, session_id, cursor=len(messages))
+    _trim_state()
+
+    # The turn did the review's job itself: the slice counts as reviewed.
+    if _has_memory_writes_in_messages(messages, cursor):
+        log.info("Skipping extraction, model already wrote memory")
+        return
+
+    if fork is not None and _fork_route(fork):
+        await _run_review_fork(
+            fork,
+            since_index=cursor,
+            global_dir=global_dir,
+            project_dir=project_dir,
+            session_id=session_id,
+        )
+        return
+    done = await _run_extraction(
+        new_messages,
+        global_dir=global_dir,
+        project_dir=project_dir,
+        model_id=model_id,
+        session_id=session_id,
+    )
+    if not done:
+        # A limit stopped the run part way: the slice is not done,
+        # so the next trigger extracts it again.
+        _cursors[session_id] = cursor
+        _save_state(global_dir, session_id, cursor=cursor)
 
 
 def _fork_route(fork) -> bool:
@@ -289,6 +344,7 @@ async def _run_review_fork(
         since_index=since_index,
         review_skills=is_enabled("skill_self_improvement"),
         project_scope=bool(project_dir),
+        existing_memory=_review_manifest(global_dir, project_dir),
     )
     log.info(
         "Learning review (fork) %s: rounds=%d tools=%s cache_read=%d in=%d out=%d",
@@ -346,6 +402,26 @@ def _tier_manifest(global_dir: str | None, project_dir: str | None) -> str:
         files = scan_memory_files(project_dir)
         sections.append(f"### Project (this workspace)\n{build_manifest(files)}")
     return "\n\n".join(sections) if sections else "(no memory files)"
+
+
+# How much of one description the review's list of existing files carries.
+_REVIEW_DESCRIPTION_CHARS = 160
+
+
+def _review_manifest(global_dir: str | None, project_dir: str | None) -> str:
+    """The existing memory files for the review's message: one line per file
+    (scope, name, type, description), sorted by name. It carries what
+    memory_list would return, so the review spends no model call on it, and
+    no date or size, so the same store always gives the same text."""
+    lines = []
+    for scope, d in (("global", global_dir), ("project", project_dir)):
+        if not d:
+            continue
+        for m in sorted(scan_memory_files(d), key=lambda m: m.filename):
+            tag = f" [{m.type}]" if m.type else ""
+            desc = " ".join(str(m.description or "").split())[:_REVIEW_DESCRIPTION_CHARS]
+            lines.append(f"- {scope}/{m.filename}{tag}" + (f": {desc}" if desc else ""))
+    return "\n".join(lines) if lines else "(no memory files yet)"
 
 
 async def _run_extraction(

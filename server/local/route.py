@@ -182,6 +182,12 @@ def local_chat_response(
                 agent_model_id=local_model_meta(model_key).get("id"),
                 memory_hooks=lambda msgs: _spawn_memory_hooks(model_key, msgs, session_id, ws_path),
             )
+            # The tools array of the first round is the array of every round
+            # (the same rule as the cloud chat turn, server/chat/routes.py).
+            from server.chat.engine.runner import _assemble_round_tools
+            from server.chat.tool_pool import fixed_for_turn
+
+            turn_ctx.tool_catalog = fixed_for_turn(lambda: _assemble_round_tools(turn_ctx))
             async for chunk in run_turn(turn_ctx):
                 yield chunk
         finally:

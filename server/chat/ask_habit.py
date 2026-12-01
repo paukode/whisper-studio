@@ -20,6 +20,7 @@ import os
 from server.ask_user import SKIPPED_ANSWER_PREFIX
 from server.chat.ask_first import ASK_TOOL
 from server.infrastructure.paths import data_root
+from server.tool_dispatch import resolved_name
 
 log = logging.getLogger("whisper-studio")
 
@@ -63,7 +64,7 @@ def _question_ids(messages: list) -> set[str]:
         if not isinstance(content, list) or m.get("role") != "assistant":
             continue
         for b in content:
-            if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") == ASK_TOOL:
+            if isinstance(b, dict) and b.get("type") == "tool_use" and resolved_name(b) == ASK_TOOL:
                 ids.add(str(b.get("id") or ""))
     return ids
 

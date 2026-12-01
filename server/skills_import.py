@@ -49,6 +49,7 @@ _RESERVED_EXACT = {
     "git_clone",
     "skill_list",
     "tool_search",
+    "use_tool",
     "config_get",
     "list_agents",
     "spawn_subagent",

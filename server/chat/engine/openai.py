@@ -13,6 +13,10 @@ Owns everything GPT/mantle-specific:
     ``completed``; the round moves on once a ``final_answer`` message or every
     function call is done, never on a ``commentary`` preamble, which the calls
     follow) and HEARTBEAT keepalives during idle gaps
+  - the two limits of one model call (server/infrastructure/
+    model_call_limits.py): the round stops when the call has been open for
+    MODEL_CALL_CAP_S, and the mantle client's read timeout cuts a stream that
+    sent no bytes for STREAM_IDLE_CUT_S. Both end as a retryable RoundError.
   - prompt-too-long detection: mantle rejections like ``prompt tokens (281096)
     exceed customer model maximum (278528)`` raise ``PromptTooLongError`` so
     the engine's bounded, fail-closed compaction applies to GPT turns exactly
@@ -30,8 +34,9 @@ import json
 import logging
 
 from server.infrastructure.errors import PromptTooLongError
+from server.infrastructure.model_call_limits import call_cap_message, call_deadline, time_left
 
-from . import windows
+from . import cache_watch, windows
 from .events import (
     TOOL_ARGS_PROGRESS_STEP,
     Heartbeat,
@@ -263,6 +268,13 @@ class OpenAIResponsesAdapter:
                 else {}
             ),
         }
+        # What goes on the wire, for the prompt-cache watch. The region is
+        # part of the cache's address: another region holds another cache.
+        cache_watch.sent(
+            self,
+            round_num,
+            lambda known: cache_watch.responses_fingerprint(request, known, region=self.region),
+        )
         # The request body's characters are the input estimate when the
         # usage-bearing completed event never arrives (the early release).
         # ``acknowledged``: the stream delivered an event, so the prompt is
@@ -277,6 +289,8 @@ class OpenAIResponsesAdapter:
         self._inflight = inflight
 
         client = oai.build_client(self.region)
+        # The call's total cap counts from here, where the request is sent.
+        deadline = call_deadline()
         try:
             stream = await client.responses.create(**request)
         except Exception as e:  # noqa: BLE001 — classify, then surface or rescue
@@ -328,6 +342,15 @@ class OpenAIResponsesAdapter:
         try:
             while True:
                 ready = calls.complete or (answer_done and not calls.seen)
+                if not ready and time_left(deadline) <= 0:
+                    # The total cap, also for a stream that still produces
+                    # output. A round whose answer is whole is released
+                    # below instead.
+                    log.warning("OpenAI stream stopped at the call cap (%s)", self.model_key)
+                    yield RoundError(
+                        message=calls.error or call_cap_message(), retryable=not calls.error
+                    )
+                    return
                 try:
                     kind, payload = await asyncio.wait_for(q.get(), timeout=_POLL_S)
                 except TimeoutError:
@@ -503,7 +526,7 @@ class OpenAIResponsesAdapter:
         yield RoundResult(
             stop_reason="tool_use" if calls.calls else "end_turn",
             content=content,
-            usage=Usage(**usage_counts),
+            usage=cache_watch.received(self, Usage(**usage_counts), round_num),
         )
 
 

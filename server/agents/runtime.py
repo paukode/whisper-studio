@@ -660,11 +660,12 @@ async def _run_agent_loop(
 
     # Tool access (server/agents/tool_access.py): the rules of what this run
     # may execute are fixed here and applied to the current catalog each
-    # round, and the engine refuses every other name (ctx.tool_scope). Each
-    # round's array is rebuilt from it, so a tool loaded with tool_search is
-    # offered from the next round. A resumed run's own earlier calls
-    # re-activate into its own set, never the parent session's. Repeated
-    # refused calls end the run through the live budget (extension).
+    # round, and the engine refuses every other name (ctx.tool_scope). The
+    # tools array is fixed for the run (a run is one turn): a tool loaded
+    # with tool_search runs through the dispatcher (use_tool). A resumed
+    # run's own earlier calls re-activate into its own set, never the parent
+    # session's. Repeated refused calls end the run through the live budget
+    # (extension).
     access = AgentToolAccess(
         config,
         agent_id=agent_id,
@@ -677,8 +678,9 @@ async def _run_agent_loop(
     if deferred_tool_index:
         system += "\n\n" + deferred_tool_index
 
-    def _tool_catalog() -> tuple[list[dict], int | None]:
-        return access.offered(), None
+    from server.chat.tool_pool import fixed_for_turn
+
+    _tool_catalog = fixed_for_turn(lambda: (access.offered(), None))
 
     # Provider adapter selection — the same chat_model_meta.provider check
     # server/chat/routes.py uses to choose between the two chat/engine
@@ -988,6 +990,8 @@ async def _run_agent_loop(
                 elif "budget_warning" in frame:
                     cost_capped = True
                 elif "skill_input" in frame:
+                    # The engine resolves a dispatched call before it sends
+                    # the frame (runner.py), so this is the real tool.
                     tool_name = frame["skill_input"]
                     tool_input_visible = frame.get("input") or {}
                     tools_called.append(tool_name)

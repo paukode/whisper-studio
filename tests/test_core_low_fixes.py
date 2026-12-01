@@ -46,10 +46,6 @@ class _State:
         self.status = status
 
 
-def _budget_passthrough(_name, output):
-    return output
-
-
 def _patch_mode(monkeypatch):
     monkeypatch.setattr("server.security.permissions.load_permissions", lambda: {"mode": "default"})
 
@@ -65,7 +61,6 @@ def test_completed_sibling_keeps_real_output_on_pause(monkeypatch):
     tool_results, sse_events, has_pending_approval, has_user_question = asyncio.run(
         process_tool_results(
             [approval, completed, pending],
-            budget_fn=_budget_passthrough,
             session_approvals={},
             config=None,
             model_id="",

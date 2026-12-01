@@ -299,16 +299,14 @@ async def run_headless_turn(
         # activate_from_history below; reused verbatim for the TurnContext.
         messages = [{"role": "user", "content": prompt}]
 
-        # ── Tool catalog: core + this session's activated tools, reassembled
-        # EVERY round ─────────────────────────────────────────────────────────
+        # ── Tool catalog: core + this session's activated tools ──────────────
         # Progressive tool disclosure: re-derive this session's activations
         # from visible history first (self-healing across restarts, exactly
         # like server/chat/routes.py), then assemble_partitioned_pool for this
         # session, but WITHOUT filter_tools_for_agent or
-        # get_agent_runtime_tools (see the module docstring). The catalog is
-        # rebuilt per round (like _assemble_round_tools in the chat engine):
-        # a tool_search activation in round N must be advertised in round N+1,
-        # otherwise the model keeps searching for a tool it can never call.
+        # get_agent_runtime_tools (see the module docstring). The tools array
+        # is fixed for the turn, like a chat turn's: a tool the model loads
+        # with tool_search runs through the dispatcher (use_tool).
         # Everything deferred at the start is folded into a compact index
         # appended to the system prompt below.
         activate_from_history(session_id, messages)
@@ -317,8 +315,9 @@ async def run_headless_turn(
         )
         deferred_tool_index = build_deferred_index(deferred)
 
-        def _tool_catalog() -> tuple[list[dict], int | None]:
-            return _round_catalog(session_id), None
+        from server.chat.tool_pool import fixed_for_turn
+
+        _tool_catalog = fixed_for_turn(lambda: (_round_catalog(session_id), None))
 
         system = (
             "You are completing a single headless task with no human attending this "
@@ -463,11 +462,8 @@ async def run_headless_turn(
                         yield {"type": "error", "message": frame["error"]}
                     elif "skill_input" in frame:
                         tool_name = frame["skill_input"]
-                        yield {
-                            "type": "tool_call",
-                            "name": tool_name,
-                            "input": frame.get("input") or {},
-                        }
+                        tool_input = frame.get("input") or {}
+                        yield {"type": "tool_call", "name": tool_name, "input": tool_input}
                     elif "skill_result" in frame:
                         tool_name = frame["skill_result"]
                         output = frame.get("output") or ""

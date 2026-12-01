@@ -238,7 +238,7 @@ describe('TurnBubble', () => {
 
   it('draws each model round as a group of its own: the edit round, the failed check, the stopped reads', () => {
     // Three rounds with no prose between them, stopped during the third: one
-    // row, as a Stop commits it. Each round's caption names its own group.
+    // row, as a Stop commits it. Each round's label names its own group.
     const run = (id: string, command: string, round: number, failed = false): ToolUseEvent => ({
       toolId: id, toolName: 'ws_run_command', input: { command }, round,
       status: failed ? 'error' : 'complete', isError: failed, exitCode: failed ? 1 : 0,
@@ -255,7 +255,6 @@ describe('TurnBubble', () => {
         { ...read('/repo/src/types/chat.ts', 'tu_r1'), round: 2 },
         { toolId: 'tu_r2', toolName: 'ws_read_file', input: { path: '/repo/src/deliveries.ts' }, status: 'stopped', result: '[Stopped by user]', round: 2 },
       ],
-      activityLabels: { tu_e: 'Named each activity group; tests green', tu_ruff: 'Checked the new rows for lint' },
     };
     const { container } = render(<TurnBubble rows={[opening, stopped]} indices={[1, 2]} />);
     const groups = [...container.querySelectorAll('.activity-row')];
@@ -263,14 +262,10 @@ describe('TurnBubble', () => {
     const text = (g: Element, part: string) => g.querySelector(`.activity-${part}`)?.textContent;
     expect(groups.map(state)).toEqual(['done', 'error', 'stopped']);
     expect(groups.map((g) => g.querySelectorAll('.activity-calls > li').length)).toEqual([0, 1, 0]);
-    // The edit round: its caption, the deterministic sentence as the tail.
-    expect(text(groups[0], 'label')).toBe('Named each activity group; tests green');
-    expect(text(groups[0], 'tail')).toBe('Edited ActivityRow.tsx, created ActivityRow.test.ts, ran 2 commands');
-    // The failed round keeps its failure as the label, in the error row, and
-    // its caption is the tail.
+    // The edit round: the fixed sentence built from its calls.
+    expect(text(groups[0], 'label')).toBe('Edited ActivityRow.tsx, created ActivityRow.test.ts, ran 2 commands');
+    // The failed round has its failure as the label, in the error row.
     expect(text(groups[1], 'label')).toBe('ruff check failed');
-    expect(text(groups[1], 'tail')).toBe('Checked the new rows for lint');
-    // The stopped round has no caption.
     expect(text(groups[2], 'label')).toBe('Read chat.ts, stopped');
     expect(text(groups[2], 'tail')).toBe('Stopped by you');
   });
@@ -280,7 +275,6 @@ describe('TurnBubble', () => {
     const looked: ChatMessage = {
       role: 'assistant', content: '', timestamp: at(2),
       toolUse: [read('/repo/src/reducer.ts', 'tu_r')],
-      activityLabels: { tu_r: 'Read the reducer' },
     };
     const planned: ChatMessage = {
       role: 'assistant', content: '', timestamp: at(3),
@@ -290,7 +284,7 @@ describe('TurnBubble', () => {
       <TurnBubble rows={[looked, planned]} indices={[1, 2]} taskCheckpoints={new Map([[2, tasks]])} liveCheckpointIdx={2} />,
     );
     expect(container.querySelectorAll('.skill-traces')).toHaveLength(1);
-    expect(container.querySelector('.activity-label')?.textContent).toBe('Read the reducer');
+    expect(container.querySelector('.activity-label')?.textContent).toBe('Read reducer.ts');
     expect([...container.querySelectorAll('.task-row-count')].map((c) => c.textContent)).toEqual(['0/1']);
   });
 

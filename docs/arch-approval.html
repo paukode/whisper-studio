@@ -378,7 +378,7 @@
       the <code>[WS_APPROVAL]</code> marker and the JSON payload, as a subclass of <code>str</code>
       that only the code of the app makes. The gate obeys only an <code>AppRequest</code>.</p>
     <p>Text from outside the app that starts with the marker stays text, for example the result of
-      an MCP tool or a cached result. The gate does not show a card for that text, does not run it,
+      an MCP tool or a saved tool result. The gate does not show a card for that text, does not run it,
       and does not send it to the Auto mode classifier. This rule applies in all permission modes
       and in unattended runs. The folder picker (<code>workspace_prompt</code>) and the preview image
       (<code>preview_image</code>) use the same rule.</p>

@@ -22,8 +22,15 @@ from server.infrastructure.errors import (
     WhisperAPIError,
     classify_bedrock_error,
 )
+from server.infrastructure.model_call_limits import (
+    STREAM_IDLE_CUT_S,
+    call_cap_message,
+    call_deadline,
+    time_left,
+)
 from server.infrastructure.own_thread import run_on_own_thread
 
+from . import cache_watch
 from .events import (
     TOOL_ARGS_PROGRESS_STEP,
     RoundError,
@@ -59,8 +66,9 @@ _STREAM_ERROR_KEYS = {
 
 # Bedrock sends a ping event every 30 s on an open stream, whatever the model
 # is doing (measured on Opus 5.5 at max effort, 2026-10-16). Once the first
-# event is in, a socket quiet for this long is a dead connection.
-_STREAM_STALL_TIMEOUT_S = 90.0
+# event is in, a socket quiet for this long is a dead connection. A ping is
+# bytes on the socket, so it resets this timer; it is never model output.
+_STREAM_STALL_TIMEOUT_S = STREAM_IDLE_CUT_S
 # A tool call that is still being written this many seconds after it began
 # sends one early report of what has arrived (the path, when it came first),
 # so the UI can say which file is being written long before the first size
@@ -247,6 +255,11 @@ class AnthropicAdapter:
         """Yield round events; propagate overflow at invoke or stream time.
 
         Other invoke-time WhisperAPIError failures also reach the engine.
+
+        One call is open for at most MODEL_CALL_CAP_S from the moment its
+        request is sent (server/infrastructure/model_call_limits.py). The
+        wait for the response headers is bounded by the client's read_timeout
+        (server/chat/infra.py, the same value); the stream is stopped here.
         """
         from server.costs.capture import ClaudeStreamUsage
 
@@ -256,12 +269,27 @@ class AnthropicAdapter:
         posted = {"chars": 0}
         self._inflight = (meter, label, posted)
         self._inflight_received = 0
+        # When the request in flight reaches the cap. Each invoke attempt is a
+        # call of its own, so each one sets it again as it sends.
+        sent = {"deadline": call_deadline()}
 
         def _call(messages=messages):
-            body = json.dumps(
-                self._build_body(messages, tools, core_count, round_num, is_last_round)
+            built = self._build_body(messages, tools, core_count, round_num, is_last_round)
+            # What goes on the wire, for the prompt-cache watch. This runs on
+            # the call's own thread, off the event loop.
+            cache_watch.sent(
+                self,
+                round_num,
+                lambda known: cache_watch.claude_fingerprint(
+                    built,
+                    known,
+                    model=self.model_id,
+                    cache_ttl=self.cache_ttl if self.caching_on else None,
+                ),
             )
+            body = json.dumps(built)
             posted["chars"] = len(body)
+            sent["deadline"] = call_deadline()
             return self._client.invoke_model_with_response_stream(
                 modelId=self.model_id,
                 contentType="application/json",
@@ -327,17 +355,31 @@ class AnthropicAdapter:
 
         try:
             while True:
-                if quiet_tool is not None and not argument_error:
+                left = time_left(sent["deadline"])
+                if left <= 0:
+                    # The total cap, also for a stream that still produces
+                    # output. The engine re-runs the round like any other
+                    # transient fault.
+                    log.warning("Bedrock stream stopped at the call cap (%s)", label)
+                    yield RoundError(
+                        message=argument_error or call_cap_message(),
+                        retryable=not argument_error,
+                    )
+                    return
+                reporting = quiet_tool is not None and not argument_error
+                wait = left
+                if reporting:
                     # Due: the call is still being written. Sent between two
                     # pieces, or in a silence when the API holds them back.
-                    wait = quiet_tool["report_at"] - loop.time()
-                    data = _NOTHING
-                    if wait > 0:
-                        try:
-                            data = await asyncio.wait_for(q.get(), wait)
-                        except TimeoutError:
-                            pass
-                    if data is _NOTHING:
+                    wait = min(left, quiet_tool["report_at"] - loop.time())
+                data = _NOTHING
+                if wait > 0:
+                    try:
+                        data = await asyncio.wait_for(q.get(), wait)
+                    except TimeoutError:
+                        pass
+                if data is _NOTHING:
+                    if reporting and quiet_tool["report_at"] <= loop.time():
                         block, quiet_tool = quiet_tool, None
                         block["named"] = named_arguments(block["input_json"])
                         yield ToolCallProgress(
@@ -346,9 +388,7 @@ class AnthropicAdapter:
                             id=block["id"],
                             named=block["named"],
                         )
-                        continue
-                else:
-                    data = await q.get()
+                    continue
                 if data is None:
                     break
                 if isinstance(data, Exception):
@@ -512,7 +552,11 @@ class AnthropicAdapter:
             except Exception:
                 pass
 
-        usage = Usage(**meter.result(posted["chars"], self._inflight_received, label=label))
+        usage = cache_watch.received(
+            self,
+            Usage(**meter.result(posted["chars"], self._inflight_received, label=label)),
+            round_num,
+        )
         # Cache canary: caching on but nothing read from cache by round 3+.
         if (
             self.caching_on

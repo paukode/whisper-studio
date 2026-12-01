@@ -1,6 +1,7 @@
 import type { ChatMessage as ChatMessageType } from '@/types/chat';
 import { downloadFile } from '@/utils/downloadFile';
 import { renderMarkdownSafe } from '@/utils/sanitizeHtml';
+import { sumUsage, usageLine } from '@/utils/usageLine';
 
 /** The prose of an assistant turn: every row that has any, a blank line
  *  between them. What Copy takes and what an export calls the response. */
@@ -55,14 +56,9 @@ export function exportTurn(rows: readonly ChatMessageType[]): void {
 
   md += `## Response\n\n${turnText(rows)}\n\n`;
 
-  const usage = rows.reduce(
-    (acc, m) => (m._usage
-      ? { input: acc.input + m._usage.input_tokens, output: acc.output + m._usage.output_tokens, seen: true }
-      : acc),
-    { input: 0, output: 0, seen: false },
-  );
-  if (usage.seen) {
-    md += `---\n*Tokens: ${usage.input.toLocaleString()} in / ${usage.output.toLocaleString()} out*\n`;
+  const usage = sumUsage(rows);
+  if (usage) {
+    md += `---\n*Tokens: ${usageLine(usage)}*\n`;
   }
 
   downloadFile(md, `message-${Date.now()}.md`, 'text/markdown');

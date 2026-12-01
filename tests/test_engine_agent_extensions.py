@@ -294,11 +294,13 @@ def test_turn_scope_id_isolates_goal_store_and_auto_mode_breaker(_isolated_sessi
 # ── deadline enforcement: a deadline-hit round is genuinely terminal ────────
 
 
-def test_deadline_hit_forces_a_terminal_no_tools_round():
-    # The adapter simulates real provider behavior: it can only "call a tool"
-    # when tools are actually offered to it. A short deadline must force an
-    # empty tool list on round 0 (before any real work happens), so the turn
-    # finalizes immediately instead of looping toward max_rounds.
+def test_deadline_hit_forces_a_terminal_last_round():
+    # The adapter behaves as the real ones do: it can call a tool only in a
+    # round that is not sent as the last one (GPT and on-device send
+    # tool_choice "none" there, Claude sends no tools). A short deadline must
+    # make round 0 the last round (before any real work happens), so the turn
+    # finalizes at once instead of looping toward max_rounds. The tools array
+    # itself stays, because it is part of the cached prefix.
     class DeadlineAwareAdapter:
         provider = "test"
 
@@ -306,8 +308,10 @@ def test_deadline_hit_forces_a_terminal_no_tools_round():
             self.calls: list[dict] = []
 
         async def stream_round(self, messages, tools, core_count, round_num, is_last_round):
-            self.calls.append({"messages": [dict(m) for m in messages], "tools": tools})
-            if tools:
+            self.calls.append(
+                {"messages": [dict(m) for m in messages], "tools": tools, "last": is_last_round}
+            )
+            if not is_last_round:
                 yield ToolCallStart(name="some_tool")
                 yield ToolCall(id="t1", name="some_tool", input={})
                 yield RoundResult(
@@ -333,7 +337,8 @@ def test_deadline_hit_forces_a_terminal_no_tools_round():
 
     # Exactly one round ran — the turn did not loop toward max_rounds=10.
     assert len(adapter.calls) == 1
-    assert adapter.calls[0]["tools"] == []
+    assert adapter.calls[0]["last"] is True
+    assert adapter.calls[0]["tools"], "the tools stay in the request: they are cached"
     # The finalize-now reminder was injected into the round's own request.
     assert "Time is up for this turn" in json.dumps(adapter.calls[0]["messages"])
     assert "Final answer given the time limit." in blob
@@ -353,7 +358,7 @@ def test_tool_result_side_calls_bill_the_chat_session_under_a_turn_scope(monkeyp
     async def fake_route_tool(tool_name, tool_input, **kw):
         return "ok", []
 
-    async def fake_process(states, budget_fn, **kw):
+    async def fake_process(states, **kw):
         seen.update(kw)
         results = [
             {"type": "tool_result", "tool_use_id": s.tool_id, "content": "ok"} for s in states

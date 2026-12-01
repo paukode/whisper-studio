@@ -33,11 +33,7 @@ Lifecycle, driven by the slot owner:
   between, so a push that comes after it is refused and the caller starts
   the next turn instead of queueing text that nobody will read. What was
   accepted but never read is handed on: agent reports and command results
-  get a wake turn, and a user message is announced as unanswered. The activity captions' end-of-turn
-  wait (activity_labels.LABEL_TIMEOUT_S) comes before the close, while the
-  inbox is still open: after an answer before the round cap, a push in that
-  window gets one more round of the turn; at any other end, it is handed on
-  with the rest;
+  get a wake turn, and a user message is announced as unanswered;
 - a turn that is stopped or disconnected clears it, as does /reset.
 
 A turn that ends before its round loop runs (a failed or cancelled local
@@ -147,9 +143,7 @@ def close_and_announce(session_id: str) -> list[str]:
     announced as unanswered, on the stream and in the notifications, instead
     of going quiet on the composer's promise. Returns the SSE frames to send
     before the turn's [DONE]. Synchronous on purpose: nothing may reach the
-    inbox between the close and the hand-on. A push after it is refused.
-    run_turn waits for the activity captions before this close, not after
-    it, so a push during that wait still reaches the turn."""
+    inbox between the close and the hand-on. A push after it is refused."""
     import logging
 
     log = logging.getLogger("whisper-studio")

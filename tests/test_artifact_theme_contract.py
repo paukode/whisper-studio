@@ -36,12 +36,14 @@ def test_the_tool_and_the_card_name_the_same_variables():
 
 
 def test_a_single_page_takes_its_colors_and_fonts_from_the_theme():
-    # The single-page rules point at the theme. The old house style (own
-    # fonts, a dark page) survives only for folders, where no card adds it.
+    # The card's rules point at the theme. Files in a folder are opened
+    # outside the app, so they do not use the card's variables and their
+    # look is the model's own to design (the visuals rule).
     body = " ".join(BODY.split())
     single = body[body.index("## Step 2A") : body.index("## Step 2B")]
     modular = body[body.index("## Step 2B") :]
     assert "--ws-" in single
     assert "Google Fonts" not in single
     assert "Dark background" not in single
-    assert "No card adds the theme to a folder" in modular
+    assert "exist only inside a card" in modular and "Design it yourself" in modular
+    assert "Google Fonts" not in modular

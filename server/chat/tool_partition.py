@@ -2,9 +2,12 @@
 
 Advertising all ~70-99 tool schemas costs ~15-25K tokens of JSON per turn.
 Progressive disclosure advertises a curated CORE set plus whatever
-this session has ACTIVATED (via tool_search or history replay); everything
-else appears only as a one-line entry in the deferred index inside the system
-prompt, discoverable and loadable on demand.
+this session had ACTIVATED when the turn began (found with tool_search in an
+earlier turn, or replayed from history); everything else appears only as a
+one-line entry in the deferred index inside the system prompt. The model
+finds such a tool with tool_search and calls it in the same turn through the
+dispatcher (use_tool, server/tool_dispatch.py). The array itself never
+changes inside a turn (server/chat/tool_activation.py).
 
 The partition applies to the full catalog, which is byte-stable across
 per-turn state (plan mode, workspace connect or disconnect): restrictions
@@ -16,8 +19,9 @@ import logging
 log = logging.getLogger("whisper-studio")
 
 # Curated always-advertised set: the primitives nearly every turn touches,
-# the discovery tools themselves (tool_search must never be deferrable — it
-# is the way back), and the orchestration tools ultracode depends on seeing.
+# the discovery tools themselves (tool_search and use_tool can never be
+# deferred: they are the way to every other tool), and the orchestration
+# tools ultracode depends on seeing.
 CORE_TOOLS: frozenset[str] = frozenset(
     {
         # workspace primitives
@@ -30,19 +34,19 @@ CORE_TOOLS: frozenset[str] = frozenset(
         "ws_grep",
         "ws_glob",
         "workspace_semantic_search",
-        # discovery — never deferred
+        # discovery and the dispatcher: never deferred
         "tool_search",
+        "use_tool",
         "skill_list",
         "skill_invoke",
         # interaction
         "ask_user_question",
         # the user's rules: "remember this" must never wait behind tool_search
         "rules_write",
-        # visuals — "draw me a diagram" must work on the first turn
+        # visuals: "draw me a diagram" must work on the first turn
         "create_visual",
         "create_chart",
         "notify_user",
-        "read_cached_result",
         # todo tracker (in-conversation plans)
         "task_create",
         "task_update",
@@ -56,14 +60,14 @@ CORE_TOOLS: frozenset[str] = frozenset(
         # orchestration (ultracode's directive references these by name)
         "spawn_agent",
         "team_create",
-        # workflow runtime — only present in the catalog in ultracode mode, but
+        # workflow runtime: only present in the catalog in ultracode mode, but
         # core so they're never deferred behind tool_search when they ARE there.
         "workflow_run",
         "workflow_status",
         "workflow_wait",
         "workflow_save",
         "workflow_list",
-        # CI watch + autofix — likewise ultracode-only in the catalog, core when
+        # CI watch + autofix: likewise ultracode-only in the catalog, core when
         # present so they aren't deferred behind tool_search.
         "ci_watch",
         "ci_status",
@@ -111,8 +115,9 @@ def core_names(*, chat: bool = True) -> frozenset[str]:
         extra.add("skill_manage")
     if chat:
         extra |= CHAT_CORE_TOOLS
-    # tool_search is the way back to everything else; it can never defer.
-    defer.discard("tool_search")
+    # tool_search and the dispatcher are the way to everything else; they
+    # can never defer.
+    defer -= {"tool_search", "use_tool"}
     return (CORE_TOOLS | extra) - defer
 
 
@@ -123,11 +128,13 @@ def partition_pool(
 
     Advertised ordering is cache-critical: core tools keep the catalog's
     existing sorted order (stable prefix), activated tools are APPENDED in
-    activation order and never re-sorted, so each new activation invalidates
-    only the appended tail of the tools cache block, not the core prefix.
-    ``core_count`` is the length of that stable prefix — the caching layer
+    activation order and never re-sorted. ``activated`` is the list a turn
+    began with (tool_activation.get_ordered), so the array is the same for
+    every round of the turn; between turns a new activation changes only the
+    appended tail of the tools cache block, not the core prefix.
+    ``core_count`` is the length of that stable prefix: the caching layer
     places a breakpoint on tools[core_count-1] so the prefix keeps hitting
-    across activation events.
+    across turns.
     """
     core = core_names(chat=chat)
     by_name = {t["name"]: t for t in catalog}

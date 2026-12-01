@@ -32,7 +32,6 @@ log = logging.getLogger("whisper-studio")
 # Wall-clock ceiling for one script. Generous enough for a real multi-file
 # sweep, bounded so a runaway loop still ends.
 _SCRIPT_TIMEOUT_S = 180
-_MAX_RESULT_CHARS = 100_000
 
 
 async def do_run_tool_script(payload: dict) -> tuple[bool, str]:
@@ -93,8 +92,6 @@ async def do_run_tool_script(payload: dict) -> tuple[bool, str]:
         text = result
     else:
         text = json.dumps(result, ensure_ascii=False, indent=2, default=str)
-    if len(text) > _MAX_RESULT_CHARS:
-        text = text[:_MAX_RESULT_CHARS] + "\n... (truncated)"
     return True, text
 
 

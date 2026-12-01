@@ -25,7 +25,7 @@ import { useSessionStore } from '@/stores/sessionStore';
 import { useUIStore } from '@/stores/uiStore';
 import { useChatStream } from '@/hooks/useChatStream';
 import { ACTIVITY_MIN_RUN, groupAgentTools, groupForActivity, isActivityEntry } from '@/components/chat/AgentCard';
-import { captionIn, traceRuns, turnEntries } from '@/components/chat/turnEntries';
+import { traceRuns, turnEntries } from '@/components/chat/turnEntries';
 import { APPROVED_ACTION_STATUS, answerApproval } from './approvalLeg';
 import { hasLiveStream, killSessionStream } from './streamControl';
 
@@ -544,7 +544,7 @@ describe('approval leg', () => {
       expect(rows()[1]).not.toHaveProperty('meta');
     });
 
-    it("counts the continuation's rounds on from the paused leg's, so each round keeps its own group and caption", async () => {
+    it("counts the continuation's rounds on from the paused leg's, so each round keeps its own group", async () => {
       // The paused leg paused in its round 0. The server counts the
       // continuation's rounds from 0 again, and the continuation pauses
       // again with no prose, so its row is tool-only and draws in one list
@@ -557,7 +557,6 @@ describe('approval leg', () => {
         { skill: 'ws_read_file', tool_use_id: 'tu_c', round: 0 },
         { skill_input: 'ws_read_file', input: { path: 'c.py' }, tool_use_id: 'tu_c' },
         { skill_result: 'ws_read_file', output: 'c', tool_use_id: 'tu_c', is_error: false, exit_code: null },
-        { activity_label: { tool_use_id: 'tu_c', tool_use_ids: ['tu_c'], label: 'Read the caller of a.py' } },
         { skill: 'ws_write_file', tool_use_id: 'tu_w2', round: 1 },
         { skill_input: 'ws_write_file', input: { path: 'c.py' }, tool_use_id: 'tu_w2' },
         {
@@ -596,10 +595,6 @@ describe('approval leg', () => {
       const groups = groupForActivity(groupAgentTools(drawn), { minRun: ACTIVITY_MIN_RUN })
         .map((e) => (isActivityEntry(e) ? e.tools.map((t) => t.toolId) : []));
       expect(groups).toEqual([['tu_read', 'tu_dev'], ['tu_c'], ['tu_w2']]);
-      // The caption names the continuation's round alone, under its own
-      // first call, and the paused round keeps its deterministic label.
-      expect(leg.activityLabels).toEqual({ tu_c: 'Read the caller of a.py' });
-      expect(captionIn(turn.rows, 'tu_read')).toBeUndefined();
     });
 
     it('a Stop during the action still fills the row', async () => {

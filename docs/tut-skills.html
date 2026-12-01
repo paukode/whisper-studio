@@ -41,7 +41,8 @@
       file in <code class="path">skills/</code> and makes a tool from it.</p>
     <p>Progressive tool disclosure is on by default. Thus, the model does not get the full schema of each skill tool at the start. The model gets a short index of names and descriptions.</p>
     <p> The
-      model loads the full definition of a skill with <code>tool_search</code>. It can also use the
+      model gets the full definition of a skill with <code>tool_search</code> and calls the skill
+      in the same turn with <code>use_tool</code>. It can also use the
       <code>skill_list</code> and <code>skill_invoke</code> tools, which are always available. A
       skill is a tool. Thus, Claude reads the descriptions and calls the skill that matches.</p>
     <p>There are two types of skills:</p>

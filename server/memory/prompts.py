@@ -150,10 +150,18 @@ the index entries used for relevance filtering.
 
 
 def build_learning_review_prompt(
-    *, recent_user_turns: int = 1, review_skills: bool = True, project_scope: bool = False
+    *,
+    recent_user_turns: int = 1,
+    review_skills: bool = True,
+    project_scope: bool = False,
+    existing_memory: str = "",
 ) -> str:
     """The single user message appended to the turn's own request by the
-    post-turn learning review fork (server/memory/review_fork.py)."""
+    post-turn learning review fork (server/memory/review_fork.py).
+
+    ``existing_memory`` is the list of memory files as it is now (one line per
+    file): with it in the message, the review does not spend a model call on
+    memory_list."""
     focus = (
         f"Focus on the last {recent_user_turns} user turn(s) above; earlier turns were "
         "reviewed already."
@@ -175,8 +183,9 @@ def build_learning_review_prompt(
         "or expectations about how you should work? Did they correct you? Did they show how "
         "they want to be asked before work starts (a question they answered, left open or "
         "handed back to you, or a correction of work you started unasked)? Save each such fact "
-        "with memory_write (memory_list first to update an existing file instead of adding a "
-        f"near-duplicate). {scope}",
+        "with memory_write. The list of existing memory files is below: when one of them covers "
+        "the fact, memory_read it and update it instead of adding a near-duplicate. Do not call "
+        f"memory_list. {scope}",
     ]
     if review_skills:
         parts += [
@@ -194,6 +203,11 @@ def build_learning_review_prompt(
         LESSON_RULES,
         DO_NOT_CAPTURE.rstrip(),
         "",
+        "Existing memory files (scope/file [type]: description):",
+        existing_memory or "(no memory files yet)",
+        "",
+        "Read a file only when you need it to write a memory or a skill, and read the part "
+        "you need (offset and limit, or ws_grep), not the whole file.",
         "If nothing qualifies, reply exactly: Nothing to save.",
     ]
     return "\n".join(parts)

@@ -24,8 +24,6 @@ import type { PendingApproval } from '@/stores/chatStore';
 import type { ChatMessage, TurnModelSettings } from '@/types/chat';
 import { dropRuntime, useRuntimeIndex, getChatStore } from '@/stores/sessionRuntimes';
 import { useSessionStore } from '@/stores/sessionStore';
-import { ACTIVITY_MIN_RUN, groupAgentTools, groupForActivity, isActivityEntry } from '@/components/chat/AgentCard';
-import { captionIn, traceRuns, turnEntries } from '@/components/chat/turnEntries';
 
 /** The settings the request that opened a test stream carried. */
 const SETTINGS: TurnModelSettings = {
@@ -106,8 +104,10 @@ describe('readSSEStream', () => {
       SETTINGS,
     );
 
-    expect(result.inputTokens).toBe(100);
-    expect(result.outputTokens).toBe(40);
+    expect(result.usage?.input_tokens).toBe(100);
+    expect(result.usage?.output_tokens).toBe(40);
+    // The frame named no cached part: it stays unknown, it is not zero.
+    expect(result.usage?.cache_read_tokens).toBeUndefined();
   });
 
   it('usage frame counts prompt tokens as input, not the cache-miss remainder', async () => {
@@ -136,8 +136,14 @@ describe('readSSEStream', () => {
       SETTINGS,
     );
 
-    expect(result.inputTokens).toBe(118_400);
-    expect(result.outputTokens).toBe(2012);
+    expect(result.usage).toEqual({
+      input_tokens: 118_400,
+      output_tokens: 2012,
+      cache_read_tokens: 118_000,
+      cache_write_tokens: 396,
+    });
+    // The live footer reads the cached part from the store.
+    expect(getChatStore('sess-usage-prompt').getState().cacheReadTokens).toBe(118_000);
   });
 
   it('ws_workspace_prompt uses the real tool_use_id as toolId, not the hardcoded placeholder', async () => {
@@ -775,6 +781,49 @@ describe('readSSEStream tool frames', () => {
     ]);
   });
 
+  // The server resolves a call sent through the dispatcher before it sends
+  // skill_input (server/chat/engine/runner.py), and skill_result names the
+  // tool that ran. Only the skill frame, sent before the arguments exist,
+  // still names the dispatcher.
+  it.each([
+    ['ws_edit_file', { path: 'src/app.ts', old_string: 'a', new_string: 'b' }, 'tu_1'],
+    ['ws_write_file', { path: 'notes/plan.md', content: 'x' }, 'tu_1'],
+    ['git_commit', { message: 'Add the plan' }, 'tu_1'],
+    ['ws_write_file', { path: 'notes/plan.md', content: 'x' }, undefined],
+  ])('a dispatched %s gives the row and the refreshes of a direct call', async (name, input, id) => {
+    const tag = id ? { tool_use_id: id } : {};
+    const run = async (sid: string, first: string) => {
+      const events: string[] = [];
+      const note = (e: Event) => events.push(e.type);
+      const kinds = ['whisper-workspace-refresh', 'whisper-git-refresh'];
+      kinds.forEach((k) => window.addEventListener(k, note));
+      try {
+        await readSSEStream(sseResponse([
+          { skill: first, input: {}, round: 0, ...tag },
+          { skill_input: name, input, ...tag },
+          { skill_result: name, output: 'done', is_error: false, exit_code: null, ...tag },
+        ]), sid, signal(), SETTINGS);
+        const liveRows = live(sid).map(({ startedAt: _startedAt, ...row }) => row);
+        await readSSEStream(sseResponse([
+          { skill: first, input: {}, round: 0, ...tag },
+          { skill_input: name, input, ...tag },
+          { skill_result: name, output: 'done', is_error: false, exit_code: null, ...tag },
+          card,
+        ]), `${sid}-commit`, signal(), SETTINGS);
+        return { liveRows, saved: committed(`${sid}-commit`)[0].toolUse, events };
+      } finally {
+        kinds.forEach((k) => window.removeEventListener(k, note));
+      }
+    };
+
+    const direct = await run('sess-direct', name);
+    const sent = await run('sess-dispatched', 'use_tool');
+
+    expect(sent).toEqual(direct);
+    expect(direct.liveRows).toMatchObject([{ toolName: name, input, result: 'done', status: 'complete' }]);
+    expect(direct.saved).toMatchObject([{ toolName: name, input, result: 'done', status: 'complete' }]);
+  });
+
   it('the committed rows keep that pairing, the ids and the verdicts', async () => {
     const sid = 'sess-pair-commit';
     await readSSEStream(sseResponse([
@@ -1080,144 +1129,5 @@ describe('readSSEStream tool frames', () => {
     expect(rows[1].toolUse?.[0].toolName).toBe('hook_blocked');
     expect(save).toHaveBeenCalledWith(sid);
     save.mockRestore();
-  });
-});
-
-describe('readSSEStream activity_label', () => {
-  const signal = () => new AbortController().signal;
-  const committed = (sid: string) => getChatStore(sid).getState().messages;
-  const card = { workflow_started: { run_id: 'wf_1', name: 'nightly' } };
-  const hook = { hook_blocked: { tool_name: 'ws_run_command', reason: 'blocked' } };
-  /** One call's frames; `round` as the skill frame names it, or none when
-   *  `round` is left out. */
-  const call = (id: string, name = 'ws_read_file', round?: number) => [
-    { skill: name, tool_use_id: id, ...(round === undefined ? {} : { round }) },
-    { skill_input: name, input: { path: `${id}.ts` }, tool_use_id: id },
-    { skill_result: name, output: 'ok', tool_use_id: id, is_error: false, exit_code: null },
-  ];
-  const label = (ids: string[], text: string) => ({
-    activity_label: { tool_use_id: ids[0], tool_use_ids: ids, label: text },
-  });
-  /** The caption the committed view shows on each activity group: per run
-   *  of a turn's rows, the group's first toolId looked up across the run,
-   *  exactly as TurnSegment reads it. */
-  const shownCaptions = (sid: string) => turnEntries(committed(sid)).flatMap((entry) =>
-    entry.kind !== 'turn' ? [] : traceRuns(entry.rows).flatMap((run) => {
-      const rows = run.map((k) => entry.rows[k]);
-      return groupForActivity(groupAgentTools(rows.flatMap((r) => r.toolUse ?? [])), { minRun: ACTIVITY_MIN_RUN })
-        .filter(isActivityEntry)
-        .map((g) => captionIn(rows, g.tools[0].toolId) ?? null);
-    }));
-
-  afterEach(() => {
-    for (const id of useRuntimeIndex.getState().liveIds) dropRuntime(id);
-    vi.restoreAllMocks();
-  });
-
-  it('a caption for a live group lands on the message that commits it', async () => {
-    const sid = 'sess-label-live';
-    const result = await readSSEStream(sseResponse([
-      ...call('tu_1'),
-      ...call('tu_2', 'ws_grep'),
-      label(['tu_1', 'tu_2'], 'Found the config loader'),
-      card,
-    ]), sid, signal(), SETTINGS);
-
-    expect(committed(sid)[0].activityLabels).toEqual({ tu_1: 'Found the config loader' });
-    expect(shownCaptions(sid)).toEqual(['Found the config loader']);
-    // Taken by the commit: nothing is left for the caller to place again.
-    expect(result.activityLabels).toEqual([]);
-  });
-
-  it('a caption for calls still live when the stream ends is handed to the final commit', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(sseResponse([
-      ...call('tu_c1'),
-      label(['tu_c1'], 'Read the migration'),
-      { text: 'The migration adds one column.' },
-    ]));
-    const approval: PendingApproval = {
-      cardId: 'card-1',
-      toolUseId: 'tu_w', action: 'ws_write_file', category: 'write', preview: 'diff',
-      summary: 'Write a.ts', payload: { path: 'a.ts' }, sessionId: 'sess-label-final',
-      alwaysAsks: false, turnSettings: SETTINGS,
-    };
-    await sendApprovalContinuation(approval, 'sess-label-final', true, undefined, { ok: true, output: 'wrote' });
-
-    const [message] = committed('sess-label-final');
-    expect(message.toolUse?.map((t) => t.toolId)).toEqual(['tu_c1']);
-    expect(message.activityLabels).toEqual({ tu_c1: 'Read the migration' });
-  });
-
-  it('a caption that lands after the flush patches the committed row and saves', async () => {
-    // What each save would write for the first row. The row count does not
-    // change on a patch, so only an explicit save can see the caption.
-    const saved: unknown[] = [];
-    vi.spyOn(useSessionStore.getState(), 'debouncedSave').mockImplementation((id) => {
-      saved.push(committed(id)[0]?.activityLabels);
-    });
-    const sid = 'sess-label-late';
-    await readSSEStream(sseResponse([
-      ...call('tu_1'),
-      card,
-      { text: 'Now the fix.' },
-      label(['tu_1'], 'Read the failing test'),
-    ]), sid, signal(), SETTINGS);
-
-    const rows = committed(sid);
-    expect(rows).toHaveLength(2);
-    expect(rows[0].activityLabels).toEqual({ tu_1: 'Read the failing test' });
-    expect(rows[1].activityLabels).toBeUndefined();
-    expect(saved[saved.length - 1]).toEqual({ tu_1: 'Read the failing test' });
-  });
-
-  it('each round is a group of its own, and its caption lands on that group alone', async () => {
-    const sid = 'sess-label-per-round';
-    await readSSEStream(sseResponse([
-      ...call('tu_1', 'ws_read_file', 0),
-      label(['tu_1'], 'Read the plan'),
-      ...call('tu_2', 'ws_grep', 1),
-      label(['tu_2'], 'Found every caller of the plan'),
-      card,
-    ]), sid, signal(), SETTINGS);
-
-    expect(committed(sid)[0].activityLabels).toEqual({ tu_1: 'Read the plan', tu_2: 'Found every caller of the plan' });
-    expect(shownCaptions(sid)).toEqual(['Read the plan', 'Found every caller of the plan']);
-  });
-
-  it('a group that spans rounds (frames that name none) keeps the last caption, under its first call', async () => {
-    const sid = 'sess-label-rounds';
-    await readSSEStream(sseResponse([
-      ...call('tu_1'),
-      label(['tu_1'], 'Read the plan'),
-      ...call('tu_2', 'ws_grep'),
-      label(['tu_2'], 'Found every caller of the plan'),
-      card,
-    ]), sid, signal(), SETTINGS);
-
-    expect(committed(sid)[0].activityLabels).toEqual({ tu_1: 'Found every caller of the plan' });
-  });
-
-  it('a group folded across tool-only rows takes the caption under the first call of the fold', async () => {
-    // A hook card commits the segment, so the group's calls end up on two
-    // tool-only rows that the transcript folds back into one group.
-    const sid = 'sess-label-fold';
-    await readSSEStream(sseResponse([
-      ...call('tu_1'),
-      hook,
-      ...call('tu_2', 'ws_grep'),
-      label(['tu_2'], 'Traced the blocked command'),
-      hook,
-    ]), sid, signal(), SETTINGS);
-
-    expect(committed(sid)[2].activityLabels).toEqual({ tu_1: 'Traced the blocked command' });
-    expect(shownCaptions(sid)).toEqual(['Traced the blocked command']);
-  });
-
-  it('a caption for calls nobody holds any more changes nothing', async () => {
-    const save = vi.spyOn(useSessionStore.getState(), 'debouncedSave');
-    const sid = 'sess-label-gone';
-    await readSSEStream(sseResponse([label(['tu_gone'], 'Read a file')]), sid, signal(), SETTINGS);
-    expect(committed(sid)).toEqual([]);
-    expect(save).not.toHaveBeenCalled();
   });
 });

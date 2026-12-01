@@ -167,11 +167,9 @@
       agent report that lands mid-save survives the round-trip exactly like a
       <code>cron_event</code> does.</p>
     <p>Automatic compaction does not change the stored <code>chat_history</code>. It changes only the
-      history that a request sends: it clears old tool output and, if necessary, replaces the older
-      messages with one summary. Each compaction is logged for its session in
+      history that a request sends: it replaces the older messages with one summary. Each compaction is logged for its session in
       <code class="path">compactions/&lt;session_id&gt;.jsonl</code> under the data root. The log has
-      a start record and an end record. The end record gives the outcome (<code>pruned-only</code>,
-      <code>summary</code>, <code>unchanged</code>, <code>summary-failed</code> or <code>error</code>)
+      a start record and an end record. The end record gives the outcome (<code>summary</code>, <code>unchanged</code>, <code>summary-failed</code> or <code>error</code>)
       and, for a failure, the reason. You can read the log through
       <code>GET /api/sessions/{id}/compactions</code>. See
       <a href="arch-chat-pipeline.html">Chat &amp; tool orchestration</a> for the compaction path.</p>

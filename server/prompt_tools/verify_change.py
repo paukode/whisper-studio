@@ -15,10 +15,12 @@ TOOL = {
         "build and test commands, found in its files) and, for UI-facing changes, drives "
         "the live browser preview, then reports a single deterministic PASS/FAIL verdict. "
         "For a project with no checks of its own, it runs what was built and reports "
-        "that. Use before "
-        "claiming a code change is done, when a goal or completion gate needs proof "
+        "that. Use it when a change is large enough to need the project's whole set "
+        "of checks, when a goal or completion gate needs proof "
         'the work actually holds, or when the user asks to "verify", "run the '
-        'checks", "make sure it works", or "check CI". The final line is exactly '
+        'checks", "make sure it works", or "check CI". Check a change of a line or '
+        "two directly, without this tool, and do not call it again after a PASS when "
+        "nothing changed since. The final line is exactly "
         '"VERIFY PASS" or "VERIFY FAIL: <reason>" so the goal evaluator and Stop '
         "hooks can key on it."
     ),
@@ -50,6 +52,10 @@ BODY = r"""# Verify a change
 Prove the current change holds by running the project's own checks yourself,
 in order, and reporting one deterministic verdict. Do not claim success from
 reading the diff: run the commands and read their output.
+
+Keep the work in proportion to the change. A check that already passed in this
+turn, with nothing changed since, counts as passed: name it in the report and
+do not run it again.
 
 ## Find the checks
 
@@ -94,7 +100,8 @@ Additionally drive the live preview to prove the UI renders and behaves:
    `preview_snapshot` (or `preview_inspect`) for the expected
    content/structure, and drive any changed interaction (`preview_click`,
    `preview_fill`) followed by a re-read to confirm the result.
-3. Capture a screenshot with `preview_screenshot` as evidence for the summary.
+3. Take one `preview_screenshot` only when the change is to how the page
+   looks: the console and the snapshot already prove content and behavior.
 
 ## Report
 

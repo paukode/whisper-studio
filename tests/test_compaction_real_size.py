@@ -113,20 +113,17 @@ def test_unreadable_picture_data_counts_at_its_length():
     assert compaction.estimate_message_size(message) == len("not-a-picture" * 50) + 20
 
 
-def test_clearing_removes_old_tool_pictures_and_keeps_recent_and_attached_ones():
+def test_idle_clearing_removes_old_tool_pictures_and_keeps_recent_and_attached_ones():
     data = picture(320, 200)
     messages = screenshot_turn(data)
-    out = compaction.microcompact_messages(messages, keep_recent=compaction.KEEP_RECENT)
+    keep = compaction.KEEP_TOOL_RESULTS
+    out = compaction.clear_idle_tool_results(messages, compaction.IDLE_CLEAR_SECONDS)
     assert out[0] == messages[0]  # the user's own picture stays
-    assert out[-compaction.KEEP_RECENT :] == messages[-compaction.KEEP_RECENT :]
-    old_results = [
-        b for m in out[1 : -compaction.KEEP_RECENT] if m["role"] == "user" for b in m["content"]
-    ]
-    assert old_results
-    for block in old_results:
-        kinds = [part["type"] for part in block["content"]]
-        assert "image" not in kinds
-        assert block["content"][0]["text"] == compaction.PICTURE_CLEARED
+    results = [b for m in out[1:] if m["role"] == "user" for b in m["content"]]
+    assert [b["content"] for b in results[:-keep]] == [compaction.RESULT_CLEARED] * (
+        len(results) - keep
+    )
+    assert out[-2 * keep :] == messages[-2 * keep :]  # the newest results, pictures and all
     assert compaction.sanitize_tool_pairs(out) == out
     assert compaction.estimate_message_size(out) < compaction.estimate_message_size(messages)
 
@@ -224,6 +221,7 @@ def test_claude_one_shot_at_its_output_cap_hands_back_its_text(monkeypatch):
     client = Mock()
     client.invoke_model.return_value = {"body": io.BytesIO(json.dumps(payload).encode())}
     monkeypatch.setattr("server.costs.calls.record_invoke", Mock())
+    monkeypatch.setattr("server.chat.infra._get_bedrock_client", lambda: client)
     with pytest.raises(oneshot.OneShotIncomplete) as caught:
         oneshot.one_shot(
             "sys",
@@ -233,23 +231,21 @@ def test_claude_one_shot_at_its_output_cap_hands_back_its_text(monkeypatch):
             cloud_model_key="claude",
             source="compaction",
             session_id="sid",
-            get_bedrock_client=lambda: client,
         )
     assert caught.value.text == "partial note"
 
 
-def test_token_pressure_goes_to_the_summary_when_the_estimate_is_under_its_trigger(monkeypatch):
+def test_every_pressure_trigger_goes_to_the_summary(monkeypatch):
     monkeypatch.setattr(compaction, "thresholds_for", lambda *a, **k: (900_000, 1_000_000))
     call = Mock(return_value="1. Context: short")
     monkeypatch.setattr(oneshot, "one_shot", call)
     messages = text_history()
     messages[0]["content"] = [{"type": "tool_result", "tool_use_id": "old", "content": "x" * 9000}]
-    # By the estimate, clearing the old result is enough: no summary.
-    assert compact(messages) != messages
-    assert call.call_count == 0
-    out = compact(messages, "token-pressure")
-    assert call.call_count == 1
-    assert out[0]["content"].startswith(compaction.SUMMARY_HEADER)
+    # No trigger clears the old result in place of a summary.
+    for count, trigger in enumerate(("pressure", "token-pressure"), start=1):
+        out = compact(messages, trigger)
+        assert call.call_count == count
+        assert out[0]["content"].startswith(compaction.SUMMARY_HEADER)
 
 
 def test_too_many_tool_pictures_are_cleared_in_one_large_step():

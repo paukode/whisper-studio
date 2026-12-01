@@ -8,8 +8,9 @@ text the model received for a call is kept here whenever the preview cut it,
 and the export puts it back (server/infrastructure/sessions_routes.py).
 
 One file per session, ``<data root>/tool_results/<session_id>.jsonl``, one
-``{"id": tool_use_id, "text": ...}`` line per call. A result is at most the
-tool result budget (server/chat/budget.py) long. Deleting a session deletes
+``{"id": tool_use_id, "text": ...}`` line per call. A result over its size
+cap arrives here as the short block that stands for it; its full output is
+in its own file (server/chat/result_store.py). Deleting a session deletes
 its file. Never raises: a record that cannot be written costs the export that
 one full text, never the turn.
 """

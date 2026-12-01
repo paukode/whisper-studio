@@ -329,8 +329,9 @@ def requested_file_feedback(
     if not all(wants_disk(c) for c in owed):
         how.append(
             "For something to look at: show it in the chat now (create_visual or create_chart "
-            "for a diagram or chart, create_artifact for a page, a deck or a table), and do not "
-            "save it as a file unless the user asked for one."
+            "for a diagram or chart, create_artifact for a single page), and do not save it "
+            "as a file unless the user asked for one. A deck is the exception: it is one file, "
+            "so write it with the file tools in your working folder and give its path."
         )
     return (
         f"{REQUEST_MARKER} the user asked you for {what} ({listed}) and this turn has not "

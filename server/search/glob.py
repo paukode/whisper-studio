@@ -12,7 +12,6 @@ from server.search.engine import (
     apply_pagination,
     pagination_hint,
     rg_raw,
-    truncate_large_output,
     unreadable_note,
 )
 from server.workspace import get_workspace_path
@@ -61,7 +60,7 @@ def exec_ws_glob(tool_input, transcript, current_attachments):
         result += f"\n({len(paginated)} files)"
     if partial:
         result += "\n" + unreadable_note(stderr)
-    return truncate_large_output(result)
+    return result
 
 
 def _build_glob_args(pattern: str) -> list[str]:

@@ -77,10 +77,14 @@ async def _do_write(payload: dict) -> ApprovalOutcome:
     from server.index.citations import created_file_link
 
     link = created_file_link(path, full)
-    output = (
-        f"Wrote {path} ({len(content)} bytes). "
-        f"To reference this file for the user, copy this link verbatim: {link}"
-    )
+    # What the model reads back: the path and the size of the change, never
+    # the content or a diff (the diff dialog reads the stored edit below).
+    if payload.get("edit"):
+        count = int(payload.get("replacements") or 1)
+        done = f"Edited {path}: {count} replacement{'' if count == 1 else 's'}."
+    else:
+        done = f"Wrote {path} ({len(content)} bytes)."
+    output = f"{done} To reference this file for the user, copy this link verbatim: {link}"
     # An assistant write, create or edit of a Python or JS/TS file lands here
     # on every approval path (inline, the card's Yes, an unattended agent);
     # one saved to an absolute path lands in _do_save_to_path, which runs the

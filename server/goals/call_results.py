@@ -24,7 +24,7 @@ import re
 from dataclasses import dataclass, replace
 
 from server.goals.acts import Act, acts_of, writes_of
-from server.goals.deliverables import call_input
+from server.tool_dispatch import resolved_call
 
 _COMMAND_TOOLS = frozenset(
     {"ws_run_command", "terminal_run", "terminal_send", "run_python", "aws_cli", "run_tool_script"}
@@ -252,8 +252,8 @@ def turn_calls(rows: list, cache: dict | None = None) -> list[Call]:
             if not isinstance(b, dict) or b.get("type") != "tool_use":
                 continue
             key = str(b.get("id"))
-            name = str(b.get("name") or "")
-            given = call_input(b)
+            # A call sent through the dispatcher is the call it named.
+            name, given = resolved_call(b)
             text = cache.get(key) if cache is not None else None
             if text is None:
                 text = json.dumps(given, ensure_ascii=False, default=str)

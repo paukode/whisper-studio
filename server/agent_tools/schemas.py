@@ -51,7 +51,7 @@ SKILL_INVOKE_TOOL = {
     "name": "skill_invoke",
     "description": (
         "Invoke a named Whisper skill by name. Use this to delegate to a specialized skill "
-        "mid-conversation. Call skill_list first to see available skills."
+        "mid-conversation."
     ),
     "input_schema": {
         "type": "object",
@@ -258,12 +258,14 @@ READ_MCP_RESOURCE_TOOL = {
 TOOL_SEARCH_TOOL = {
     "name": "tool_search",
     "description": (
-        "Search the FULL tool catalog, including deferred tools that are "
-        "listed under 'Additional tools (not loaded)' in your instructions "
-        "but not currently callable. Matches return their full schemas and "
-        "are ACTIVATED for this session — callable from your next round. "
-        "Use 'select:name1,name2' to load exact tools by name, or plain "
-        "keywords to discover by capability."
+        "Search the FULL tool catalog, including the tools listed under "
+        "'Additional tools (not loaded)' in your instructions. Each match "
+        "returns its name, description and input_schema. Call a match in "
+        "this same turn with use_tool (its name and its arguments); from "
+        "your next turn it is in your tool list and you call it directly. "
+        "Use 'select:name1,name2' for exact tools by name, or plain "
+        "keywords to discover by capability. Up to 5 matches come back with "
+        "their schema; further matches are listed by name."
     ),
     "input_schema": {
         "type": "object",
@@ -281,7 +283,7 @@ TOOL_SEARCH_TOOL = {
             },
             "activate": {
                 "type": "boolean",
-                "description": "Register matches as callable for this session (default true)",
+                "description": "Add the matches to your tool list from the next turn (default true)",
             },
         },
         "required": ["query"],

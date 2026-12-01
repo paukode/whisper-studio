@@ -23,7 +23,6 @@ import {
 import { emptyResponseFallback } from './emptyResponse';
 import { buildHistoryPayload } from './history';
 import { committedToolUse, readSSEStream } from './sseStream';
-import { labelCommit } from './activityLabels';
 
 /** What an approval acts on, for the text the model (and the transcript)
  *  reads: the path, else the command, else the card's summary. */
@@ -202,7 +201,7 @@ export async function sendApprovalContinuation(
     // message lands and the leg ends idle in one update, with the live
     // deliveries its text claimed.
     if (contText || result.pendingArtifact || result.pendingVisuals.length > 0 || result.pendingPlan || contTeamReports || contToolUse.length > 0) {
-      store().finishStream(labelCommit({
+      store().finishStream({
         role: 'assistant',
         content: contText,
         timestamp: new Date().toISOString(),
@@ -218,11 +217,9 @@ export async function sendApprovalContinuation(
         plan: result.pendingPlan ?? undefined,
         _thinkingMs: result.thinkingMs > 0 ? Math.round(result.thinkingMs) : undefined,
         _thinkingText: result.thinkingText || undefined,
-        _usage: (result.inputTokens > 0 || result.outputTokens > 0)
-          ? { input_tokens: result.inputTokens, output_tokens: result.outputTokens }
-          : undefined,
+        _usage: result.usage,
         grounding: result.grounding,
-      }, store().messages, result.activityLabels), leg);
+      }, leg);
     }
 
     // Refresh workspace tree after approval

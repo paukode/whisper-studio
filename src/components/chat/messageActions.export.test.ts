@@ -39,3 +39,20 @@ describe('question cards in exports', () => {
     expect(questionsOf(row({}))).toEqual([]);
   });
 });
+
+describe('the token line of a turn export', () => {
+  const exported = () => vi.mocked(downloadFile).mock.calls[0][0] as string;
+
+  it('writes new input, cached input and output apart', () => {
+    exportTurn([
+      row({ _usage: { input_tokens: 1000, output_tokens: 10, cache_read_tokens: 600, cache_write_tokens: 0 } }),
+      row({ _usage: { input_tokens: 3000, output_tokens: 30, cache_read_tokens: 2900, cache_write_tokens: 0 } }),
+    ]);
+    expect(exported()).toContain('*Tokens: 500 new in / 3,500 cached in / 40 out*');
+  });
+
+  it('writes the whole prompt as one number for rows saved without the cached part', () => {
+    exportTurn([row({ _usage: { input_tokens: 4000, output_tokens: 40 } })]);
+    expect(exported()).toContain('*Tokens: 4,000 in / 40 out*');
+  });
+});

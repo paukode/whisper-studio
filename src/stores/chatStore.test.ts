@@ -204,6 +204,19 @@ describe('chatStore — session usage totals', () => {
     expect(store.getState().sessionCost).toBeCloseTo(0.4679, 6);
   });
 
+  it('accumulates the cached part of each turn, and starts a turn with it unknown', () => {
+    expect(store.getState().cacheReadTokens).toBeNull();
+    store.getState().setUsage(40_000, 500, 0.2, 40_000, 200_000, 30_000);
+    store.getState().setUsage(60_000, 2_000, 0.3, 60_000, 200_000, 45_000);
+    expect(store.getState().cacheReadTokens).toBe(45_000);
+    expect(store.getState().sessionCacheReadTokens).toBe(45_000);
+
+    store.getState().startTurn('streaming');
+    expect(store.getState().cacheReadTokens).toBeNull();
+    store.getState().setUsage(58_400, 2_012, 0.1679, 58_400, 200_000, 58_000);
+    expect(store.getState().sessionCacheReadTokens).toBe(103_000);
+  });
+
   it('never subtracts when a turn restarts mid-flight', () => {
     store.getState().setUsage(50_000, 1_000, 0.25);
     // An approval resume re-enters the loop and starts its own count lower;

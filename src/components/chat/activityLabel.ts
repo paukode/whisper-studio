@@ -2,13 +2,12 @@ import type { ToolUseEvent } from '@/types/chat';
 import { notRunReason } from '@/hooks/chatStream/notRun';
 
 /**
- * The words on an activity row, computed from the ToolUseEvent rows alone:
- * the deterministic group label and its tail, and the verb and subject of
- * each call's detail line. Pure functions; ActivityRow.tsx lays the results
- * out and activityChips.ts adds the numbers. A written label
- * (ChatMessage.activityLabels) replaces the sentence on the row, and the
- * sentence then becomes the tail, except on a failed group: the failure
- * stays the label and the written label becomes the tail.
+ * The words on an activity row, computed from the ToolUseEvent rows alone
+ * (the tool name, its input and its outcome): the group label and its tail,
+ * and the verb and subject of each call's detail line. Fixed text per tool,
+ * no model call: a tool with no wording of its own reads by its name
+ * ("Ran <tool name>"). Pure functions; ActivityRow.tsx lays the results out
+ * and activityChips.ts adds the numbers.
  */
 
 export type GroupState = 'running' | 'error' | 'stopped' | 'unchecked' | 'done';
@@ -44,11 +43,8 @@ export interface GroupDescription {
   state: GroupState;
   label: string;
   tail: string;
-  /** The deterministic sentence, whether or not a written label replaced it. */
-  sentence: string;
-  /** The title attribute: the deterministic sentence and the whole tail,
-   *  which the row may ellipsise. Under a written label that took the
-   *  sentence's place, the sentence alone. */
+  /** The title attribute: the label and the whole tail, which the row may
+   *  ellipsise. */
   title?: string;
 }
 
@@ -739,7 +735,7 @@ function tailItems(calls: CallDesc[]): string[] {
   });
 }
 
-export function describeGroup(tools: ToolUseEvent[], written?: string): GroupDescription {
+export function describeGroup(tools: ToolUseEvent[]): GroupDescription {
   const state = groupState(tools);
   const calls = tools.map(describeCall);
   const cardOnly = calls.length > 0 && calls.every((c) => c.kind === 'card');
@@ -781,14 +777,5 @@ export function describeGroup(tools: ToolUseEvent[], written?: string): GroupDes
     : fullTail;
 
   const title = [sentence, fullTail].filter(Boolean).join('\n');
-  // A failed group keeps its failure as the label ("ruff check failed", in
-  // red), so a caption never hides what went wrong; the caption is the tail,
-  // and the title keeps the deterministic tail (the command) in reach.
-  if (written && state === 'error') {
-    return { state, label: sentence, tail: written, sentence, title };
-  }
-  if (written) {
-    return { state, label: written, tail: sentence, sentence, title: sentence };
-  }
-  return { state, label: sentence, tail, sentence, title };
+  return { state, label: sentence, tail, title };
 }

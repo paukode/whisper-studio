@@ -3,6 +3,8 @@ import { getChatStore } from './sessionRuntimes';
 
 interface SessionUsageResponse {
   prompt_tokens?: number;
+  /** The part of prompt_tokens read from the prompt cache. */
+  cache_read_tokens?: number;
   output_tokens?: number;
   cost_usd?: number;
   /** The dated GPT list-rate note when any round ran on GPT, '' otherwise. */
@@ -26,6 +28,7 @@ export async function refreshSessionUsage(sessionId: string): Promise<void> {
       usage.output_tokens ?? 0,
       usage.cost_usd ?? 0,
       { note: usage.note ?? '', estimatedRounds: usage.estimated_rounds ?? 0 },
+      usage.cache_read_tokens,
     );
   } catch {
     // Cosmetic counter: never let it fail a session load or a turn.

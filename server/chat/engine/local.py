@@ -30,7 +30,9 @@ import logging
 import re
 
 from server.infrastructure.errors import PromptTooLongError
+from server.infrastructure.model_call_limits import ModelCallTimeout, call_deadline, capped
 
+from . import cache_watch
 from .events import (
     Frame,
     RoundError,
@@ -402,6 +404,15 @@ class LocalAdapter:
                 retry=attempt > 0 and not announced,
                 announced=announced,
             )
+            # What goes on the wire, for the prompt-cache watch (each attempt:
+            # the server's KV cache holds the last request it was sent).
+            cache_watch.sent(
+                self,
+                round_num,
+                lambda known, _sent=payload: cache_watch.chat_fingerprint(
+                    _sent, known, base_url=self.base_url
+                ),
+            )
             if attempt and self.on_retry_request is not None:
                 try:
                     self.on_retry_request(payload, attempt)
@@ -418,7 +429,11 @@ class LocalAdapter:
             call_names = []
             attempt_text = ""
             try:
-                async for kind, piece in _stream_round(self.base_url, payload):
+                # Each attempt is one model call: open for at most
+                # MODEL_CALL_CAP_S from the moment it is sent.
+                async for kind, piece in capped(
+                    _stream_round(self.base_url, payload), call_deadline()
+                ):
                     events: list = []
                     if kind == "thinking":
                         if not thinking_open:
@@ -463,7 +478,9 @@ class LocalAdapter:
                 if not msg.strip():
                     msg = f"connection to the local model server was lost ({e.__class__.__name__})"
                 log.warning("Local model round %d failed: %r", round_num, e)
-                yield RoundError(message=msg)
+                # A call stopped at the cap is a transient fault: the engine
+                # re-runs the round under its retry rule.
+                yield RoundError(message=msg, retryable=isinstance(e, ModelCallTimeout))
                 return
             if thinking_open:
                 if hold:
@@ -562,7 +579,11 @@ class LocalAdapter:
             content.append(
                 {"type": "tool_use", "id": c["id"], "name": c["name"], "input": c["input"]}
             )
-        usage = _local_usage(spent, payload, round_chars + reasoning_chars + argument_chars)
+        usage = cache_watch.received(
+            self,
+            _local_usage(spent, payload, round_chars + reasoning_chars + argument_chars),
+            round_num,
+        )
         self._inflight_usage = None
         yield RoundResult(stop_reason=stop_reason, content=content, usage=usage)
 

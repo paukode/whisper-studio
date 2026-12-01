@@ -161,8 +161,8 @@
         has a <code>ui_facing</code> branch. When a change touches rendered UI, the tool tells the model to
         start (or reuse) the dev server, load the changed view, check <code>preview_console_logs</code> for
         errors and <code>preview_snapshot</code> for the expected structure, drive the changed interaction
-        (<code>preview_click</code> / <code>preview_fill</code>) and re-read to confirm it took, and capture
-        a screenshot as evidence, then emit exactly <code>VERIFY PASS</code>
+        (<code>preview_click</code> / <code>preview_fill</code>) and re-read to confirm it took, take one
+        screenshot only when the change is to how the page looks, then emit exactly <code>VERIFY PASS</code>
         or <code>VERIFY FAIL: &lt;reason&gt;</code>.</p></li>
       <li><h4>The goal gate makes it non-optional</h4><p>The <a href="arch-goals.html">completion gate</a>'s
         evaluator weights a <code>verify_change</code> result <em>above</em> the model's own prose claims

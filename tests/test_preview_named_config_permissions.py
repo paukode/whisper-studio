@@ -174,7 +174,6 @@ def _process(mode: str, session_approvals: dict | None = None, model_id="claude"
     results, sse_events, _pending, _q = asyncio.run(
         te.process_tool_results(
             [_State(_sentinel(**tool_input))],
-            budget_fn=lambda _n, out: out,
             session_approvals=session_approvals or {},
             config={},
             model_id=model_id,

@@ -4,20 +4,18 @@ The round loop (runner.py) streams one provider round; when that round ended
 with tool calls, ``run_tool_round`` does everything between those calls and
 the next round. It starts the batch (execute_tool_batch) and, while the batch
 runs, relays the agent event bus to the client as team_progress frames; it
-gates the finished states (process_tool_results, with the tool-result budget)
-and sends the frames they produced; it stashes a turn that stopped for an
-approval or a question in the paused store; and on the way to the next round
+gates the finished states (process_tool_results, which also decides the size
+of each result once, server/chat/result_store.py) and sends the frames they
+produced; it stashes a turn that stopped for an approval or a question in the paused store; and on the way to the next round
 it appends the results to the message list, lets the claim guard settle the
 sentences it held back, and compacts the conversation once it has grown past
-the threshold. Last, it starts the round's activity caption
-(activity_labels.py), which the runner sends when it lands. The loop keeps
+the threshold. The loop keeps
 the exits: it ends the stream when the phase reports a pause or no result to
 send back.
 
 Every tool result flows through execute_tool_batch and process_tool_results
 (server/tool_executor.py): this module relays what they return and never
-reads tool output itself. The caption reads the head of the results the gate
-passed, after the gate. The frames it yields belong to the SSE vocabulary
+reads tool output itself. The frames it yields belong to the SSE vocabulary
 pinned by tests/golden_fixtures.
 
 runner.py imports this module; nothing here imports the runner.
@@ -26,10 +24,12 @@ runner.py imports this module; nothing here imports the runner.
 import asyncio
 import contextvars
 import logging
+import time
 from dataclasses import dataclass, field
 
 from server.utils import ndjson_dumps
 
+from .cache_watch import latch_key
 from .context import TurnContext
 from .pause import paused_sessions
 
@@ -51,9 +51,6 @@ class ToolRound:
     # An approval-gated tool or a question stopped the turn: its state is in
     # the paused store, and the loop ends the stream marked paused.
     paused: bool = False
-    # The round's activity caption on its way (activity_labels.py), or None:
-    # a paused round, a round with nothing to send back, or no caption here.
-    label: asyncio.Task | None = None
 
 
 def _route_event(ev: dict) -> dict | None:
@@ -104,7 +101,6 @@ async def run_tool_round(
     batch still running."""
     from server.agents.event_bus import event_bus as _agent_event_bus
     from server.chat.attachment_context import ensure_attachments_present
-    from server.chat.budget import make_budget_tool_result
     from server.chat.compaction import (
         compact_messages_with_claude,
         estimate_message_size,
@@ -134,6 +130,11 @@ async def run_tool_round(
             scoped=ctx.tool_scope is not None,
         ),
     )
+    # Which file reads still have their result in this conversation: a repeat
+    # read of one gets a sentence, not the content again (server/file_state.py).
+    from server import file_state
+
+    _batch_context.run(file_state.reads_in_context.set, file_state.reads_in_messages(messages))
     _batch_task = asyncio.create_task(
         execute_tool_batch(
             tool_uses,
@@ -179,7 +180,6 @@ async def run_tool_round(
         finally:
             _agent_event_bus.unsubscribe(_agent_channel, _event_queue)
 
-        truncation_events: list[dict] = []
         (
             tool_results,
             sse_events,
@@ -187,7 +187,6 @@ async def run_tool_round(
             has_user_question,
         ) = await process_tool_results(
             states,
-            budget_fn=make_budget_tool_result(truncation_events),
             session_approvals=ctx.session_approvals,
             config=ctx.session_config,
             model_id=ctx.model_id if ctx.tool_exec_model_id is None else ctx.tool_exec_model_id,
@@ -205,8 +204,6 @@ async def run_tool_round(
 
         for evt in sse_events:
             yield f"data: {evt}\n\n"
-        for trunc_evt in truncation_events:
-            yield f"data: {ndjson_dumps(trunc_evt)}\n\n"
 
         if has_user_question or has_pending_approval:
             # Stash the paused conversation so the continuation turn can
@@ -216,6 +213,25 @@ async def run_tool_round(
                 "pending_tool_results": list(tool_results),
                 "provider": ctx.adapter.provider,
                 "asked": ctx.asked,
+                # When the model last spoke: a card answered an hour or more
+                # later finds no prompt cache, and the continuation then
+                # clears old tool results (compaction.clear_idle_tool_results).
+                "paused_at": time.time(),
+                # The adapter holds what the turn latched at its start (model
+                # id, effort, output limit, system text). The continuation
+                # reuses it while the settings below still hold, so answering
+                # a card does not rebuild the system text and end the cache
+                # of every earlier round (server/chat/routes.py).
+                "latched": (
+                    ctx.adapter,
+                    latch_key(
+                        model_key=ctx.model_key,
+                        effort_label=ctx.effort_label,
+                        plan_mode=ctx.plan_mode,
+                        mode=ctx.mode,
+                        ws_path=ctx.ws_path,
+                    ),
+                ),
             }
             outcome.paused = True
             return
@@ -249,7 +265,9 @@ async def run_tool_round(
             if _ask_note and not ask_habit.quiet():
                 inject_reminder(messages, _ask_note)
 
-        # Too many pictures from tools in one request: the oldest go.
+        # Too many pictures from tools in one request: the oldest go. This is
+        # the one step that changes earlier results while a turn runs, and
+        # only once the request holds more than MAX_TOOL_PICTURES of them.
         messages = limit_tool_pictures(messages)
 
         # Proactive compaction: char estimate, supplemented by TOKEN truth
@@ -270,8 +288,8 @@ async def run_tool_round(
             # frame the wait reads as a mid-turn hang.
             yield f"data: {ndjson_dumps({'status': 'Compacting conversation context...'})}\n\n"
             # A failed summary here does not end the turn: compaction returns
-            # the cleared history (or the history as it was) and the turn
-            # goes on. Only a real overflow is terminal (runner.py).
+            # the history as it was and the turn goes on. Only a real
+            # overflow is terminal (runner.py).
             compacted = await compact_messages_with_claude(
                 messages,
                 ctx.model_id,
@@ -286,12 +304,6 @@ async def run_tool_round(
             # session-wide access as the fallback).
             messages = ensure_attachments_present(messages, session_id)
         outcome.messages = messages
-
-        # Started last, so no await lies between the start and the runner
-        # taking the task: a Stop in between cannot leave it unowned.
-        from .activity_labels import start_label_task
-
-        outcome.label = start_label_task(ctx, states, tool_results)
     finally:
         # Torn down mid-phase (Stop / tab-close): cancel a tool batch still
         # running. A batch that finished is left alone.

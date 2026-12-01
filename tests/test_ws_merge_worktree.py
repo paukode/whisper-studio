@@ -288,7 +288,6 @@ def _gate(name, root, *, mode, unattended=False):
     results, events, _pending, _q = asyncio.run(
         process_tool_results(
             [_State(output, str(root))],
-            budget_fn=lambda _n, out: out,
             session_approvals={},
             config={},
             model_id="",

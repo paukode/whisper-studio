@@ -47,8 +47,6 @@ def test_flags_registry_holds_only_live_flags():
         "skill_self_improvement",
         "session_search",
         "tool_loop_guard",
-        # Read by is_enabled in server/chat/engine/activity_labels.py.
-        "activity_labels",
         # Read by turn_checks.enabled in server/code_tools/turn_checks.py.
         "code_checks",
     }

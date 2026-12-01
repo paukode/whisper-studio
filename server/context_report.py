@@ -8,7 +8,9 @@ the only symptom is a slightly worse, slightly more expensive model.
 
 So measure it: per-section token cost split by whether it is cached, the
 tool-schema split, phrases duplicated between the prompt and a tool description,
-and tool names the prompt references but the catalog does not contain.
+tool names the prompt references but the catalog does not contain, and pairs of
+instructions that cannot both be followed (one text demands what another
+forbids), read across the prompt, the tool descriptions and the skills.
 """
 
 from __future__ import annotations
@@ -52,6 +54,7 @@ _NOT_TOOLS = frozenset(
         "replace_all",
         "run_in_background",
         "file_path",
+        "destination_path",
         "output_mode",
         "files_with_matches",
         "no_ff",
@@ -142,6 +145,94 @@ def find_missing_tool_refs(sections: dict[str, str], catalog_names: set[str]) ->
     return missing
 
 
+# ── Instructions that cannot both be followed ────────────────────────────────
+#
+# Each topic is one decision the model can only make one way. A sentence that
+# matches the topic takes a side: it forbids when a negation comes before the
+# matched words, and demands otherwise. A topic is in conflict when the texts
+# the model is sent hold both sides. A field session spent most of its
+# reasoning on the first topic: the prompt demanded the complete code in the
+# reply while a skill and the working-folder rule forbade it.
+_SENTENCE_RE = re.compile(r"[^.!?\n]+[.!?\n]?")
+_NEGATION_RE = re.compile(
+    r"\b(?:never|not|don't|doesn't|no|without|instead of|rather than|avoid)\b", re.I
+)
+
+CONFLICT_TOPICS: dict[str, re.Pattern[str]] = {
+    # Printing a whole file or the complete code in the reply.
+    "whole_file_in_reply": re.compile(
+        r"\b(?:output|print|paste|wrap|write out|include|reply with|return)\b[^.!?\n]{0,80}?"
+        r"\b(?:full|complete|whole|entire)\b[^.!?\n]{0,40}?"
+        r"\b(?:code|file|files|html|document|deck|source)\b",
+        re.I,
+    ),
+    # A task-list call that gets a round of its own.
+    "task_call_alone": re.compile(
+        r"\btask\w*\b[^.!?\n]{0,120}?"
+        r"\b(?:immediately|right away|at once|one at a time|a round of its own|alone)\b",
+        re.I,
+    ),
+    # Checking again after every change, whatever its size.
+    "verify_every_change": re.compile(
+        r"\b(?:verify|re-verify|check|test|screenshot)\b[^.!?\n]{0,60}?"
+        r"\bafter (?:each|every) (?:change|edit|step|write)\b"
+        r"|\bafter (?:each|every) (?:change|edit|step|write)\b[^.!?\n]{0,60}?"
+        r"\b(?:verify|re-verify|check|test|screenshot)\b",
+        re.I,
+    ),
+}
+
+
+def _sides(text: str, pattern: re.Pattern[str]) -> set[str]:
+    """Which sides of a topic a text takes: 'demands', 'forbids', or both."""
+    sides: set[str] = set()
+    for sentence in _SENTENCE_RE.findall(text or ""):
+        match = pattern.search(sentence)
+        if match:
+            negated = _NEGATION_RE.search(sentence[: match.end()])
+            sides.add("forbids" if negated else "demands")
+    return sides
+
+
+def find_conflicts(texts: dict[str, str]) -> list[dict]:
+    """Topics on which the given texts take opposite sides.
+
+    ``texts`` maps a source name (a prompt section, ``tool:<name>``,
+    ``skill:<name>``) to its text. Each finding names the topic and the
+    sources on each side, so the fix is to give the rule one owner.
+    """
+    findings: list[dict] = []
+    for topic, pattern in CONFLICT_TOPICS.items():
+        demands: list[str] = []
+        forbids: list[str] = []
+        for name, text in texts.items():
+            sides = _sides(text, pattern)
+            if "demands" in sides:
+                demands.append(name)
+            if "forbids" in sides:
+                forbids.append(name)
+        if demands and forbids:
+            findings.append(
+                {"topic": topic, "demands": sorted(demands), "forbids": sorted(forbids)}
+            )
+    return findings
+
+
+def model_facing_texts(sections: dict[str, str], tools: list[dict]) -> dict[str, str]:
+    """Every instruction text the model can be sent, by source: the prompt
+    sections, each tool description, and the body of each prompt skill (a
+    skill's body comes back as its tool result)."""
+    from server.skills import SKILLS
+
+    texts = dict(sections)
+    for tool in tools:
+        texts[f"tool:{tool.get('name', '?')}"] = tool.get("description") or ""
+    for name, skill in SKILLS.items():
+        if not skill.get("executor"):
+            texts[f"skill:{name}"] = skill.get("body") or ""
+    return texts
+
+
 def build_context_report(
     *,
     ws_path: str | None = None,
@@ -193,6 +284,7 @@ def build_context_report(
 
     duplication = find_duplication(texts, advertised + deferred)
     missing_refs = find_missing_tool_refs(texts, catalog_names)
+    conflicts = find_conflicts(model_facing_texts(texts, advertised + deferred))
 
     warnings: list[str] = []
     if duplication:
@@ -205,6 +297,11 @@ def build_context_report(
         warnings.append(
             f"section '{ref['section']}' tells the model to use '{ref['tool']}', "
             "which is not in the tool catalog."
+        )
+    for conflict in conflicts:
+        warnings.append(
+            f"conflict on '{conflict['topic']}': {', '.join(conflict['demands'])} demand what "
+            f"{', '.join(conflict['forbids'])} forbid. Give the rule one owner."
         )
     uncached = total_chars - cached_chars
     if total_chars and uncached * 100 // total_chars > 50:
@@ -231,5 +328,6 @@ def build_context_report(
         },
         "duplication": duplication,
         "missing_tool_refs": missing_refs,
+        "conflicts": conflicts,
         "warnings": warnings,
     }

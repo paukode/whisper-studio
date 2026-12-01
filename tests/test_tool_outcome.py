@@ -386,7 +386,6 @@ def _gate(monkeypatch, states, session_approvals):
     return asyncio.run(
         te.process_tool_results(
             states,
-            budget_fn=lambda _name, out: out,
             session_approvals=session_approvals,
             config=None,
             model_id="",
