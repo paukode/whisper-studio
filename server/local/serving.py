@@ -22,11 +22,14 @@ import os
 import threading
 import time
 
+from server.infrastructure.model_call_limits import MODEL_CALL_CAP_S
 from server.local import llama_server, mlx_server
 
 log = logging.getLogger("whisper-studio")
 
-_ONESHOT_TIMEOUT = llama_server._ONESHOT_TIMEOUT
+# No model call waits longer than MODEL_CALL_CAP_S, whatever the environment
+# asks for (WHISPER_LLAMA_ONESHOT_TIMEOUT may only lower it).
+_ONESHOT_TIMEOUT = min(llama_server._ONESHOT_TIMEOUT, MODEL_CALL_CAP_S)
 
 # How long a displacing load may wait for the busy turn(s) to finish before
 # giving up with a clear error (a local turn can stream for minutes).
@@ -534,7 +537,9 @@ async def complete_on_resident(
     one request at a time (llama-server runs ``--parallel 1``), so a request
     sent while another live turn holds a mark may queue behind that turn's
     round. Then the deadline grows by ``_BUSY_WAIT_TIMEOUT_S``, the bound a
-    model switch waits for live turns, and a timeout says why.
+    model switch waits for live turns, and a timeout says why. The request
+    is sent at once and queues inside the server, so that wait is part of
+    the call: the whole of it, wait and answer, ends at MODEL_CALL_CAP_S.
     Deterministic and tool-free: temperature 0, thinking off for a thinking
     model, and on llama-server ``json_schema`` constrains the output (mlx_lm
     has no response_format, so the caller still validates what comes back).
@@ -551,7 +556,7 @@ async def complete_on_resident(
     base = begin_resident_call(key)
     try:
         shared = turns_besides(held_marks + 1) > 0
-        limit = timeout + (_BUSY_WAIT_TIMEOUT_S if shared else 0.0)
+        limit = min(timeout + (_BUSY_WAIT_TIMEOUT_S if shared else 0.0), MODEL_CALL_CAP_S)
         body: dict = {
             "model": wire_model(key),
             "messages": [
@@ -580,7 +585,7 @@ async def complete_on_resident(
                     f"no answer within {limit:.0f} s; the model was also answering "
                     "another chat or agent, and this request waited behind it"
                 ) from None
-            raise ResidentCallError(f"no answer within {timeout:.0f} s") from None
+            raise ResidentCallError(f"no answer within {limit:.0f} s") from None
         except httpx.HTTPError as e:
             raise ResidentCallError(f"the model server could not be reached ({e})") from None
         return _resident_answer(r, max_tokens)
