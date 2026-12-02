@@ -29,6 +29,24 @@ class RejectingThenServingClient(FakeBedrockClient):
         return super().invoke_model_with_response_stream(**kw)
 
 
+def _typed(messages):
+    """``messages`` with the app's state block taken off the turn's message
+    (memory, git status and the task list go there, server/chat/turn_state.py)."""
+    from server.chat.turn_state import OPENING
+
+    out = []
+    for message in messages:
+        content = message.get("content")
+        if isinstance(content, list):
+            kept = [b for b in content if not str(b.get("text", "")).startswith(OPENING)]
+            if len(kept) == 1 and kept[0].get("type") == "text":
+                message = {**message, "content": kept[0]["text"]}
+            else:
+                message = {**message, "content": kept}
+        out.append(message)
+    return out
+
+
 def _failed(lines):
     errors = [json.loads(line)["error"] for line in lines if line.startswith('{"error"')]
     assert len(errors) == 1
@@ -69,7 +87,7 @@ def test_repeated_overflow_stops_after_one_successful_compaction(monkeypatch):
     _failed(lines)
     assert len(seen) == 1
     assert client.invokes == 2
-    assert seen[0] == [*history, {"role": "user", "content": "next"}]
+    assert _typed(seen[0]) == [*history, {"role": "user", "content": "next"}]
     retry = client.rejected[1]["messages"]
     assert len(retry) == 1 and retry[0]["role"] == "user"
     assert retry[0]["content"][0]["text"] == "Summary"
@@ -102,7 +120,7 @@ def test_reactive_summary_sees_complete_history_and_keeps_recent_suffix(monkeypa
     lines = run_chat_turn(monkeypatch, client, {"question": "next", "history": history})
     assert "Recovered." in "\n".join(lines)
     assert len(seen) == 1
-    assert seen[0] == [*history, {"role": "user", "content": "next"}]
+    assert _typed(seen[0]) == [*history, {"role": "user", "content": "next"}]
     assert client.requests[0]["messages"][-9:] == client.rejected[0]["messages"][-9:]
     assert client.requests[0]["tools"] == client.rejected[0]["tools"]
     assert history == original

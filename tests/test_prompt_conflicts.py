@@ -189,12 +189,15 @@ def test_task_tool_descriptions_agree_with_the_task_tracking_rule():
 
 def test_the_live_task_list_is_per_request_and_the_rule_is_not(monkeypatch):
     """The model is told not to call task_list to re-read its own tasks, so
-    the list has to reach it another way: the per-request tail of the prompt."""
+    the list has to reach it another way: the state block of the turn's
+    message. The system prompt holds the rule and never the list."""
+    from server.prompts import build_turn_state
+
     tasks = [{"id": "t1", "status": "in_progress", "subject": "Draft the outline"}]
     monkeypatch.setattr("server.tasks_tracker.get_session_tasks", lambda _sid: tasks)
     static, dynamic = build_system_prompt_split(ws_path=None, session_id="tasks")
-    assert "Draft the outline" in dynamic
-    assert "Draft the outline" not in static
+    assert "Draft the outline" in build_turn_state(ws_path=None, session_id="tasks")
+    assert "Draft the outline" not in static + dynamic
     assert TASK_TRACKING in static
 
 
