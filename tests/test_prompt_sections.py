@@ -169,21 +169,14 @@ def test_git_tools_still_load_with_a_git_workspace(tmp_path, monkeypatch):
     assert len(catalog) == len(set(catalog))
 
 
-def test_worktree_warning_lives_on_the_tools_that_need_it(tmp_path, monkeypatch):
-    """The branch-swap warning belongs in the descriptions of the tools that
-    rewrite the working tree, so it loads with them instead of on every turn.
-    These tools are deferred (not in CORE_TOOLS), so the cost is zero until used.
-    """
-    repo = tmp_path / "repo"
-    (repo / ".git").mkdir(parents=True)
-    monkeypatch.setattr("server.workspace.get_workspace_path", lambda: str(repo))
+def test_the_working_tree_warning_is_in_the_git_instructions():
+    """A git command that rewrites files across the workspace can reload the
+    dev server and end the chat session. Those commands run through the
+    shell now, so no tool description can carry the warning: the git
+    instructions name the commands and say to confirm first."""
+    from server.git.prompts import build_git_instructions_prompt
 
-    from server.git.tools import GIT_TOOLS
-
-    by_name = {t["name"]: t["description"] for t in GIT_TOOLS}
-    for name in ("git_checkout", "git_merge", "git_stash"):
-        assert "chat session" in by_name[name], f"{name} lost its working-tree warning"
-
-    from server.chat.tool_partition import core_names
-
-    assert not ({"git_checkout", "git_merge", "git_stash"} & core_names())
+    text = build_git_instructions_prompt()
+    assert "chat session" in text and "Confirm with the user" in text
+    for command in ("git switch", "git merge", "git stash pop"):
+        assert command in text

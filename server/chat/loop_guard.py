@@ -76,7 +76,6 @@ REPEATABLE_TOOLS: frozenset[str] = frozenset(
         "ci_status",
         "workflow_status",
         "cron_list",
-        "git_status",
         "preview_screenshot",
         "preview_logs",
         "ask_user_question",

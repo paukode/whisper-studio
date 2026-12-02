@@ -42,8 +42,6 @@ from server.workspace import (
 # (dispatched by server/tool_router.py or by specialized handlers).
 _BUILTIN_CONCURRENT_SAFE = {
     "lsp_diagnostics",
-    "lsp_hover",
-    "lsp_references",
     "task_list",
     "task_get",
     "cron_list",
@@ -164,9 +162,9 @@ def assemble_handler_catalog(*, ultracode: bool = False) -> list[dict]:
     # git_clone is the one git tool that works WITHOUT a connected workspace
     # (by design, it creates one). Always include it so the assistant can
     # respond to "clone this repo" from a fresh state.
-    from server.git.tools import GIT_WRITE_TOOLS
+    from server.git.tools import GIT_TOOLS
 
-    for t in GIT_WRITE_TOOLS:
+    for t in GIT_TOOLS:
         if t["name"] == "git_clone":
             builtin_tools.append(t)
             break

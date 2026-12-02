@@ -153,7 +153,7 @@ def test_a_git_commit_is_refused_after_a_switch(ws_a, ws_b, approvals):
     "calls",
     [
         [("git_push", {})],
-        [("git_checkout", {"branch": "main"})],
+        [("git_pull", {})],
         [("preview_start", {"session_name": "web", "runtimeExecutable": "true"})],
     ],
     ids=lambda c: c[0][0],

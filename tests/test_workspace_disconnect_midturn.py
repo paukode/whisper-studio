@@ -332,7 +332,6 @@ _WORKSPACE_CALLS = [
     ("ws_read_file", {"path": "a.txt"}),
     ("ws_list_directory", {"path": "."}),
     ("ws_grep", {"pattern": "original"}),
-    ("git_status", {}),
     ("ws_write_file", {"path": "a.txt", "content": "clobbered\n"}),
     ("ws_edit_file", {"path": "a.txt", "old_string": "original", "new_string": "edited"}),
     ("ws_delete_file", {"path": "a.txt"}),

@@ -7,7 +7,7 @@ a file written with "git push" in it pushes nothing, and a search result that
 lists a pull request opened none. Each call is read for the acts it does:
 
 - the app's own tools by name and input: git_push (a push, unless the remote
-  already had everything), git_add_commit, git_merge and ws_merge_worktree,
+  already had everything), git_add_commit and ws_merge_worktree,
   git_push_pr (a push, and a pull request only when its result says one was
   created, named by the address in that result), the github tool by its gh
   argument list, github_api_write by method and endpoint (or the mutation it
@@ -716,7 +716,7 @@ def acts_of(name: str, given: dict, text: str, result: str) -> list[Act]:
     if name == "git_add_commit":
         sha = _SHA_IN_RE.search(result)
         return [Act(c.COMMIT, sha.group(0) if sha else "", hay)]
-    if name in ("git_merge", "ws_merge_worktree"):
+    if name == "ws_merge_worktree":
         return [Act(c.MERGE, str(given.get("branch") or given.get("name") or ""), hay)]
     if name == "github":
         return _gh_acts([str(a) for a in given.get("args") or []], hay, result)

@@ -537,6 +537,8 @@ async def execute_spawn_agent(
             },
         )
 
+    from server.tool_surface import mention
+
     result_payload = {
         "agent_id": result.agent_id,
         "agent_type": result.agent_type,
@@ -544,7 +546,8 @@ async def execute_spawn_agent(
         "status": result.status,
         "stop_reason": result.stop_reason,
         "turns_used": result.turns_used,
-        "tools_called": result.tools_called,
+        # The parent model reads these: the names it calls the tools by.
+        "tools_called": [mention(name) for name in result.tools_called],
         "usage": result.usage,
         "output": result.output,
         "relay": RELAY_NOTE,

@@ -24,15 +24,10 @@ from .executors import (
     _do_exit_worktree,
     _do_folder_access,
     _do_git_add_commit,
-    _do_git_checkout,
     _do_git_clone,
-    _do_git_create_branch,
-    _do_git_delete_branch,
-    _do_git_merge,
     _do_git_pull,
     _do_git_push,
     _do_git_push_pr,
-    _do_git_stash,
     _do_github,
     _do_github_api_write,
     _do_mcp_elicit_respond,
@@ -387,20 +382,6 @@ def register_defaults() -> None:
         ),
     )
     register(
-        "git_create_branch",
-        ApprovalSpec(
-            category="cli",
-            preview="command",
-            summary=lambda p: f"Create branch {p.get('name', '?')}"
-            + (f" from {p['from_ref']}" if p.get("from_ref") else ""),
-            executor=_do_git_create_branch,
-            risk_hint="low",
-            payload_fields=["name", "from_ref", "session_id"],
-            render_command=lambda p: f"git checkout -b {p.get('name', '?')}"
-            + (f" {p['from_ref']}" if p.get("from_ref") else ""),
-        ),
-    )
-    register(
         "git_push_pr",
         ApprovalSpec(
             category="cli",
@@ -440,44 +421,6 @@ def register_defaults() -> None:
             ),
         )
     register(
-        "git_checkout",
-        ApprovalSpec(
-            category="cli",
-            preview="command",
-            summary=lambda p: f"Switch to branch {p.get('branch', '?')}",
-            executor=_do_git_checkout,
-            risk_hint="low",
-            payload_fields=["branch", "session_id"],
-            render_command=lambda p: f"git checkout {p.get('branch', '?')}",
-        ),
-    )
-    register(
-        "git_delete_branch",
-        ApprovalSpec(
-            category="cli",
-            preview="command",
-            summary=lambda p: f"Delete branch {p.get('branch', '?')}"
-            + (" (force)" if p.get("force") else ""),
-            executor=_do_git_delete_branch,
-            risk_hint="high",
-            payload_fields=["branch", "force", "session_id"],
-            render_command=lambda p: f"git branch {'-D' if p.get('force') else '-d'} {p.get('branch', '?')}",
-        ),
-    )
-    register(
-        "git_merge",
-        ApprovalSpec(
-            category="cli",
-            preview="command",
-            summary=lambda p: f"Merge {p.get('branch', '?')} into current"
-            + (" (no-ff)" if p.get("no_ff") else ""),
-            executor=_do_git_merge,
-            risk_hint="medium",
-            payload_fields=["branch", "no_ff", "session_id"],
-            render_command=lambda p: f"git merge {'--no-ff ' if p.get('no_ff') else ''}{p.get('branch', '?')}",
-        ),
-    )
-    register(
         "ws_merge_worktree",
         ApprovalSpec(
             category="cli",
@@ -489,30 +432,6 @@ def register_defaults() -> None:
             risk_hint="medium",
             payload_fields=["name", "branch", "target", "session_id"],
             render_command=_ws_merge_render,
-        ),
-    )
-    register(
-        "git_stash",
-        ApprovalSpec(
-            category="cli",
-            preview="command",
-            summary=lambda p: f"git stash {p.get('stash_action', 'push')}",
-            executor=_do_git_stash,
-            risk_hint="low",
-            payload_fields=["stash_action", "message", "index", "session_id"],
-            render_command=lambda p: (
-                f"git stash {p.get('stash_action', 'push')}"
-                + (
-                    f" -m {(p.get('message') or '')!r}"
-                    if p.get("stash_action") == "push" and p.get("message")
-                    else ""
-                )
-                + (
-                    f" stash@{{{p.get('index', 0)}}}"
-                    if p.get("stash_action") in ("pop", "apply", "drop")
-                    else ""
-                )
-            ),
         ),
     )
 
@@ -836,12 +755,7 @@ _WORKSPACE_BOUND = {
             "git_add_commit",
             "git_push",
             "git_pull",
-            "git_create_branch",
             "git_push_pr",
-            "git_checkout",
-            "git_delete_branch",
-            "git_merge",
-            "git_stash",
             "ws_merge_worktree",
             "github",
             "github_destructive",

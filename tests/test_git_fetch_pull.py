@@ -1,6 +1,6 @@
-"""git_fetch and git_pull: the two remote-sync operations the assistant had no
-tool for. The command sandbox has no git credentials, so a shelled fetch fails
-with a permission error; these run outside it against a real bare remote."""
+"""git_pull: the remote sync that keeps its own approval card. It runs with
+the user's own git credentials against a real bare remote. (A fetch is
+`git fetch` through the shell.)"""
 
 import json
 import subprocess
@@ -8,7 +8,7 @@ import subprocess
 import pytest
 
 from server.git import executor as gx
-from server.git.tools import GIT_READ_TOOLS, GIT_WRITE_TOOLS
+from server.git.tools import GIT_TOOLS
 
 
 def _git(repo, *args, capture=False):
@@ -58,23 +58,6 @@ def _push_from_other_machine(seed, name: str) -> str:
     return _git(seed, "rev-parse", "HEAD", capture=True)
 
 
-def test_fetch_updates_remote_tracking_branch_without_touching_files(remote_and_clones):
-    _bare, workspace, seed = remote_and_clones
-    new_head = _push_from_other_machine(seed, "second.txt")
-    assert _git(workspace, "rev-parse", "origin/main", capture=True) != new_head
-
-    out = gx._exec_git_fetch({"__session_id__": "s"}, "", None)
-
-    assert out.startswith("Fetched origin")
-    assert _git(workspace, "rev-parse", "origin/main", capture=True) == new_head
-    assert not (workspace / "second.txt").exists()  # fetch never changes the tree
-
-
-def test_fetch_rejects_an_unsafe_remote_name(remote_and_clones):
-    out = gx._exec_git_fetch({"remote": "origin; rm -rf /"}, "", None)
-    assert out.startswith("Error: invalid remote name")
-
-
 def test_pull_is_approval_gated_and_fast_forwards(remote_and_clones):
     _bare, workspace, seed = remote_and_clones
     new_head = _push_from_other_machine(seed, "second.txt")
@@ -112,9 +95,8 @@ def test_pull_refuses_a_diverged_branch_and_points_at_rebase(remote_and_clones):
     assert (workspace / "theirs.txt").exists() and (workspace / "mine.txt").exists()
 
 
-def test_tools_are_advertised_and_pull_has_an_approval_spec():
-    assert "git_fetch" in {t["name"] for t in GIT_READ_TOOLS}
-    assert "git_pull" in {t["name"] for t in GIT_WRITE_TOOLS}
+def test_pull_is_advertised_and_has_an_approval_spec():
+    assert "git_pull" in {t["name"] for t in GIT_TOOLS}
     from server.approval import bootstrap, registry
 
     if registry.get("git_pull") is None:

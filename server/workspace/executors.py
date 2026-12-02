@@ -1029,7 +1029,7 @@ def _merge_argv(name: str, branch: str) -> list[str]:
     """The merge, as argv, never a shell string. Git ref names permit
     shell-active characters (brace expansion `{a,b}`, `;`, `(`) and quotes, so
     the branch and the name go to git as literal argv elements, the same way
-    do_git_merge and the sibling worktree ops do. The `-m` message keeps a
+    the sibling worktree ops do. The `-m` message keeps a
     descriptive merge commit."""
     return ["git", "merge", "--no-ff", branch, "-m", f"Merge worktree {name}"]
 

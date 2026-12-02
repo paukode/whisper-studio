@@ -38,7 +38,6 @@ def test_read_only_flags_are_correct():
     assert is_read_only("ws_read_file")
     assert is_read_only("ws_glob")
     assert is_read_only("ws_grep")
-    assert is_read_only("git_status")
     assert not is_read_only("ws_write_file")
     assert not is_read_only("terminal_run")
     assert not is_read_only("run_python")

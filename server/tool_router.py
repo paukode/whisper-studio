@@ -130,7 +130,7 @@ async def route_tool(
         return output, side_effects
 
     # --- LSP tools ---
-    if tool_name in ("lsp_diagnostics", "lsp_hover", "lsp_references"):
+    if tool_name == "lsp_diagnostics":
         from server.lsp import execute_lsp_tool
 
         output = await _submit(

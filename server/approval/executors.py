@@ -506,13 +506,6 @@ async def _do_git_pull(payload: dict) -> ApprovalOutcome:
     return ApprovalOutcome(ok=ok, output=output if ok else None, error=None if ok else output)
 
 
-async def _do_git_create_branch(payload: dict) -> ApprovalOutcome:
-    from server.git.executor import do_git_create_branch
-
-    ok, output = await asyncio.to_thread(do_git_create_branch, payload)
-    return ApprovalOutcome(ok=ok, output=output if ok else None, error=None if ok else output)
-
-
 async def _do_git_push_pr(payload: dict) -> ApprovalOutcome:
     from server.git.executor import do_git_push_pr
 
@@ -568,27 +561,6 @@ def _gh_api_render(p: dict) -> str:
     return "\n".join(lines)
 
 
-async def _do_git_checkout(payload: dict) -> ApprovalOutcome:
-    from server.git.executor import do_git_checkout
-
-    ok, output = await asyncio.to_thread(do_git_checkout, payload)
-    return ApprovalOutcome(ok=ok, output=output if ok else None, error=None if ok else output)
-
-
-async def _do_git_delete_branch(payload: dict) -> ApprovalOutcome:
-    from server.git.executor import do_git_delete_branch
-
-    ok, output = await asyncio.to_thread(do_git_delete_branch, payload)
-    return ApprovalOutcome(ok=ok, output=output if ok else None, error=None if ok else output)
-
-
-async def _do_git_merge(payload: dict) -> ApprovalOutcome:
-    from server.git.executor import do_git_merge
-
-    ok, output = await asyncio.to_thread(do_git_merge, payload)
-    return ApprovalOutcome(ok=ok, output=output if ok else None, error=None if ok else output)
-
-
 async def _do_ws_merge_worktree(payload: dict) -> ApprovalOutcome:
     from server.workspace.executors import do_ws_merge_worktree
 
@@ -600,13 +572,6 @@ def _ws_merge_render(p: dict) -> str:
     from server.workspace.executors import _merge_argv
 
     return shlex.join(_merge_argv(str(p.get("name", "?")), str(p.get("branch", "?"))))
-
-
-async def _do_git_stash(payload: dict) -> ApprovalOutcome:
-    from server.git.executor import do_git_stash
-
-    ok, output = await asyncio.to_thread(do_git_stash, payload)
-    return ApprovalOutcome(ok=ok, output=output if ok else None, error=None if ok else output)
 
 
 async def _do_run_python(payload: dict) -> ApprovalOutcome:
