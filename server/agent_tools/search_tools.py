@@ -2,12 +2,9 @@
 the model needs to call them now.
 
 The result is an ordinary tool result at the end of the conversation: each
-match's name, description and input schema. The tools array of the running
-turn does not change (that would cost the prompt cache for the whole
-conversation), so the model calls a match through the dispatcher (use_tool,
-server/tool_dispatch.py) in the same turn. A match is also recorded as found
-for the session, and the next turn's tools array carries it
-(server/chat/tool_activation.py).
+match's name, description and input schema. The tools array never changes
+(that would cost the prompt cache for the whole conversation), so the model
+calls a match through the dispatcher (use_tool, server/tool_dispatch.py).
 """
 
 import json
@@ -28,7 +25,7 @@ _HOW_TO_CALL = (
     f"Call a match now with {DISPATCH_TOOL_NAME}: "
     '{"name": "<tool name>", "arguments": {...}}, with arguments that follow '
     "its input_schema. A tool that is already in your tool list is called "
-    "directly. The tools in next_turn are in your tool list from your next turn."
+    "directly."
 )
 
 
@@ -59,18 +56,15 @@ def _matches(raw_query: str, all_tools: list, max_results: int) -> list[dict]:
     return [t for _, _, t in scored[:max_results]]
 
 
-def execute_tool_search(tool_input: dict, all_tools: list, session_id: str = "") -> str:
+def execute_tool_search(tool_input: dict, all_tools: list) -> str:
     """Search ``all_tools`` (the full catalog, or an agent's entitlement).
 
     Query forms: plain keywords (ranked), or ``select:name1,name2`` for exact
     names. Matches return their description and input_schema, and the result
-    says how to call them in this turn. Unless ``activate=false``, the
-    matches returned in full are recorded as found under ``session_id``, so
-    the next turn advertises them.
+    says how to call them.
     """
     raw_query = (tool_input.get("query") or "").strip()
     max_results = int(tool_input.get("max_results", 8))
-    do_activate = tool_input.get("activate", True) is not False
 
     matched = _matches(raw_query, all_tools, max_results)
 
@@ -102,10 +96,4 @@ def execute_tool_search(tool_input: dict, all_tools: list, session_id: str = "")
     out["total_tools"] = len(all_tools)
     if full:
         out["how_to_call"] = _HOW_TO_CALL
-        if do_activate and session_id:
-            from server.chat.tool_activation import activate
-
-            added = activate(session_id, [e["name"] for e in full])
-            if added:
-                out["next_turn"] = added
     return json.dumps(out, ensure_ascii=False)

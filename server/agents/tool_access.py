@@ -66,12 +66,6 @@ def started_read_only() -> bool:
     return read_only_scope.get()
 
 
-def activation_key(agent_id: str) -> str:
-    """The key an agent run's tool_search activations live under, apart from
-    the session it shares with its parent."""
-    return f"agent:{agent_id}"
-
-
 # Tools that run other agents and return once they finish: spawn_agent (inline;
 # a detached spawn returns at once), team_create and skill_invoke, and the
 # blocking waits task_wait and workflow_wait (server/tasks/wait.py). Each agent
@@ -86,15 +80,14 @@ WAITS_ON_AGENTS = frozenset(
 @dataclass
 class ToolScope:
     """What one agent run may execute. The tool executor refuses any name
-    outside ``permitted``; tool_router bounds tool_search to it and activates
-    under ``activation_key``. ``permitted`` is refreshed each round
+    outside ``permitted``; tool_router bounds tool_search to it.
+    ``permitted`` is refreshed each round
     (AgentToolAccess.offered). ``budget`` is the run's live budget
     (server.agents.extensions): REFUSAL_STREAK_LIMIT refused calls in a row
     set its "finish" flag, which the runner reads at the next round start, and
     the time spent waiting on child agents adds up in its "waited" total."""
 
     permitted: frozenset[str]
-    activation_key: str
     budget: dict | None = None
     refused_in_a_row: int = 0
 
@@ -144,9 +137,7 @@ class AgentToolAccess:
         self._progressive = (
             config.allowed_tools is None and bool(session_id) and is_enabled("progressive_tools")
         )
-        self.scope = ToolScope(
-            permitted=frozenset(), activation_key=activation_key(agent_id), budget=budget
-        )
+        self.scope = ToolScope(permitted=frozenset(), budget=budget)
         self.refresh()
 
     def refresh(self) -> None:
@@ -187,16 +178,14 @@ class AgentToolAccess:
 
     def offered(self) -> list[dict]:
         """This round's tools array: every entitled tool when nothing is
-        deferred, else the core set plus the session's and the agent's own
-        activations, then the runtime tools. Refreshes the entitlement first."""
+        deferred, else the core set, then the runtime tools. Refreshes the
+        entitlement first."""
         self.refresh()
         if not self._progressive:
             return [*self._catalog, *self._runtime]
-        from server.chat.tool_activation import get_ordered
         from server.chat.tool_partition import partition_pool
 
-        activated = [*get_ordered(self._session_id), *get_ordered(self.scope.activation_key)]
-        advertised, _deferred, _core_count = partition_pool(self._catalog, activated, chat=False)
+        advertised, _deferred, _core_count = partition_pool(self._catalog, chat=False)
         from server.tool_inputs import ToolCatalog
 
         return ToolCatalog(

@@ -180,15 +180,14 @@ def _result(state: str, passed: int, runs: int, reason: str = "") -> dict:
 
 def fresh_session_tools() -> tuple[list[dict], int | None]:
     """The tools a chat turn advertises on its first round in a new session
-    with a workspace connected (runner._assemble_round_tools for a session
-    with no tool_search activations)."""
+    with a workspace connected (runner._assemble_round_tools)."""
     from server.chat.tool_partition import partition_pool
     from server.chat.tool_pool import assemble_full_catalog
     from server.infrastructure.feature_flags import is_enabled
 
     catalog = assemble_full_catalog()
     if is_enabled("progressive_tools"):
-        tools, _, core_count = partition_pool(catalog, [])
+        tools, _, core_count = partition_pool(catalog)
         return tools, core_count
     return catalog, None
 

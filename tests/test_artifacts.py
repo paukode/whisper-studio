@@ -126,45 +126,6 @@ def test_edit_is_atomic_and_emits_the_updated_card():
     )
 
 
-def test_activation_family_from_history_and_persisted_artifacts():
-    from server.chat import tool_activation as TA
-
-    TA.activate_from_history(
-        "act-1",
-        [
-            {
-                "role": "assistant",
-                "content": [
-                    {"type": "tool_use", "id": "t", "name": "create_artifact", "input": {}}
-                ],
-            }
-        ],
-    )
-    assert {"read_artifact", "edit_artifact"} <= set(TA.get_ordered("act-1"))
-    # The persisted shape carries the artifact on the row, not the tool_use.
-    TA.activate_from_history(
-        "act-2",
-        [
-            {
-                "role": "assistant",
-                "content": "done",
-                "programArtifact": {"title": "x", "html": "<p>"},
-            }
-        ],
-    )
-    assert {"create_artifact", "read_artifact", "edit_artifact"} <= set(TA.get_ordered("act-2"))
-    TA.activate_from_history(
-        "act-3",
-        [
-            {
-                "role": "assistant",
-                "content": [{"type": "tool_use", "id": "t", "name": "ws_grep", "input": {}}],
-            }
-        ],
-    )
-    assert "edit_artifact" not in TA.get_ordered("act-3")
-
-
 def test_deliverable_check_accepts_an_edit_artifact_turn():
     from server.goals import deliverables as d
 
@@ -182,7 +143,6 @@ def test_deliverable_check_accepts_an_edit_artifact_turn():
 
 
 def test_router_records_created_artifacts_and_dispatches_edits():
-    from server.chat import tool_activation as TA
     from server.tool_router import route_tool
 
     executor = ThreadPoolExecutor(max_workers=1)
@@ -204,6 +164,8 @@ def test_router_records_created_artifacts_and_dispatches_edits():
             **common,
         )
         assert "Clock" in out and fx[0]["program_artifact"]["title"] == "Clock"
+        # The result names the tools for later changes and how to call them.
+        assert "read_artifact" in out and "edit_artifact" in out and "use_tool" in out
         read_out, _ = await route_tool("read_artifact", {}, tool_use_id="r1", **common)
         read = json.loads(read_out)
         assert read["html"] == "<!DOCTYPE html><h1>12:00</h1>"
@@ -220,10 +182,6 @@ def test_router_records_created_artifacts_and_dispatches_edits():
         asyncio.run(_go())
     finally:
         executor.shutdown(wait=False)
-    # Found while the turn ran: the next turn's tools array carries them.
-    assert not {"read_artifact", "edit_artifact"} & set(TA.get_ordered("route-1"))
-    TA.begin_turn("route-1")
-    assert {"read_artifact", "edit_artifact"} <= set(TA.get_ordered("route-1"))
     assert A.latest_artifact("route-1")["html"].endswith("<h1>13:00</h1>")
 
 

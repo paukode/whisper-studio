@@ -24,7 +24,6 @@ def _routed_model(monkeypatch, **models) -> str:
     monkeypatch.setattr(te, "route_tool", route)
     scope = ToolScope(
         permitted=frozenset({"spawn_agent"}),
-        activation_key="agent:x",
         budget={"rounds": 0, "seconds": 0.0, "waited": 0.0},
     )
     executor = ThreadPoolExecutor(max_workers=1)

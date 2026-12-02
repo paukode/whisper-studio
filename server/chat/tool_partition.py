@@ -1,13 +1,18 @@
 """Core/deferred tool partition for progressive disclosure.
 
 Advertising all ~70-99 tool schemas costs ~15-25K tokens of JSON per turn.
-Progressive disclosure advertises a curated CORE set plus whatever
-this session had ACTIVATED when the turn began (found with tool_search in an
-earlier turn, or replayed from history); everything else appears only as a
-one-line entry in the deferred index inside the system prompt. The model
-finds such a tool with tool_search and calls it in the same turn through the
-dispatcher (use_tool, server/tool_dispatch.py). The array itself never
-changes inside a turn (server/chat/tool_activation.py).
+Progressive disclosure advertises a curated CORE set and nothing else;
+every other tool appears only as a one-line entry in the deferred index
+inside the system prompt. The model finds such a tool with tool_search and
+calls it through the dispatcher (use_tool, server/tool_dispatch.py), in that
+turn and in every later one.
+
+The array and the index are the same for the whole session. Both sit at the
+front of every request, before the conversation, so a tool that joined the
+array after it was found cost the prompt cache of the whole conversation at
+the start of the next turn (measured: every turn after a tool_search began
+with nothing read from the cache). What a session finds or uses therefore
+never changes them.
 
 The partition applies to the full catalog, which is byte-stable across
 per-turn state (plan mode, workspace connect or disconnect): restrictions
@@ -121,32 +126,18 @@ def core_names(*, chat: bool = True) -> frozenset[str]:
     return (CORE_TOOLS | extra) - defer
 
 
-def partition_pool(
-    catalog: list[dict], activated: list[str], *, chat: bool = True
-) -> tuple[list[dict], list[dict], int]:
+def partition_pool(catalog: list[dict], *, chat: bool = True) -> tuple[list[dict], list[dict], int]:
     """Split the full catalog into (advertised, deferred, core_count).
 
-    Advertised ordering is cache-critical: core tools keep the catalog's
-    existing sorted order (stable prefix), activated tools are APPENDED in
-    activation order and never re-sorted. ``activated`` is the list a turn
-    began with (tool_activation.get_ordered), so the array is the same for
-    every round of the turn; between turns a new activation changes only the
-    appended tail of the tools cache block, not the core prefix.
-    ``core_count`` is the length of that stable prefix: the caching layer
-    places a breakpoint on tools[core_count-1] so the prefix keeps hitting
-    across turns.
+    Advertised is the core set in the catalog's own sorted order, deferred is
+    every other tool. Nothing a session does moves a tool from one to the
+    other. ``core_count`` is the length of the advertised list: the caching
+    layer places a breakpoint on its last tool.
     """
     core = core_names(chat=chat)
-    by_name = {t["name"]: t for t in catalog}
     advertised: list[dict] = [t for t in catalog if t["name"] in core]
     core_count = len(advertised)
-    seen = {t["name"] for t in advertised}
-    for name in activated:
-        tool = by_name.get(name)
-        if tool is not None and name not in seen:
-            advertised.append(tool)
-            seen.add(name)
-    deferred = [t for t in catalog if t["name"] not in seen]
+    deferred = [t for t in catalog if t["name"] not in core]
     from server.tool_inputs import ToolCatalog
 
     return ToolCatalog(advertised, available=catalog), deferred, core_count

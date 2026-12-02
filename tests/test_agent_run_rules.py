@@ -269,7 +269,7 @@ def test_a_read_only_agent_is_offered_only_the_marked_mcp_tools(monkeypatch):
 
 def test_refused_calls_in_a_row_set_the_budget_to_finish():
     budget: dict = {}
-    scope = ToolScope(permitted=frozenset(), activation_key="agent:x", budget=budget)
+    scope = ToolScope(permitted=frozenset(), budget=budget)
     for _ in range(REFUSAL_STREAK_LIMIT - 1):
         scope.refused()
     scope.ran()  # a call that runs starts the count again
@@ -432,8 +432,8 @@ def test_the_memory_tools_are_core_in_chat_turns_only():
     assert CHAT_CORE_TOOLS <= core_names(chat=True)
     assert CHAT_CORE_TOOLS.isdisjoint(core_names(chat=False))
     catalog = [{"name": n} for n in sorted(CHAT_CORE_TOOLS | {"ws_read_file"})]
-    chat, _, _ = partition_pool(catalog, [], chat=True)
-    other, deferred, _ = partition_pool(catalog, [], chat=False)
+    chat, _, _ = partition_pool(catalog, chat=True)
+    other, deferred, _ = partition_pool(catalog, chat=False)
     assert CHAT_CORE_TOOLS <= {t["name"] for t in chat}
     assert CHAT_CORE_TOOLS.isdisjoint({t["name"] for t in other})
     assert CHAT_CORE_TOOLS <= {t["name"] for t in deferred}

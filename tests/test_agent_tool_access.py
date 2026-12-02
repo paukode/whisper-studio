@@ -23,9 +23,8 @@ import server.tool_executor as te
 from server.agents import journal as journal_mod
 from server.agents.config import AGENT_TYPES, AgentConfig, _is_write_tool
 from server.agents.runtime import run_agent
-from server.agents.tool_access import AgentToolAccess, ToolScope, activation_key
+from server.agents.tool_access import AgentToolAccess, ToolScope
 from server.agents.tools import get_agent_runtime_tools
-from server.chat.tool_activation import get_ordered
 from server.chat.tool_partition import core_names
 from server.chat.tool_pool import assemble_full_catalog
 from server.tasks import registry, shell
@@ -305,7 +304,7 @@ def test_tool_batch_refuses_names_outside_the_scope_and_only_when_scoped(monkeyp
         )
 
     try:
-        scope = ToolScope(permitted=frozenset({"ws_read_file"}), activation_key="agent:x")
+        scope = ToolScope(permitted=frozenset({"ws_read_file"}))
         scoped = asyncio.run(batch(scope))
         assert calls == ["ws_read_file"]
         assert scoped[1].output.startswith("[Refused]")
@@ -323,19 +322,15 @@ def test_read_only_agent_is_shown_and_finds_only_tools_it_may_run(monkeypatch, w
     wanted = ["ws_delete_file", "run_python", "memory_write", "git_log"]
     fake = _script(monkeypatch, ("tool_search", {"query": "select:" + ",".join(wanted)}))
     session_id = f"s-{uuid.uuid4().hex[:8]}"
-    result = _run(agent_type="plan", session_id=session_id, workspace_path=str(workspace))
+    _run(agent_type="plan", session_id=session_id, workspace_path=str(workspace))
 
     index = _index_entries(fake)
     assert "git_log" in index
     assert [n for n in index if _is_write_tool(n)] == []
     found = [m["name"] for m in json.loads(_result(fake, 0))["matches"]]
     assert found == ["git_log"]
-    # Loaded into the agent's own set: the run's tools array stays as it
-    # began, the parent chat's tools do not change and the set ends with the
-    # run.
+    # The run's tools array stays as it began.
     assert "git_log" not in _offered(fake, 0) and _offered(fake, 1) == _offered(fake, 0)
-    assert get_ordered(session_id) == []
-    assert get_ordered(activation_key(result.agent_id)) == []
 
 
 # ── the dispatcher inside an agent ───────────────────────────────────────────
@@ -421,7 +416,7 @@ def test_tool_search_in_an_agent_never_finds_the_workflow_tools():
     async def search(scope):
         output, _ = await route_tool(
             "tool_search",
-            {"query": "select:workflow_run,memory_list", "activate": False},
+            {"query": "select:workflow_run,memory_list"},
             loop=asyncio.get_running_loop(),
             executor=None,
             transcript="",
@@ -435,5 +430,5 @@ def test_tool_search_in_an_agent_never_finds_the_workflow_tools():
         return [m["name"] for m in json.loads(output)["matches"]]
 
     assert asyncio.run(search(None)) == ["workflow_run", "memory_list"]
-    scope = ToolScope(permitted=frozenset({"memory_list"}), activation_key="agent:x")
+    scope = ToolScope(permitted=frozenset({"memory_list"}))
     assert asyncio.run(search(scope)) == ["memory_list"]

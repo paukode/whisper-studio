@@ -107,10 +107,9 @@ def assemble_partitioned_pool(
 
     if not session_id or not _ff_enabled("progressive_tools"):
         return catalog, [], len(catalog)
-    from server.chat.tool_activation import get_ordered
     from server.chat.tool_partition import partition_pool
 
-    return partition_pool(catalog, get_ordered(session_id), chat=chat)
+    return partition_pool(catalog, chat=chat)
 
 
 def fixed_for_turn(assemble):

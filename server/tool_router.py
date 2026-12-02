@@ -187,15 +187,15 @@ async def route_tool(
         )
         # Remember it so read_artifact / edit_artifact can change it in place
         # later in the session instead of regenerating it (server/artifacts.py).
-        from server.artifacts import activate_artifact_tools, record_artifact
+        from server.artifacts import record_artifact
 
         record_artifact(
             session_id, title=title, html=html, description=description, tool_use_id=tool_use_id
         )
-        activate_artifact_tools(session_id)
         output = (
             f"Artifact '{title}' added to the chat. The user can preview and download it. "
-            "For later changes use read_artifact and edit_artifact rather than regenerating."
+            "For later changes call read_artifact and edit_artifact through use_tool "
+            "rather than regenerating."
         )
         return output, side_effects
 
@@ -376,21 +376,17 @@ async def route_tool(
 
         # The TRUE full catalog (pre-partition): every registered tool,
         # including the plan, preview, worktree and background-task tools.
-        # A match comes back with its schema, to call in this turn through
-        # the dispatcher (the executor resolves use_tool before this router
-        # is reached), and is recorded as found so the next turn's tools
-        # array carries it. ultracode rides along so the catalog matches the
+        # A match comes back with its schema, to call through the dispatcher
+        # (the executor resolves use_tool before this router is reached).
+        # ultracode rides along so the catalog matches the
         # round's own: searching for "workflow" from an ultracode turn must not
         # come back empty for tools the very same turn can call.
         all_t = assemble_full_catalog(ultracode=is_ultracode(effort_label))
-        activation_key = session_id
         if tool_scope is not None:
             # An agent finds only what it may run (a read-only agent is never
-            # handed a write tool's schema), and what it loads is recorded
-            # under its own key, without touching the parent chat's tools.
+            # handed a write tool's schema).
             all_t = [t for t in all_t if t["name"] in tool_scope.permitted]
-            activation_key = tool_scope.activation_key
-        output = execute_tool_search(tool_input, all_t, session_id=activation_key)
+        output = execute_tool_search(tool_input, all_t)
         return output, side_effects
 
     # --- MCP resources ---

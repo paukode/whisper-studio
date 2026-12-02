@@ -20,10 +20,10 @@
       lists every tool, grouped by area, with what each one does and whether it needs your approval.</p>
 
     <p class="lead">With <b>progressive tool disclosure</b> (feature flag
-      <code>progressive_tools</code>, default on) the model is advertised only a core set plus the
-      tools this session has activated; every other tool lives as a one-line entry in a deferred
-      index. The model finds it with <code>tool_search</code> and calls it in the same turn with
-      <code>use_tool</code>. From the next turn, the tool is in the tool list. The same partition applies uniformly
+      <code>progressive_tools</code>, default on) the app advertises only a core set to the model.
+      Each other tool is one line in a deferred
+      index. The model finds it with <code>tool_search</code> and calls it with
+      <code>use_tool</code>. The tool list stays the same for the full session. The same partition applies uniformly
       to interactive chat, sub-agents, cron runs, and headless turns. Tools that write your files, run commands, or
       change git or GitHub state pause for your approval before they take effect; read-only tools run
       without prompting. A default install carries a catalogue of about 120 tools, plus whatever your
@@ -33,7 +33,7 @@
     <p>Tool definitions are part of the input the model reads before your message. Advertising the
       full catalogue (about 120 tool schemas) would cost roughly <b>15-25K tokens</b> of JSON per
       turn, so with <b>progressive tool disclosure</b> (<code>progressive_tools</code>, default on)
-      only the core and session-activated schemas are sent, while every deferred tool costs a single
+      only the core schemas are sent, while every deferred tool costs a single
       index line in the cached system block (<code>build_deferred_index</code>) rather than a full
       schema. That cuts roughly <b>60-75%</b> of tool-schema tokens per turn. Sub-agents, cron runs,
       and headless turns go through the same partition as interactive chat (sub-agents additionally
@@ -66,8 +66,7 @@
         <code class="path">server/chat/tool_partition.py</code>, plus <code>skill_manage</code> while
         <code>skill_self_improvement</code> is on): always advertised, never deferred.
         Unbadged tools appear only as one-line entries in the deferred index. After
-        <code>tool_search</code> finds one, the model calls it with <code>use_tool</code>, and the
-        next turn advertises it.</p></div>
+        <code>tool_search</code> finds one, the model calls it with <code>use_tool</code>.</p></div>
     </div>
 
     <h2 id="approval-legend">Approval at a glance</h2>
@@ -431,7 +430,7 @@
     <p>These ship as native tools, schemas in code next to their executors
       (<code class="path">server/executors/tools.py</code> and <code class="path">server/prompt_tools/</code>),
       and are never listed or editable in the Skills panel. They are always in the catalogue but not in
-      the core set, so each one is deferred until <code>tool_search</code> activates it:</p>
+      the core set, so each one is deferred, and the model finds it with <code>tool_search</code>:</p>
     <ul>
       <li><b>Command, code, and cloud execution</b> - <code>terminal_run</code>, <code>run_python</code>,
         <code>aws_cli</code>, and <code>aws_boto3</code>. These run commands, Python, or AWS calls; all
@@ -503,7 +502,7 @@
         <tr><td><code>create_visual</code> <span class="badge">★ Core</span></td><td>Render an inline SVG diagram card in chat (sanitized, exportable as SVG/PNG). Submissions run through a coordinate lint plus a geometry check (content outside the viewBox, boxes overlapping); a diagram that fails geometry gets exactly one repair round before it renders regardless.</td><td><span class="badge badge--muted">read</span></td></tr>
         <tr><td><code>create_chart</code> <span class="badge">★ Core</span></td><td>Render an inline data chart card from a Vega-Lite v6 spec.</td><td><span class="badge badge--muted">read</span></td></tr>
         <tr><td><code>create_plan</code></td><td>Save a detailed plan as a document that opens in the side pane; the chat sees only a one-line summary. Used when you ask for a plan or the assistant is in plan mode.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>tool_search</code> <span class="badge">★ Core</span></td><td>Search the full tool catalogue, deferred tools included. Each match returns its name, its description and its input schema (maximum 5 full schemas for each call, then names only). The model calls a match in the same turn with <code>use_tool</code>. The next turn has the match in its tool list. Never deferred.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>tool_search</code> <span class="badge">★ Core</span></td><td>Search the full tool catalogue, deferred tools included. Each match returns its name, its description and its input schema (maximum 5 full schemas for each call, then names only). The model calls a match with <code>use_tool</code>. Never deferred.</td><td><span class="badge badge--muted">read</span></td></tr>
         <tr><td><code>use_tool</code> <span class="badge">★ Core</span></td><td>The dispatcher: call a tool that is not in the tool list, with its name and its arguments. The call runs as the named tool, with the same checks, the same approval and the same result as a direct call. The tools array thus stays the same for the full turn, which keeps the prompt cache. Never deferred.</td><td><span class="badge badge--muted">as the named tool</span></td></tr>
         <tr><td><code>sleep</code> <span class="badge">★ Core</span></td><td>Wait for a number of seconds, at most 30 per call. Use it for a retry delay, not for background work: <code>task_wait</code> and <code>workflow_wait</code> do that in one call. From the third <code>sleep</code> in a turn, the result points at the wait tools. The eleventh <code>sleep</code> in a turn is refused.</td><td><span class="badge badge--muted">read</span></td></tr>
       </tbody>

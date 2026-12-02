@@ -2,7 +2,7 @@
 
 One line per deferred tool (name plus the first sentence of its description,
 truncated), headed by a short instruction: find a tool with tool_search, call
-it in the same turn through the dispatcher (use_tool).
+it through the dispatcher (use_tool).
 Deferred skills are listed after the tools in a block of their own, with a
 character budget set by the model's context window
 (server.skills.build_skill_listing).
@@ -47,9 +47,8 @@ def _tool_lines(deferred: list[dict]) -> str:
         "## Additional tools (not loaded)",
         "These tools exist but are not in your tool list. Call tool_search with "
         "a keyword query (or select:name1,name2 for exact names): it returns each "
-        "match's schema. Call a match in the same turn with use_tool (the tool's "
-        "name and its arguments). From your next turn the tool is in your tool "
-        "list and you call it directly.",
+        "match's schema. Call a match with use_tool (the tool's name and its "
+        "arguments).",
         "",
     ]
     for tool in sorted(deferred, key=lambda t: t["name"]):

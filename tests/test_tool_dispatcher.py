@@ -17,7 +17,6 @@ import pytest
 
 import server.tool_executor as te
 from server.agents.tool_access import ToolScope
-from server.chat import tool_activation
 from server.tool_dispatch import (
     DISPATCH_TOOL,
     DISPATCH_TOOL_NAME,
@@ -56,14 +55,6 @@ def _via(name, arguments, *, id="call"):
 
 def _direct(name, arguments, *, id="call"):
     return {"type": "tool_use", "id": id, "name": name, "input": arguments}
-
-
-@pytest.fixture(autouse=True)
-def clean_activation():
-    with tool_activation._lock:
-        tool_activation._advertised.clear()
-        tool_activation._found.clear()
-    yield
 
 
 @pytest.fixture
@@ -245,7 +236,7 @@ def test_an_agent_reaches_nothing_through_the_dispatcher_it_may_not_call(seen):
     """The scope is checked on the resolved name, whether or not the
     dispatcher itself is one of the agent's tools."""
     for permitted in ({"ws_read_file"}, {"ws_read_file", DISPATCH_TOOL_NAME}):
-        scope = ToolScope(permitted=frozenset(permitted), activation_key="agent:x")
+        scope = ToolScope(permitted=frozenset(permitted))
         states = _batch(
             [
                 _via("ws_write_file", {"path": "a.txt", "content": "x"}, id="w"),
@@ -260,7 +251,7 @@ def test_an_agent_reaches_nothing_through_the_dispatcher_it_may_not_call(seen):
 
 
 def test_a_dispatcher_refusal_counts_toward_an_agents_refusal_streak(seen):
-    scope = ToolScope(permitted=frozenset({"probe"}), activation_key="agent:x", budget={})
+    scope = ToolScope(permitted=frozenset({"probe"}), budget={})
     _batch([_via("no_such_tool", {}, id=str(i)) for i in range(3)], tool_scope=scope)
     assert scope.budget.get("finish") is True
 
@@ -350,16 +341,16 @@ def test_fixed_for_turn_keeps_the_first_array_and_follows_the_catalog():
     assert set(schemas_for_tools(later)) == {"a", "b", "c"}
 
 
-def test_the_chat_array_does_not_move_while_a_turn_runs():
+def test_the_chat_array_is_the_same_for_the_whole_session():
+    from server.agent_tools import execute_tool_search
     from server.chat.engine.policy import CHAT_POLICY
     from server.chat.engine.runner import TurnContext, _assemble_round_tools
     from server.chat.tool_partition import core_names
     from server.chat.tool_pool import assemble_full_catalog
 
-    session = f"s-{uuid.uuid4().hex[:8]}"
     ctx = TurnContext(
         cost_source="chat",
-        session_id=session,
+        session_id=f"s-{uuid.uuid4().hex[:8]}",
         model_key="opus5.5",
         model_id="m",
         messages=[],
@@ -368,13 +359,13 @@ def test_the_chat_array_does_not_move_while_a_turn_runs():
         loop=None,
         executor=None,
     )
-    target = sorted({t["name"] for t in assemble_full_catalog()} - core_names())[0]
-    tool_activation.activate_from_history(session, [])
+    full = assemble_full_catalog()
+    target = sorted({t["name"] for t in full} - core_names())[0]
     before = [t["name"] for t in _assemble_round_tools(ctx)[0]]
-    tool_activation.activate(session, [target])  # tool_search, mid-turn
+    # A search finds the tool; this turn and the next send the same array.
+    assert target in execute_tool_search({"query": f"select:{target}"}, full)
     assert [t["name"] for t in _assemble_round_tools(ctx)[0]] == before
-    tool_activation.activate_from_history(session, [])  # the next turn starts
-    assert [t["name"] for t in _assemble_round_tools(ctx)[0]] == [*before, target]
+    assert target not in before
 
 
 # ── history readers ─────────────────────────────────────────────────────────
@@ -662,13 +653,15 @@ def test_gpt_turn_finds_a_tool_and_calls_it_with_the_array_unchanged(monkeypatch
     sent = [i for i in fr.captured[2]["input"] if i.get("type") == "function_call"]
     assert [i["name"] for i in sent] == ["tool_search", DISPATCH_TOOL_NAME]
 
-    # The next turn's array carries the tool, appended after what was there.
+    # The next turn sends the same array and the same system prompt, so it
+    # reads the prompt cache the first turn wrote.
     _, fr2 = _gpt_turn(
         monkeypatch,
         [[FakeEvent(type="response.output_text.delta", delta="Hi."), _completed()]],
         body={"session_id": session},
     )
-    assert [t["name"] for t in fr2.captured[0]["tools"]] == [*names, FIND]
+    assert fr2.captured[0]["tools"] == fr.captured[0]["tools"]
+    assert fr2.captured[0]["input"][0] == fr.captured[0]["input"][0]
 
 
 def test_claude_turn_calls_a_found_tool_through_the_dispatcher(monkeypatch):

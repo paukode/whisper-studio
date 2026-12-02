@@ -540,11 +540,6 @@ async def run_agent(
                 log.warning("agent %s teardown: worktree tidy failed: %r", agent_id, e)
         message_bus.delete_mailbox(agent_id)
         budget_extensions.unregister(agent_id)
-        # The run's own tool_search activations end with it.
-        from server.agents.tool_access import activation_key
-        from server.chat.tool_activation import forget as _forget_activations
-
-        _forget_activations(activation_key(agent_id))
         # Prune stale completed agents once the top-level (coordinator) run
         # finishes consuming results. register()/update_status() are the only
         # things that ever touched the in-memory _agents dict, so without a
@@ -603,7 +598,6 @@ async def _run_agent_loop(
     """
     from server.agents.tool_access import AgentToolAccess
     from server.attachment_store import load_session_attachments
-    from server.chat.tool_activation import activate_from_history
     from server.workspace import get_workspace_path
 
     loop = asyncio.get_event_loop()
@@ -673,7 +667,6 @@ async def _run_agent_loop(
         session_id=session_id,
         budget=extension,
     )
-    activate_from_history(access.scope.activation_key, messages)
     deferred_tool_index = access.deferred_index()
     if deferred_tool_index:
         system += "\n\n" + deferred_tool_index

@@ -248,6 +248,18 @@ from server.chat.engine.pause import paused_sessions  # noqa: E402
 from server.chat.resume import resume_messages, resume_with_message  # noqa: E402
 
 
+def _skill_call_hint(skill: str, ultracode: bool) -> str:
+    """How the model calls the skill a /skill-name request asked for. A skill
+    is not in the tools array (server/chat/tool_partition.py), so the hint
+    carries its schema for a call through the dispatcher."""
+    from server.chat.tool_partition import core_names
+    from server.chat.tool_pool import assemble_full_catalog
+    from server.tool_dispatch import call_now_hint
+
+    schemas = {t["name"]: t.get("input_schema") for t in assemble_full_catalog(ultracode=ultracode)}
+    return call_now_hint(skill, schemas, skill in core_names())
+
+
 async def _record_turn_workspace(session_id: str, latch) -> None:
     """Remember the folder this session's turn ran in, for the sidebar's "Open
     workspace in". Read as the turn's stream closes rather than when it starts:
@@ -1219,22 +1231,14 @@ async def chat_endpoint(request: Request):
 
         _caching_on = _is_ff_enabled("prompt_caching")
 
-        # Progressive tool disclosure: a requested skill counts as found, so a
-        # /skill-name request can call its tool directly, and so does every
-        # tool the visible history used (self-healing across restarts). A new
-        # turn then advertises what was found, here and never again while it
-        # runs: the tools array is fixed for the turn, and a continuation of a
-        # paused turn keeps the array that turn had
-        # (server/chat/tool_activation.py). Then compute the deferred index
+        # Progressive tool disclosure: the tools array is the core set and
+        # the deferred index lists every other tool, both the same for the
+        # whole session (server/chat/tool_partition.py). Compute the index
         # for the static system block.
-        from server.chat.tool_activation import activate, activate_from_history
         from server.chat.tool_index import build_deferred_index
         from server.chat.tool_pool import assemble_partitioned_pool
         from server.infrastructure.sessions import visible_chat_history
 
-        if force_skill:
-            activate(session_id, [force_skill])
-        activate_from_history(session_id, visible_chat_history(chat_history), new_turn=is_new_turn)
         _advertised0, _deferred0, _core_count0 = assemble_partitioned_pool(
             session_id=session_id, ultracode=ultracode_active
         )
@@ -1267,7 +1271,6 @@ async def chat_endpoint(request: Request):
             rebuild_history_message,
             render_attachment_blocks,
         )
-        from server.infrastructure.sessions import visible_chat_history
 
         # History rows carry per-message attachmentIds; rebuild re-injects each
         # attachment's content at its original position, so a file attached on an
@@ -1484,7 +1487,7 @@ async def chat_endpoint(request: Request):
             # user requested gets the rule.
             if force_skill and transcript.strip():
                 parts.append(
-                    f"Call the `{force_skill}` tool now. If it accepts a `notes`, "
+                    f"{_skill_call_hint(force_skill, ultracode_active)} If it accepts a `notes`, "
                     f"`text`, or `transcript` argument, pass the [Transcript so far] "
                     f"text above as that argument. If it has no such argument, it "
                     f"receives the transcript automatically, so call it with only "
@@ -1492,7 +1495,7 @@ async def chat_endpoint(request: Request):
                 )
             elif force_skill:
                 parts.append(
-                    f"Call the `{force_skill}` tool now using the appropriate "
+                    f"{_skill_call_hint(force_skill, ultracode_active)} Use the appropriate "
                     f"text from this conversation."
                 )
             if agent_mentions:
