@@ -30,12 +30,11 @@ DISPATCH_TOOL_NAME = "use_tool"
 DISPATCH_TOOL = {
     "name": DISPATCH_TOOL_NAME,
     "description": (
-        "Call a tool that is not in your tool list yet. tool_search returns a "
+        "Call a tool that is not in your tool list. tool_search returns a "
         "tool's name, description and input_schema; pass that name here with "
-        "`arguments` that follow the schema, in the same turn. The call runs as "
-        "the named tool, with the same checks and the same result as a direct "
-        "call. A tool that is already in your tool list is called directly. A "
-        "tool found in this turn is in your tool list from your next turn."
+        "`arguments` that follow the schema. The call runs as the named tool, "
+        "with the same checks and the same result as a direct call. A tool "
+        "that is in your tool list is called directly."
     ),
     "input_schema": {
         "type": "object",
@@ -135,6 +134,19 @@ def resolve_calls(tool_uses: list[dict], schemas: dict) -> tuple[list[dict], dic
         calls.append(call)
         refused[call.get("id")] = reason
     return calls, refused, dispatched
+
+
+def call_now_hint(name: str, schemas: dict, listed: bool) -> str:
+    """The sentence that tells the model to call ``name`` in this round.
+    ``listed`` says the tool is in the tools array. A tool that is not there
+    is called through the dispatcher, and the sentence carries its schema, so
+    the call needs no tool_search round first."""
+    if listed or name not in schemas:
+        return f"Call the `{name}` tool now."
+    return (
+        f"Call the `{name}` tool now through {DISPATCH_TOOL_NAME}: "
+        f'{{"name": "{name}", "arguments": {{...}}}}. {schema_hint(name, schemas)}'
+    )
 
 
 def schema_hint(name: str, schemas: dict) -> str:

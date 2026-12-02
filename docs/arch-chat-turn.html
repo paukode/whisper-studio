@@ -155,11 +155,9 @@
       <li><b>Run the session hooks.</b> <code>SessionStart</code> and <code>UserPromptSubmit</code>
         <a href="arch-hooks.html">hooks</a> run, and the context they return is appended to your
         message.</li>
-      <li><b>Build the tool catalogue.</b> <code>activate_from_history</code> replays the session's
-        tool activations and, at a new turn, adds the tools found in the turn before to the
-        advertised list. The tools array then stays the same for the full turn.
-        <code>assemble_partitioned_pool</code> splits the pool into an advertised
-        core plus a deferred index, and the index is placed in the cached system block. See
+      <li><b>Build the tool catalogue.</b> <code>assemble_partitioned_pool</code> divides the pool
+        into the advertised core set and a deferred index. The index is in the cached system block.
+        The tools array and the index stay the same for the full session. See
         <a href="arch-tools.html#progressive-disclosure">progressive tool disclosure</a>.</li>
     </ul>
     <p>The endpoint then hands a <code>TurnContext</code> to the unified turn engine

@@ -260,9 +260,8 @@ TOOL_SEARCH_TOOL = {
     "description": (
         "Search the FULL tool catalog, including the tools listed under "
         "'Additional tools (not loaded)' in your instructions. Each match "
-        "returns its name, description and input_schema. Call a match in "
-        "this same turn with use_tool (its name and its arguments); from "
-        "your next turn it is in your tool list and you call it directly. "
+        "returns its name, description and input_schema. Call a match "
+        "with use_tool (its name and its arguments). "
         "Use 'select:name1,name2' for exact tools by name, or plain "
         "keywords to discover by capability. Up to 5 matches come back with "
         "their schema; further matches are listed by name."
@@ -280,10 +279,6 @@ TOOL_SEARCH_TOOL = {
             "max_results": {
                 "type": "integer",
                 "description": "Maximum results to return (default 8)",
-            },
-            "activate": {
-                "type": "boolean",
-                "description": "Add the matches to your tool list from the next turn (default true)",
             },
         },
         "required": ["query"],

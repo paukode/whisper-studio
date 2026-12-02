@@ -148,12 +148,11 @@ def _midturn_text(entry) -> str:
 
 
 def _assemble_round_tools(ctx: TurnContext) -> tuple[list, int | None]:
-    """The tools array of a chat turn: the core set and the tools the session
-    activated before the turn began. The routes wrap this in
-    ``tool_pool.fixed_for_turn``, so it is built once and every round of the
-    turn sends the same array. A tool that tool_search finds mid-turn is
-    called through the dispatcher (server/tool_dispatch.py) and joins the
-    array when the next turn begins."""
+    """The tools array of a chat turn: the core set, the same for the whole
+    session. The routes wrap this in ``tool_pool.fixed_for_turn``, so it is
+    built once and every round of the turn sends the same array. A tool that
+    tool_search finds is called through the dispatcher
+    (server/tool_dispatch.py) and never joins the array."""
     from server.chat.tool_partition import partition_pool
     from server.chat.tool_pool import assemble_full_catalog
     from server.infrastructure.effort import is_ultracode
@@ -174,9 +173,7 @@ def _assemble_round_tools(ctx: TurnContext) -> tuple[list, int | None]:
         ultracode=is_ultracode(ctx.effort_label),
     )
     if is_enabled("progressive_tools"):
-        from server.chat.tool_activation import get_ordered
-
-        tools, _, core_count = partition_pool(catalog, get_ordered(ctx.session_id))
+        tools, _, core_count = partition_pool(catalog)
         return tools, core_count
     return catalog, None
 

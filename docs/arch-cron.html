@@ -176,8 +176,7 @@
       job is kept. If the model chosen for a run is on-device (<code>local:*</code>), the run fails
       with an error.</p>
     <p>Cron runs also get the same <b>progressive tool disclosure</b> interactive chat has: the run
-      re-derives the session's tool activations from its visible history
-      (<code>activate_from_history</code>), assembles the same core-plus-activated partitioned pool
+      assembles the same core set
       (<code>assemble_partitioned_pool</code>), and appends the deferred-tool index
       (<code>build_deferred_index</code>) to the system prompt. The run finds the other tools with
       <code>tool_search</code> and calls them with <code>use_tool</code>. The tools array of a run

@@ -37,10 +37,6 @@ READ_RANGE_MAX_CHARS = 40_000
 OUTLINE_MAX_ENTRIES = 80
 MAX_EDITS = 40
 
-ARTIFACT_TOOL_FAMILY: frozenset[str] = frozenset(
-    {"create_artifact", "read_artifact", "edit_artifact"}
-)
-
 _lock = threading.Lock()
 _versions: dict[str, list[dict]] = {}
 
@@ -306,13 +302,6 @@ def execute_edit_artifact(
     return output, side_effects
 
 
-def activate_artifact_tools(session_id: str) -> None:
-    """Once an artifact exists, its read and edit tools are advertised."""
-    from server.chat.tool_activation import activate
-
-    activate(session_id, ["read_artifact", "edit_artifact"])
-
-
 READ_ARTIFACT_TOOL = {
     "name": "read_artifact",
     "description": (
@@ -372,10 +361,8 @@ ARTIFACT_TOOLS = [READ_ARTIFACT_TOOL, EDIT_ARTIFACT_TOOL]
 
 __all__ = [
     "ARTIFACT_TOOLS",
-    "ARTIFACT_TOOL_FAMILY",
     "EDIT_ARTIFACT_TOOL",
     "READ_ARTIFACT_TOOL",
-    "activate_artifact_tools",
     "apply_edits",
     "execute_edit_artifact",
     "execute_read_artifact",
