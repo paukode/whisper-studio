@@ -11,8 +11,7 @@ import boto3
 
 from server.approval.markers import approval_request
 from server.executors import register_executor
-from server.sandbox import run_sandboxed
-from server.security import bypass_sandbox
+from server.sandbox import run_shell
 from server.security.command_validator import validate_command
 from server.security.secret_reads import requested
 
@@ -92,10 +91,9 @@ def aws_cli_argv(command: str) -> tuple[list[str], str]:
 #   - `subprocess.run(["python3", "-c", "import boto3; ..."])` to spawn
 #     a child without the patch.
 #
-# The REAL boundary is `sandbox-exec` wrapping the entire subprocess
-# (see do_run_python below + server/sandbox.py). That's macOS-level
-# kernel enforcement of filesystem + network policy — that's what
-# actually contains malicious code.
+# Nothing contains the script at the OS level: it runs with the user's own
+# rights (server/sandbox.py), and what decides whether it runs is the
+# permission mode and the approval card.
 #
 # Keep this guard for what it's good at: catching accidental write
 # calls from a model that thought it was using boto3 in read-only mode
@@ -141,59 +139,17 @@ _ep.Endpoint.make_request = _guarded_make_request
 """.replace("__READ_PREFIXES__", repr(_AWS_READ_PREFIXES))
 
 
-def _python_write_mode(payload: dict) -> tuple[str, str]:
-    """Map run_python's (sandbox_permissions, justification) to a write mode.
-
-    Returns (write_mode, error). Default is workspace confinement (the harness
-    decides; the model doesn't have to be explicit): writes limited to the
-    workspace, the session's own scratch folder, temp, and ~/.aws.
-    danger-full-access lifts that for ONE approved
-    call — it requires a justification, always forces a real approval prompt
-    (see resolve_static_decision), and is refused from unattended agents."""
-    perms = (payload.get("sandbox_permissions") or "workspace-write").strip()
-    if perms in ("workspace-write", ""):
-        return "workspace", ""
-    if perms == "read-only":
-        return "readonly", ""
-    if perms != "danger-full-access":
-        return "", f"invalid sandbox_permissions {perms!r}"
-    if bypass_sandbox.active():
-        # A Bypass turn runs with no sandbox: the escalation means nothing
-        # there, so it is accepted and ignored.
-        return "workspace", ""
-    if bypass_sandbox.held_back():
-        return "", bypass_sandbox.HELD_BACK_REFUSAL
-    if payload.get("__agent__"):
-        return "", (
-            "danger-full-access is not permitted from an unattended subagent. "
-            "Ask the top-level session, where a human can approve it, to run this."
-        )
-    if not (payload.get("justification") or "").strip():
-        return "", (
-            "sandbox_permissions='danger-full-access' requires a justification "
-            "explaining why the script must write outside the workspace."
-        )
-    return "open", ""
-
-
 def do_run_python(payload: dict) -> tuple[bool, str]:
-    """Execute previously approved Python under the OS sandbox (the real
-    boundary: see the guard comment above _AWS_READ_PREFIXES). Returns
-    (ok, output_or_error)."""
+    """Execute previously approved Python (see the guard comment above
+    _AWS_READ_PREFIXES). Returns (ok, output_or_error)."""
     code = payload.get("code", "")
     if not code:
         return False, "no code provided"
-    write_mode, perm_error = _python_write_mode(payload)
-    if perm_error:
-        return False, perm_error
     guarded_code = _AWS_READONLY_GUARD + "\n" + code
     secret = payload.get("secret_access") is True
-    # run_sandboxed runs `/bin/sh -c <str>`, so the code goes to a temp file and
-    # we invoke it by path. ~/.aws is allowed so boto3 can authenticate. The
-    # cwd is the workspace when one is connected so workspace-write confinement
-    # covers the project tree the script most plausibly writes to; the
-    # session's own scratch folder is writable beside it.
-    from server.workspace import get_workspace_path, own_scratch_dir
+    # run_shell runs `/bin/sh -c <str>`, so the code goes to a temp file and
+    # we invoke it by path. The cwd is the workspace when one is connected.
+    from server.workspace import get_workspace_path
 
     cwd = get_workspace_path() or "/tmp"
     if not os.path.isdir(cwd):
@@ -212,14 +168,10 @@ def do_run_python(payload: dict) -> tuple[bool, str]:
         # The app's own interpreter (the bundled Python in the Mac app, the
         # venv in dev), never the machine's python3: it is the one that has
         # pandas, openpyxl, python-docx, python-pptx and friends installed.
-        result = run_sandboxed(
+        result = run_shell(
             f"{shlex.quote(sys.executable)} -P {shlex.quote(script_path)} < /dev/null",
             cwd=cwd,
             timeout=RUN_PYTHON_TIMEOUT_S,
-            allow_paths=_CLOUD_CRED_PATHS,
-            write_paths=_aws_cache_paths(),
-            write_mode=write_mode,
-            scratch_dir=own_scratch_dir(payload.get("session_id")),
             # Settled by the approval gate (server/security/secret_reads.py).
             secret_reads=secret,
         )
@@ -235,16 +187,10 @@ def do_run_python(payload: dict) -> tuple[bool, str]:
     if result.stderr:
         output += ("\n" if output else "") + result.stderr
     output = output.strip() or "(no output)"
-    if result.returncode not in (0, None) and not bypass_sandbox.active():
-        from server.sandbox import classify_sandbox_denial
+    if result.returncode not in (0, None):
+        from server.sandbox import classify_denial
 
-        hint = classify_sandbox_denial(output, write_mode)
-        if hint:
-            output = f"{output}\n{hint}"
-    if result.returncode not in (0, None) and not secret:
-        from server.security.secret_reads import denial_hint
-
-        hint = denial_hint(code, output)
+        hint = classify_denial(output)
         if hint:
             output = f"{output}\n{hint}"
     return True, output
@@ -268,8 +214,6 @@ def exec_run_python(tool_input, transcript, current_attachments):
         {
             "action": "run_python",
             "code": code,
-            "sandbox_permissions": (tool_input.get("sandbox_permissions") or "").strip(),
-            "justification": (tool_input.get("justification") or "").strip(),
             "session_id": tool_input.get("__session_id__", ""),
             # Kept or dropped by the approval gate (server/security/secret_reads.py).
             "secret_access": requested(tool_input),
@@ -324,30 +268,17 @@ def do_aws_cli(payload: dict) -> tuple[bool, str]:
     warning = validate_command(command)
     if warning:
         return False, warning
-    from server.workspace import get_workspace_path, own_scratch_dir
+    from server.workspace import get_workspace_path
 
     workspace = get_workspace_path()
     if workspace and not os.path.isdir(workspace):
         workspace = None
     try:
-        result = run_sandboxed(
+        result = run_shell(
             # Every word quoted: sh runs the aws program and nothing else.
             f"{shlex.join(argv)} < /dev/null",
             cwd=workspace or os.path.expanduser("~"),
             timeout=30,
-            allow_paths=_CLOUD_CRED_PATHS,
-            write_paths=_aws_cache_paths(),
-            # Always workspace-write confined, also after a person's yes on
-            # the card: the CLI's only legitimate local writes are its caches
-            # in ~/.aws (write_paths), the workspace (s3 cp downloads), this
-            # session's scratch folder, and temp. With no workspace the cwd
-            # stays $HOME for relative reads, but no tree is writable: a cwd
-            # root would open all of $HOME to a run that bypass let through
-            # with no card. Remote AWS mutations are unaffected: this
-            # confines the LOCAL filesystem only.
-            write_mode="workspace",
-            write_root=workspace,
-            scratch_dir=own_scratch_dir(payload.get("session_id")),
         )
     except subprocess.TimeoutExpired:
         return False, "command timed out after 30s"
@@ -358,9 +289,9 @@ def do_aws_cli(payload: dict) -> tuple[bool, str]:
         output = output[:10_000] + "\n... (truncated)"
     if result.returncode == 0:
         return True, output or "(command completed successfully, no output)"
-    from server.sandbox import classify_sandbox_denial
+    from server.sandbox import classify_denial
 
-    hint = None if bypass_sandbox.active() else classify_sandbox_denial(output, "workspace")
+    hint = classify_denial(output)
     if hint:
         output = f"{output}\n{hint}"
     return (

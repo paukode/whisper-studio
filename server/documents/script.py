@@ -16,9 +16,8 @@ Trust model — the script is NOT trusted, and this module is not what
 contains it:
 - It runs only AFTER the user approves the code on an approval card, the
   same gate `run_python` uses. Nothing here executes at tool-call time.
-- It runs under server/sandbox.py's OS sandbox (macOS sandbox-exec), which
-  is the real boundary, with the standard sensitive-path deny-list. Without
-  sandbox-exec the script does not run at all.
+- It runs with no OS sandbox (server/sandbox.py), with the user's own
+  rights: the approval card is the control.
 - It writes into a throwaway work directory, never to the destination. The
   finished bytes come back here and the APPROVAL executor puts them in
   place, so a script cannot pick its own output location.
@@ -33,7 +32,7 @@ import sys
 import tempfile
 
 from server.documents.inspect import SUPPORTED_FORMATS, format_of
-from server.sandbox import run_sandboxed
+from server.sandbox import run_shell
 
 log = logging.getLogger("whisper-studio")
 
@@ -131,7 +130,7 @@ def run_office_script(
     out_format: str,
     source_path: str = "",
 ) -> tuple[bool, str, bytes]:
-    """Run approved code in a throwaway work dir under the OS sandbox.
+    """Run approved code in a throwaway work dir.
 
     Returns (ok, message, data). On success `data` is the produced document
     and `message` is the script's stdout (or ""); on failure `data` is empty
@@ -161,17 +160,14 @@ def run_office_script(
         # sys.executable, not "python3": the Office libraries live in the
         # app's venv, and the system interpreter has none of them.
         try:
-            # Confined to the work dir (the model-written code only needs to
-            # read its input there and save the document to WS_OFFICE_OUTPUT
-            # there; the approval executor then moves it to the destination).
-            # workspace-write keeps the script from writing anywhere else, the
-            # app's own config files included.
-            result = run_sandboxed(
+            # The model-written code reads its input in the work dir and
+            # saves the document to WS_OFFICE_OUTPUT there; the approval
+            # executor then moves it to the destination.
+            result = run_shell(
                 f"{shlex.quote(sys.executable)} {shlex.quote(script_path)} < /dev/null",
                 cwd=work_dir,
                 timeout=OFFICE_SCRIPT_TIMEOUT_S,
                 env_extra=env,
-                write_mode="workspace",
             )
         except subprocess.TimeoutExpired:
             return False, f"Error: the script timed out ({OFFICE_SCRIPT_TIMEOUT_S}s limit).", b""

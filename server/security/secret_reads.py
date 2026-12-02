@@ -1,29 +1,36 @@
-"""Reading the credential stores: the Keychain, ~/.ssh, ~/.aws and the rest
-of server/security/sensitive_paths.py.
+"""Reading the credential stores: the Keychain, ~/.ssh, ~/.aws, ~/.snowflake
+and the rest of server/security/sensitive_paths.py.
 
-The user's table, per permission mode:
+The user's rule (2026-12-02): the app may look at a credential folder and
+programs may use what is in it, but the model never sees the CONTENT of a
+credential store without a person's yes.
 
-- bypassPermissions: every read tool and every command reads them with no
-  card. The OS sandbox still never lets a command WRITE them.
-- dontAsk: refused.
-- every other mode (default, acceptEdits, plan, auto): a person approves each
-  read. A file read of a secret path becomes a ``secret_read`` approval card,
-  and a command asks with ``secret_access=true`` (its card says so). The Auto
-  classifier never decides it, and a blanket "Yes, all" never covers it.
-- an unattended run (an agent, cron) outside bypassPermissions has no person
-  to ask, so it is refused.
+- Free, with no card: listing a credential folder (ws_list_directory, ls,
+  stat, find with no action), and a program that uses a credential itself
+  (git, ssh, gh, aws, snow). Commands run with no OS sandbox
+  (server/sandbox.py), so those programs find their keys and tokens.
+- A card, in every permission mode, bypassPermissions included: a file read
+  of a secret path (the ``secret_read`` card), and a command that names a
+  credential path for anything but listing it or logging in with a key
+  (server/security/command_validator.py::reads_secret_content). The command
+  tools raise the card themselves; the model may also ask with
+  ``secret_access=true``. The Auto classifier never decides it, and a
+  blanket "Yes, all" never covers it.
+- Refused: dontAsk, and an unattended run (an agent, cron), which has no
+  person to ask.
 
-``tool_executor`` stamps SECRET_READS_KEY on every call (True only in
-bypassPermissions, overwriting anything the model sent), so a read tool knows
-the mode without importing the turn. The approval gate
-(server/tool_approvals.py) is the one place that decides a command's
-``secret_access``: it sets it in bypassPermissions and otherwise lets it reach
-an executor only through a person's yes.
+The limit of the command check: it reads the command line. A script that
+builds a credential path at run time is not seen.
+
+SECRET_READS_KEY marks a call a person approved. ``tool_executor`` removes
+it from every incoming call, so only the approval hub sets it. The approval
+gate (server/tool_approvals.py) is the one place that decides a command's
+``secret_access``: it reaches an executor only through a person's yes.
 """
 
 from __future__ import annotations
 
-from server.security.permissions import MODE_BYPASS, MODE_DONT_ASK
+from server.security.permissions import MODE_DONT_ASK
 
 # Stamped by server/tool_executor.py on every call input.
 SECRET_READS_KEY = "__secret_reads__"
@@ -49,15 +56,14 @@ REFUSED_UNATTENDED = (
 
 def decision(mode: str) -> str:
     """ "allow" | "ask" | "deny" for a secret read in ``mode``."""
-    if mode == MODE_BYPASS:
-        return "allow"
     if mode == MODE_DONT_ASK:
         return "deny"
     return "ask"
 
 
 def stamped(call_input: dict | None) -> bool:
-    """Whether the call runs in bypassPermissions (tool_executor's stamp)."""
+    """Whether a person approved this call's credential read (set by the
+    approval hub, removed from every incoming call by tool_executor)."""
     return bool((call_input or {}).get(SECRET_READS_KEY))
 
 
@@ -67,47 +73,16 @@ def requested(tool_input: dict | None) -> bool:
     return value is True or str(value).strip().lower() == "true"
 
 
-# What a command prints when the sandbox kept it from a credential store.
-_KEYCHAIN_SIGNATURES = (
-    "A default keychain could not be found",
-    "The specified keychain could not be found",
-    "SecKeychain",
-)
-
-
-def denial_hint(command: str, output: str) -> str | None:
-    """A model-facing hint when a command that ran WITHOUT secret reads
-    failed in a way that looks like the sandbox hid a credential store:
-    a Keychain error, or "Operation not permitted" on a deny-listed path the
-    command or its output names. None otherwise."""
-    if not output:
-        return None
-    from server.security.sensitive_paths import expanded_sandbox_paths
-
-    keychain = any(sig in output for sig in _KEYCHAIN_SIGNATURES)
-    denied = "Operation not permitted" in output and any(
-        path in output or path in (command or "") for path in expanded_sandbox_paths()
-    )
-    if not (keychain or denied):
-        return None
-    return (
-        "[sandbox] The OS sandbox hides the credential stores (Keychain, ~/.ssh, "
-        "~/.aws and similar) from this command. If the command needs them, run it "
-        "again with secret_access=true: the user is asked to approve that exact "
-        "command first."
-    )
-
-
-# ── File reads of a secret path (ws_read_file, ws_list_directory) ─────────
+# ── File reads of a secret path (ws_read_file) ────────────────────────────
 
 # The read tools a secret_read card can run, and the inputs it keeps.
-_READ_TOOLS = ("ws_read_file", "ws_list_directory")
+_READ_TOOLS = ("ws_read_file",)
 _READ_FIELDS = ("path", "offset", "limit")
 
 
 def read_request(tool_name: str, tool_input: dict, session_id: str) -> str:
-    """The approval request a read tool returns for a secret path outside
-    bypassPermissions: the gate asks a person, or refuses (see decision)."""
+    """The approval request a read tool returns for a secret path: the gate
+    asks a person, or refuses (see decision)."""
     import json
 
     from server.approval.markers import approval_request
@@ -140,9 +115,8 @@ async def _do_secret_read(payload: dict):
 
 
 def _read_summary(payload: dict) -> str:
-    what = "List" if payload.get("tool") == "ws_list_directory" else "Read"
     return (
-        f"{what} {payload.get('path') or '?'}, a credential store (Keychain, keys, "
+        f"Read {payload.get('path') or '?'}, a credential store (Keychain, keys, "
         "tokens or browser data)"
     )
 

@@ -2,12 +2,12 @@
 terminal_run executor — let the assistant run shell commands.
 
 Two modes:
-  - sandbox (default): spawn an ephemeral hidden PTY, run, capture, kill.
+  - hidden (default):  spawn an ephemeral hidden PTY, run, capture, kill.
                        Invisible to the user. Use for "check / try / probe".
   - visible:           write into the most-recently-active visible PTY
                        session so the user can watch the command stream.
                        It runs in that shell's current folder (cwd is
-                       ignored) with no write confinement, so every call
+                       ignored), in front of the user, so every call
                        asks a person outside bypassPermissions
                        (approval_floor's visible-terminal). With no terminal
                        open, or the open one busy with another program, it
@@ -32,7 +32,7 @@ import re
 
 from server.approval.markers import approval_request
 from server.executors import register_executor
-from server.security import bypass_sandbox
+from server.security.command_validator import reads_secret_content
 from server.security.secret_reads import requested
 
 log = logging.getLogger("whisper-studio")
@@ -96,62 +96,6 @@ def _looks_interactive(command: str) -> tuple[bool, str]:
     return False, ""
 
 
-# Model-facing sandbox_permissions values → server/sandbox.py write modes.
-# "workspace-write" is the default the harness picks on its own; the model
-# never has to be explicit unless it wants LESS (read-only) or MORE
-# (danger-full-access, which always costs a per-call approval).
-_WRITE_MODE_FOR_PERMS = {
-    "workspace-write": "workspace",
-    "read-only": "readonly",
-    "danger-full-access": "open",
-}
-
-
-def _resolve_sandbox_permissions(payload: dict) -> tuple[str, str, str]:
-    """Validate the (sandbox_permissions, justification) pair.
-
-    Returns (permissions, justification, error). error is "" when valid.
-    Empty/missing permissions default to workspace-write. danger-full-access
-    requires a non-empty justification and is refused outright for unattended
-    (agent-stamped) payloads: the whole point of the escalation is that a
-    human reads the justification before the command writes anywhere, and the
-    agent auto-approve path has no human."""
-    perms = (payload.get("sandbox_permissions") or "workspace-write").strip()
-    justification = (payload.get("justification") or "").strip()
-    if perms not in _WRITE_MODE_FOR_PERMS:
-        allowed = ", ".join(sorted(_WRITE_MODE_FOR_PERMS))
-        return "", "", f"invalid sandbox_permissions {perms!r} — must be one of: {allowed}"
-    if perms == "danger-full-access" and bypass_sandbox.active():
-        # A Bypass turn runs with no sandbox, so there is nothing to escalate
-        # out of: accept the value and ignore it, with no justification or
-        # agent check.
-        return "workspace-write", justification, ""
-    if perms == "danger-full-access" and bypass_sandbox.held_back():
-        # Bypass asks no card for the escalation, and a read-only scope keeps
-        # the sandbox: with no person to read the justification, refuse it.
-        return "", "", bypass_sandbox.HELD_BACK_REFUSAL
-    if perms == "danger-full-access":
-        if payload.get("__agent__"):
-            return (
-                "",
-                "",
-                (
-                    "danger-full-access is not permitted from an unattended subagent. "
-                    "Ask the top-level session, where a human can approve it, to run this."
-                ),
-            )
-        if not justification:
-            return (
-                "",
-                "",
-                (
-                    "sandbox_permissions='danger-full-access' requires a justification "
-                    "explaining why the command must write outside the workspace."
-                ),
-            )
-    return perms, justification, ""
-
-
 def _named_cwd(payload_cwd: str | None) -> str:
     """The cwd argument as given, stripped, with ~ expanded ("" for none)."""
     return os.path.expanduser((payload_cwd or "").strip())
@@ -167,21 +111,15 @@ def uses_workspace_cwd(payload_cwd: str | None) -> bool:
 
 def binds_workspace(payload: dict) -> bool:
     """Whether a terminal_run or terminal_send depends on the workspace
-    connected when it runs: it starts there (uses_workspace_cwd), or it is a
-    sandbox shell whose writes are confined to it (workspace-write, the
-    default, and every terminal_send, which has no mode). Its approval card is
-    then stamped with that workspace (server/approval/bootstrap.py)."""
-    if uses_workspace_cwd(payload.get("cwd")):
-        return True
-    mode = (payload.get("mode") or "sandbox").strip()
-    perms = (payload.get("sandbox_permissions") or "workspace-write").strip()
-    return mode == "sandbox" and perms == "workspace-write"
+    connected when it runs: it starts there (uses_workspace_cwd). Its approval
+    card is then stamped with that workspace (server/approval/bootstrap.py)."""
+    return uses_workspace_cwd(payload.get("cwd"))
 
 
 def _lost_workspace_refusal(payload_cwd: str | None) -> str | None:
     """The refusal for a command that would fall back to the workspace in a
     turn whose workspace the user disconnected mid-turn, else None. Without it
-    the command quietly moves to $HOME (write access widened to match) or to
+    the command quietly moves to $HOME or to
     the folder connected in its place."""
     if not uses_workspace_cwd(payload_cwd):
         return None
@@ -191,7 +129,7 @@ def _lost_workspace_refusal(payload_cwd: str | None) -> str | None:
 
 
 def resolve_cwd(payload_cwd: str | None, workspace: str | None) -> str:
-    """The folder a sandbox run, or a new interactive terminal, starts in: an
+    """The folder a hidden run, or a new interactive terminal, starts in: an
     absolute cwd (~ expanded) that is a directory, a relative one joined to
     the workspace, else the workspace, else $HOME. Never the server process's
     own folder. The rm floor resolves a relative delete against this same
@@ -206,10 +144,8 @@ def resolve_cwd(payload_cwd: str | None, workspace: str | None) -> str:
     return ws or os.path.expanduser("~")
 
 
-def _confining_workspace() -> str | None:
-    """The workspace a confined sandbox shell may write in, or None without one
-    (it then writes only its scratch folder and temp). Never the cwd: a run
-    that starts outside the workspace still writes only inside it."""
+def _connected_workspace() -> str | None:
+    """The connected workspace when its folder still exists, else None."""
     from server.workspace import get_workspace_path
 
     ws = get_workspace_path()
@@ -444,7 +380,7 @@ async def do_terminal_run(payload: dict) -> tuple[bool, str]:
         clear_pending_run,
         latest_visible_session,
         open_visible_session,
-        run_in_sandbox,
+        run_hidden,
         run_in_session,
         show_visible_session,
     )
@@ -465,17 +401,16 @@ async def do_terminal_run(payload: dict) -> tuple[bool, str]:
     if warning:
         return False, warning
 
-    mode = (payload.get("mode") or "sandbox").strip()
-    if mode not in ("sandbox", "visible"):
-        return False, f"invalid mode {mode!r} — must be 'sandbox' or 'visible'"
+    mode = (payload.get("mode") or "hidden").strip()
+    if mode not in ("hidden", "visible"):
+        return False, f"invalid mode {mode!r}: must be 'hidden' or 'visible'"
     if mode == "visible" and payload.get("__agent__"):
-        # The visible terminal has no write confinement, so the approval
-        # floor asks a person for every visible run; an unattended run has
-        # no person to ask.
+        # The approval floor asks a person for every run typed into the
+        # user's own terminal; an unattended run has no person to ask.
         return False, (
-            "mode='visible' is not permitted from an unattended subagent: the "
-            "user's terminal runs without write confinement, so a person must "
-            "approve each command typed there. Use mode='sandbox', or ask the "
+            "mode='visible' is not permitted from an unattended subagent: a "
+            "person must approve each command typed into the user's own "
+            "terminal. Use mode='hidden', or ask the "
             "top-level session to run it."
         )
 
@@ -489,47 +424,18 @@ async def do_terminal_run(payload: dict) -> tuple[bool, str]:
     if interactive:
         return False, why
 
-    perms, justification, perm_error = _resolve_sandbox_permissions(payload)
-    if perm_error:
-        return False, perm_error
-
-    ws = _confining_workspace()
+    ws = _connected_workspace()
     cwd = resolve_cwd(payload.get("cwd"), ws)
 
     preamble = ""
-    write_mode = "open"
-    if mode == "sandbox":
-        # The harness confines by default: every sandboxed run is
-        # workspace-write (writes limited by the OS to the workspace, this
-        # session's scratch folder and temp), whether a human approved it or
-        # an agent auto-ran it. Consent (approval) and
-        # confinement (sandbox) are independent — approving a command does not
-        # widen the sandbox; only an explicit danger-full-access escalation
-        # does, and resolve_static_decision forces a per-call approval for
-        # that, so a blanket "Yes, all cli" grant can never cover it.
-        write_mode = _WRITE_MODE_FOR_PERMS[perms]
-
-        from server.sandbox import (
-            SANDBOX_UNAVAILABLE_MESSAGE,
-            SandboxUnavailableError,
-            pty_sandbox_backend,
-        )
-
-        # No OS sandbox: refuse in every write mode (the deny-list guards the
-        # credentials even under danger-full-access), never run unconfined.
-        if pty_sandbox_backend() == "none":
-            return False, SANDBOX_UNAVAILABLE_MESSAGE
-
-        from server.workspace.paths import own_scratch_dir
+    if mode == "hidden":
+        from server.sandbox import SandboxUnavailableError
 
         try:
-            result = await run_in_sandbox(
+            result = await run_hidden(
                 command,
                 cwd=cwd,
                 timeout=timeout,
-                write_mode=write_mode,
-                scratch_dir=own_scratch_dir(payload.get("session_id")),
-                write_root=ws,
                 secret_reads=secret,
             )
         except SandboxUnavailableError as e:
@@ -576,28 +482,14 @@ async def do_terminal_run(payload: dict) -> tuple[bool, str]:
             )
     output = result.get("output") or "(no output)"
 
-    # A failed sandboxed run whose output looks like an OS write denial gets a
-    # hint naming the effective mode and the escalation path, so the model can
-    # tell "the sandbox said no" from "the command itself is broken". An
-    # escalated ("open") run is still sandboxed: it is checked for a setuid
-    # program or a nested sandbox-exec the sandbox refused.
+    # A read-only scope's run whose output looks like a write the OS refused.
     denial_hint = ""
-    if (
-        mode == "sandbox"
-        and result.get("exit_code") not in (0, None)
-        and not bypass_sandbox.active()
-    ):
-        from server.sandbox import classify_sandbox_denial
+    if mode == "hidden" and result.get("exit_code") not in (0, None):
+        from server.sandbox import classify_denial
 
-        hint = classify_sandbox_denial(output, write_mode)
+        hint = classify_denial(output)
         if hint:
             denial_hint = f"\n{hint}"
-    if mode == "sandbox" and not secret and result.get("exit_code") not in (0, None):
-        from server.security.secret_reads import denial_hint as secret_hint
-
-        hint = secret_hint(command, output)
-        if hint:
-            denial_hint += f"\n{hint}"
 
     return True, f"{preamble}{summary}\n---\n{output}{denial_hint}"
 
@@ -666,27 +558,17 @@ async def do_terminal_send(payload: dict) -> tuple[bool, str]:
         return False, "timeout must be a number (seconds)"
     timeout = max(0.5, min(timeout, float(_MAX_TIMEOUT_S)))
 
-    ws = _confining_workspace()
+    ws = _connected_workspace()
     cwd = resolve_cwd(payload.get("cwd"), ws)
     # A bare send with no trailing newline never reaches a REPL that reads full
     # lines, so append one unless the caller sent control bytes deliberately.
     if text and not text.endswith(("\n", *_CONTROL_KEYS)):
         text += "\n"
 
-    from server.sandbox import (
-        SANDBOX_UNAVAILABLE_MESSAGE,
-        SandboxUnavailableError,
-        pty_sandbox_backend,
-    )
-    from server.workspace.paths import own_scratch_dir
+    from server.sandbox import SandboxUnavailableError
 
-    # Refuse before a session (and its PTY and proxy) is opened at all.
-    if pty_sandbox_backend() == "none":
-        return False, SANDBOX_UNAVAILABLE_MESSAGE
     try:
-        session = get_or_open_interactive(
-            chat_session_id, cwd, scratch_dir=own_scratch_dir(chat_session_id), write_root=ws
-        )
+        session = get_or_open_interactive(chat_session_id, cwd)
     except SandboxUnavailableError as e:
         return False, str(e)
     result = await send_and_wait(session, text, timeout=timeout)
@@ -801,7 +683,7 @@ def _exec_terminal_run(tool_input, transcript, current_attachments):
     lost = _lost_workspace_refusal(tool_input.get("cwd"))
     if lost:
         return lost
-    mode = (tool_input.get("mode") or "sandbox").strip()
+    mode = (tool_input.get("mode") or "hidden").strip()
     payload = json.dumps(
         {
             "action": "terminal_run",
@@ -809,11 +691,9 @@ def _exec_terminal_run(tool_input, transcript, current_attachments):
             "mode": mode,
             "timeout": tool_input.get("timeout", _DEFAULT_TIMEOUT_S),
             "cwd": tool_input.get("cwd") or "",
-            "sandbox_permissions": (tool_input.get("sandbox_permissions") or "").strip(),
-            "justification": (tool_input.get("justification") or "").strip(),
             "session_id": session_id,
             # Kept or dropped by the approval gate (server/security/secret_reads.py).
-            "secret_access": requested(tool_input),
+            "secret_access": requested(tool_input) or reads_secret_content(command),
         }
     )
     return approval_request(payload)

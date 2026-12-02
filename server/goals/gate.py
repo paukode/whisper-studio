@@ -144,12 +144,8 @@ def _gated_messages(ctx: GateContext) -> list:
 
 
 async def run_completion_gate(ctx: GateContext) -> GateDecision:
-    """Decide whether the turn may end (``_run_completion_gate``). A Bypass
-    turn's Stop hooks and quality gates run with no OS sandbox."""
-    from server.security import bypass_sandbox
-
-    with bypass_sandbox.entered(ctx.unsandboxed):
-        return await _run_completion_gate(ctx)
+    """Decide whether the turn may end (``_run_completion_gate``)."""
+    return await _run_completion_gate(ctx)
 
 
 async def _run_completion_gate(ctx: GateContext) -> GateDecision:
@@ -296,13 +292,11 @@ async def _run_completion_gate(ctx: GateContext) -> GateDecision:
     gates = goal_store.get_gates(ctx.session_id)
     if gates:
         from server.goals.gates import GATE_MAX_RETRIES, format_failure, run_gates
-        from server.workspace.paths import own_scratch_dir
 
         results = await asyncio.to_thread(
             run_gates,
             [g["command"] for g in gates],
             ctx.workspace,
-            own_scratch_dir(ctx.session_id),
         )
         updated = goal_store.record_gate_results(
             ctx.session_id, {r.command: r.passed for r in results}

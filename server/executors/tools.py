@@ -12,11 +12,12 @@ bare-executor fallthrough in server/skills.execute_tool.
 SECRET_ACCESS_SCHEMA = {
     "type": "boolean",
     "description": (
-        "Set true only when the command must read the macOS Keychain or a "
-        "credential store (security, codesign, notarytool, ~/.ssh, ~/.aws and "
-        "similar). The sandbox hides them otherwise. In Bypass mode they are "
-        "readable anyway; in other modes the user approves this exact command "
-        "first, and Don't ask mode refuses it. Writes to them stay blocked."
+        "Set true when the command reads the CONTENT of a credential store "
+        "(a key or token file in ~/.ssh, ~/.aws, ~/.snowflake and similar, or a "
+        "Keychain secret). The user approves this exact command first, in every "
+        "permission mode; Don't ask mode refuses it. Not needed to list such a "
+        "folder, or for git, ssh, gh, aws and other programs that use their own "
+        "credentials."
     ),
 }
 
@@ -78,7 +79,7 @@ AWS_CLI_TOOL = {
         "Builds and runs AWS CLI commands for write and modify operations (create, "
         "delete, update, put, deploy, tag, terminate) and for operations aws_boto3 "
         "rejects, such as s3 sync or cp, presigned URLs, and check_* or simulate_* "
-        "methods. The command runs in a sandbox with the user's AWS credentials and is "
+        "methods. The command runs with the user's AWS credentials and is "
         "shown on an approval card before it executes, so route mutations here rather "
         'than through terminal_run. It must start with "aws ", has a 30s default '
         "timeout, and output is truncated at 10,000 characters. It runs one aws "
@@ -121,7 +122,7 @@ AWS_CLI_TOOL = {
 RUN_PYTHON_TOOL = {
     "name": "run_python",
     "description": (
-        "Executes a self-contained Python 3 script in an OS-sandboxed subprocess and "
+        "Executes a self-contained Python 3 script in a subprocess and "
         "returns combined stdout and stderr. The interpreter is this app's own, with "
         "pandas, numpy, openpyxl, python-docx, python-pptx, lxml, Pillow and boto3 "
         "installed: use it as is instead of checking other Python installations. A "
@@ -130,14 +131,9 @@ RUN_PYTHON_TOOL = {
         "processing, parsing, and quick prototyping when no shell is needed. The cwd "
         "is the connected workspace. With no workspace the script starts in /tmp, not "
         "in the scratch folder, so give files there by the scratch folder's absolute "
-        "path. WRITES are OS-confined to the workspace "
-        "plus this session's scratch folder, temp and ~/.aws (workspace-write); "
-        "when the script genuinely must "
-        "write elsewhere, retry with sandbox_permissions='danger-full-access' plus a "
-        "one-line justification, which always asks the user per call. Limits are a 90 "
-        "second timeout, no stdin, and no state between calls; credential stores "
-        "like the Keychain and ~/.ssh are hidden unless secret_access is set (~/.aws "
-        "is always readable), and AWS write operations are "
+        "path. Limits are a 90 "
+        "second timeout, no stdin, and no state between calls. Reading the content "
+        "of a credential store needs secret_access, and AWS write operations are "
         "blocked in-process (only read-shaped boto3 calls pass). Results appear only "
         "if printed; bare expressions are not echoed. Do not use for shell commands "
         "(use terminal_run) or for read-only AWS queries (prefer aws_boto3, which "
@@ -154,27 +150,6 @@ RUN_PYTHON_TOOL = {
                     "stdin is unavailable, 90 second limit, network access is allowed."
                 ),
             },
-            "sandbox_permissions": {
-                "type": "string",
-                "enum": ["workspace-write", "read-only", "danger-full-access"],
-                "description": (
-                    "Filesystem confinement. Omit for the default workspace-write "
-                    "(writes limited to the workspace, this session's scratch folder, "
-                    "temp, and ~/.aws). read-only "
-                    "denies all writes. danger-full-access lifts the write limits but "
-                    "still runs inside the OS sandbox (setuid programs such as ps and a "
-                    "nested sandbox-exec still fail), requires justification, and "
-                    "always triggers a per-call approval prompt."
-                ),
-            },
-            "justification": {
-                "type": "string",
-                "description": (
-                    "One line explaining why writes outside the workspace are needed. "
-                    "Required with sandbox_permissions='danger-full-access'; shown "
-                    "verbatim on the user's approval card."
-                ),
-            },
             "secret_access": SECRET_ACCESS_SCHEMA,
         },
         "required": ["code"],
@@ -186,22 +161,15 @@ TERMINAL_RUN_TOOL = {
     "description": (
         "Runs a one-shot, non-interactive shell command and returns the exit code plus "
         "combined stdout/stderr. Prefer this over asking the user to run something "
-        "themselves; asking is friction, this is one approval click. mode=sandbox "
-        "(default) uses a hidden ephemeral PTY with a minimal rc-free shell, sandboxed "
-        "away from secrets, with WRITES confined by the OS to the connected workspace "
-        "plus this session's scratch folder and temp (workspace-write), wherever the "
-        "command starts; with no workspace, only the scratch folder and temp. npm, pip "
-        "and uv keep their caches in that scratch folder. When a command genuinely must "
-        "write elsewhere, retry it with sandbox_permissions='danger-full-access' plus a one-line "
-        "justification; that always asks the user to approve that exact command, even "
-        "when commands are otherwise session-approved. mode=visible types the command "
+        "themselves; asking is friction, this is one approval click. mode=hidden "
+        "(default) uses a hidden ephemeral PTY with a minimal rc-free shell. "
+        "mode=visible types the command "
         "into the user's terminal panel so they can watch: it opens the panel, and a "
         "new terminal (in cwd, else the workspace) when none is open or the open one "
         "is busy. A visible run that timed out keeps running there, and further visible "
-        "runs are refused until it ends. It runs in that terminal's current folder with no "
-        "write confinement, "
+        "runs are refused until it ends. It runs in that terminal's current folder, "
         "so it asks the user to approve in every permission mode except Bypass. "
-        "Use it only when the user asks to see it run. A sandbox call may ask for "
+        "Use it only when the user asks to see it run. A hidden call may ask for "
         "approval, depending on the permission mode, and every call is "
         "validated first; dangerous commands and interactive ones that wait for "
         "stdin (vim, less, top, watch, ssh without BatchMode=yes, sudo without -n) are "
@@ -224,7 +192,7 @@ TERMINAL_RUN_TOOL = {
             "mode": {
                 "type": "string",
                 "description": (
-                    "Either sandbox (default; hidden ephemeral PTY, invisible to the "
+                    "Either hidden (default; an ephemeral PTY, invisible to the "
                     "user) or visible (types into the user's terminal panel, opening "
                     "one if needed; asks the user to approve except in Bypass)."
                 ),
@@ -240,37 +208,12 @@ TERMINAL_RUN_TOOL = {
             "cwd": {
                 "type": "string",
                 "description": (
-                    "Working directory for sandbox mode. Defaults to the workspace path "
-                    "if connected. With no workspace it defaults to $HOME, where a sandboxed "
-                    "command cannot write: pass the scratch folder's absolute path to work "
-                    "there. A relative path is resolved against the "
+                    "Working directory for hidden mode. Defaults to the workspace path "
+                    "if connected. With no workspace it defaults to $HOME: pass the "
+                    "scratch folder's absolute path to work there. A relative path is resolved against the "
                     "workspace. Supports ~ expansion; a nonexistent path falls back "
                     "silently. Visible mode ignores it and runs in the terminal's "
                     "current folder."
-                ),
-            },
-            "sandbox_permissions": {
-                "type": "string",
-                "enum": ["workspace-write", "read-only", "danger-full-access"],
-                "description": (
-                    "Filesystem confinement for sandbox mode. Omit for the default "
-                    "workspace-write (writes limited to the workspace, this session's "
-                    "scratch folder and temp, not to cwd). read-only denies "
-                    "all writes. danger-full-access lifts the write limits but still "
-                    "runs inside the OS sandbox (setuid programs such as ps and a "
-                    "nested sandbox-exec still fail), requires justification, and "
-                    "always triggers a per-call approval prompt; "
-                    "use it only after a workspace-write run was blocked by the "
-                    "sandbox, or when the task clearly requires writing outside the "
-                    "workspace and the scratch folder."
-                ),
-            },
-            "justification": {
-                "type": "string",
-                "description": (
-                    "One line explaining why writes outside the workspace are needed. "
-                    "Required with sandbox_permissions='danger-full-access'; shown "
-                    "verbatim on the user's approval card."
                 ),
             },
             "secret_access": SECRET_ACCESS_SCHEMA,

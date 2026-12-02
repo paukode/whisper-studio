@@ -1650,25 +1650,21 @@ async def chat_endpoint(request: Request):
         # return (or a project's SessionStart hook loading conventions) is injected
         # into the conversation so the model actually reads it this turn.
         _status("preparing")
-        from server.security import bypass_sandbox
-
-        # A Bypass turn's hooks run with no OS sandbox.
-        with bypass_sandbox.entered(bypass_sandbox.is_bypass(mode)):
-            _session_ctx = await run_hooks(
-                "SessionStart",
-                {"event": "SessionStart", "session_id": session_id, "model_id": model_id},
-                workspace=ws_path,
-            )
-            _prompt_ctx = await run_hooks(
-                "UserPromptSubmit",
-                {
-                    "event": "UserPromptSubmit",
-                    "session_id": session_id,
-                    "model_id": model_id,
-                    "tool_input": {"question": question[:500]},
-                },
-                workspace=ws_path,
-            )
+        _session_ctx = await run_hooks(
+            "SessionStart",
+            {"event": "SessionStart", "session_id": session_id, "model_id": model_id},
+            workspace=ws_path,
+        )
+        _prompt_ctx = await run_hooks(
+            "UserPromptSubmit",
+            {
+                "event": "UserPromptSubmit",
+                "session_id": session_id,
+                "model_id": model_id,
+                "tool_input": {"question": question[:500]},
+            },
+            workspace=ws_path,
+        )
         _injected_contexts = [*_session_ctx.contexts, *_prompt_ctx.contexts]
         if _injected_contexts and messages and messages[-1].get("role") == "user":
             _note = "\n\n".join(f"[Hook context] {c}" for c in _injected_contexts)

@@ -11,7 +11,7 @@ Also home to:
 - _WORKTREES: in-memory worktree registry, cleared on a workspace switch
 
 ws_run_command asks read_only._is_read_only_command whether a command may skip
-the approval card; one that does runs under the read-only OS sandbox.
+the approval card.
 """
 
 import base64
@@ -24,7 +24,6 @@ from dataclasses import dataclass
 from server import file_state
 from server.approval.markers import approval_request
 from server.executors import register_executor
-from server.security import bypass_sandbox
 from server.security import secret_reads as secret_reads_policy
 from server.security.permissions import bypass_call
 
@@ -79,8 +78,7 @@ def outside_roots_error(path: str, ws: str, session_id: str) -> str:
         f"{places}. The ws_* file tools "
         "change files only in those two places (reading works anywhere). To write "
         "elsewhere, pass the absolute path to ws_create_file or save_file, which asks "
-        "the user to approve the save, or use terminal_run with "
-        "sandbox_permissions='danger-full-access'."
+        "the user to approve the save."
     )
 
 
@@ -99,7 +97,7 @@ SECRET_READ_NEEDED = "secret read needs approval"
 
 
 def resolve_read_path(
-    path: str, ws: str | None, session_id: str, secret_reads: bool = False
+    path: str, ws: str | None, session_id: str, secret_reads: bool = False, listing: bool = False
 ) -> tuple[str | None, str | None]:
     """Where a ws_* read tool reads from: ``(full path, refusal)``.
 
@@ -109,9 +107,10 @@ def resolve_read_path(
     path needs the workspace to resolve against. The exceptions are other
     sessions' scratch folders (a session works only in its own) and the kernel
     pseudo-filesystems, refused with a plain error, and the credential stores
-    (server/security/sensitive_paths.py): read with ``secret_reads`` (Bypass,
-    or a person's yes), else refused with SECRET_READ_NEEDED so the tool asks
-    (server/security/secret_reads.py)."""
+    (server/security/sensitive_paths.py): their content is read only with
+    ``secret_reads`` (a person's yes), else refused with SECRET_READ_NEEDED so
+    the tool asks (server/security/secret_reads.py). ``listing`` (names only,
+    no content) needs no yes."""
     raw = os.path.expanduser((path or "").strip())
     if os.path.isabs(raw):
         full = raw
@@ -127,7 +126,7 @@ def resolve_read_path(
         return None, f"Error: {path} is not a readable location."
     from server.security.sensitive_paths import is_sensitive_path
 
-    if is_sensitive_path(full) and not secret_reads:
+    if is_sensitive_path(full) and not (secret_reads or listing):
         return None, SECRET_READ_NEEDED
     return full, None
 
@@ -353,11 +352,7 @@ def _exec_ws_list_dir(tool_input, transcript, current_attachments):
     session_id = tool_input.pop("__session_id__", "")
     ws = get_workspace_path() or scratch_work_root(session_id)
     path = tool_input.get("path", "").strip() or "."
-    full, refusal = resolve_read_path(
-        path, ws, session_id, secret_reads=secret_reads_policy.stamped(tool_input)
-    )
-    if refusal == SECRET_READ_NEEDED:
-        return secret_reads_policy.read_request("ws_list_directory", tool_input, session_id)
+    full, refusal = resolve_read_path(path, ws, session_id, listing=True)
     if refusal:
         return refusal
     if not os.path.isdir(full):
@@ -715,13 +710,15 @@ def _exec_ws_run_command(tool_input, transcript, current_attachments):
         return "No command provided."
     session_id = tool_input.pop("__session_id__", "")
     run_in_background = bool(tool_input.get("run_in_background", False))
-    # Bypass reads the credential stores with no card; anywhere else a
-    # request for them goes to the approval gate (server/security/secret_reads.py).
-    bypass = secret_reads_policy.stamped(tool_input)
-    asked = secret_reads_policy.requested(tool_input)
+    # A command that reads the content of a credential store goes to the
+    # approval gate in every mode, asked for or found by the command check
+    # (server/security/secret_reads.py).
+    from server.security.command_validator import reads_secret_content
 
-    # Read-only commands execute directly, no approval needed. The read-only
-    # sandbox refuses any write the classifier missed.
+    bypass = secret_reads_policy.stamped(tool_input)
+    asked = secret_reads_policy.requested(tool_input) or reads_secret_content(command)
+
+    # Read-only commands execute directly, no approval needed.
     if _is_read_only_command(command) and (bypass or not asked):
         warning = _validate_command(command, secret_reads=bypass)
         if warning:
@@ -732,7 +729,6 @@ def _exec_ws_run_command(tool_input, transcript, current_attachments):
                 ws,
                 session_id=session_id,
                 run_in_background=run_in_background,
-                write_mode="readonly",
                 secret_reads=bypass,
                 wake_on_finish=not tool_input.get("__agent__"),
             ).text
@@ -779,7 +775,6 @@ def run_workspace_command(
     *,
     session_id: str = "",
     run_in_background: bool = False,
-    write_mode: str = "open",
     secret_reads: bool = False,
     wake_on_finish: bool = False,
 ) -> CommandRun:
@@ -790,16 +785,9 @@ def run_workspace_command(
     _AUTO_BACKGROUND_SECONDS and, if it is still running then, hands the SAME
     process to a background task (no restart, no kill) and returns its handle
     so the model polls instead of blocking. Blocking: call it off the event
-    loop. ``write_mode`` is the sandbox's: "readonly" for a command that skipped
-    approval, "workspace" for one a mode, a session answer, a rule, the
-    classifier or an agent let through, "open" for one a person approved on
-    its card (server.approval.executors._do_command). A confined run is
-    confined to the workspace itself, not to the tracked cwd, so a session
-    that cd'd out of the workspace still cannot write there; the session's own
-    scratch folder is writable beside it, and holds its package caches.
-    ``secret_reads`` lets it read the credential stores (server/security/
-    secret_reads.py); without it, a failure that looks like the sandbox hid
-    one says how to ask. ``wake_on_finish``: a chat turn runs it (not an agent
+    loop. It runs with no OS sandbox, except in a read-only scope
+    (server/sandbox.py), where ``secret_reads`` (a read a person approved)
+    lets it read the credential stores. ``wake_on_finish``: a chat turn runs it (not an agent
     or a cron job), so a command that ends up in the background reports back
     to that chat when it finishes (server/tasks/wake.py).
     """
@@ -816,7 +804,6 @@ def run_workspace_command(
     # the workspace is disconnected or switched while it runs.
     cwd_generation = generation()
     effective_cwd = get_cwd(session_id, ws) if session_id else ws
-    scratch_dir = own_scratch_dir(session_id)
     redirected = _apply_stdin_redirect(command) if _needs_stdin_redirect(command) else command
     exec_command = wrap_command_for_cwd(redirected)
 
@@ -826,9 +813,6 @@ def run_workspace_command(
             exec_command,
             effective_cwd,
             session_id,
-            write_mode,
-            write_root=ws,
-            scratch_dir=scratch_dir,
             secret_reads=secret_reads,
             wake_on_finish=wake_on_finish,
         )
@@ -840,9 +824,6 @@ def run_workspace_command(
         cwd=effective_cwd,
         session_id=session_id,
         timeout=_AUTO_BACKGROUND_SECONDS,
-        write_mode=write_mode,
-        write_root=ws,
-        scratch_dir=scratch_dir,
         secret_reads=secret_reads,
         wake_on_finish=wake_on_finish,
     )
@@ -867,17 +848,11 @@ def run_workspace_command(
         # Said for every failure, so neither the model nor the claim check
         # (server/goals/evidence.py) reads a failed command as done.
         output += f"\n(exit code {result.returncode})"
-    if result.returncode not in (0, None) and not bypass_sandbox.active():
-        # A sandboxed run that failed on something the OS refused: say which
-        # sandbox it was and how to ask for more, the way terminal_run does.
-        # A Bypass run had no sandbox, so no OS refusal to explain.
-        from server.sandbox import classify_sandbox_denial
+    if result.returncode not in (0, None):
+        # A read-only scope's run that failed on a write the OS refused.
+        from server.sandbox import classify_denial
 
-        hint = classify_sandbox_denial(output, write_mode)
-        if hint:
-            output += "\n" + hint
-    if not secret_reads and result.returncode not in (0, None):
-        hint = secret_reads_policy.denial_hint(command, output)
+        hint = classify_denial(output)
         if hint:
             output += "\n" + hint
     if result.returncode not in (0, None):
@@ -920,16 +895,12 @@ def _start_background_command(
     exec_command: str,
     cwd: str,
     session_id: str = "",
-    write_mode: str = "open",
     *,
-    write_root: str | None = None,
-    scratch_dir: str | None = None,
     secret_reads: bool = False,
     wake_on_finish: bool = False,
 ) -> str:
     """Start a command in the background and return a status message.
-    Raises RuntimeError when it could not start (no OS sandbox, a spawn
-    error), so the caller reports an error, not a started task."""
+    Raises RuntimeError when it could not start (a spawn error), so the caller reports an error, not a started task."""
     from server.tasks.shell import start_shell_task
 
     task_info = start_shell_task(
@@ -937,9 +908,6 @@ def _start_background_command(
         cwd=cwd,
         session_id=session_id,
         exec_command=exec_command,
-        write_mode=write_mode,
-        write_root=write_root,
-        scratch_dir=scratch_dir,
         secret_reads=secret_reads,
         wake_on_finish=wake_on_finish,
     )

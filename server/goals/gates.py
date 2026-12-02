@@ -10,10 +10,8 @@ Every boundary re-runs a failed gate against the current tree, so a gate whose
 input the agent just repaired passes on the next boundary. Retries are bounded
 per gate (default 3); an exhausted gate pauses the goal instead of looping.
 
-A gate runs under the macOS sandbox like a confined terminal_run command:
-writes are confined to the workspace (plus the session's scratch folder and
-temp), the credential deny-list applies, and without sandbox-exec the gate is
-refused and nothing runs.
+A gate runs like any other command (server/sandbox.py): with no OS sandbox,
+except in a read-only scope.
 """
 
 from __future__ import annotations
@@ -22,7 +20,7 @@ import os
 import subprocess
 from dataclasses import dataclass
 
-from server.sandbox import SandboxUnavailableError, run_sandboxed
+from server.sandbox import SandboxUnavailableError, run_shell
 
 GATE_MAX_RETRIES = 3
 GATE_TIMEOUT_SECONDS = 300
@@ -47,26 +45,21 @@ def run_gate(
     workspace: str | None,
     *,
     timeout: int = GATE_TIMEOUT_SECONDS,
-    scratch_dir: str | None = None,
 ) -> GateResult:
-    """Run one gate command in the workspace under the sandbox. Never raises.
+    """Run one gate command in the workspace. Never raises.
 
-    Writes are confined to the workspace, ``scratch_dir`` and temp. Without a
-    workspace the gate starts in $HOME and writes no tree. A workspace path
-    that is no longer a directory fails the gate and runs nothing. When
-    sandbox-exec cannot be used the gate is refused: a failed result with the
+    Without a workspace the gate starts in $HOME. A workspace path that is
+    no longer a directory fails the gate and runs nothing. In a read-only
+    scope with no sandbox-exec the gate is refused: a failed result with the
     reason."""
     if workspace and not os.path.isdir(workspace):
         return GateResult(command, False, None, f"workspace not found: {workspace}")
     ws = workspace or None
     try:
-        proc = run_sandboxed(
+        proc = run_shell(
             command,
             cwd=ws or os.path.expanduser("~"),
             timeout=timeout,
-            write_mode="workspace",
-            write_root=ws,
-            scratch_dir=scratch_dir,
         )
     except SandboxUnavailableError as e:
         return GateResult(command, False, None, str(e))
@@ -78,10 +71,8 @@ def run_gate(
     return GateResult(command, proc.returncode == 0, proc.returncode, _tail(out.strip()))
 
 
-def run_gates(
-    commands: list[str], workspace: str | None, scratch_dir: str | None = None
-) -> list[GateResult]:
-    return [run_gate(c, workspace, scratch_dir=scratch_dir) for c in commands if (c or "").strip()]
+def run_gates(commands: list[str], workspace: str | None) -> list[GateResult]:
+    return [run_gate(c, workspace) for c in commands if (c or "").strip()]
 
 
 def format_failure(results: list[GateResult]) -> str:

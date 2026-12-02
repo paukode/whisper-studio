@@ -69,7 +69,7 @@ _WRITE_APPROVAL_DONT_ASK = (
     "Every other one is refused at once with '[Denied by session rule]': it did not run. Do "
     "not send the same call again; take the next safe path, and say in your reply what was "
     "refused. Send calls that do not depend on each other in the same round. If a card does "
-    "appear (a delete outside the workspace, a command that asks to leave the sandbox, an MCP "
+    "appear (a delete outside the workspace, a read of a credential store, an MCP "
     "server marked approve), the turn resumes with one of:\n" + _RESUME_MARKERS.rstrip("\n")
 )
 
@@ -127,11 +127,8 @@ def workspace_prompt(ws_path: str, session_id: str = "default", permission_mode:
         + f"\n\nSCRATCH FILES: '{scratch_dir}' is this session's own scratch folder. Use it, not "
         "the connected workspace root, for anything intermediate or throwaway: temp scripts, "
         "probe files, format-conversion intermediates, and the virtualenvs and tools you install "
-        "for a probe or a check. The ws_* file tools reach it by its absolute path, and sandboxed "
-        "commands (ws_run_command, terminal_run, run_python) may write there as they are, so never "
-        "ask for danger-full-access to work in it. Other sessions' scratch folders are off limits. "
-        f"Sandboxed commands keep their npm, pip and uv package caches in '{scratch_dir}/cache': "
-        "reuse them and leave them in place. Delete everything else you create there, and anything "
+        "for a probe or a check. The ws_* file tools reach it by its absolute path. "
+        "Other sessions' scratch folders are off limits. Delete everything you create there, and anything "
         "throwaway you create in the workspace itself, once you're done with it."
         "\n\nENVIRONMENTS: This is the user's machine, not an environment you own. Other "
         "projects' interpreters and virtualenvs are off limits, and hunting through the "

@@ -83,7 +83,7 @@ VALID_MODES = {MODE_DEFAULT, MODE_AUTO, MODE_PLAN, MODE_ACCEPT_EDITS, MODE_BYPAS
 # Floors that bypassPermissions lifts (the user's decision of 2026-11-02:
 # Bypass works like Claude Code's bypass). Every other floor keeps asking in
 # every mode: github-destructive and mcp-approve.
-BYPASS_LIFTED_FLOORS = frozenset({"rm", "sandbox-escalation", "visible-terminal"})
+BYPASS_LIFTED_FLOORS = frozenset({"rm", "visible-terminal"})
 
 
 # ── Auto-mode circuit breaker ───────────────────────────────────────────────
@@ -225,7 +225,7 @@ def approval_floor(
 
     A floor that applies always asks a human: no trusted-skill flag, session
     approval ("Yes, all" / "Block") or mode default decides it. Returns which floor ("github-destructive", "rm",
-    "sandbox-escalation", "visible-terminal", "mcp-approve"). Any floor marks
+    "visible-terminal", "mcp-approve"). Any floor marks
     the approval card's request ``always_asks``, so the card never offers a
     remember-for-session choice that would then be ignored. One floor is
     stricter in dontAsk: resolve_static_decision denies a github-destructive
@@ -310,16 +310,6 @@ def _floor(tool_name: str, tool_input: dict, category: str) -> str | None:
         cwd, roots = _delete_roots(tool_name, tool_input)
         if any(deletes_beyond(command, cwd, roots) for command in commands):
             return "rm"
-
-    # Sandbox escalation (sandbox_permissions="danger-full-access"): the same
-    # floor as rm. The parameter's entire meaning is "run this ONE command
-    # outside the workspace-write OS sandbox, with a human reading the
-    # justification first", so outside bypassPermissions no trusted-skill
-    # flag, blanket session approval or dontAsk default may cover it. Without this, "Yes, all cli" would
-    # silently convert every later escalated call into an unconfined
-    # auto-run. In bypassPermissions it runs (approval_floor lifts it).
-    if str(tool_input.get("sandbox_permissions") or "").strip() == "danger-full-access":
-        return "sandbox-escalation"
 
     # A terminal_run typed into the user's visible terminal. That shell runs
     # with no OS write confinement, so outside bypassPermissions only a person

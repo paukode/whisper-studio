@@ -539,7 +539,7 @@ async def execute_tool_batch(
             call_input["__agent__"] = True
         from server.security.secret_reads import SECRET_READS_KEY
 
-        call_input[SECRET_READS_KEY] = mode == MODE_BYPASS
+        call_input.pop(SECRET_READS_KEY, None)
 
         # --- Dispatch ---
         if tool_scope is not None:
@@ -669,21 +669,17 @@ async def execute_tool_batch(
             read_only_scope.reset(_ro_token)
 
     # --- Execute batches ---
-    # A Bypass turn's commands run with no OS sandbox, hooks and agents it
-    # starts included (server/security/bypass_sandbox.py).
-    from server.security import bypass_sandbox
     from server.workspace.state import reset_turn_latch, set_turn_latch
 
     latch_token = set_turn_latch(workspace_latch)
     try:
-        with bypass_sandbox.entered(bypass_sandbox.is_bypass(mode)):
-            batches = partition_batches(tool_uses, is_concurrent_safe)
-            for batch in batches:
-                batch_states = [state_by_id[tu["id"]] for tu in batch]
-                if len(batch_states) == 1:
-                    await _run_one(batch_states[0])
-                else:
-                    await asyncio.gather(*[_run_one(s) for s in batch_states])
+        batches = partition_batches(tool_uses, is_concurrent_safe)
+        for batch in batches:
+            batch_states = [state_by_id[tu["id"]] for tu in batch]
+            if len(batch_states) == 1:
+                await _run_one(batch_states[0])
+            else:
+                await asyncio.gather(*[_run_one(s) for s in batch_states])
     finally:
         reset_turn_latch(latch_token)
 
@@ -757,25 +753,21 @@ async def process_tool_results(
         - has_pending_approval: True if any tool needs user approval before the LLM continues
         - has_user_question: True if any tool triggered a pause
     """
-    from server.security import bypass_sandbox
     from server.workspace.state import reset_turn_latch, set_turn_latch
 
     latch_token = set_turn_latch(workspace_latch)
     try:
-        # An action run inline here (a Bypass command, an agent's own write)
-        # runs with no OS sandbox in a Bypass turn, as in execute_tool_batch.
-        with bypass_sandbox.entered(bypass_sandbox.is_bypass(mode)):
-            return await _process_tool_results(
-                states,
-                session_approvals=session_approvals,
-                config=config,
-                model_id=model_id,
-                recent_messages=recent_messages,
-                mode=mode,
-                session_id=session_id,
-                cost_session_id=cost_session_id,
-                unattended=unattended,
-            )
+        return await _process_tool_results(
+            states,
+            session_approvals=session_approvals,
+            config=config,
+            model_id=model_id,
+            recent_messages=recent_messages,
+            mode=mode,
+            session_id=session_id,
+            cost_session_id=cost_session_id,
+            unattended=unattended,
+        )
     finally:
         reset_turn_latch(latch_token)
 

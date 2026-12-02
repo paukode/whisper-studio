@@ -26,7 +26,7 @@ import re
 import shlex
 import shutil
 
-from .spec import ApprovalOutcome, refuse_if_agent, refuse_if_agent_rm, reviewed_by_human
+from .spec import ApprovalOutcome, refuse_if_agent, refuse_if_agent_rm
 
 log = logging.getLogger("whisper-studio")
 
@@ -643,16 +643,7 @@ async def _do_command(payload: dict) -> ApprovalOutcome:
     starts a session-owned background task, and a command still running at the
     foreground budget (a dev server, a long build) is handed off as one instead
     of being killed at a hard timeout. Runs off the event loop so a long command
-    never freezes other sessions.
-
-    Consent and confinement are separate knobs. A command a person approved on
-    its card runs with open writes (the card was the control, so a save to
-    ~/Documents keeps working); one a mode, a session answer, a rule, the
-    classifier or an unattended agent let through runs workspace-write
-    confined, so nothing changes outside the workspace without a person
-    seeing it (the user's rule). The OS refuses the write and the model is
-    told to retry through terminal_run's danger-full-access escalation, which
-    always asks."""
+    never freezes other sessions."""
     refusal = refuse_if_agent_rm(payload)
     if refusal:
         return refusal
@@ -665,11 +656,8 @@ async def _do_command(payload: dict) -> ApprovalOutcome:
     command = (payload.get("command") or "").strip()
     if not command:
         return ApprovalOutcome(ok=False, error="No command")
-    # Same validation gate as ws_run_command: the sandbox alone does not
-    # stop an approved command from e.g. reading ~/.ssh, so the dangerous-pattern
-    # and sensitive-path checks run here too.
-    # The gate settled secret_access: set in Bypass, else only on a card a
-    # person approved (server/security/secret_reads.py).
+    # Same validation gate as ws_run_command. The gate settled
+    # secret_access: it is set only on a card a person approved (server/security/secret_reads.py).
     secret = payload.get("secret_access") is True
     warning = workspace._validate_command(command, secret_reads=secret)
     if warning:
@@ -681,7 +669,6 @@ async def _do_command(payload: dict) -> ApprovalOutcome:
             ws,
             session_id=str(payload.get("session_id") or ""),
             run_in_background=bool(payload.get("run_in_background")),
-            write_mode="open" if reviewed_by_human(payload) else "workspace",
             secret_reads=secret,
             wake_on_finish=not payload.get("__agent__"),
         )

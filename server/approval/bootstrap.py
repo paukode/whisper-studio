@@ -260,10 +260,7 @@ def register_defaults() -> None:
         cmd = (p.get("command") or "?").splitlines()[0]
         if len(cmd) > 80:
             cmd = cmd[:77] + "..."
-        mode = p.get("mode") or "sandbox"
-        if (p.get("sandbox_permissions") or "").strip() == "danger-full-access":
-            reason = (p.get("justification") or "no justification given").strip()
-            return f"WRITES ANYWHERE (STILL SANDBOXED): {reason} (terminal_run [{mode}]: {cmd})"
+        mode = p.get("mode") or "hidden"
         return f"terminal_run [{mode}]: {cmd}"
 
     def _terminal_run_command(p: dict) -> str:
@@ -275,10 +272,6 @@ def register_defaults() -> None:
             category="cli",
             preview="command",
             summary=_terminal_run_summary,
-            # Sandbox runs are workspace-write confined by default; an
-            # escalated (danger-full-access) run may write anywhere (it still
-            # runs under sandbox-exec), so its card says so in the summary and
-            # carries the model's justification.
             executor=_do_terminal_run,
             risk_hint="medium",
             payload_fields=[
@@ -286,8 +279,6 @@ def register_defaults() -> None:
                 "mode",
                 "timeout",
                 "cwd",
-                "sandbox_permissions",
-                "justification",
                 "session_id",
             ],
             render_command=_terminal_run_command,
@@ -527,11 +518,7 @@ def register_defaults() -> None:
 
     def _run_python_summary(p: dict) -> str:
         first = (p.get("code") or "").splitlines()[0] if (p.get("code") or "") else ""
-        label = "Run Python: " + first[:80] + ("…" if len(first) > 80 else "")
-        if (p.get("sandbox_permissions") or "").strip() == "danger-full-access":
-            reason = (p.get("justification") or "no justification given").strip()
-            return f"WRITES ANYWHERE (STILL SANDBOXED): {reason} ({label})"
-        return label
+        return "Run Python: " + first[:80] + ("…" if len(first) > 80 else "")
 
     register(
         "run_python",
@@ -541,7 +528,7 @@ def register_defaults() -> None:
             summary=_run_python_summary,
             executor=_do_run_python,
             risk_hint="medium",
-            payload_fields=["code", "sandbox_permissions", "justification", "session_id"],
+            payload_fields=["code", "session_id"],
             render_command=lambda p: p.get("code") or "",
         ),
     )
@@ -807,7 +794,7 @@ def _no_explicit_cwd(p: dict) -> bool:
 
 
 def _terminal_uses_workspace(p: dict) -> bool:
-    # Starts in the workspace, or writes confined to it (a sandbox run).
+    # Starts in the workspace.
     from server.executors.terminal_run import binds_workspace
 
     return binds_workspace(p)

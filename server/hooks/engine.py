@@ -15,7 +15,7 @@ Shell contract:
 - exit 2 = block; stderr is the model-visible reason.
 - other exit / timeout / spawn error = infra error, resolved per-hook by
   on_error ("ignore" default: logged and skipped; "block": fail-closed).
-Executed via server/sandbox.run_sandboxed (deny-list, process-group kill).
+Executed via server/sandbox.run_shell (process-group kill).
 """
 
 from __future__ import annotations
@@ -58,24 +58,14 @@ def _apply_control(control: dict, outcome: HookOutcome, *, allow_rewrite: bool) 
     return False
 
 
-def _run_shell_hook(
-    hook: HookDef, payload: dict, cwd: str, write_root: str | None
-) -> tuple[int, str, str]:
-    from server.sandbox import run_sandboxed
+def _run_shell_hook(hook: HookDef, payload: dict, cwd: str) -> tuple[int, str, str]:
+    from server.sandbox import run_shell
 
-    # A hook runs automatically on every matched tool call with no card, so it
-    # must not write the app's own data or config, or anything outside the
-    # connected workspace (the user's permission contract: no silent change
-    # outside the workspace). Confine its writes to ``write_root`` (the
-    # workspace, or temp only when there is none). A hook that needs to read
-    # anywhere still can; only writes are bounded.
-    result = run_sandboxed(
+    result = run_shell(
         hook.command,
         cwd=cwd,
         timeout=hook.timeout,
         input_data=json.dumps(payload),
-        write_mode="workspace",
-        write_root=write_root,
     )
     return result.returncode, (result.stdout or ""), (result.stderr or "")
 
@@ -129,11 +119,11 @@ async def run_hooks(
             hook_payload = {**payload, "tool_input": outcome.updated_input}
         try:
             # Copy the context into the worker thread: a plain run_in_executor
-            # drops context variables, and the Bypass sandbox scope
-            # (server/security/bypass_sandbox.py) must reach the command.
+            # drops context variables, and the read-only scope
+            # (server/sandbox.py) must reach the command.
             ctx = contextvars.copy_context()
             code, stdout, stderr = await loop.run_in_executor(
-                None, ctx.run, _run_shell_hook, hook, hook_payload, cwd, ws
+                None, ctx.run, _run_shell_hook, hook, hook_payload, cwd
             )
         except Exception as e:  # timeout / spawn failure = infra error
             if hook.on_error == "block":
@@ -212,19 +202,14 @@ def dry_run(
     command: str, sample_payload: dict, *, timeout: int = 10, cwd: str | None = None
 ) -> dict:
     """Execute a hook command against a sample payload for the Test button."""
-    from server.sandbox import run_sandboxed
+    from server.sandbox import run_shell
 
     try:
-        # Confine the test run the same way production hooks run (writes bound
-        # to the connected workspace, temp only when there is none), so the
-        # Test button shows the behavior the hook will actually have.
-        result = run_sandboxed(
+        result = run_shell(
             command,
             cwd=cwd or data_root(),
             timeout=max(1, min(int(timeout), 60)),
             input_data=json.dumps(sample_payload),
-            write_mode="workspace",
-            write_root=_current_workspace(),
         )
         return {
             "exit_code": result.returncode,
