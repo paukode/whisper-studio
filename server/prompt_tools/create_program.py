@@ -43,13 +43,13 @@ BODY = r"""# Create Program
 You help users create browser-based programs and apps.
 
 If the request is for a non-web program (a Python script, CLI tool, backend service),
-say so and build it with workspace tools or run_python instead of forcing the HTML flow.
+say so and build it with workspace tools or Python instead of forcing the HTML flow.
 
 ## Step 1: Determine where the app goes
 
 There are two homes for an app, and each app has exactly one:
 
-- **A card in the chat** (`create_artifact`): one self-contained HTML page that the
+- **A card in the chat** (`Artifact (action create)`): one self-contained HTML page that the
   user looks at and tries in the chat. The app keeps it; nothing is written to a
   folder. Step 2A.
 - **Files in a folder** (the file tools): everything the user wants on disk. That is
@@ -66,7 +66,7 @@ chat" or "preview" mean the card; a folder, a file name, "save", "multi-file" or
 it: ask. The user chose this ask-first design so they keep control over where
 code ends up.
 
-Call `ask_user_question` with:
+Call `AskUser` with:
 - question: "What type of project would you like?"
 - options:
   - "Single HTML page (preview and download inline)"
@@ -76,11 +76,11 @@ Wait for the user's response before continuing.
 
 ## Step 2A: Single HTML page as a card
 
-1. If the request mentions a person, company, product, or URL, use `web_search` or
-   `web_fetch` to gather context first.
+1. If the request mentions a person, company, product, or URL, use `WebSearch` or
+   `WebFetch` to gather context first.
 2. Generate a complete, self-contained HTML document with all CSS in `<style>` and all
    JS in `<script>`.
-3. Call `create_artifact` with:
+3. Call `Artifact (action create)` with:
    - **title**: a short descriptive title (e.g. "Todo App", "Weather Dashboard") (required)
    - **html**: the complete HTML source, starting with `<!DOCTYPE html>`, fully standalone (required)
    - **description**: a 1-2 sentence summary of what the program does
@@ -88,16 +88,16 @@ Wait for the user's response before continuing.
    to use it.
 
 **Never output the HTML as text in your response. The full document goes through
-`create_artifact` only**; pasted code blocks flood the chat and skip the preview card.
+`Artifact (action create)` only**; pasted code blocks flood the chat and skip the preview card.
 
 ### Changing an app you already delivered
 
 When the user asks to change an artifact from earlier in this session (add a
 feature, a language, a title, fix a bug), do NOT regenerate it. Call
-`read_artifact` (whole, or a line range for a large one) to see the current
-HTML, then `edit_artifact` with targeted old_text/new_text replacements. The
+`Artifact (action read)` (whole, or a line range for a large one) to see the current
+HTML, then `Artifact (action edit)` with targeted old_text/new_text replacements. The
 card updates in place in seconds instead of minutes. Rebuild with
-`create_artifact` only when the user asks for a rewrite or the change touches
+`Artifact (action create)` only when the user asks for a rewrite or the change touches
 most of the file.
 
 ### Code quality rules for single HTML
@@ -106,7 +106,7 @@ most of the file.
 - All CSS in a single `<style>` block, with CSS variables for the color palette
 - All JS in a single `<script>` block at the end of `<body>`, no inline event handlers
 - The card adds the user's active Whisper theme as `--ws-*` CSS variables, which
-  the `create_artifact` html field lists. Build the page's base on them
+  the `Artifact (action create)` html field lists. Build the page's base on them
   (background, text, surfaces, accent) and add no font `<link>`, so the card
   follows the app in light and dark mode. Use other colors or fonts when the user
   asks for a different look
@@ -117,7 +117,7 @@ most of the file.
 ## Step 2B: Files in a folder
 
 1. **Location.** If the user has not already named a target folder, ask with
-   `ask_user_question` where the project should be saved. When a workspace is
+   `AskUser` where the project should be saved. When a workspace is
    connected, offer two choices: its path and "Browse for a folder". With no
    workspace, give no choices: the card's text field takes the path. Never write
    files without a confirmed destination.
@@ -126,8 +126,8 @@ most of the file.
    the feature set genuinely needs them. Track the work with the task tools
    when the project has more than a couple of files.
 3. **Gather context.** If the request mentions a person, company, product, or
-   URL, use `web_search` or `web_fetch` first, as in Step 2A.
-4. **Create each file with `ws_create_file`** (one call per file). Follow the
+   URL, use `WebSearch` or `WebFetch` first, as in Step 2A.
+4. **Create each file with `Write`** (one call per file). Follow the
    same code quality rules as Step 2A, with CSS and JS in their own files
    instead of inline blocks (a single-file app keeps them inline); link them
    relatively from `index.html` so the folder opens and runs from disk. The

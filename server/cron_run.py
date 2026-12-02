@@ -59,8 +59,8 @@ def _assemble_cron_tools(pool: list[dict]) -> list[dict]:
 
     available = pool.available if isinstance(pool, ToolCatalog) else pool
     return ToolCatalog(
-        [t for t in pool if t["name"] != "ask_user_question"],
-        available=[t for t in available if t["name"] != "ask_user_question"],
+        [t for t in pool if t["name"] != "AskUser"],
+        available=[t for t in available if t["name"] != "AskUser"],
     )
 
 

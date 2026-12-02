@@ -582,14 +582,14 @@ def check_gh_command(command: str) -> str | None:
             if _github_tools_usable():
                 return (
                     "`gh` is unavailable in the command sandbox (no GitHub auth). Use the "
-                    "github, GitHub (action api_read), or GitHub (action api_write) tools; they run gh authenticated."
+                    "GitHub tool (action run, api_read or api_write); it runs gh authenticated."
                 )
             return (
                 "`gh` is unavailable in the command sandbox (no GitHub auth), and the "
-                "authenticated github tools refuse to run until a workspace that is a "
+                "authenticated GitHub tool refuses to run until a workspace that is a "
                 "git repository is connected. Do not retry "
                 "`gh` through the shell. Ask the user to connect the repository as the "
-                "workspace, then use the github / GitHub (action api_read) / GitHub (action api_write) tools."
+                "workspace, then use the GitHub tool."
             )
     return None
 

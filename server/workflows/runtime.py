@@ -335,12 +335,15 @@ class WorkflowRun:
         if not isinstance(args, dict):
             return await self._error(mid, rpc.ERR_INTERNAL, "tool args must be an object")
         from server.chat.tool_pool import assemble_full_catalog
-        from server.tool_inputs import ToolInputError, schemas_for_tools, validate_tool_input
+        from server.tool_dispatch import resolve_script_call
+        from server.tool_inputs import ToolInputError, schemas_for_tools
 
         try:
             # The ultracode catalog: it is the full one plus the workflow
-            # tools, so a script may read workflow_status and workflow_list.
-            validate_tool_input(
+            # tools, so a script may read a workflow's status and list. A
+            # script names a tool as a model does (server/tool_surface.py);
+            # from here on the call is its handler call.
+            name, args = resolve_script_call(
                 name, args, schemas_for_tools(assemble_full_catalog(ultracode=True))
             )
         except ToolInputError as exc:

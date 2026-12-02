@@ -448,7 +448,7 @@ def _run_command_tool() -> list[dict]:
             "description": (
                 "[Workspace] Run a shell command. It starts where the previous command "
                 "ended (a `cd` carries over to later calls), in the workspace folder at "
-                "first; the ws_* file tools always resolve relative paths from the "
+                "first; the file tools (Read, Write, Edit) always resolve relative paths from the "
                 "workspace folder. "
                 "A write command may ask the user for approval, depending on the permission "
                 "mode. Read-only commands run directly. "

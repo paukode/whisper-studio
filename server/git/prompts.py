@@ -120,19 +120,19 @@ Body:
 
 # Constraints that span tools
 
-Whisper's dev server watches the workspace tree, so any git operation that
-rewrites files across it can trigger a reload that ends the chat session. The
-tools whose descriptions carry that warning (Bash (`git switch`), Bash (`git merge`), Bash (`git stash`)
-pop/apply) must be confirmed with the user before you call them.
+Git runs through Bash with the user's own credentials: status, diff, log,
+show, blame, branch, switch, merge, stash, fetch, worktree. Four steps have
+their own tool because it carries a check a shell command does not: Git
+(action commit) scans the staged changes for secrets, and Git (action push,
+pull, push_pr) shows the user what leaves or enters the repository. Use Git
+for those steps. GitHub work (pull requests, issues, releases, the API) goes
+through the GitHub tool, which runs the authenticated gh: `gh` typed into
+Bash is refused.
 
-Do git and GitHub work through the git_* and github tools, never by shelling out
-through Bash, Terminal (action run), or any other command tool. The shell path
-skips the approval cards, skips the verification the github tools perform, and is
-not authenticated for GitHub, which is how it has produced confident but false
-"I closed the PR" claims. That includes `git worktree add`, checkout, merge,
-rebase, and `reset --hard`.
+Whisper's dev server watches the workspace tree, so a git command that
+rewrites files across it (`git switch`, `git checkout`, `git merge`,
+`git rebase`, `git reset --hard`, `git stash pop` or `apply`) can trigger a
+reload that ends the chat session. Confirm with the user before you run one.
 
-Syncing with the remote is Bash (`git fetch`) (refresh remote-tracking branches) and
-Git (action pull) (bring the current branch up to date). Both run with the user's own
-credentials. Never ask the user to run a fetch or pull for you.
+Never ask the user to run a fetch or pull for you.
 """

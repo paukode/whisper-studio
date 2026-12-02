@@ -41,7 +41,7 @@ READ_ONLY_TOOLS: list[dict] = [
     },
     {
         "name": "preview_screenshot",
-        "description": "Capture a screenshot of the preview session's current page. Returns an actual image you can see, downscaled and compressed. Prefer Browser (action console)/preview_network/preview_snapshot for precise checks; use this for visual judgment.",
+        "description": "Capture a screenshot of the preview session's current page. Returns an actual image you can see, downscaled and compressed. Prefer Browser (action console)/Browser (action network)/Browser (action snapshot) for precise checks; use this for visual judgment.",
         "input_schema": {
             "type": "object",
             "properties": {"session_name": _SESSION_NAME},
@@ -233,7 +233,7 @@ APPROVAL_GATED_TOOLS: list[dict] = [
     },
     {
         "name": "preview_eval",
-        "description": "Execute JavaScript in the preview session's page context and return the result. Use for debugging/inspection only; prefer Browser (action click)/preview_fill for interactions.",
+        "description": "Execute JavaScript in the preview session's page context and return the result. Use for debugging/inspection only; prefer Browser (action click)/Browser (action fill) for interactions.",
         "input_schema": {
             "type": "object",
             "properties": {

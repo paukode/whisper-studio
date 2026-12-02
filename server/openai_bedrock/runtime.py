@@ -38,7 +38,7 @@ _ONESHOT_TIMEOUT_S = 120.0
 # Tools dropped from the pool for GPT models: they follow instructions literally and
 # turn "think for N seconds" into an actual `sleep` call. Excluded so the model
 # reasons instead of stalling on a wait tool.
-EXCLUDED_TOOLS = {"sleep"}
+EXCLUDED_TOOLS = {"Sleep"}
 
 # Appended to the (Claude-tuned) system prompt for GPT turns to curb its
 # literal interpretation of timing phrases.

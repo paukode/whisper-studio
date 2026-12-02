@@ -43,45 +43,45 @@ check).
 
 Run these checks sequentially:
 
-1. Check `gh` CLI: `ws_run_command("gh --version")`
-   - If it fails: `notify_user` with status=error: "GitHub CLI (gh) is not installed. Install it from https://cli.github.com/ then try again.\n\n- macOS: `brew install gh`"
+1. Check `gh` CLI: `Bash("gh --version")`
+   - If it fails: `Notify` with status=error: "GitHub CLI (gh) is not installed. Install it from https://cli.github.com/ then try again.\n\n- macOS: `brew install gh`"
    - Stop after notifying.
 
-2. Check auth: `ws_run_command("gh auth status -a")`
-   - If it fails: `notify_user` with status=warning: "GitHub CLI is not authenticated. Run `gh auth login` and try again." Stop after notifying.
-   - If output is missing `repo` or `workflow` scopes: `notify_user` with status=error: "GitHub CLI is missing required permissions.\n\nRun:\n```\ngh auth refresh -h github.com -s repo,workflow\n```\nThis adds the 'repo' and 'workflow' scopes needed to manage Actions and secrets." Stop after notifying.
+2. Check auth: `Bash("gh auth status -a")`
+   - If it fails: `Notify` with status=warning: "GitHub CLI is not authenticated. Run `gh auth login` and try again." Stop after notifying.
+   - If output is missing `repo` or `workflow` scopes: `Notify` with status=error: "GitHub CLI is missing required permissions.\n\nRun:\n```\ngh auth refresh -h github.com -s repo,workflow\n```\nThis adds the 'repo' and 'workflow' scopes needed to manage Actions and secrets." Stop after notifying.
 
-3. Detect current repo: `ws_run_command("git remote get-url origin")`
+3. Detect current repo: `Bash("git remote get-url origin")`
    - Parse `owner/repo` from the output. Handle both forms: strip a
      `https://github.com/` prefix or a `git@github.com:` prefix, and the `.git` suffix.
 
 ## Step 2: Ask for repo
 
-If step 1 found a repo, call `ask_user_question`:
+If step 1 found a repo, call `AskUser`:
 - question: "Set up GitHub Actions for {detected repo}? To use another repository, type it (format: owner/repo)."
 - options: ["Yes, use {detected repo}", "Cancel"]
 
-If step 1 found none, call `ask_user_question`:
+If step 1 found none, call `AskUser`:
 - question: "Which GitHub repository should I set up? (format: owner/repo)"
 - options: [] (the card's text field takes the repo)
 
-If the answer is Cancel: `notify_user` "Setup cancelled." and stop.
+If the answer is Cancel: `Notify` "Setup cancelled." and stop.
 
 Wait for the answer. Use it as `REPO`.
 
 ## Step 3: Check existing workflow
 
-Run: `ws_run_command("gh api repos/{REPO}/contents/.github/workflows/claude.yml --jq .sha")`
+Run: `Bash("gh api repos/{REPO}/contents/.github/workflows/claude.yml --jq .sha")`
 
 - If it succeeds (exit code 0): the workflow already exists.
-  - Call `ask_user_question`:
+  - Call `AskUser`:
     - question: "A Claude workflow already exists in this repo. What should I do?"
     - options: ["Update it (overwrite with latest template)", "Skip workflow (just set up the secret)", "Cancel"]
-  - If Cancel: `notify_user` "Setup cancelled." and stop.
+  - If Cancel: `Notify` "Setup cancelled." and stop.
 
 ## Step 4: Auth method
 
-Call `ask_user_question`:
+Call `AskUser`:
 - question: "How should Claude authenticate in GitHub Actions?"
 - options: ["Use my Anthropic API key (ANTHROPIC_API_KEY secret)", "Use OAuth token (CLAUDE_CODE_OAUTH_TOKEN secret)"]
 
@@ -90,10 +90,10 @@ Set `SECRET_NAME` accordingly: API key uses `ANTHROPIC_API_KEY`, OAuth uses
 
 ## Step 5: Check existing secret
 
-Run: `ws_run_command("gh secret list --app actions --repo {REPO}")`
+Run: `Bash("gh secret list --app actions --repo {REPO}")`
 
 If `{SECRET_NAME}` already exists:
-- Call `ask_user_question`:
+- Call `AskUser`:
   - question: "Secret `{SECRET_NAME}` already exists in this repo. Use it or replace it?"
   - options: ["Use existing secret (skip)", "Replace with a new value"]
 
@@ -105,13 +105,13 @@ Never echo the secret back, never embed it inside a shell command line, and neve
 write it into any other file: a quote inside the value would break shell quoting, and
 command lines leak into the process list.
 
-Call `ask_user_question`:
+Call `AskUser`:
 - question: "How do you want to set the {SECRET_NAME} secret?"
 - options:
   - "I'll set it myself in my terminal (most secure)"
   - "I'll paste it here"
 
-**If they set it themselves**: `notify_user` with the exact command to run in their own
+**If they set it themselves**: `Notify` with the exact command to run in their own
 terminal, then continue to Step 7 once they confirm:
 ```
 gh secret set {SECRET_NAME} --app actions --repo {REPO}
@@ -119,23 +119,23 @@ gh secret set {SECRET_NAME} --app actions --repo {REPO}
 (gh prompts for the value on stdin; nothing is stored in this chat.)
 For OAuth, first run `claude setup-token` to obtain the token.
 
-**If they paste it**: collect it with `ask_user_question` ("Paste the value:",
+**If they paste it**: collect it with `AskUser` ("Paste the value:",
 options: [], so the card shows only its text field). Then store it via stdin, never inline:
-1. `ws_create_file` a temp file `.claude_secret_tmp` containing only the value
-2. `ws_run_command("gh secret set {SECRET_NAME} --app actions --repo {REPO} < .claude_secret_tmp")`
-3. `ws_delete_file` the temp file immediately, regardless of success
+1. `Write` a temp file `.claude_secret_tmp` containing only the value
+2. `Bash("gh secret set {SECRET_NAME} --app actions --repo {REPO} < .claude_secret_tmp")`
+3. `DeleteFile` the temp file immediately, regardless of success
 
-If the gh command fails: `notify_user` status=error with the error message and stop
+If the gh command fails: `Notify` status=error with the error message and stop
 (after deleting the temp file).
 
 ## Step 7: Create workflow file(s)
 
 If not skipping the workflow, ask which to install:
-- Call `ask_user_question`:
+- Call `AskUser`:
   - question: "Which workflows should I install?"
   - options: ["Both: claude.yml (general) + claude-review.yml (PR reviews)", "Just claude.yml (general)", "Just claude-review.yml (PR reviews)"]
 
-Create the selected file(s) under `.github/workflows/` with `ws_create_file`.
+Create the selected file(s) under `.github/workflows/` with `Write`.
 
 ### claude.yml content:
 ```yaml
@@ -221,19 +221,19 @@ and the secret name change; do not pass an OAuth token as anthropic_api_key).
 
 The workflow does not exist on GitHub until it is committed and pushed.
 
-- Run `ws_run_command("git remote get-url origin")` again and confirm it matches
+- Run `Bash("git remote get-url origin")` again and confirm it matches
   `REPO`.
   - If it matches: ask the user to confirm, then commit and push:
-    `ws_run_command("git add .github/workflows && git commit -m 'Add Claude GitHub Actions workflow' && git push")`
+    `Bash("git add .github/workflows && git commit -m 'Add Claude GitHub Actions workflow' && git push")`
   - If it does not match: the local workspace is a different repo. Do not commit here.
     Create the file(s) directly on GitHub instead, e.g.:
-    `ws_run_command("gh api -X PUT repos/{REPO}/contents/.github/workflows/claude.yml -f message='Add Claude workflow' -f content=$(base64 < .github/workflows/claude.yml | tr -d '\\n')")`
+    `Bash("gh api -X PUT repos/{REPO}/contents/.github/workflows/claude.yml -f message='Add Claude workflow' -f content=$(base64 < .github/workflows/claude.yml | tr -d '\\n')")`
     or tell the user to add the file to that repo manually, and include it in the
     final summary.
 
 ## Step 9: Install GitHub App and summarize
 
-`notify_user` status=success:
+`Notify` status=success:
 "Almost done! One last step: install the Claude GitHub App on your repository.
 
 1. Go to: https://github.com/apps/claude

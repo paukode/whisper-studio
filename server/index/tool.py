@@ -44,7 +44,7 @@ def exec_workspace_semantic_search(tool_input, transcript, current_attachments):
         return (
             "This workspace has not been indexed yet, so semantic search is "
             "unavailable. Ask the user to index it from the workspace dialog "
-            "(Connect Workspace → enable indexing). Until then, use Grep/ws_glob."
+            "(Connect Workspace → enable indexing). Until then, use Grep/Glob."
         )
 
     query = (tool_input.get("query") or "").strip()

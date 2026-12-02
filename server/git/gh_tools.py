@@ -72,7 +72,7 @@ GITHUB_TOOLS = [
         "name": "github_api_write",
         "description": (
             "[GitHub] Mutate a GitHub resource via the server's authenticated gh REST/GraphQL API. "
-            "Use for POST/PATCH/PUT/DELETE when no gh verb (the github tool) fits. Endpoint is a "
+            "Use for POST/PATCH/PUT/DELETE when no gh verb (GitHub action run) fits. Endpoint is a "
             "path; {owner}/{repo} resolve to the workspace repo. Pass the JSON request body in "
             "body. Shows the request for approval, then verifies the result (re-reads the resource; "
             "DELETE expects a 404). Credential/secret/key endpoints are blocked, and repo delete/"

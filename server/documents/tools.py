@@ -54,7 +54,7 @@ OFFICE_SCRIPT_TOOL = {
     "description": (
         "[Workspace] Build or EDIT a Word/Excel/PowerPoint file by writing real Python "
         "against python-docx / python-pptx / openpyxl. Use this whenever the user asks "
-        "for anything the docx skill/create_pptx/create_xlsx cannot express — table cell "
+        "for anything the docx skill/the pptx skill/the xlsx skill cannot express — table cell "
         "shading or fills, custom borders, merged cells, per-run fonts and colors, "
         "shapes, text boxes, images, charts, headers/footers, column widths, number "
         "formats, conditional formatting, speaker notes — and ALWAYS when the user "

@@ -71,7 +71,7 @@ to run.
 
 ## Run them (in this order, stop reasoning about later steps only if an earlier one hard-fails to even start)
 
-Run each with the workspace shell tools (`ws_run_command` / background shell).
+Run each with the workspace shell tools (`Bash` / background shell).
 Use the project's own environment when one exists (a virtualenv, the pinned
 Node version).
 
@@ -96,11 +96,11 @@ Additionally drive the live preview to prove the UI renders and behaves:
 
 1. Start (or reuse) the dev server via the preview tools. If a preview tool
    says the browser is missing, note it and continue with the project's checks only.
-2. Load the relevant view, then check `preview_console_logs` for errors,
-   `preview_snapshot` (or `preview_inspect`) for the expected
-   content/structure, and drive any changed interaction (`preview_click`,
-   `preview_fill`) followed by a re-read to confirm the result.
-3. Take one `preview_screenshot` only when the change is to how the page
+2. Load the relevant view, then check `Browser (action console)` for errors,
+   `Browser (action snapshot)` (or `Browser (action inspect)`) for the expected
+   content/structure, and drive any changed interaction (`Browser (action click)`,
+   `Browser (action fill)`) followed by a re-read to confirm the result.
+3. Take one `Browser (action screenshot)` only when the change is to how the page
    looks: the console and the snapshot already prove content and behavior.
 
 ## Report

@@ -100,7 +100,7 @@ WORKFLOW_TOOLS: list[dict] = [
             "mode 'all' (default) waits for every run_id, 'any' returns when the first "
             "one ends. Returns early with timed_out true after timeout_seconds (default "
             "600, at most 1800); call it again to keep waiting. Use this instead of "
-            "sleep or repeated Workflow (action status) calls. Time spent here does not count "
+            "Sleep or repeated Workflow (action status) calls. Time spent here does not count "
             "against an agent's time limit."
         ),
         "input_schema": {

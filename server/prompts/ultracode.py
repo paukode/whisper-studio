@@ -80,7 +80,7 @@ return { fixed: results.filter(r => r && r.status === "completed").length,
   spent()/remaining() are async.
 - `workflow(name, args)`: run a SAVED workflow one level deep.
 - `tools.<name>(args)`: call one read-only tool, for example
-  `tools.workflow_status({run_id})` or `tools.task_status({task_id})`.
+  `tools.Workflow({action:'status', run_id})` or `tools.Job({action:'status', task_id})`.
 
 ### Sizing the run
 

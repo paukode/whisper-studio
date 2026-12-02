@@ -307,7 +307,7 @@ def _local_workspace_note(ws_path: str) -> str:
     other request in that benchmark already ended in a valid tool call."""
     return (
         f"A code workspace is connected at '{ws_path}'. When the user asks about "
-        "their project, code, or files, use the ws_* tools (Read, Grep, "
+        "their project, code, or files, use the file tools (Read, Grep, "
         "Glob, LS) to read and search it: do NOT say that no "
         'file, folder, or project was provided. A request about "this code", "the '
         'code", "my project" or "the repo" that names no file means this '

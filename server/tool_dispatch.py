@@ -173,6 +173,21 @@ def _unknown_tool(name) -> str:
     )
 
 
+def resolve_script_call(name: str, args: dict, schemas: dict) -> tuple[str, dict]:
+    """The handler call for a call a script makes by surface name (a
+    workflow script, a tool script). Raises ToolInputError when ``name`` is
+    no tool of ``schemas`` or the arguments fail the surface tool's schema or
+    the handler's own."""
+    from server.tool_inputs import validate_tool_input
+
+    if name not in schemas:
+        raise ToolInputError(_unknown_tool(name))
+    validate_tool_input(name, args, schemas)
+    handler, given = tool_surface.to_handler(name, args)
+    validate_tool_input(handler, given, with_handler_schemas(schemas))
+    return handler, given
+
+
 def with_handler_schemas(schemas: dict) -> dict:
     """``schemas`` (the surface tools of a round) plus the schema of every
     handler, so a call that resolve_calls turned into its handler call is
