@@ -22,10 +22,9 @@ BRIEF_MAX = 20
 _BRIEF_CHARS = 100
 
 _HOW_TO_CALL = (
-    f"Call a match now with {DISPATCH_TOOL_NAME}: "
+    f"Call a match that is not in your tool list with {DISPATCH_TOOL_NAME}: "
     '{"name": "<tool name>", "arguments": {...}}, with arguments that follow '
-    "its input_schema. A tool that is already in your tool list is called "
-    "directly."
+    "its input_schema. A tool that is in your tool list is called directly."
 )
 
 

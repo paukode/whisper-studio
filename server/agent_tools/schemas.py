@@ -260,11 +260,9 @@ TOOL_SEARCH_TOOL = {
     "description": (
         "Search the FULL tool catalog, including the tools listed under "
         "'Additional tools (not loaded)' in your instructions. Each match "
-        "returns its name, description and input_schema. Call a match "
-        "with use_tool (its name and its arguments). "
+        "is then yours to call: your instructions say how. "
         "Use 'select:name1,name2' for exact tools by name, or plain "
-        "keywords to discover by capability. Up to 5 matches come back with "
-        "their schema; further matches are listed by name."
+        "keywords to discover by capability. One search returns up to 5 tools."
     ),
     "input_schema": {
         "type": "object",

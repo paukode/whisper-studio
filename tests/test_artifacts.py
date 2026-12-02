@@ -165,7 +165,7 @@ def test_router_records_created_artifacts_and_dispatches_edits():
         )
         assert "Clock" in out and fx[0]["program_artifact"]["title"] == "Clock"
         # The result names the tools for later changes and how to call them.
-        assert "read_artifact" in out and "edit_artifact" in out and "use_tool" in out
+        assert "read_artifact" in out and "edit_artifact" in out and "tool_search" in out
         read_out, _ = await route_tool("read_artifact", {}, tool_use_id="r1", **common)
         read = json.loads(read_out)
         assert read["html"] == "<!DOCTYPE html><h1>12:00</h1>"

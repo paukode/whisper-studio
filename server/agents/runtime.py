@@ -667,7 +667,12 @@ async def _run_agent_loop(
         session_id=session_id,
         budget=extension,
     )
-    deferred_tool_index = access.deferred_index()
+    from server.agents.providers import model_key_for_id
+    from server.tool_dispatch import uses_dispatcher
+
+    deferred_tool_index = access.deferred_index(
+        dispatcher=uses_dispatcher(model_key_for_id(model_id))
+    )
     if deferred_tool_index:
         system += "\n\n" + deferred_tool_index
 
@@ -678,7 +683,6 @@ async def _run_agent_loop(
     # Provider adapter selection — the same chat_model_meta.provider check
     # server/chat/routes.py uses to choose between the two chat/engine
     # adapters for interactive chat.
-    from server.agents.providers import model_key_for_id
     from server.chat.infra import _get_chat_model_meta
     from server.local.runtime import is_local_model_id
 

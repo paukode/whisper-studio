@@ -664,7 +664,7 @@ def test_gpt_turn_finds_a_tool_and_calls_it_with_the_array_unchanged(monkeypatch
     assert fr2.captured[0]["input"][0] == fr.captured[0]["input"][0]
 
 
-def test_claude_turn_calls_a_found_tool_through_the_dispatcher(monkeypatch):
+def test_claude_turn_calls_a_found_tool_by_its_name(monkeypatch):
     from tests.golden_harness import (
         FakeBedrockClient,
         msg_end,
@@ -683,21 +683,29 @@ def test_claude_turn_calls_a_found_tool_through_the_dispatcher(monkeypatch):
             ],
             [
                 msg_start(),
-                *tool_use_block("t2", DISPATCH_TOOL_NAME, {"name": FIND, "arguments": {}}),
+                *tool_use_block("t2", FIND, {}),
                 *msg_end("tool_use"),
             ],
             [msg_start(), *text_block("Done."), *msg_end()],
         ]
     )
     lines = run_chat_turn(monkeypatch, fake, {"session_id": f"claude-{uuid.uuid4().hex[:8]}"})
-    arrays = [json.dumps(r["tools"], sort_keys=True) for r in fake.requests]
-    assert arrays[0] == arrays[1] == arrays[2]
-    assert FIND not in {t["name"] for t in fake.requests[0]["tools"]}
+    # The listed tools are the same in every round, with no dispatcher. The
+    # found tool is declared deferred, which the provider keeps out of the
+    # cached front of the request.
+    listed = [
+        json.dumps([t for t in r["tools"] if not t.get("defer_loading")], sort_keys=True)
+        for r in fake.requests
+    ]
+    assert listed[0] == listed[1] == listed[2]
+    names = {t["name"] for t in fake.requests[0]["tools"]}
+    assert FIND not in names and DISPATCH_TOOL_NAME not in names
+    for request in fake.requests[1:]:
+        assert [t["name"] for t in request["tools"] if t.get("defer_loading")] == [FIND]
     results = _frames(lines, "skill_result")
     assert [f["skill_result"] for f in results] == ["tool_search", FIND]
     assert not results[1]["is_error"]
     _the_call_frames_name_the_real_tool(lines, FIND, {})
-    # The assistant message keeps the dispatcher call the model emitted.
     kept = [
         b
         for m in fake.requests[2]["messages"]
@@ -705,7 +713,7 @@ def test_claude_turn_calls_a_found_tool_through_the_dispatcher(monkeypatch):
         for b in m["content"]
         if b.get("type") == "tool_use"
     ]
-    assert [b["name"] for b in kept] == ["tool_search", DISPATCH_TOOL_NAME]
+    assert [b["name"] for b in kept] == ["tool_search", FIND]
 
 
 def test_local_turn_calls_a_tool_through_the_dispatcher(monkeypatch, seen):

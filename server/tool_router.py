@@ -194,8 +194,8 @@ async def route_tool(
         )
         output = (
             f"Artifact '{title}' added to the chat. The user can preview and download it. "
-            "For later changes call read_artifact and edit_artifact through use_tool "
-            "rather than regenerating."
+            "For later changes use read_artifact and edit_artifact (find them with "
+            "tool_search) rather than regenerating."
         )
         return output, side_effects
 

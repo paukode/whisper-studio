@@ -219,7 +219,9 @@ async def _execute_cron_prompt(job_id: str) -> None:
         _advertised, deferred, _core_count = assemble_partitioned_pool(
             session_id=session_id, chat=False
         )
-        deferred_tool_index = build_deferred_index(deferred)
+        from server.tool_dispatch import uses_dispatcher
+
+        deferred_tool_index = build_deferred_index(deferred, dispatcher=uses_dispatcher(model_key))
 
         def _round_tools() -> tuple[list[dict], int | None]:
             pool, _deferred, _core = assemble_partitioned_pool(session_id=session_id, chat=False)
