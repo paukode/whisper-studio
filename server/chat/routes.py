@@ -1265,6 +1265,21 @@ async def chat_endpoint(request: Request):
             deferred_tool_index=_deferred_index,
             permission_mode=mode,
         )
+        # Memory, git status and the task list are not system prompt text:
+        # they go into this turn's user message (server/chat/turn_state.py).
+        from server.prompts import build_turn_state
+
+        _turn_state = build_turn_state(
+            ws_path=ws_path,
+            session_id=session_id,
+            plan_mode=plan_mode,
+            whisper_md_context=whisper_md_context,
+            memory_context=memory_context,
+            session_memory_context=session_memory_context,
+            ultracode=ultracode_active,
+            deferred_tool_index=_deferred_index,
+            permission_mode=mode,
+        )
 
         # Filter out UI-only rows (cron_event, etc.) before building the
         # Bedrock messages array — those are persisted in chat_history for
@@ -1518,6 +1533,13 @@ async def chat_endpoint(request: Request):
             # Fresh turns only — this branch is already inside `if not
             # approved_tool_result`-equivalent flow (continuations rebuild from
             # paused state and never reach this append).
+            # An on-device model reads memory in its own system prompt
+            # (server/local/runtime.py build_local_system_prompt).
+            from server.chat.turn_state import inject_turn_state
+            from server.local.runtime import is_local_model
+
+            if not is_local_model(model_key):
+                inject_turn_state(messages, _turn_state)
             try:
                 from server.agents.completion_inject import inject_completions
 

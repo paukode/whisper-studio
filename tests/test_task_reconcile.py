@@ -66,13 +66,16 @@ def test_prompt_injects_existing_tasks(monkeypatch, tmp_path):
     _fresh(monkeypatch, tmp_path, sid)
     task = tt.create_task(sid, "Fix the thing")
 
-    from server.prompts import build_system_prompt
+    from server.prompts import build_system_prompt, build_turn_state
 
-    prompt = build_system_prompt(ws_path=None, session_id=sid)
+    # The list changes as the model works, so it is in the turn's state
+    # block and not in the system prompt.
+    state = build_turn_state(ws_path=None, session_id=sid)
 
-    assert "EXISTING TASKS" in prompt
-    assert task["id"] in prompt  # the model gets the real id to update
-    assert "Fix the thing" in prompt
+    assert "EXISTING TASKS" in state
+    assert task["id"] in state  # the model gets the real id to update
+    assert "Fix the thing" in state
+    assert "Fix the thing" not in build_system_prompt(ws_path=None, session_id=sid)
 
 
 def test_prompt_omits_task_list_when_none(monkeypatch, tmp_path):

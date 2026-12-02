@@ -12,7 +12,7 @@ import re
 import pytest
 
 from server.git.prompts import build_git_instructions_prompt
-from server.prompts import build_system_prompt, build_system_prompt_split
+from server.prompts import build_system_prompt, build_system_prompt_split, build_turn_state
 from server.prompts.reply_style import REPLY_STYLE
 from server.prompts.working import FILE_DELIVERY
 from server.prompts.workspace import workspace_prompt
@@ -58,11 +58,13 @@ def test_git_instructions_are_static_and_status_is_dynamic(tmp_path, monkeypatch
     )
 
     static, dynamic = build_system_prompt_split(ws_path=str(repo), session_id="s")
+    state = build_turn_state(ws_path=str(repo), session_id="s")
 
     assert "# Commits" in static
-    assert "# Commits" not in dynamic
-    assert "Current branch: feat/x" in dynamic
-    assert "Current branch: feat/x" not in static
+    assert "# Commits" not in dynamic + state
+    # The live status changes as files change: it is not system prompt text.
+    assert "Current branch: feat/x" in state
+    assert "Current branch: feat/x" not in static + dynamic
 
 
 def test_git_sections_appear_and_disappear_together(monkeypatch):

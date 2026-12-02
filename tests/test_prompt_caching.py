@@ -43,15 +43,15 @@ def test_split_is_byte_identical_to_string(plan, ws, ultra, mem, whisper, sess):
     assert static + dynamic == build_system_prompt(**kw)
 
 
-def test_static_holds_identity_and_dynamic_holds_memory():
-    static, dynamic = build_system_prompt_split(
-        ws_path=None,
-        session_id="s",
-        memory_context="REMEMBER THIS FACT",
-    )
-    # Memory is a DYNAMIC-layer section, so it must land in the uncached tail.
-    assert "REMEMBER THIS FACT" in dynamic
-    assert "REMEMBER THIS FACT" not in static
+def test_static_holds_identity_and_memory_is_not_system_prompt_text():
+    from server.prompts import build_turn_state
+
+    args = {"ws_path": None, "session_id": "s", "memory_context": "REMEMBER THIS FACT"}
+    static, dynamic = build_system_prompt_split(**args)
+    # Memory changes from turn to turn. It goes into the turn's user message,
+    # so the system prompt stays the same and is read from the prompt cache.
+    assert "REMEMBER THIS FACT" not in static + dynamic
+    assert "REMEMBER THIS FACT" in build_turn_state(**args)
     # The static block is non-trivial (identity etc.) so it can clear the
     # cumulative cache minimum once tools precede it.
     assert len(static) > 1000

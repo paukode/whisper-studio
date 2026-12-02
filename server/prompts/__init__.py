@@ -49,6 +49,11 @@ class PromptLayer(IntEnum):
     WORKSPACE = 30
     DYNAMIC = 40
     TOOL_GUIDANCE = 50
+    # Data that changes while a session runs (memory, git status, the task
+    # list). It is not part of the system prompt: it goes into the turn's
+    # user message (server/chat/turn_state.py), after the conversation, so a
+    # change to it leaves the cached front of the request as it was.
+    TURN_STATE = 60
 
 
 @dataclass
@@ -473,7 +478,7 @@ _registry.register(
 _registry.register(
     PromptSection(
         name="session_memory_context",
-        layer=PromptLayer.DYNAMIC,
+        layer=PromptLayer.TURN_STATE,
         priority=-10,  # Before memory_context
         content="",
     )
@@ -482,7 +487,7 @@ _registry.register(
 _registry.register(
     PromptSection(
         name="memory_context",
-        layer=PromptLayer.DYNAMIC,
+        layer=PromptLayer.TURN_STATE,
         priority=-5,  # Before git_context
         content="",
     )
@@ -491,7 +496,7 @@ _registry.register(
 _registry.register(
     PromptSection(
         name="git_context",
-        layer=PromptLayer.DYNAMIC,
+        layer=PromptLayer.TURN_STATE,
         priority=0,
         builder=_build_git_status_section,
     )
@@ -510,8 +515,8 @@ _registry.register(
 _registry.register(
     PromptSection(
         name="live_task_list",
-        layer=PromptLayer.TOOL_GUIDANCE,
-        priority=0,
+        layer=PromptLayer.TURN_STATE,
+        priority=10,
         builder=_build_live_task_list,
     )
 )
@@ -552,13 +557,21 @@ def _resolve_sections(
     ultracode: bool = False,
     deferred_tool_index: str = "",
     permission_mode: str = "",
-) -> tuple[str, str]:
-    """Resolve the section registry into a ``(static, dynamic)`` pair.
+) -> tuple[str, str, str]:
+    """Resolve the section registry into ``(static, dynamic, state)``.
 
     - ``static``  = layers <= WORKSPACE (30): identity, mode, workspace rules,
       git workflow instructions. Session-stable, so safe to prompt-cache.
-    - ``dynamic`` = layers >= DYNAMIC (40): memory, git status, session memory,
-      tool guidance, ultracode directive. Changes per request.
+    - ``dynamic`` = layers DYNAMIC (40) and TOOL_GUIDANCE (50): instructions
+      the user switches (plan mode, the ultracode directive).
+    - ``state``   = layer TURN_STATE (60): memory, session memory, git status,
+      the task list. Data that changes from turn to turn. It is NOT system
+      prompt text: the route puts it into the turn's user message.
+
+    ``static + dynamic`` is the system prompt. A GPT or an on-device request
+    carries the system prompt as one item at the very front, so data that
+    changed between two turns made every turn start with nothing read from
+    the prompt cache (measured: the task list alone did it).
 
     The split is what makes the cheap half cheap, so a section belongs in
     ``static`` unless its text genuinely varies per request. Static text parked
@@ -604,14 +617,19 @@ def _resolve_sections(
 
     static_main: list[str] = []
     dyn_main: list[str] = []
+    state_main: list[str] = []
     for section in registry.get_sections():
         if not section.enabled:
             continue
-        is_static = int(section.layer) <= int(PromptLayer.WORKSPACE)
         text = section.resolve(**kwargs)
         if not text:
             continue
-        (static_main if is_static else dyn_main).append(text)
+        if int(section.layer) <= int(PromptLayer.WORKSPACE):
+            static_main.append(text)
+        elif int(section.layer) >= int(PromptLayer.TURN_STATE):
+            state_main.append(text)
+        else:
+            dyn_main.append(text)
 
     static_block = "".join(static_main)
     dynamic_block = "".join(dyn_main)
@@ -620,7 +638,7 @@ def _resolve_sections(
 
         dynamic_block += build_ultracode_directive()
 
-    return static_block, dynamic_block
+    return static_block, dynamic_block, "".join(state_main)
 
 
 def build_system_prompt(
@@ -640,7 +658,7 @@ def build_system_prompt(
     This is the main entry point for callers that do not cache (local models,
     compaction, etc.). It delegates to :func:`_resolve_sections` and joins.
     """
-    static_block, dynamic_block = _resolve_sections(
+    static_block, dynamic_block, _state = _resolve_sections(
         ws_path=ws_path,
         session_id=session_id,
         plan_mode=plan_mode,
@@ -670,7 +688,7 @@ def build_system_prompt_split(
     cloud path can prompt-cache the static prefix. By construction,
     ``static + dynamic == build_system_prompt(<same args>)`` exactly.
     """
-    return _resolve_sections(
+    static_block, dynamic_block, _state = _resolve_sections(
         ws_path=ws_path,
         session_id=session_id,
         plan_mode=plan_mode,
@@ -681,3 +699,33 @@ def build_system_prompt_split(
         deferred_tool_index=deferred_tool_index,
         permission_mode=permission_mode,
     )
+    return static_block, dynamic_block
+
+
+def build_turn_state(
+    *,
+    ws_path: str | None,
+    session_id: str,
+    plan_mode: bool = False,
+    whisper_md_context: str = "",
+    memory_context: str = "",
+    session_memory_context: str = "",
+    ultracode: bool = False,
+    deferred_tool_index: str = "",
+    permission_mode: str = "",
+) -> str:
+    """The data of this turn that is not system prompt text: memory, session
+    memory, git status and the task list, or "" when there is none. Same
+    arguments as :func:`build_system_prompt`. The route puts it into the
+    turn's user message (server/chat/turn_state.py)."""
+    return _resolve_sections(
+        ws_path=ws_path,
+        session_id=session_id,
+        plan_mode=plan_mode,
+        whisper_md_context=whisper_md_context,
+        memory_context=memory_context,
+        session_memory_context=session_memory_context,
+        ultracode=ultracode,
+        deferred_tool_index=deferred_tool_index,
+        permission_mode=permission_mode,
+    )[2].strip()
