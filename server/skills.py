@@ -263,6 +263,12 @@ SKILL_LISTING_HEADER = (
     "tool_search (select:name), call it with use_tool, and follow what it "
     "returns.\n"
 )
+# For a model that calls a found tool by its name (tool_dispatch.uses_dispatcher).
+SKILL_LISTING_HEADER_DIRECT = (
+    "## Skills (not loaded)\n"
+    "Each skill is a tool that returns its instructions as the tool result. Find one with "
+    "tool_search (select:name), call it by its name, and follow what it returns.\n"
+)
 
 
 def skill_listing_window(model_key: str) -> int | None:
@@ -309,8 +315,11 @@ def build_skill_listing(
     *,
     window_tokens: int | None = None,
     bundled: frozenset[str] | None = None,
+    dispatcher: bool = True,
 ) -> str:
     """The prompt block that lists the skills the model can load, or "".
+    ``dispatcher`` says how this model calls a found tool
+    (tool_dispatch.uses_dispatcher).
 
     Sorted by name, so the block is byte-stable for a session. Each entry is
     capped at SKILL_ENTRY_CAP characters. When all entries do not fit the
@@ -331,7 +340,8 @@ def build_skill_listing(
         for skill in others:
             name = skill["name"]
             entries[name] = f"- {name}" if share < SKILL_MIN_SHARE else _skill_entry(skill, share)
-    return SKILL_LISTING_HEADER + "\n".join(entries[s["name"]] for s in ordered)
+    header = SKILL_LISTING_HEADER if dispatcher else SKILL_LISTING_HEADER_DIRECT
+    return header + "\n".join(entries[s["name"]] for s in ordered)
 
 
 def rebuild_tools():

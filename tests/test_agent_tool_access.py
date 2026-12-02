@@ -72,7 +72,15 @@ def _run(**kw):
 
 
 def _offered(fake, round_num: int = 0) -> set[str]:
-    return {t["name"] for t in fake.requests[round_num].get("tools", [])}
+    """The tools the request lists (a found tool is declared deferred)."""
+    return {
+        t["name"] for t in fake.requests[round_num].get("tools", []) if not t.get("defer_loading")
+    }
+
+
+def _found(fake, round_num: int) -> list[str]:
+    """The found tools the request declares as deferred."""
+    return [t["name"] for t in fake.requests[round_num].get("tools", []) if t.get("defer_loading")]
 
 
 def _result(fake, call: int) -> str:
@@ -327,10 +335,11 @@ def test_read_only_agent_is_shown_and_finds_only_tools_it_may_run(monkeypatch, w
     index = _index_entries(fake)
     assert "git_log" in index
     assert [n for n in index if _is_write_tool(n)] == []
-    found = [m["name"] for m in json.loads(_result(fake, 0))["matches"]]
-    assert found == ["git_log"]
-    # The run's tools array stays as it began.
+    # The model reads references to what it found, and only to that.
+    assert _result(fake, 0) == [{"type": "tool_reference", "tool_name": "git_log"}]
+    # The listed tools stay as the run began; the found tool is declared deferred.
     assert "git_log" not in _offered(fake, 0) and _offered(fake, 1) == _offered(fake, 0)
+    assert _found(fake, 0) == [] and _found(fake, 1) == ["git_log"]
 
 
 # ── the dispatcher inside an agent ───────────────────────────────────────────
@@ -342,20 +351,21 @@ def _journal_tool_names(agent_id: str) -> list[str]:
     return [e["tool_name"] for e in events if e["phase"] == "tool_call"]
 
 
-def test_an_agent_calls_a_tool_it_found_in_the_same_run_through_the_dispatcher(monkeypatch):
+def test_an_agent_calls_a_tool_it_found_in_the_same_run_by_its_name(monkeypatch):
     assert "config_get" in _deferred_names()
     fake = _script(
         monkeypatch,
         ("tool_search", {"query": "select:config_get"}),
-        ("use_tool", {"name": "config_get", "arguments": {}}),
+        ("config_get", {}),
     )
     result = _run(agent_type="general")
 
-    assert "use_tool" in _offered(fake) and "config_get" not in _offered(fake)
+    # A Claude model has no dispatcher: the found tool is declared deferred.
+    assert "use_tool" not in _offered(fake) and "config_get" not in _offered(fake)
     assert _offered(fake, 0) == _offered(fake, 1) == _offered(fake, 2)
-    assert json.loads(_result(fake, 0))["matches"][0]["name"] == "config_get"
+    assert _found(fake, 1) == _found(fake, 2) == ["config_get"]
+    assert _result(fake, 0) == [{"type": "tool_reference", "tool_name": "config_get"}]
     assert not _result(fake, 1).startswith("[Refused]")
-    # The journal records the tool that ran, not the dispatcher.
     assert _journal_tool_names(result.agent_id) == ["tool_search", "config_get"]
     assert _journal_statuses(result.agent_id) == ["ok", "ok"]
 
@@ -370,7 +380,6 @@ def test_read_only_agent_cannot_write_through_the_dispatcher(monkeypatch, worksp
     )
     result = _run(agent_type="explore", workspace_path=str(workspace))
 
-    assert "use_tool" in _offered(fake)
     for i in range(len(calls)):
         assert _result(fake, i).startswith("[Refused]")
     assert list(workspace.iterdir()) == []

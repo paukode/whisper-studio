@@ -208,6 +208,17 @@ class AnthropicAdapter:
             # changed, which in-turn compaction does (thinking_binding.py).
             drop_mismatched_thinking(body, self.model_id)
         if not is_last_round:
+            # A found tool is declared deferred and called by its real name;
+            # the results that found it become references (claude_tools.py).
+            # A request with no tools keeps the stored text (the last round).
+            deferred: list[dict] = []
+            if tools:
+                from server.chat.engine import claude_tools
+
+                tools, deferred, messages = claude_tools.direct_call_form(tools, messages)
+                body["messages"] = messages
+                body.setdefault("anthropic_beta", []).append(claude_tools.TOOL_SEARCH_BETA)
+                deferred = _streamed_tools(deferred)
             tools = _streamed_tools(tools) if tools else tools
             # Prompt caching: checkpoint on the LAST tool and the STATIC system
             # block; third moving checkpoint on the last message. Only when
@@ -229,6 +240,10 @@ class AnthropicAdapter:
                 body["messages"] = annotate_messages_cache(messages, self.cache_ttl)
             else:
                 body["tools"] = tools
+            # After the checkpoints: the provider keeps a deferred tool out of
+            # the cached prefix, so it carries no checkpoint of its own.
+            if deferred:
+                body["tools"] = [*body["tools"], *deferred]
             # No tool_choice: the model always decides which tool to call. A
             # requested skill (/skill-name) is asked for in the user message
             # (server/chat/routes.py), since Opus 5.5, Sonnet 5.5, Fable 5.2

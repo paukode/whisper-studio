@@ -192,13 +192,16 @@ class AgentToolAccess:
             [*advertised, *self._runtime], available=[*self._catalog, *self._runtime]
         )
 
-    def deferred_index(self) -> str:
+    def deferred_index(self, *, dispatcher: bool = True) -> str:
         """The system-prompt index of entitled tools not offered yet, or ""
         when there are none or the agent is not offered tool_search, the only
-        way to load them."""
+        way to load them. ``dispatcher`` says how the agent's model calls a
+        found tool (tool_dispatch.uses_dispatcher)."""
         from server.chat.tool_index import build_deferred_index
 
         offered = {t["name"] for t in self.offered()}
         if "tool_search" not in offered:
             return ""
-        return build_deferred_index([t for t in self._catalog if t["name"] not in offered])
+        return build_deferred_index(
+            [t for t in self._catalog if t["name"] not in offered], dispatcher=dispatcher
+        )

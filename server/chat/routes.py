@@ -248,16 +248,17 @@ from server.chat.engine.pause import paused_sessions  # noqa: E402
 from server.chat.resume import resume_messages, resume_with_message  # noqa: E402
 
 
-def _skill_call_hint(skill: str, ultracode: bool) -> str:
+def _skill_call_hint(skill: str, ultracode: bool, model_key: str) -> str:
     """How the model calls the skill a /skill-name request asked for. A skill
-    is not in the tools array (server/chat/tool_partition.py), so the hint
-    carries its schema for a call through the dispatcher."""
+    is not in the tools array (server/chat/tool_partition.py). For a model
+    that uses the dispatcher the hint carries the schema; a Claude model
+    loads the skill with tool_search and calls it by its name."""
     from server.chat.tool_partition import core_names
     from server.chat.tool_pool import assemble_full_catalog
-    from server.tool_dispatch import call_now_hint
+    from server.tool_dispatch import call_now_hint, uses_dispatcher
 
     schemas = {t["name"]: t.get("input_schema") for t in assemble_full_catalog(ultracode=ultracode)}
-    return call_now_hint(skill, schemas, skill in core_names())
+    return call_now_hint(skill, schemas, skill in core_names(), uses_dispatcher(model_key))
 
 
 async def _record_turn_workspace(session_id: str, latch) -> None:
@@ -1243,9 +1244,12 @@ async def chat_endpoint(request: Request):
             session_id=session_id, ultracode=ultracode_active
         )
         from server.skills import skill_listing_window
+        from server.tool_dispatch import uses_dispatcher
 
         _deferred_index = build_deferred_index(
-            _deferred0, window_tokens=skill_listing_window(model_key)
+            _deferred0,
+            window_tokens=skill_listing_window(model_key),
+            dispatcher=uses_dispatcher(model_key),
         )
 
         system_prompt, system_static, system_dynamic, _cache_ttl = resolve_system_prompt(
@@ -1487,7 +1491,7 @@ async def chat_endpoint(request: Request):
             # user requested gets the rule.
             if force_skill and transcript.strip():
                 parts.append(
-                    f"{_skill_call_hint(force_skill, ultracode_active)} If it accepts a `notes`, "
+                    f"{_skill_call_hint(force_skill, ultracode_active, model_key)} If it accepts a `notes`, "
                     f"`text`, or `transcript` argument, pass the [Transcript so far] "
                     f"text above as that argument. If it has no such argument, it "
                     f"receives the transcript automatically, so call it with only "
@@ -1495,7 +1499,7 @@ async def chat_endpoint(request: Request):
                 )
             elif force_skill:
                 parts.append(
-                    f"{_skill_call_hint(force_skill, ultracode_active)} Use the appropriate "
+                    f"{_skill_call_hint(force_skill, ultracode_active, model_key)} Use the appropriate "
                     f"text from this conversation."
                 )
             if agent_mentions:

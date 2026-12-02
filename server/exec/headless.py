@@ -306,7 +306,11 @@ async def run_headless_turn(
         _advertised0, deferred, _core_count = assemble_partitioned_pool(
             session_id=session_id, chat=False
         )
-        deferred_tool_index = build_deferred_index(deferred)
+        from server.tool_dispatch import uses_dispatcher
+
+        deferred_tool_index = build_deferred_index(
+            deferred, dispatcher=uses_dispatcher(resolved_model_key)
+        )
 
         from server.chat.tool_pool import fixed_for_turn
 

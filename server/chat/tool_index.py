@@ -26,29 +26,42 @@ def _first_sentence(text: str, limit: int = 100) -> str:
     return s
 
 
-def build_deferred_index(deferred: list[dict], *, window_tokens: int | None = None) -> str:
+def build_deferred_index(
+    deferred: list[dict], *, window_tokens: int | None = None, dispatcher: bool = True
+) -> str:
     """The system-prompt block listing deferred tools and skills, or '' when
     none. ``window_tokens`` is the model's context window, which sets the
-    budget of the skill listing (None: the fallback budget)."""
+    budget of the skill listing (None: the fallback budget). ``dispatcher``
+    says how this model calls a found tool (tool_dispatch.uses_dispatcher):
+    through use_tool, or by the tool's own name."""
     if not deferred:
         return ""
     from server.skills import SKILLS, build_skill_listing
 
     skills = [t for t in deferred if t["name"] in SKILLS]
     deferred = [t for t in deferred if t["name"] not in SKILLS]
-    blocks = [_tool_lines(deferred), build_skill_listing(skills, window_tokens=window_tokens)]
+    blocks = [
+        _tool_lines(deferred, dispatcher),
+        build_skill_listing(skills, window_tokens=window_tokens, dispatcher=dispatcher),
+    ]
     return "\n\n".join(b for b in blocks if b)
 
 
-def _tool_lines(deferred: list[dict]) -> str:
+HOW_TO_CALL_DISPATCHED = (
+    "it returns each match's schema. Call a match with use_tool (the tool's name and its "
+    "arguments)."
+)
+HOW_TO_CALL_DIRECT = "it loads each match. Then call a match by its name, like any other tool."
+
+
+def _tool_lines(deferred: list[dict], dispatcher: bool = True) -> str:
     if not deferred:
         return ""
     lines = [
         "## Additional tools (not loaded)",
         "These tools exist but are not in your tool list. Call tool_search with "
-        "a keyword query (or select:name1,name2 for exact names): it returns each "
-        "match's schema. Call a match with use_tool (the tool's name and its "
-        "arguments).",
+        "a keyword query (or select:name1,name2 for exact names): "
+        + (HOW_TO_CALL_DISPATCHED if dispatcher else HOW_TO_CALL_DIRECT),
         "",
     ]
     for tool in sorted(deferred, key=lambda t: t["name"]):

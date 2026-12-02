@@ -424,7 +424,13 @@ def claude_fingerprint(body: dict, known: tuple = (), **extra) -> Fingerprint:
     return fingerprint(
         settings={**{k: v for k, v in body.items() if k not in _WIRE_PARTS}, **extra},
         system=body.get("system"),
-        tools=body.get("tools"),
+        # A deferred tool is not part of the cached prefix: the provider
+        # takes it out of the prompt and shows it where a reference names it.
+        tools=[
+            t
+            for t in body.get("tools") or []
+            if not (isinstance(t, dict) and t.get("defer_loading"))
+        ],
         rows=_claude_rows(body.get("messages")),
         known=known,
     )
