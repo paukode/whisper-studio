@@ -28,7 +28,7 @@ VISUAL_CHOICE = (
     "table. A short, factual or conversational answer: text only. Add at most one visual "
     "the user did not ask for per reply, keep the text answer complete without it, and add "
     "none when the user asks for text only, or when the picture would only "
-    "repeat one sentence. Diagrams and charts made with Visual and Visual take "
+    "repeat one sentence. Diagrams and charts made with Visual take "
     "the user's active Whisper theme and light or dark mode on their own, so set no colors "
     "or fonts on those. An HTML card in the chat gets that theme as --ws-* variables to "
     "build on. Everything else you make to be looked at (an HTML page, a 3D scene, "

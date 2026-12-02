@@ -85,7 +85,9 @@ def test_engine_forwards_progress_as_skill_progress_frames(monkeypatch):
         [
             [
                 msg_start(),
-                *tool_use_block("t1", "create_artifact", {"title": "Big", "html": big_html}),
+                *tool_use_block(
+                    "t1", "Artifact", {"action": "create", "title": "Big", "html": big_html}
+                ),
                 *msg_end(stop_reason="tool_use"),
             ],
             [msg_start(), *text_block("Here it is."), *msg_end(stop_reason="end_turn")],

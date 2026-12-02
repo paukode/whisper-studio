@@ -8,6 +8,7 @@ import json
 import pytest
 
 import server.git.gh_executor as gx
+from server.tool_surface import mention
 
 
 @pytest.fixture(autouse=True)
@@ -37,7 +38,7 @@ def test_deny_family(monkeypatch):
 def test_api_redirects(monkeypatch):
     _mock_gh(monkeypatch, lambda args, kw: (0, ""))
     out = gx._exec_github({"args": ["api", "repos/o/r"]}, None, None)
-    assert out.startswith("Error") and "github_api" in out
+    assert out.startswith("Error") and mention("github_api") in out
 
 
 def test_write_returns_sentinel():
@@ -106,7 +107,7 @@ def test_api_read_runs_inline(monkeypatch):
 def test_api_read_rejects_write_method(monkeypatch):
     _mock_gh(monkeypatch, lambda args, kw: (0, ""))
     out = gx._exec_github_api({"endpoint": "repos/o/r/issues", "method": "POST"}, None, None)
-    assert out.startswith("Error") and "github_api_write" in out
+    assert out.startswith("Error") and mention("github_api_write") in out
 
 
 def test_api_read_rejects_denied_endpoint(monkeypatch):

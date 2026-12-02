@@ -14,7 +14,12 @@ import json
 import server.cron_scheduler as C
 from server.approval.markers import approval_request
 from server.cron_run import _assemble_cron_tools
+from server.tool_surface import name_of
 from tests.golden_harness import FakeBedrockClient, msg_end, msg_start, text_block, tool_use_block
+
+# The names a model calls these handlers by (server/tool_surface.py).
+AWS = name_of("aws_boto3")
+ASK = name_of("ask_user_question")
 
 
 def _tool(name):
@@ -24,18 +29,18 @@ def _tool(name):
 def test_aws_boto3_not_duplicated():
     # The pool always contains the native aws_boto3. cron must advertise it
     # exactly once, or Bedrock rejects InvokeModel.
-    pool = [_tool("aws_boto3"), _tool("web_search"), _tool("ask_user_question")]
+    pool = [_tool(AWS), _tool("WebSearch"), _tool(ASK)]
     names = [t["name"] for t in _assemble_cron_tools(pool)]
-    assert names.count("aws_boto3") == 1
+    assert names.count(AWS) == 1
     assert len(names) == len(set(names))
 
 
 def test_ask_user_question_is_dropped():
     # Unattended runs can never answer it; leaving it in would hang the job.
-    pool = [_tool("web_search"), _tool("ask_user_question")]
+    pool = [_tool("WebSearch"), _tool(ASK)]
     names = [t["name"] for t in _assemble_cron_tools(pool)]
-    assert "ask_user_question" not in names
-    assert "web_search" in names
+    assert ASK not in names
+    assert "WebSearch" in names
 
 
 def test_aws_boto3_comes_from_the_real_pool_with_canonical_schema():
@@ -47,10 +52,12 @@ def test_aws_boto3_comes_from_the_real_pool_with_canonical_schema():
 
     pool = assemble_full_catalog()
     tools = _assemble_cron_tools(pool)
-    aws = [t for t in tools if t["name"] == "aws_boto3"]
+    aws = [t for t in tools if t["name"] == AWS]
     assert len(aws) == 1
-    assert aws[0] == AWS_BOTO3_TOOL
+    assert aws[0]["input_schema"] == AWS_BOTO3_TOOL["input_schema"]
     assert aws[0]["input_schema"]["required"] == ["service", "method"]
+    # The real pool offers the question tool; a cron run never gets it.
+    assert ASK in {t["name"] for t in pool} and ASK not in {t["name"] for t in tools}
 
 
 # ── Shared harness for driving a full _execute_cron_prompt run ────────────────

@@ -109,8 +109,11 @@ def test_questions_before_long_work_come_before_the_keep_working_rules():
     assert (
         BASE.index(ASK_BEFORE_LONG_WORK) < BASE.index(KEEP_WORKING) < BASE.index(ACT_BEFORE_ASKING)
     )
-    assert "ask_user_question" in ASK_BEFORE_LONG_WORK
-    assert "ask_user_question" in CORE_TOOLS
+    from server.tool_surface import name_of
+
+    ask = name_of("ask_user_question")
+    assert ask in ASK_BEFORE_LONG_WORK
+    assert ask in CORE_TOOLS
 
 
 def test_workspace_denial_line_does_not_order_a_question():
@@ -259,12 +262,15 @@ def test_plan_text_names_exactly_the_tools_the_executor_refuses():
 
     from server.chat.tool_pool import assemble_full_catalog
     from server.tool_executor import _PLAN_MODE_BLOCKED
+    from server.tool_surface import name_of
 
     _, dynamic = build_system_prompt_split(ws_path=None, session_id="plan-names", plan_mode=True)
     text = dynamic[dynamic.index("PLAN MODE ACTIVE") :].split("\n\n")[0]
+    # The text names tools as the model calls them (server/tool_surface.py).
     known = {t["name"] for t in assemble_full_catalog()}
-    named = set(re.findall(r"[a-z]+(?:_[a-z]+)+", text)) & known
-    assert named - {"create_plan"} == set(_PLAN_MODE_BLOCKED)
+    named = set(re.findall(r"[A-Z][A-Za-z]+", text)) & known
+    blocked = {name_of(handler) for handler in _PLAN_MODE_BLOCKED}
+    assert named - {name_of("create_plan")} == blocked
     assert "'[Plan Mode]'" in text
 
 

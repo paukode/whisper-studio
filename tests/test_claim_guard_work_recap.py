@@ -121,7 +121,9 @@ def test_a_chat_turn_sends_the_receipt_right_after_the_recap_row(monkeypatch, tm
 
     async def write(name, given, **_kw):
         # The workspace tool's own result (server/approval/executors.py).
-        assert name == "ws_write_file" and given["path"] == rel
+        # Write of a file that does not exist yet is the create handler
+        # (server/tool_surface.py).
+        assert name == "ws_create_file" and given["path"] == rel
         full.write_text(body)
         result = (
             f"Wrote {rel} ({len(body)} bytes). "
@@ -142,7 +144,7 @@ def test_a_chat_turn_sends_the_receipt_right_after_the_recap_row(monkeypatch, tm
             [
                 msg_start(),
                 *text_block(narration),
-                *tool_use_block("tu_w", "ws_write_file", {"path": rel, "content": body}, index=1),
+                *tool_use_block("tu_w", "Write", {"path": rel, "content": body}, index=1),
                 *msg_end(stop_reason="tool_use"),
             ],
             [msg_start(), *text_block(recap), *msg_end()],

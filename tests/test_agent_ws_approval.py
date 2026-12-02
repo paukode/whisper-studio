@@ -41,7 +41,7 @@ def test_ws_approval_sentinel_is_executed_not_left_as_coroutine(monkeypatch):
         [
             [
                 msg_start(),
-                *tool_use_block("tu_ws1", "ws_write_file", {"path": "foo.txt", "content": "hi"}),
+                *tool_use_block("tu_ws1", "Write", {"path": "foo.txt", "content": "hi"}),
                 *msg_end(stop_reason="tool_use"),
             ],
             [msg_start(), *text_block("File written."), *msg_end(stop_reason="end_turn")],
@@ -87,4 +87,5 @@ def test_ws_approval_sentinel_is_executed_not_left_as_coroutine(monkeypatch):
     assert "coroutine" not in tool_results[0]["content"]
 
     assert result.status == "completed"
-    assert result.tools_called == ["ws_write_file"]
+    # Write on a file that does not exist yet runs as the create handler.
+    assert result.tools_called == ["ws_create_file"]

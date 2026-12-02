@@ -12,6 +12,7 @@ import shutil
 import pytest
 
 from server.ci import autofix, diagnose
+from server.tool_surface import name_of
 
 NODE = shutil.which("node") or ""
 _HERE = os.path.dirname(os.path.dirname(__file__))
@@ -92,7 +93,7 @@ def test_build_script_has_two_phases_and_embeds_findings():
     src = autofix.build_autofix_script("feat/x", _FINDINGS)
     assert "export const meta" in src
     assert "phase('Fix')" in src and "phase('Verify')" in src
-    assert "verify_change" in src
+    assert name_of("verify_change") in src
     # findings are embedded as re-parsed JSON, not interpolated into the template
     assert "JSON.parse(" in src
 

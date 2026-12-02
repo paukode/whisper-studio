@@ -10,6 +10,7 @@ import os
 import pytest
 
 from server.approval.executors import _do_folder_access
+from server.tool_surface import mention
 from server.workspace import executors as E
 
 
@@ -57,7 +58,7 @@ def test_close_matches_are_returned_for_confirmation(ws, monkeypatch):
     out = json.loads(E.execute_ws_open_folder({"path": "ml"}))
     assert "candidates" in out
     assert {os.path.basename(c) for c in out["candidates"]} == {"ml-ops", "ml-reports"}
-    assert "ask_user_question" in out["hint"]
+    assert mention("ask_user_question") in out["hint"]
     assert S.get_workspace_path() is None
     assert not (home / "Documents" / "ml").exists()
 

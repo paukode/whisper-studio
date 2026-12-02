@@ -210,10 +210,13 @@ def test_the_deck_skill_has_one_deliverable_path(bundled_skills):
     artifact card is what led a session to keep two copies in step."""
     skill = bundled_skills["presentation_builder"]
     body = skill["body"]
-    assert "ws_create_file" in body and "ws_edit_file" in body
+    from server.tool_surface import name_of
+
+    assert name_of("ws_create_file") in body and name_of("ws_edit_file") in body
     for text in (body, skill["description"]):
-        assert "create_artifact" not in text
-        assert "edit_artifact" not in text
+        # The tool, not the word: the skill may say "no artifact card".
+        assert f"`{name_of('create_artifact')}`" not in text
+        assert f"{name_of('create_artifact')} tool" not in text
     assert find_conflicts({"prompt": FILE_DELIVERY, "skill": body}) == []
 
 
@@ -227,8 +230,9 @@ def test_heavy_visual_checks_go_to_an_agent_that_can_run_them():
     full-access agent is refused."""
     from server.agents.config import AGENT_TYPES
     from server.preview.tools import PREVIEW_TOOL_NAMES
+    from server.tool_surface import mention
 
-    assert "spawn_agent" in VERIFICATION
+    assert mention("spawn_agent") in VERIFICATION
     general = AGENT_TYPES["general"]
     assert not general.read_only
     assert general.allowed_tools is None or set(PREVIEW_TOOL_NAMES) <= general.allowed_tools

@@ -87,7 +87,9 @@ def test_a_reply_pointing_at_an_artifact_card_nobody_made_is_held(gate_flags):
     reply = _reply("Done. The app is available in the artifact card above.")
     held = _decide(_history("build me a timer app"), reply)
     assert held.block and held.source == "deliverable"
-    assert "create_artifact" in held.feedback
+    from server.tool_surface import mention
+
+    assert mention("create_artifact") in held.feedback
 
     made = _history("build me a timer app", tool="create_artifact")
     assert _decide(made, reply).block is False

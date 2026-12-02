@@ -7,7 +7,8 @@ import json
 
 from server.chat.engine import claude_tools
 from server.chat.engine.claude_tools import direct_call_form
-from server.tool_dispatch import DISPATCH_TOOL_NAME
+from server.tool_dispatch import DISPATCH_SURFACE_NAME as DISPATCH_TOOL_NAME
+from server.tool_dispatch import SEARCH_SURFACE_NAME
 from server.tool_inputs import ToolCatalog
 
 
@@ -19,7 +20,8 @@ def _tool(name):
     }
 
 
-CORE = ["ws_read_file", "tool_search", DISPATCH_TOOL_NAME]
+# The names on the wire are surface names (server/tool_surface.py).
+CORE = ["Read", SEARCH_SURFACE_NAME, DISPATCH_TOOL_NAME]
 DEFERRED = ["cron_create", "lsp_hover", "create_pdf"]
 
 
@@ -35,7 +37,9 @@ def _search(call_id, names, more=()):
     return [
         {
             "role": "assistant",
-            "content": [{"type": "tool_use", "id": call_id, "name": "tool_search", "input": {}}],
+            "content": [
+                {"type": "tool_use", "id": call_id, "name": SEARCH_SURFACE_NAME, "input": {}}
+            ],
         },
         {
             "role": "user",
@@ -49,7 +53,7 @@ def _search(call_id, names, more=()):
 def test_with_nothing_found_only_the_dispatcher_leaves_the_request():
     messages = [{"role": "user", "content": "hi"}]
     listed, deferred, out = direct_call_form(_catalog(), messages)
-    assert [t["name"] for t in listed] == ["ws_read_file", "tool_search"]
+    assert [t["name"] for t in listed] == ["Read", SEARCH_SURFACE_NAME]
     assert deferred == []
     assert out is messages
 
@@ -94,7 +98,7 @@ def test_every_reference_names_a_declared_tool():
 
 
 def test_a_search_that_found_only_listed_or_missing_tools_stays_text():
-    messages = [{"role": "user", "content": "go"}, *_search("s1", ["ws_read_file", "gone_tool"])]
+    messages = [{"role": "user", "content": "go"}, *_search("s1", ["Read", "gone_tool"])]
     _, deferred, out = direct_call_form(_catalog(), messages)
     assert deferred == [] and out is messages
 
@@ -117,7 +121,7 @@ def test_only_a_result_of_tool_search_is_read():
     messages = [
         {
             "role": "assistant",
-            "content": [{"type": "tool_use", "id": "r1", "name": "ws_read_file", "input": {}}],
+            "content": [{"type": "tool_use", "id": "r1", "name": "Read", "input": {}}],
         },
         {
             "role": "user",

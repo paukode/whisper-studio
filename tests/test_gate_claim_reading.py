@@ -633,11 +633,11 @@ def test_the_plan_mode_writers_are_tools_plan_mode_lets_write():
     import server.executors.code  # noqa: F401
     import server.executors.terminal_run  # noqa: F401
     import server.workspace  # noqa: F401
-    from server.chat.tool_pool import assemble_full_catalog
+    from server.chat.tool_pool import assemble_handler_catalog
     from server.executors import EXECUTOR_META
     from server.tool_executor import _PLAN_MODE_BLOCKED
 
-    catalog = {t["name"] for t in assemble_full_catalog()}
+    catalog = {t["name"] for t in assemble_handler_catalog()}
     for name in OUTSIDE_WRITERS:
         assert name in catalog, name
         assert name not in _PLAN_MODE_BLOCKED, name
@@ -784,7 +784,9 @@ def test_a_reply_about_a_card_the_session_never_had_is_held_once(claims_only):
     assert len(adapter.calls) == 2
     assert "stop_hook_block" not in out
     feedback = adapter.calls[1][-1]
-    assert feedback["role"] == "user" and "create_artifact" in feedback["content"]
+    from server.tool_surface import mention
+
+    assert feedback["role"] == "user" and mention("create_artifact") in feedback["content"]
 
 
 class _LookThenPlan:

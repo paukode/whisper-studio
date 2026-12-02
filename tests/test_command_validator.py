@@ -125,21 +125,23 @@ def test_gh_is_blocked_either_way(git_workspace):
 
 def test_gh_block_names_the_tools_when_they_are_reachable(git_workspace):
     msg = check_gh_command("gh pr create --base main")
-    assert "github_api_write" in msg
+    from server.tool_surface import name_of
+
+    assert name_of("github_api_write") in msg
     assert "connect" not in msg.lower()
 
 
 def test_gh_block_says_connect_a_workspace_when_the_tools_are_absent(monkeypatch):
     monkeypatch.setattr("server.workspace.state.get_workspace_path", lambda: None)
     msg = check_gh_command("gh pr create --base main")
-    assert "refuse to run until a workspace" in msg
+    assert "until a workspace" in msg
     assert "connect the repository as the workspace" in msg
 
 
 def test_gh_block_says_connect_when_the_workspace_is_not_a_git_repo(tmp_path, monkeypatch):
     monkeypatch.setattr("server.workspace.state.get_workspace_path", lambda: str(tmp_path))
     msg = check_gh_command("gh pr create --base main")
-    assert "refuse to run until a workspace" in msg
+    assert "until a workspace" in msg
 
 
 def test_non_gh_commands_are_untouched(git_workspace):

@@ -264,7 +264,9 @@ def salvage_report(
         lines.append("It wrote no prose before stopping.")
     if tools_called:
         counts = Counter(tools_called).most_common(10)
-        lines.append("Tools used: " + ", ".join(f"{n} x{c}" for n, c in counts))
+        from server.tool_surface import mention
+
+        lines.append("Tools used: " + ", ".join(f"{mention(n)} x{c}" for n, c in counts))
     if agent_id:
         lines.append(f"Full record: Job (action output) {agent_id}")
     return "\n\n".join(lines)

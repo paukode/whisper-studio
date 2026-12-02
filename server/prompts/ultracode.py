@@ -18,7 +18,7 @@ grind sequentially in one context. Write a **workflow script** and run it with
 `Workflow (action run)`. It runs detached and you get a run_id back. Do not poll it: end
 the turn or do other work, and the run's completion wakes you. To block until
 it ends, call `Workflow (action wait)` (or `Job (action wait)` for detached agents). Never
-sleep-poll with `sleep` and `Workflow (action status)`. For trivial or conversational
+sleep-poll with `Sleep` and `Workflow (action status)`. For trivial or conversational
 turns, just answer directly.
 
 ### The script
@@ -132,10 +132,10 @@ A NEW script is shown to the user for approval before it runs (you get a
 "ready for approval" result: do not wait, continue or end the turn). If the
 user's workflow permission mode auto-approves it, the result carries
 `auto_approved: true` and a run_id instead. Save a reusable workflow with
-`Workflow (action save)({name, script})`; run a trusted saved one by
-`Workflow (action run)({name, args})`. Approving the preview card is what trusts a
+`Workflow` (action save, with name and script); run a trusted saved one by
+`Workflow` (action run, with name and args). Approving the preview card is what trusts a
 workflow: a saved script the user approved runs by name with no card, and
-`Workflow (action delete)({name})` removes one from the library.
+`Workflow` (action delete, with name) removes one from the library.
 """
 
 

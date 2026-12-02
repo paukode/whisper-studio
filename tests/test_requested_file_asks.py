@@ -23,6 +23,7 @@ from server.chat.engine.events import RoundResult, TextDelta, Usage
 from server.chat.engine.policy import TurnPolicy
 from server.chat.engine.runner import TurnContext, _midturn_text, _remind, run_turn
 from server.goals import requested_files as rf
+from server.tool_surface import mention
 
 _MEETING = (
     "[Transcript so far]\n"
@@ -118,10 +119,13 @@ def test_an_ask_the_user_typed_is_still_checked():
 @pytest.mark.parametrize(
     ("typed", "expect"),
     [
-        ("give me a diagram of the pipeline", ("create_visual", "do not save it as a file")),
+        (
+            "give me a diagram of the pipeline",
+            (mention("create_visual"), "do not save it as a file"),
+        ),
         # A deck is one file made with the file tools, never an artifact card.
         ("make me a deck about the pipeline", ("A deck is the exception", "file tools")),
-        ("can you make me a pdf of this?", ("save_file",)),
+        ("can you make me a pdf of this?", (mention("save_file"),)),
     ],
 )
 def test_the_nudge_never_picks_a_folder_for_the_user(typed, expect):

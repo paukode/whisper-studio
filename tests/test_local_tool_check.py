@@ -64,7 +64,7 @@ def text_reply(text, finish="stop") -> list[dict]:
     ]
 
 
-LIST_ROOT = call_reply("ws_list_directory", {"path": "."})
+LIST_ROOT = call_reply("LS", {"path": "."})
 
 
 @pytest.fixture()
@@ -201,11 +201,11 @@ def test_every_run_calling_a_tool_passes(stack):
 @pytest.mark.parametrize(
     "reply, reason",
     [
-        (text_reply('```json\n{"name": "ws_list_directory"}\n```'), "without calling a tool"),
+        (text_reply('```json\n{"name": "LS"}\n```'), "without calling a tool"),
         (text_reply("I will now list the files and", finish="length"), "output limit"),
         (call_reply("open_the_repo", {"path": "."}), "not offered (open_the_repo)"),
-        (call_reply("ws_read_file", {}), "ws_read_file without path"),
-        (call_reply("ws_read_file", {"path": [{"a": 1}, {"b": 2}]}), "path of the wrong type"),
+        (call_reply("Read", {}), "Read without path"),
+        (call_reply("Read", {"path": [{"a": 1}, {"b": 2}]}), "path of the wrong type"),
     ],
 )
 def test_a_run_without_a_usable_call_fails_the_check(stack, reply, reason):
@@ -223,9 +223,9 @@ def test_a_run_without_a_usable_call_fails_the_check(stack, reply, reason):
 @pytest.mark.parametrize(
     "name, args, field",
     [
-        ("ws_list_directory", {"path": []}, "path"),
-        ("ws_read_file", {"path": "x.py", "limit": "10"}, "limit"),
-        ("ws_grep", {"pattern": "TODO", "case_sensitive": "false"}, "case_sensitive"),
+        ("LS", {"path": []}, "path"),
+        ("Read", {"path": "x.py", "limit": "10"}, "limit"),
+        ("Grep", {"pattern": "TODO", "case_sensitive": "false"}, "case_sensitive"),
     ],
 )
 def test_wrong_argument_types_fail_without_coercion(stack, name, args, field):
@@ -243,8 +243,8 @@ def test_wrong_argument_types_fail_without_coercion(stack, name, args, field):
 @pytest.mark.parametrize(
     "name, args",
     [
-        ("ws_read_file", {"path": "x.py", "limit": 10}),
-        ("ws_grep", {"pattern": "TODO", "case_sensitive": False}),
+        ("Read", {"path": "x.py", "limit": 10}),
+        ("Grep", {"pattern": "TODO", "case_sensitive": False}),
     ],
 )
 def test_valid_numeric_and_boolean_arguments_pass(stack, name, args):

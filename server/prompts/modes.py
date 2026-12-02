@@ -6,7 +6,10 @@ def plan_mode_text(blocked) -> str:
     refuses while plan mode is active (server/tool_executor.py
     _PLAN_MODE_BLOCKED): the text names exactly those, so the two cannot
     drift."""
-    names = ", ".join(sorted(blocked))
+    from server.tool_surface import mention
+
+    # The model reads the names it calls the tools by (server/tool_surface.py).
+    names = ", ".join(sorted({mention(name) for name in blocked}))
     return (
         "\n\nPLAN MODE ACTIVE: You are in read-only planning mode. "
         "You may read files and analyze the codebase, but you MUST NOT use these tools: "

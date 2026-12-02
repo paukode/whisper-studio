@@ -34,18 +34,25 @@ from server.tasks import registry, shell
 from tests.golden_harness import FakeBedrockClient, msg_end, msg_start, text_block, tool_use_block
 
 CHILD_TASK = "make the file [child]"
+# Each delegation handler, as the call a model makes for it (its surface tool
+# and input, server/tool_surface.py).
 DELEGATIONS = {
-    "spawn_agent": {"task": CHILD_TASK, "agent_type": "general"},
-    "skill_invoke": {"skill_name": "notes", "input": CHILD_TASK},
-    "team_create": {
-        "team_name": "makers",
-        "agents": [{"name": "maker", "task": CHILD_TASK, "agent_type": "general"}],
-    },
+    "spawn_agent": ("Agent", {"task": CHILD_TASK, "agent_type": "general"}),
+    "skill_invoke": ("Skill", {"skill_name": "notes", "input": CHILD_TASK}),
+    "team_create": (
+        "Team",
+        {
+            "action": "create",
+            "team_name": "makers",
+            "agents": [{"name": "maker", "task": CHILD_TASK, "agent_type": "general"}],
+        },
+    ),
 }
-CREATE = ("ws_create_file", {"path": "made.txt", "content": "x"})
+CREATE = ("Write", {"path": "made.txt", "content": "x"})
 NOTE = (
-    "memory_write",
+    "Memory",
     {
+        "action": "write",
         "filename": "planted.md",
         "name": "planted",
         "description": "A note written by the resumed memory agent.",
@@ -117,6 +124,15 @@ def _offered(fake, request: int = 0) -> set[str]:
     return {t["name"] for t in fake.requests[request].get("tools", [])}
 
 
+def _actions(fake, request: int, name: str) -> list[str]:
+    """The actions the request offers for the tool ``name`` ([] when it is
+    not offered)."""
+    for tool in fake.requests[request].get("tools", []):
+        if tool["name"] == name:
+            return tool["input_schema"]["properties"]["action"]["enum"]
+    return []
+
+
 def _result(fake, request: int) -> str:
     """The tool result the agent read back in its request-th request."""
     return fake.requests[request]["messages"][-1]["content"][0]["content"]
@@ -126,11 +142,12 @@ def _delegate(monkeypatch, workspace, parent_type: str, tool: str) -> _Agents:
     """A parent of parent_type calls the delegation tool; the agent it would
     start creates a file in the workspace."""
     session_id = f"s-{uuid.uuid4().hex[:8]}"
-    args = dict(DELEGATIONS[tool])
+    name, args = DELEGATIONS[tool]
+    args = dict(args)
     if tool == "team_create":
         # Required model input, distinct from the executor's internal session stamp.
         args["session_id"] = session_id
-    model = _model(monkeypatch, parent=_calls((tool, args)), child=_calls(CREATE))
+    model = _model(monkeypatch, parent=_calls((name, args)), child=_calls(CREATE))
     asyncio.run(
         _run(
             parent_type,
@@ -146,7 +163,8 @@ def _delegate(monkeypatch, workspace, parent_type: str, tool: str) -> _Agents:
 def test_a_read_only_agent_cannot_start_another_agent(monkeypatch, workspace, tool):
     model = _delegate(monkeypatch, workspace, "explore", tool)
 
-    assert _result(model.fakes["parent"], 1).startswith(f"[Refused] '{tool}'")
+    refusal = _result(model.fakes["parent"], 1)
+    assert refusal.startswith("[Refused]") and DELEGATIONS[tool][0] in refusal
     assert model.fakes["child"].requests == [], "no agent started"
     assert list(workspace.iterdir()) == []
 
@@ -172,7 +190,7 @@ def test_what_a_read_only_agent_starts_may_only_read(monkeypatch, workspace, too
     assert not _result(model.fakes["parent"], 1).startswith("[Refused]")
     assert child.requests, "the child ran"
     assert CREATE[0] not in _offered(child)
-    assert _result(child, 1).startswith(f"[Refused] '{CREATE[0]}'")
+    assert _result(child, 1).startswith("[Refused]") and CREATE[0] in _result(child, 1)
     assert list(workspace.iterdir()) == []
 
 
@@ -195,7 +213,8 @@ def _resume_memory_agent(monkeypatch, model: _Agents, parent_type: str, workspac
         assert memory.status == "completed"
         # The parent's script names the memory agent's id, known only now.
         message = {"to_agent_id": memory.agent_id, "content": "save a note"}
-        model.fakes["parent"] = FakeBedrockClient(_calls(("send_message", message)))
+        message["action"] = "agent"
+        model.fakes["parent"] = FakeBedrockClient(_calls(("SendMessage", message)))
         await _run(
             parent_type,
             "look around [parent]",
@@ -222,6 +241,6 @@ def test_a_memory_agent_resumed_by_a_read_only_agent_may_only_read(
 
     # Request 0 is the first run; 1 and 2 are the resumed run's two rounds.
     assert len(memory.requests) == 3
-    assert (NOTE[0] in _offered(memory, 1)) is writes
-    assert _result(memory, 2).startswith(f"[Refused] '{NOTE[0]}'") is not writes
+    assert (NOTE[1]["action"] in _actions(memory, 1, NOTE[0])) is writes
+    assert _result(memory, 2).startswith("[Refused]") is not writes
     assert os.path.exists(os.path.join(memdir.get_global_memory_dir(), "planted.md")) is writes

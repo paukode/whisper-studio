@@ -160,14 +160,14 @@ def _gpt_tool_round(call_id="c1", item_id="i1"):
     return [
         _Ev(
             type="response.output_item.added",
-            item=_Ev(type="function_call", id=item_id, call_id=call_id, name="ws_grep"),
+            item=_Ev(type="function_call", id=item_id, call_id=call_id, name="Grep"),
         ),
         _Ev(type="response.function_call_arguments.delta", item_id=item_id, delta=args),
         _Ev(type="response.function_call_arguments.done", item_id=item_id, arguments=args),
         _Ev(
             type="response.output_item.done",
             item=_Ev(
-                type="function_call", id=item_id, call_id=call_id, name="ws_grep", arguments=args
+                type="function_call", id=item_id, call_id=call_id, name="Grep", arguments=args
             ),
         ),
         _Ev(type="response.completed", response=_Ev(usage=_gpt_usage())),
@@ -184,7 +184,7 @@ def _gpt_text_round(text):
 def _claude_tool_round(tool_id="t1", cache_read=0, cache_creation=0):
     return [
         msg_start(input_tokens=40, cache_read=cache_read, cache_creation=cache_creation),
-        *tool_use_block(tool_id, "ws_grep", {"pattern": "x"}),
+        *tool_use_block(tool_id, "Grep", {"pattern": "x"}),
         *msg_end("tool_use"),
     ]
 
@@ -313,7 +313,7 @@ def test_every_claude_model_runs_an_agent_with_a_cached_prefix(monkeypatch):
         assert calls[0]["input"]["pattern"] == "x", key
         assert result.structured_output == {"answer": 4}, key
         first, second = stream.requests
-        assert {t["name"] for t in first["tools"]} >= {"ws_grep"}, key
+        assert {t["name"] for t in first["tools"]} >= {"Grep"}, key
         for body in (first, second):
             _check_claude_effort(body, meta, key)
         _check_claude_cached_rounds(first, second, key)
@@ -365,7 +365,7 @@ def _check_gpt_request(req: dict, key: str) -> None:
     assert req["reasoning"]["effort"] in _GPT_EFFORTS, key
     assert req["prompt_cache_key"].startswith("ws-"), key
     names = {t["name"] for t in req.get("tools") or []}
-    assert "ws_grep" in names, key
+    assert "Grep" in names, key
     for tool in req["tools"]:
         # Responses function tools are FLAT, with an object parameters schema.
         assert tool["type"] == "function" and "function" not in tool, key
@@ -563,7 +563,7 @@ def test_every_gpt_adapter_parses_tool_calls(monkeypatch):
     import server.openai_bedrock.runtime as oai
     from server.agents.providers.openai import OpenAIBedrockAdapter
 
-    tools = [{"name": "ws_grep", "description": "grep", "input_schema": {"type": "object"}}]
+    tools = [{"name": "Grep", "description": "grep", "input_schema": {"type": "object"}}]
     for key, model_id, _, _ in _gpt_models():
         responses = _FakeResponses([_gpt_tool_round("call_9", "it_9")])
         monkeypatch.setattr(
@@ -582,7 +582,7 @@ def test_every_gpt_adapter_parses_tool_calls(monkeypatch):
         )
         assert turn.stop_reason == "tool_use", key
         assert turn.tool_calls == [
-            {"type": "tool_use", "id": "call_9", "name": "ws_grep", "input": {"pattern": "x"}}
+            {"type": "tool_use", "id": "call_9", "name": "Grep", "input": {"pattern": "x"}}
         ], key
         assert turn.usage.cache_read_tokens == 30, key
         req = responses.captured[0]

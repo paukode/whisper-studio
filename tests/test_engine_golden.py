@@ -44,13 +44,15 @@ def test_golden_thinking_then_text(monkeypatch):
 
 
 def test_golden_tool_round_then_answer(monkeypatch):
-    # Round 1: the model calls analyze_document (deterministic offline result:
-    # "No documents attached."). Round 2: it answers from the tool result.
+    # Round 1: the model calls AnalyzeDocument, the surface name of
+    # analyze_document (deterministic offline result: "No documents
+    # attached."). Round 2: it answers from the tool result. The frames name
+    # the handler, as the UI reads them.
     client = FakeBedrockClient(
         [
             [
                 msg_start(),
-                *tool_use_block("tu_1", "analyze_document", {"filename": "x.md", "question": "?"}),
+                *tool_use_block("tu_1", "AnalyzeDocument", {"filename": "x.md", "question": "?"}),
                 *msg_end(stop_reason="tool_use"),
             ],
             [msg_start(), *text_block("Nothing attached."), *msg_end()],
@@ -75,7 +77,7 @@ def test_golden_ask_user_pause_and_resume(monkeypatch):
                 msg_start(),
                 *tool_use_block(
                     "tu_q",
-                    "ask_user_question",
+                    "AskUser",
                     {"question": "Which env?", "options": ["dev", "prod"]},
                 ),
                 *msg_end(stop_reason="tool_use"),
@@ -184,7 +186,7 @@ def test_golden_verified_claim_receipt(monkeypatch):
         [
             [
                 msg_start(),
-                *tool_use_block("tu_m", "memory_write", note),
+                *tool_use_block("tu_m", "Memory", {"action": "write", **note}),
                 *msg_end(stop_reason="tool_use"),
             ],
             [msg_start(), *text_block("Saved that to your memory."), *msg_end()],

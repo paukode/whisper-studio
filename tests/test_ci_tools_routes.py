@@ -124,10 +124,16 @@ def test_tools_ultracode_only():
 
     on = {t["name"] for t in assemble_full_catalog(ultracode=True)}
     off = {t["name"] for t in assemble_full_catalog(ultracode=False)}
-    ci = {"ci_watch", "ci_status", "ci_autofix"}
+    from server.tool_surface import surface_names
+
+    # One surface tool carries the three CI handlers. It is in the catalog
+    # only in ultracode, one ToolSearch away (not core: it had no calls in
+    # the measured sessions, server/chat/tool_partition.py).
+    ci = surface_names({"ci_watch", "ci_status", "ci_autofix"})
+    assert len(ci) == 1
     assert ci <= on
     assert not (ci & off)
-    assert ci <= core_names()
+    assert not (ci & core_names())
 
 
 def test_tool_router_dispatches_ci(monkeypatch):

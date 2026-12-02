@@ -18,11 +18,14 @@ import pytest
 import server.tool_executor as te
 from server.agents.tool_access import ToolScope
 from server.tool_dispatch import (
+    DISPATCH_SURFACE_NAME,
     DISPATCH_TOOL,
     DISPATCH_TOOL_NAME,
+    SEARCH_SURFACE_NAME,
     resolve_calls,
     resolved_call,
 )
+from server.tool_surface import mention, name_of, to_handler
 
 READ = {
     "type": "object",
@@ -245,7 +248,8 @@ def test_an_agent_reaches_nothing_through_the_dispatcher_it_may_not_call(seen):
             tool_scope=scope,
         )
         assert states[0].status == "skipped"
-        assert states[0].output.startswith("[Refused] 'ws_write_file' is not one of this agent's")
+        refusal = f"[Refused] {mention('ws_write_file')} is not one of this agent's"
+        assert states[0].output.startswith(refusal)
         assert states[1].status == "completed"
     assert [name for name, _ in seen["dispatch"]] == ["ws_read_file", "ws_read_file"]
 
@@ -316,7 +320,7 @@ def test_the_dispatcher_is_advertised_wherever_tools_are_deferred():
     for chat in (True, False):
         advertised, deferred, _ = assemble_partitioned_pool(session_id="s-cat", chat=chat)
         names = {t["name"] for t in advertised}
-        assert deferred and {DISPATCH_TOOL_NAME, "tool_search"} <= names
+        assert deferred and {DISPATCH_SURFACE_NAME, SEARCH_SURFACE_NAME} <= names
 
 
 def test_fixed_for_turn_keeps_the_first_array_and_follows_the_catalog():
@@ -569,7 +573,12 @@ def test_the_review_fork_judges_the_tool_a_dispatcher_call_names(monkeypatch):
 
 # ── a whole turn per provider ───────────────────────────────────────────────
 
-FIND = "config_get"
+# A deferred handler, the tool a model calls it by, and the call it sends
+# (server/tool_surface.py). The frames the UI reads name the handler.
+FIND_HANDLER = "config_get"
+FIND = name_of(FIND_HANDLER)
+FIND_ARGS = {"action": "get"}
+assert to_handler(FIND, FIND_ARGS) == (FIND_HANDLER, {})
 
 
 def _is_deferred(name: str) -> bool:
@@ -599,7 +608,7 @@ def _the_call_frames_name_the_real_tool(lines, name, arguments):
     called = {f["tool_use_id"]: f for f in _frames(lines, "skill_input")}
     ran = {f["tool_use_id"]: f["skill_result"] for f in _frames(lines, "skill_result")}
     assert {i: f["skill_input"] for i, f in called.items()} == ran
-    assert DISPATCH_TOOL_NAME not in ran.values()
+    assert not {DISPATCH_TOOL_NAME, DISPATCH_SURFACE_NAME} & set(ran.values())
     assert [f["input"] for f in called.values() if f["skill_input"] == name] == [arguments]
 
 
@@ -628,8 +637,8 @@ def test_gpt_turn_finds_a_tool_and_calls_it_with_the_array_unchanged(monkeypatch
     lines, fr = _gpt_turn(
         monkeypatch,
         [
-            call("i1", "c1", "tool_search", {"query": f"select:{FIND}"}),
-            call("i2", "c2", DISPATCH_TOOL_NAME, {"name": FIND, "arguments": {}}),
+            call("i1", "c1", SEARCH_SURFACE_NAME, {"query": f"select:{FIND}"}),
+            call("i2", "c2", DISPATCH_SURFACE_NAME, {"name": FIND, "arguments": FIND_ARGS}),
             [FakeEvent(type="response.output_text.delta", delta="Done."), _completed()],
         ],
         body={"session_id": session},
@@ -637,7 +646,7 @@ def test_gpt_turn_finds_a_tool_and_calls_it_with_the_array_unchanged(monkeypatch
     first, second, third = (json.dumps(r["tools"], sort_keys=True) for r in fr.captured)
     assert first == second == third, "the tools array is the same for every round"
     names = [t["name"] for t in fr.captured[0]["tools"]]
-    assert DISPATCH_TOOL_NAME in names and FIND not in names
+    assert DISPATCH_SURFACE_NAME in names and FIND not in names
 
     # The schema reached the model as the search's result, at the end.
     found = fr.captured[1]["input"][-1]
@@ -647,11 +656,11 @@ def test_gpt_turn_finds_a_tool_and_calls_it_with_the_array_unchanged(monkeypatch
 
     # The call ran as the real tool, and the model's own call is kept.
     results = _frames(lines, "skill_result")
-    assert [f["skill_result"] for f in results] == ["tool_search", FIND]
+    assert [f["skill_result"] for f in results] == ["tool_search", FIND_HANDLER]
     assert not results[1]["is_error"]
-    _the_call_frames_name_the_real_tool(lines, FIND, {})
+    _the_call_frames_name_the_real_tool(lines, FIND_HANDLER, {})
     sent = [i for i in fr.captured[2]["input"] if i.get("type") == "function_call"]
-    assert [i["name"] for i in sent] == ["tool_search", DISPATCH_TOOL_NAME]
+    assert [i["name"] for i in sent] == [SEARCH_SURFACE_NAME, DISPATCH_SURFACE_NAME]
 
     # The next turn sends the same array and the same system prompt, so it
     # reads the prompt cache the first turn wrote.
@@ -678,12 +687,12 @@ def test_claude_turn_calls_a_found_tool_by_its_name(monkeypatch):
         [
             [
                 msg_start(),
-                *tool_use_block("t1", "tool_search", {"query": f"select:{FIND}"}),
+                *tool_use_block("t1", SEARCH_SURFACE_NAME, {"query": f"select:{FIND}"}),
                 *msg_end("tool_use"),
             ],
             [
                 msg_start(),
-                *tool_use_block("t2", FIND, {}),
+                *tool_use_block("t2", FIND, FIND_ARGS),
                 *msg_end("tool_use"),
             ],
             [msg_start(), *text_block("Done."), *msg_end()],
@@ -699,13 +708,13 @@ def test_claude_turn_calls_a_found_tool_by_its_name(monkeypatch):
     ]
     assert listed[0] == listed[1] == listed[2]
     names = {t["name"] for t in fake.requests[0]["tools"]}
-    assert FIND not in names and DISPATCH_TOOL_NAME not in names
+    assert FIND not in names and DISPATCH_SURFACE_NAME not in names
     for request in fake.requests[1:]:
         assert [t["name"] for t in request["tools"] if t.get("defer_loading")] == [FIND]
     results = _frames(lines, "skill_result")
-    assert [f["skill_result"] for f in results] == ["tool_search", FIND]
+    assert [f["skill_result"] for f in results] == ["tool_search", FIND_HANDLER]
     assert not results[1]["is_error"]
-    _the_call_frames_name_the_real_tool(lines, FIND, {})
+    _the_call_frames_name_the_real_tool(lines, FIND_HANDLER, {})
     kept = [
         b
         for m in fake.requests[2]["messages"]
@@ -713,7 +722,7 @@ def test_claude_turn_calls_a_found_tool_by_its_name(monkeypatch):
         for b in m["content"]
         if b.get("type") == "tool_use"
     ]
-    assert [b["name"] for b in kept] == ["tool_search", FIND]
+    assert [b["name"] for b in kept] == [SEARCH_SURFACE_NAME, FIND]
 
 
 def test_local_turn_calls_a_tool_through_the_dispatcher(monkeypatch, seen):
@@ -724,7 +733,13 @@ def test_local_turn_calls_a_tool_through_the_dispatcher(monkeypatch, seen):
     from tests.test_engine_local import _fake_rounds
 
     assert _is_deferred(FIND)
-    calls = [{"id": "c1", "name": DISPATCH_TOOL_NAME, "input": {"name": FIND, "arguments": {}}}]
+    calls = [
+        {
+            "id": "c1",
+            "name": DISPATCH_SURFACE_NAME,
+            "input": {"name": FIND, "arguments": FIND_ARGS},
+        }
+    ]
     fake = _fake_rounds(([], calls), ([("text", "done")], []))
     monkeypatch.setattr(SS, "_stream_round", fake)
     session = f"local-{uuid.uuid4().hex[:8]}"
@@ -753,12 +768,12 @@ def test_local_turn_calls_a_tool_through_the_dispatcher(monkeypatch, seen):
 
     blob = "".join(asyncio.run(go()))
     offered = [t["function"]["name"] for t in fake.payloads[0]["tools"]]
-    assert DISPATCH_TOOL_NAME in offered and FIND not in offered
+    assert DISPATCH_SURFACE_NAME in offered and FIND not in offered
     assert fake.payloads[0]["tools"] == fake.payloads[1]["tools"]
-    assert seen["dispatch"] == [(FIND, {})]
-    assert f'"skill_result": "{FIND}"' in blob
+    assert seen["dispatch"] == [(FIND_HANDLER, {})]
+    assert f'"skill_result": "{FIND_HANDLER}"' in blob
     # The wire keeps the model's own call and pairs the result with it.
     round2 = fake.payloads[1]["messages"]
     sent = [m for m in round2 if m.get("role") == "assistant" and m.get("tool_calls")]
-    assert sent[0]["tool_calls"][0]["function"]["name"] == DISPATCH_TOOL_NAME
+    assert sent[0]["tool_calls"][0]["function"]["name"] == DISPATCH_SURFACE_NAME
     assert [m["tool_call_id"] for m in round2 if m.get("role") == "tool"] == ["c1"]

@@ -189,9 +189,11 @@ def test_local_system_prompt_notes_connected_workspace_when_tools_on(monkeypatch
     monkeypatch.setattr(rules, "load_global_instructions", lambda: "")
     p = L.build_local_system_prompt(tools=True, ws_path="/Users/me/proj")
     # The model must be told a workspace is connected at the path so it reaches
-    # it via ws_* tools instead of claiming no project was provided.
+    # it via the file tools instead of claiming no project was provided.
+    from server.tool_surface import mention
+
     assert "/Users/me/proj" in p
-    assert "ws_read_file" in p
+    assert mention("ws_read_file") in p
 
 
 def test_local_workspace_note_says_unnamed_code_means_the_workspace(monkeypatch):

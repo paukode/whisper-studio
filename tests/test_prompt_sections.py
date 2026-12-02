@@ -128,11 +128,17 @@ def test_catalog_is_identical_with_and_without_a_workspace(monkeypatch):
     monkeypatch.setattr("server.workspace.get_workspace_path", lambda: None)
     without_ws = [t["name"] for t in assemble_full_catalog()]
 
-    for name in ("ws_write_file", "ws_create_file", "ws_edit_file", "ws_delete_file"):
-        assert name in without_ws, f"{name} must be callable so the folder picker is reachable"
-    # Read/run/git tools stay advertised too — their executors gate at runtime.
-    for name in ("ws_read_file", "ws_run_command", "git_status", "github"):
-        assert name in without_ws, f"{name} must stay in the catalog without a workspace"
+    from server.tool_surface import name_of
+
+    for handler in ("ws_write_file", "ws_create_file", "ws_edit_file", "ws_delete_file"):
+        assert name_of(handler) in without_ws, (
+            f"{handler} must be callable so the folder picker is reachable"
+        )
+    # Read/run/git tools stay advertised too: their executors gate at runtime.
+    for handler in ("ws_read_file", "ws_run_command", "git_add_commit", "github"):
+        assert name_of(handler) in without_ws, (
+            f"{handler} must stay in the catalog without a workspace"
+        )
 
     monkeypatch.setattr("server.workspace.get_workspace_path", lambda: "/tmp")
     with_ws = [t["name"] for t in assemble_full_catalog()]
@@ -148,13 +154,19 @@ def test_git_tools_still_load_with_a_git_workspace(tmp_path, monkeypatch):
     (repo / ".git").mkdir(parents=True)
     names = _catalog_tool_names(monkeypatch, str(repo))
 
-    for name in ("git_status", "git_diff", "git_log", "git_checkout", "github"):
-        assert name in names, f"{name} vanished from a git workspace catalog"
+    from server.tool_surface import REMOVED, name_of
+
+    for handler in ("git_add_commit", "git_push", "git_pull", "github"):
+        assert name_of(handler) in names, f"{handler} vanished from a git workspace catalog"
+    # Git reads and local branch work go through Bash: no tool is offered.
+    assert {"git_status", "git_diff", "git_log", "git_checkout"} <= REMOVED
+    assert not REMOVED & set(names)
     # And the picker-capable write tools are present exactly once.
     from server.chat.tool_pool import assemble_full_catalog
 
     catalog = [t["name"] for t in assemble_full_catalog()]
-    assert catalog.count("ws_create_file") == 1
+    assert catalog.count(name_of("ws_create_file")) == 1
+    assert len(catalog) == len(set(catalog))
 
 
 def test_worktree_warning_lives_on_the_tools_that_need_it(tmp_path, monkeypatch):

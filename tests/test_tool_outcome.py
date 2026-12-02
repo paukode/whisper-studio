@@ -454,7 +454,9 @@ def test_anthropic_frames_carry_the_block_id(monkeypatch):
         [
             [
                 msg_start(),
-                *tool_use_block("t1", "create_artifact", {"title": "Big", "html": big_html}),
+                *tool_use_block(
+                    "t1", "Artifact", {"action": "create", "title": "Big", "html": big_html}
+                ),
                 *msg_end(stop_reason="tool_use"),
             ],
             [msg_start(), *text_block("Here it is."), *msg_end(stop_reason="end_turn")],

@@ -136,18 +136,20 @@ def test_a_chat_round_offers_every_tool_the_review_may_run(monkeypatch):
     """The fork replays the round's tools array byte for byte and refuses
     tool_search, so a tool it may run that the round deferred is out of reach:
     the review asks for memory_write and skill_manage, and neither was core."""
-    from server.chat.tool_pool import assemble_full_catalog, assemble_partitioned_pool
+    from server.chat.tool_pool import assemble_handler_catalog, assemble_partitioned_pool
     from server.infrastructure import feature_flags
+    from server.tool_surface import surface_names
 
     real = feature_flags.is_enabled
     on = {"auto_memory", "skill_self_improvement", "progressive_tools"}
     monkeypatch.setattr(feature_flags, "is_enabled", lambda name: name in on or real(name))
-    catalog = {t["name"] for t in assemble_full_catalog()}
+    catalog = {t["name"] for t in assemble_handler_catalog()}
     advertised, _deferred, _core = assemble_partitioned_pool(session_id="s-review-fresh")
 
     runnable = review_fork.ALLOWED_TOOLS & catalog
     assert {"memory_write", "skill_manage"} <= runnable
-    assert runnable <= {t["name"] for t in advertised}
+    # The round lists the surface tool of every handler the review may run.
+    assert surface_names(runnable) <= {t["name"] for t in advertised}
 
 
 def test_supports_fork_and_prompt_contents():
@@ -157,9 +159,11 @@ def test_supports_fork_and_prompt_contents():
     from server.memory.prompts import build_learning_review_prompt
 
     p = build_learning_review_prompt(recent_user_turns=2, review_skills=True, project_scope=True)
-    assert "last 2 user turn" in p and "skill_manage" in p and "scope='project'" in p
+    from server.tool_surface import mention
+
+    assert "last 2 user turn" in p and mention("skill_manage") in p and "scope='project'" in p
     assert p.rstrip().endswith("Nothing to save.")
-    assert "skill_manage" not in build_learning_review_prompt(review_skills=False)
+    assert mention("skill_manage") not in build_learning_review_prompt(review_skills=False)
 
 
 def test_fork_route_follows_flag_and_auxiliary_setting(monkeypatch):
@@ -380,7 +384,9 @@ def test_review_message_lists_the_existing_memory_files(tmp_path):
     assert extract._review_manifest(str(tmp_path / "global"), str(tmp_path / "project")) == listing
 
     prompt = build_learning_review_prompt(existing_memory=listing)
-    assert listing in prompt and "Do not call memory_list" in prompt
+    from server.tool_surface import mention
+
+    assert listing in prompt and f"Do not call {mention('memory_list')}" in prompt
     assert extract._review_manifest(None, None) in build_learning_review_prompt()
 
 

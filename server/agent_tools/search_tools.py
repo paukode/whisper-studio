@@ -9,7 +9,7 @@ calls a match through the dispatcher (use_tool, server/tool_dispatch.py).
 
 import json
 
-from server.tool_dispatch import DISPATCH_TOOL_NAME
+from server.tool_dispatch import DISPATCH_SURFACE_NAME
 
 # One result stays under the search result cap (server/chat/result_store.py,
 # SEARCH_CAP, 20,000 characters): at most FULL_MAX matches come back with
@@ -22,7 +22,7 @@ BRIEF_MAX = 20
 _BRIEF_CHARS = 100
 
 _HOW_TO_CALL = (
-    f"Call a match that is not in your tool list with {DISPATCH_TOOL_NAME}: "
+    f"Call a match that is not in your tool list with {DISPATCH_SURFACE_NAME}: "
     '{"name": "<tool name>", "arguments": {...}}, with arguments that follow '
     "its input_schema. A tool that is in your tool list is called directly."
 )

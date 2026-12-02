@@ -15,8 +15,13 @@ whose return value becomes the provider request's tool list
 
 from server.chat.engine.policy import CHAT_POLICY
 from server.chat.engine.runner import TurnContext, _assemble_round_tools
+from server.tool_surface import name_of, surface_names
 
-WORKFLOW_TOOLS = {"workflow_run", "workflow_status", "workflow_save", "workflow_list"}
+# The names a model calls these handlers by (server/tool_surface.py).
+WORKFLOW_TOOLS = set(
+    surface_names({"workflow_run", "workflow_status", "workflow_save", "workflow_list"})
+)
+CI_TOOL = name_of("ci_autofix")
 
 
 def _ctx(effort_label: str | None) -> TurnContext:
@@ -41,6 +46,12 @@ def _names(effort_label: str | None) -> set[str]:
     return {t["name"] for t in tools}
 
 
+def _callable(effort_label: str | None) -> set[str]:
+    """Every tool the round can call: the array plus what ToolSearch finds."""
+    tools, _core = _assemble_round_tools(_ctx(effort_label))
+    return {t["name"] for t in getattr(tools, "available", tools)}
+
+
 def test_ultracode_turn_advertises_the_workflow_tools():
     names = _names("ultracode")
     missing = WORKFLOW_TOOLS - names
@@ -49,13 +60,16 @@ def test_ultracode_turn_advertises_the_workflow_tools():
 
 def test_ultracode_turn_advertises_the_ci_tools():
     # Same gate in tool_pool: CI autofix hands its fix to the workflow runtime.
-    assert {"ci_watch", "ci_status", "ci_autofix"} <= _names("ultracode")
+    # The CI tool is one ToolSearch away (it is not core), so it is in what
+    # the round can call, and only in ultracode.
+    assert CI_TOOL in _callable("ultracode")
+    assert CI_TOOL not in _callable("high")
 
 
 def test_non_ultracode_turn_does_not_advertise_them():
     names = _names("high")
     assert not (WORKFLOW_TOOLS & names)
-    assert "ci_autofix" not in names
+    assert CI_TOOL not in names
 
 
 def test_effortless_turn_does_not_advertise_them():
@@ -66,8 +80,8 @@ def test_effortless_turn_does_not_advertise_them():
 def test_ultracode_keeps_the_ordinary_tools_too():
     # The flag ADDS to the catalog; it must not displace the normal pool.
     names = _names("ultracode")
-    assert "spawn_agent" in names
-    assert "task_status" in names
+    assert name_of("spawn_agent") in names
+    assert name_of("task_status") in names
 
 
 def test_workflow_tools_are_advertised_not_deferred():

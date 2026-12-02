@@ -167,6 +167,10 @@ def _unknown_tool(name) -> str:
     label = _label(name)
     if isinstance(name, str) and name in tool_surface.HANDLER_NAMES:
         return f"'{label}' is not a tool name. Use {tool_surface.mention(name)}."
+    if isinstance(name, str) and tool_surface.is_surface(name):
+        # A tool of the app that this run was not given (an agent's type
+        # decides its tools): searching for it finds nothing.
+        return f"'{label}' is not one of the tools of this run. Continue with the tools you have."
     return (
         f"'{label}' is not a tool you can call here. Find the exact name with "
         f"{SEARCH_SURFACE_NAME}."

@@ -69,9 +69,12 @@ def test_verbatim_user_messages_honours_budget_and_per_message_cap():
 def test_render_summary_extras_carries_pointer_only_with_a_session_id():
     msgs = [{"role": "user", "content": "keep /a/b/c.py"}]
     with_sid = render_summary_extras(msgs, "sess-1")
-    assert "session_search" in with_sid and 'session_id="sess-1"' in with_sid
+    from server.tool_surface import mention
+
+    pointer = mention("session_search")
+    assert pointer in with_sid and 'session_id="sess-1"' in with_sid
     assert "keep /a/b/c.py" in with_sid and "/a/b/c.py" in with_sid
-    assert "session_search" not in render_summary_extras(msgs, "")
+    assert pointer not in render_summary_extras(msgs, "")
     assert recovery_pointer("x").startswith("Recovery:")
 
 

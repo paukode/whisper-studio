@@ -14,6 +14,7 @@ from server.agents import journal as journal_mod
 from server.agents.config import get_agent_config
 from server.agents.runtime import AgentResult, run_agent
 from server.tasks import registry, shell
+from server.tool_surface import mention
 from tests.golden_harness import FakeBedrockClient, msg_end, msg_start, text_block, tool_use_block
 
 
@@ -39,7 +40,7 @@ def _patch_engine(monkeypatch, fake_stream, route_tool=None):
 def _tool_then_text(text: str):
     return FakeBedrockClient(
         [
-            [msg_start(), *tool_use_block("t1", "ws_grep", {"pattern": "x"}), *msg_end("tool_use")],
+            [msg_start(), *tool_use_block("t1", "Grep", {"pattern": "x"}), *msg_end("tool_use")],
             [msg_start(), *text_block(text), *msg_end(stop_reason="end_turn")],
         ]
     )
@@ -168,8 +169,8 @@ def test_cancelled_run_leaves_a_salvage_report(monkeypatch):
     rec = _record("salvage-me")
     assert rec["meta"]["status"] == "stopped" and rec["meta"]["stop_reason"] == "cancelled"
     assert "cancelled before it could report" in rec["report"]
-    assert "ws_grep" in rec["report"]
-    assert "task_output salvage-me" in rec["report"]
+    assert mention("ws_grep") in rec["report"]
+    assert f"{mention('task_output')} salvage-me" in rec["report"]
     row = registry.get_task("salvage-me")
     assert row is not None and row["status"] == "stopped"
     assert "cancelled before it could report" in row["result_text"]
@@ -279,7 +280,7 @@ def test_team_summary_carries_the_whole_report_and_the_relay_rule(monkeypatch):
     assert journal_mod.RELAY_NOTE in summary
     assert "stopped at the turn limit, 7 rounds" in summary
     assert payload["agents"][0]["stop_reason"] == "turn_limit"
-    assert "task_output " + payload["agents"][0]["agent_id"] in summary
+    assert f"{mention('task_output')} " + payload["agents"][0]["agent_id"] in summary
 
 
 def test_cancelled_team_delivers_its_reports_to_the_session(monkeypatch):
@@ -352,7 +353,7 @@ def test_agent_report_rows_reach_the_model_as_a_user_turn():
     assert out[1]["role"] == "user"
     assert "FINDINGS: it is a payments company." in out[1]["content"]
     assert "relay what matters" in out[1]["content"]
-    assert "task_output abc" in out[1]["content"]
+    assert f"{mention('task_output')} abc" in out[1]["content"]
     assert "[cancelled, 12 rounds]" in out[1]["content"]
 
 
@@ -367,5 +368,5 @@ def test_salvage_report_names_the_reason_and_the_trail():
     assert text.startswith("[Agent cancelled before it could report")
     assert "9 tool round(s)" in text
     assert "The second file mentions Krakow." in text
-    assert "ws_grep x2" in text and "web_fetch x1" in text
-    assert "task_output abc" in text
+    assert f"{mention('ws_grep')} x2" in text and f"{mention('web_fetch')} x1" in text
+    assert f"{mention('task_output')} abc" in text

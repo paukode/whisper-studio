@@ -403,13 +403,19 @@ def test_excluded_tools_are_dropped(monkeypatch):
         monkeypatch,
         [[FakeEvent(type="response.output_text.delta", delta="ok"), _completed()]],
     )
+    from server.openai_bedrock.runtime import EXCLUDED_TOOLS
+    from server.tool_surface import name_of
+
+    # The request carries surface names, so the exclusion list holds those.
+    excluded = name_of("sleep")
+    assert excluded in EXCLUDED_TOOLS
     tools = [
-        {"name": "sleep", "description": "d", "input_schema": {}},
-        {"name": "web_search", "description": "d", "input_schema": {}},
+        {"name": excluded, "description": "d", "input_schema": {}},
+        {"name": name_of("web_search"), "description": "d", "input_schema": {}},
     ]
     asyncio.run(_collect(a.stream_round([{"role": "user", "content": "x"}], tools, None, 0, False)))
     names = [t["name"] for t in fr.captured[0]["tools"]]
-    assert "sleep" not in names and "web_search" in names
+    assert excluded not in names and name_of("web_search") in names
 
 
 # ── prompt-too-long classification ────────────────────────────────────────────
@@ -506,7 +512,7 @@ def test_gpt_turn_streams_through_engine(monkeypatch):
 
 
 def test_gpt_tool_round_through_shared_executor(monkeypatch):
-    # Round 1 calls analyze_document (offline-deterministic result), round 2
+    # Round 1 calls AnalyzeDocument (offline-deterministic result), round 2
     # answers — through the SAME engine loop and safety gate Claude uses.
     lines, fr = _gpt_turn(
         monkeypatch,
@@ -515,7 +521,7 @@ def test_gpt_tool_round_through_shared_executor(monkeypatch):
                 FakeEvent(
                     type="response.output_item.added",
                     item=FakeEvent(
-                        type="function_call", id="i1", call_id="c1", name="analyze_document"
+                        type="function_call", id="i1", call_id="c1", name="AnalyzeDocument"
                     ),
                 ),
                 FakeEvent(

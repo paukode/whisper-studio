@@ -216,8 +216,11 @@ def test_invalid_input_returns_an_error_and_renders_no_card():
 
 def test_tools_are_advertised_and_never_deferred():
     from server.chat.tool_partition import CORE_TOOLS
+    from server.tool_surface import surface_names
     from server.visuals import VISUAL_TOOLS
 
     names = {t["name"] for t in VISUAL_TOOLS}
     assert names == {"create_visual", "create_chart"}
-    assert names <= CORE_TOOLS
+    # Both handlers are one surface tool, and that tool is core.
+    assert surface_names(names) == {"Visual"}
+    assert surface_names(names) <= CORE_TOOLS

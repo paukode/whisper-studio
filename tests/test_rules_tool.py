@@ -13,6 +13,7 @@ from server.agents.config import WRITE_TOOLS
 from server.chat.tool_partition import CORE_TOOLS
 from server.prompts.rules import global_profile_path, global_rules_dir, project_rules_dir
 from server.rules_tools import RULES_TOOLS, execute_rules_write
+from server.tool_surface import name_of
 
 
 def _connect(monkeypatch, ws):
@@ -25,7 +26,7 @@ def _read(path):
 
 
 def test_tool_is_always_core_and_counted_as_a_write():
-    assert "rules_write" in CORE_TOOLS
+    assert name_of("rules_write") in CORE_TOOLS
     assert "rules_write" in WRITE_TOOLS
     assert RULES_TOOLS[0]["input_schema"]["required"] == ["target", "content"]
 

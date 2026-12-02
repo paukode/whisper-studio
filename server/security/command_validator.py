@@ -562,16 +562,18 @@ def _github_tools_usable() -> bool:
 
 
 def check_gh_command(command: str) -> str | None:
-    """Block the GitHub CLI in the command sandbox.
+    """Refuse the GitHub CLI typed into a shell command.
 
-    The sandbox has no GitHub auth (the credential file is denied, and any env
-    token is stripped), so `gh` there fails silently or misleads, this is the
-    exact path behind the false 'closed the PR' incident. The authenticated
-    github / github_api / github_api_write tools are the only correct path.
+    GitHub work goes through the GitHub tool: it classifies each gh call and
+    puts the destructive ones (close, delete, merge) on a card that no
+    session answer covers. A `gh` typed into the shell would skip that, and
+    the app's own GitHub tokens are not in a command's environment
+    (server/sandbox.py), so its result could mislead: this is the path
+    behind the false 'closed the PR' incident.
 
-    When those tools are NOT in the catalog, naming them is a dead end: the
-    model retries `gh` through the shell, exhausts itself, and hands the user
-    a link to click. Say what would actually unblock it instead."""
+    When the GitHub tool cannot run (no git workspace is connected), naming
+    it is a dead end: the model retries `gh` through the shell and hands the
+    user a link to click. Say what would actually unblock it instead."""
     toks = command.strip().split()
     i = 0
     while i < len(toks) and (_ENV_ASSIGN.match(toks[i]) or toks[i] in _CMD_WRAPPERS):
@@ -581,11 +583,11 @@ def check_gh_command(command: str) -> str | None:
         if prog == "gh":
             if _github_tools_usable():
                 return (
-                    "`gh` is unavailable in the command sandbox (no GitHub auth). Use the "
+                    "`gh` does not run through the shell here. Use the "
                     "GitHub tool (action run, api_read or api_write); it runs gh authenticated."
                 )
             return (
-                "`gh` is unavailable in the command sandbox (no GitHub auth), and the "
+                "`gh` does not run through the shell here, and the "
                 "authenticated GitHub tool refuses to run until a workspace that is a "
                 "git repository is connected. Do not retry "
                 "`gh` through the shell. Ask the user to connect the repository as the "

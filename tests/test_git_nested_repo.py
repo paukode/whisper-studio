@@ -15,6 +15,7 @@ import pytest
 
 from server.git import executor as gx
 from server.git.tools import GIT_READ_TOOLS, GIT_WRITE_TOOLS
+from server.tool_surface import mention
 
 
 def _repo(path) -> None:
@@ -48,7 +49,7 @@ def test_the_error_names_the_repositories_inside_the_workspace(parent):
     assert "repo='app'" in out
     # A write tool cannot take repo, so it says how to change one instead.
     _cwd, err = gx._get_git_cwd()
-    assert "git -C <folder> through ws_run_command" in err
+    assert f"git -C <folder> through {mention('ws_run_command')}" in err
 
 
 def test_a_read_tool_reads_the_named_repository(parent):

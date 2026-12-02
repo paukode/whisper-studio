@@ -95,11 +95,23 @@ def test_boot_imports_register_every_executor():
 
 
 def test_catalog_lists_the_github_tools():
-    from server.chat.tool_pool import assemble_full_catalog
+    from server.chat.tool_pool import assemble_full_catalog, assemble_handler_catalog
+    from server.tool_surface import name_of, to_handler
 
-    names = [t["name"] for t in assemble_full_catalog()]
+    handlers = [t["name"] for t in assemble_handler_catalog()]
     for name in GITHUB_TOOLS:
-        assert names.count(name) == 1
+        assert handlers.count(name) == 1
+    # A model reaches each of them through one surface tool.
+    surface = {t["name"]: t for t in assemble_full_catalog()}
+    for name in GITHUB_TOOLS:
+        tool = surface[name_of(name)]
+        actions = (tool["input_schema"]["properties"].get("action") or {}).get("enum")
+        reached = (
+            {to_handler(tool["name"], {"action": a})[0] for a in actions}
+            if actions
+            else {to_handler(tool["name"], {})[0]}
+        )
+        assert name in reached
 
 
 def test_reads_are_read_only_and_writes_are_not():

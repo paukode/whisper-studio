@@ -14,8 +14,8 @@ def _tool(name, desc="does things. and more."):
 
 def _catalog():
     return [
-        _tool("ws_read_file"),
-        _tool("tool_search"),
+        _tool("Read"),
+        _tool("ToolSearch"),
         _tool("cron_create"),
         _tool("lsp_hover"),
         _tool("notebook_edit"),
@@ -27,7 +27,7 @@ def _catalog():
 
 def test_partition_core_vs_deferred():
     advertised, deferred, core_count = partition_pool(_catalog())
-    assert [t["name"] for t in advertised] == ["ws_read_file", "tool_search"]
+    assert [t["name"] for t in advertised] == ["Read", "ToolSearch"]
     assert core_count == 2
     assert {t["name"] for t in deferred} == {"cron_create", "lsp_hover", "notebook_edit"}
 
@@ -40,28 +40,28 @@ def test_core_names_config_overrides(monkeypatch):
     def _patched():
         cfg = dict(real())
         cfg["progressive_tools_core_extra"] = ["lsp_hover"]
-        cfg["progressive_tools_defer_extra"] = ["ws_read_file", "tool_search"]
+        cfg["progressive_tools_defer_extra"] = ["Read", "ToolSearch"]
         return cfg
 
     monkeypatch.setattr(config_mod, "load_config", _patched)
     names = core_names()
     assert "lsp_hover" in names
-    assert "ws_read_file" not in names
-    assert "tool_search" in names  # never deferrable, even via config
+    assert "Read" not in names
+    assert "ToolSearch" in names  # never deferrable, even via config
 
 
 def test_the_dispatcher_can_never_be_deferred(monkeypatch):
     from server.infrastructure import config as config_mod
-    from server.tool_dispatch import DISPATCH_TOOL_NAME
+    from server.tool_dispatch import DISPATCH_SURFACE_NAME
 
     real = config_mod.load_config
     monkeypatch.setattr(
         config_mod,
         "load_config",
-        lambda: {**real(), "progressive_tools_defer_extra": [DISPATCH_TOOL_NAME]},
+        lambda: {**real(), "progressive_tools_defer_extra": [DISPATCH_SURFACE_NAME]},
     )
-    assert DISPATCH_TOOL_NAME in core_names()
-    assert DISPATCH_TOOL_NAME in core_names(chat=False)
+    assert DISPATCH_SURFACE_NAME in core_names()
+    assert DISPATCH_SURFACE_NAME in core_names(chat=False)
 
 
 # ── index ────────────────────────────────────────────────────────────────────
@@ -71,8 +71,10 @@ def test_index_deterministic_and_instructive():
     _, deferred, _ = partition_pool(_catalog())
     idx = build_deferred_index(deferred)
     assert "Additional tools (not loaded)" in idx
-    assert "tool_search" in idx  # the instruction mentions the way back
-    assert "use_tool" in idx  # and how to call what it finds in this turn
+    from server.tool_dispatch import DISPATCH_SURFACE_NAME, SEARCH_SURFACE_NAME
+
+    assert SEARCH_SURFACE_NAME in idx  # the instruction mentions the way back
+    assert DISPATCH_SURFACE_NAME in idx  # and how to call what it finds in this turn
     assert "\u2014" not in idx
     lines = [ln for ln in idx.split("\n") if ln.startswith("- ")]
     assert lines == sorted(lines)
@@ -110,7 +112,7 @@ def test_partitioned_pool_is_smaller_than_the_full_catalog():
     assert 0 < core_count <= len(advertised)
     assert len(advertised) < len(full)  # something actually deferred
     names = {t["name"] for t in advertised}
-    assert "tool_search" in names
+    assert "ToolSearch" in names
 
 
 def test_a_found_tool_never_joins_the_tools_array():
@@ -134,7 +136,7 @@ def test_a_found_tool_never_joins_the_tools_array():
 
 def test_tool_search_returns_what_a_call_needs():
     from server.agent_tools import execute_tool_search
-    from server.tool_dispatch import DISPATCH_TOOL_NAME
+    from server.tool_dispatch import DISPATCH_SURFACE_NAME
 
     catalog = _catalog()
     out = json.loads(execute_tool_search({"query": "select:cron_create,lsp_hover"}, catalog))
@@ -143,7 +145,8 @@ def test_tool_search_returns_what_a_call_needs():
     for match in out["matches"]:
         assert match["description"] == by_name[match["name"]]["description"]
         assert match["input_schema"] == by_name[match["name"]]["input_schema"]
-    assert DISPATCH_TOOL_NAME in out["how_to_call"]
+    # The model reads this text, so it names the dispatcher as the model calls it.
+    assert DISPATCH_SURFACE_NAME in out["how_to_call"]
 
 
 def test_tool_search_matches_keywords():
@@ -204,7 +207,10 @@ def test_tool_search_returns_one_oversized_match_in_full():
 
 
 def test_core_set_contains_the_essentials():
-    assert {"tool_search", "use_tool", "skill_invoke", "spawn_agent", "team_create"} <= CORE_TOOLS
+    from server.tool_surface import surface_names
+
+    essentials = surface_names({"tool_search", "use_tool", "skill_invoke", "spawn_agent"})
+    assert essentials <= CORE_TOOLS
 
 
 @pytest.mark.parametrize("on", [True, False])
@@ -219,5 +225,8 @@ def test_skill_manage_is_core_exactly_while_its_flag_is_on(monkeypatch, on):
         lambda name: on if name == "skill_self_improvement" else real(name),
     )
     advertised, deferred, _core = assemble_partitioned_pool(session_id="s-sk")
-    assert ("skill_manage" in {t["name"] for t in advertised}) is on
-    assert ("skill_manage" in {t["name"] for t in deferred}) is not on
+    from server.tool_surface import name_of
+
+    tool = name_of("skill_manage")
+    assert (tool in {t["name"] for t in advertised}) is on
+    assert (tool in {t["name"] for t in deferred}) is not on

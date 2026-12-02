@@ -1,6 +1,6 @@
 ---
 name: presentation_builder
-description: Creates an animated single-file HTML presentation with a custom slide engine featuring keyboard navigation, a progress bar, varied transitions, and animated SVG arrows connecting related ideas. Accepts an attached PowerPoint or markdown file (extracted via analyze_document), a workspace document, meeting context, or a free-text topic, distills it into a 6-12 slide visual story, and writes the finished deck as one HTML file in the working folder that the user opens in a browser. Use whenever the user wants a deck, slides, a pitch deck, or a pptx converted to HTML. Do not use for general web apps or dashboards (use create_program) or for plain document summaries (use analyze_document or meeting_notes). Returns a link to the deck file plus a short description of the deck.
+description: Creates an animated single-file HTML presentation with a custom slide engine featuring keyboard navigation, a progress bar, varied transitions, and animated SVG arrows connecting related ideas. Accepts an attached PowerPoint or markdown file (extracted via AnalyzeDocument), a workspace document, meeting context, or a free-text topic, distills it into a 6-12 slide visual story, and writes the finished deck as one HTML file in the working folder that the user opens in a browser. Use whenever the user wants a deck, slides, a pitch deck, or a pptx converted to HTML. Do not use for general web apps or dashboards (use Artifact) or for plain document summaries (use AnalyzeDocument or meeting_notes). Returns a link to the deck file plus a short description of the deck.
 triggers: presentation, deck, slides, powerpoint, pptx, slideshow, html presentation, convert to slides, make a deck, slide deck, keynote, pitch deck
 input_schema:
   description:
@@ -17,13 +17,13 @@ story visually. Not bullet-point graveyards. Not corporate templates.
 
 ## Getting the source content
 
-1. **Attached PowerPoint or document**: call `analyze_document` with `filename` set to
+1. **Attached PowerPoint or document**: call `AnalyzeDocument` with `filename` set to
    the attachment name and a question like "extract every slide title, body text, and
    speaker note, in order". If the result is truncated, fetch the remaining sections by
    number via the `section` parameter.
-2. **Workspace file**: read it with `ws_read_file`.
+2. **Workspace file**: read it with `Read`.
 3. **Meeting or transcript context**: use the "[Transcript so far]" block in the
-   conversation, or run `summarize_transcript` (style key_points) first and build from
+   conversation, or run `SummarizeTranscript` (style key_points) first and build from
    that.
 4. **Free text / topic**: craft the narrative from scratch.
 
@@ -44,12 +44,12 @@ story visually. Not bullet-point graveyards. Not corporate templates.
 The deck is ONE file, and that file is the only copy.
 
 1. Write the complete standalone HTML document (starting with `<!DOCTYPE html>`, all
-   CSS and JS inline) with one `ws_create_file` call. Give it a short name that says
+   CSS and JS inline) with one `Write` call. Give it a short name that says
    what it is, such as `quarterly-review-deck.html`. The path is relative to your
    working folder (the connected workspace, or the session's scratch folder when no
    folder is connected). When the user named a place, pass it as `destination_path`.
-2. For every later revision, change that same file with `ws_edit_file` (or
-   `ws_write_file` for a full rewrite). Never save a second file for a new version.
+2. For every later revision, change that same file with `Edit` (or
+   `Write` for a full rewrite). Never save a second file for a new version.
 3. Reply with the link the write result gave you and 1-2 sentences on what the deck
    covers. When no folder is connected and the user named no place, offer to open the
    deck or to save it where they want.

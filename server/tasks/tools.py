@@ -31,8 +31,8 @@ BACKGROUND_TASK_TOOLS: list[dict] = [
             "session's background tasks plus anything running elsewhere. With "
             "task_id: full status for that task. Do not poll: a task event "
             "reaches the conversation when a background task finishes, so end "
-            "the turn or do other work. To block until tasks finish, call "
-            "task_wait."
+            "the turn or do other work. To block until tasks finish, use "
+            "Job (action wait)."
         ),
         "input_schema": {
             "type": "object",

@@ -129,5 +129,9 @@ def test_an_mcp_tool_not_marked_read_only_is_refused(mcp, tool, config):
 
 
 def test_skill_list_runs():
-    reply = _call("skill_list", {})
+    # A script names a tool as a model does: Skill with no skill_name lists.
+    from server.tool_surface import name_of, to_handler
+
+    assert to_handler(name_of("skill_list"), {}) == ("skill_list", {})
+    reply = _call(name_of("skill_list"), {})
     assert "skills" in json.loads(reply["ok"]["output"])

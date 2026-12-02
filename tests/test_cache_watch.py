@@ -625,7 +625,7 @@ def test_answering_a_card_continues_on_the_same_prefix(monkeypatch):
             [
                 msg_start(),
                 *tool_use_block(
-                    "tu_q", "ask_user_question", {"question": "Which env?", "options": ["a", "b"]}
+                    "tu_q", "AskUser", {"question": "Which env?", "options": ["a", "b"]}
                 ),
                 *msg_end(stop_reason="tool_use"),
             ],

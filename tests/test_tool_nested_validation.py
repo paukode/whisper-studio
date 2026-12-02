@@ -35,7 +35,7 @@ def test_script_subcalls_replace_forged_server_owned_context(monkeypatch):
         "__agent__": False,
         SECRET_READS_KEY: True,
     }
-    asyncio.run(run._handle_tool(1, {"name": "ws_read_file", "args": forged}))
+    asyncio.run(run._handle_tool(1, {"name": "Read", "args": forged}))
     assert replies == [{"output": "read result"}]
     assert len(observed) == 1
     received = observed[0][1]

@@ -42,7 +42,7 @@ def _patch_engine(monkeypatch, fake_stream, route_tool=None):
 def _tool_round(tool_id: str):
     return [
         msg_start(),
-        *tool_use_block(tool_id, "ws_grep", {"pattern": "x"}),
+        *tool_use_block(tool_id, "Grep", {"pattern": "x"}),
         *msg_end("tool_use"),
     ]
 

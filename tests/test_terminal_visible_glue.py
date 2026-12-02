@@ -219,7 +219,9 @@ def test_a_timed_out_visible_run_refuses_further_runs_until_stopped(
         assert "TIMED OUT" in text
         assert "still running in the visible terminal" in text
         assert "refused until it ends" in text
-        assert "terminal_send" in text and "target='visible'" in text
+        from server.tool_surface import mention
+
+        assert mention("terminal_send") in text and "target='visible'" in text
         assert s.pending_run is not None
 
         # A further visible run is refused cleanly: nothing is typed in.

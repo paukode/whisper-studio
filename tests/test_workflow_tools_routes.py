@@ -261,6 +261,9 @@ def test_ultracode_gates_tool_pool_and_core():
 
     on = {t["name"] for t in assemble_full_catalog(ultracode=True)}
     off = {t["name"] for t in assemble_full_catalog(ultracode=False)}
-    assert "workflow_run" in on and "workflow_run" not in off
-    # Workflow tools are core so progressive disclosure never defers them.
-    assert {"workflow_run", "workflow_status"} <= core_names()
+    from server.tool_surface import name_of
+
+    workflow = name_of("workflow_run")
+    assert workflow in on and workflow not in off
+    # The workflow tool is core so progressive disclosure never defers it.
+    assert {workflow, name_of("workflow_status")} <= core_names()

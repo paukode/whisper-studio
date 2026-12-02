@@ -154,7 +154,7 @@ def test_turn_limit_distills_structured_output(monkeypatch):
         [
             [
                 msg_start(),
-                *tool_use_block("t1", "ws_grep", {"pattern": "x"}),
+                *tool_use_block("t1", "Grep", {"pattern": "x"}),
                 *msg_end(stop_reason="tool_use"),
             ],
             [msg_start(), *text_block("partial progress"), *msg_end(stop_reason="end_turn")],
@@ -206,7 +206,7 @@ def test_turn_limit_finalizes_text_when_no_schema(monkeypatch):
         [
             [
                 msg_start(),
-                *tool_use_block("t1", "ws_grep", {"pattern": "x"}),
+                *tool_use_block("t1", "Grep", {"pattern": "x"}),
                 *msg_end(stop_reason="tool_use"),
             ],
             [
@@ -248,7 +248,7 @@ def test_consolidator_run_ends_at_its_own_cap_under_a_larger_round_limit(monkeyp
         [
             [
                 msg_start(),
-                *tool_use_block(f"t{i}", "memory_list", {"page": i}),
+                *tool_use_block(f"t{i}", "Memory", {"action": "list", "page": i}),
                 *msg_end(stop_reason="tool_use"),
             ]
             for i in range(cap + 5)

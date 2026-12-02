@@ -20,6 +20,7 @@ import asyncio
 from unittest.mock import AsyncMock
 
 from server.agents.runtime import run_agent
+from server.tool_surface import name_of
 from tests.golden_harness import FakeBedrockClient, msg_end, msg_start, text_block, tool_use_block
 
 
@@ -30,7 +31,7 @@ def _one_round_agent_response():
                 msg_start(),
                 *tool_use_block(
                     "tu_doc1",
-                    "analyze_document",
+                    name_of("analyze_document"),
                     {"filename": "report.pdf", "question": "summarize"},
                 ),
                 *msg_end(stop_reason="tool_use"),

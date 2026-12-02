@@ -6,7 +6,7 @@
     "status": "connecting"
   },
   {
-    "skill": "memory_write",
+    "skill": "Memory",
     "input": {},
     "tool_use_id": "tu_m",
     "round": 0

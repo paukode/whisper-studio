@@ -18,6 +18,7 @@ from server.chat.engine.events import RoundResult, TextDelta, ToolCall, ToolCall
 from server.chat.engine.pause import paused_sessions
 from server.chat.engine.policy import TurnPolicy
 from server.chat.engine.runner import TurnContext, run_turn
+from server.tool_surface import name_of
 
 
 class ScriptedAdapter:
@@ -118,7 +119,8 @@ def test_unattended_ws_approval_executes_inline_with_agent_stamp(monkeypatch):
 
     adapter = ScriptedAdapter(
         [
-            _tool_use_round("t1", "ws_write_file", {"path": "x.txt", "content": "hi"}),
+            # The model calls tools by their surface names (server/tool_surface.py).
+            _tool_use_round("t1", name_of("ws_write_file"), {"path": "x.txt", "content": "hi"}),
             _text_round("Wrote the file."),
         ]
     )
@@ -153,7 +155,7 @@ def test_unattended_ask_user_question_refuses_instead_of_pausing():
         [
             _tool_use_round(
                 "q1",
-                "ask_user_question",
+                name_of("ask_user_question"),
                 {"question": "Which color?", "options": ["Blue", "Green"]},
             ),
             _text_round("Went with blue since you're unavailable."),
@@ -186,7 +188,7 @@ def test_attended_ask_user_question_still_pauses_as_today():
         [
             _tool_use_round(
                 "q1",
-                "ask_user_question",
+                name_of("ask_user_question"),
                 {"question": "Which color?", "options": ["Blue", "Green"]},
             ),
             _text_round("unreachable — the turn should have paused first"),

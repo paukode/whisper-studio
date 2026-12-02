@@ -204,7 +204,12 @@ SURFACE: tuple[Rename | Actions | Routed, ...] = (
             "with the path, and you then know the file as you wrote it: do not read it "
             "again to check. May ask the user for approval, depending on the permission "
             "mode. With no workspace connected the file is made in this session's "
-            "scratch folder."
+            "scratch folder, your working folder. Make a result file only for a file the "
+            "user asked for (otherwise the content belongs in your reply); the helper "
+            "files of the work go there too. When the user named a place outside the "
+            "workspace, pass destination_path resolved from their own words ('in "
+            "Downloads' -> '~/Downloads/notes.txt'); the user confirms that exact path on "
+            "the approval card."
         ),
         ("ws_create_file", "ws_write_file"),
         _write_props,
@@ -406,7 +411,7 @@ SURFACE: tuple[Rename | Actions | Routed, ...] = (
         "GitHub through the user's authenticated gh.",
         {"run": "github", "api_read": "github_api", "api_write": "github_api_write"},
     ),
-    Rename("GitHubActionsSetup", "github_actions"),
+    Rename("ActionsSetup", "github_actions"),
     Rename("AwsRead", "aws_boto3"),
     Rename("AwsCli", "aws_cli"),
     Rename("VerifyChange", "verify_change"),
@@ -452,6 +457,11 @@ for _spec in SURFACE:
             _OF_HANDLER[_handler] = (_spec.name, None)
 
 HANDLER_NAMES: frozenset[str] = frozenset({*_OF_HANDLER, *REMOVED})
+
+# Every action of every merged tool: words a prompt may use that are no tool.
+ACTION_NAMES: frozenset[str] = frozenset(
+    action for spec in SURFACE if isinstance(spec, Actions) for action in spec.actions
+)
 
 
 # ── handlers -> surface ──────────────────────────────────────────────────────
@@ -561,6 +571,26 @@ def surface_names(handler_names) -> frozenset[str]:
 def name_of(handler: str) -> str:
     """The surface tool that carries ``handler`` (itself when it has none)."""
     return _OF_HANDLER[handler][0] if handler in _OF_HANDLER else handler
+
+
+# The handler a merged tool is shown under while its input is still
+# arriving: the action whose input is long enough to watch.
+_START_HANDLER = {"Artifact": "create_artifact"}
+
+
+def start_name(name: str) -> str:
+    """The name a call is shown under when it starts, before its input has
+    arrived. A renamed tool has one handler. A routed tool shows its first
+    handler (Write shows as a new file until the input says otherwise). A
+    merged tool shows its own name, since the action is in the input, unless
+    _START_HANDLER names the handler to show. The skill_input frame that
+    follows always carries the handler that runs."""
+    spec = _BY_NAME.get(name)
+    if isinstance(spec, Rename):
+        return spec.handler
+    if isinstance(spec, Routed):
+        return spec.handlers[0]
+    return _START_HANDLER.get(name, name)
 
 
 # ── surface -> handler ───────────────────────────────────────────────────────

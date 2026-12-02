@@ -9,6 +9,7 @@ from server.chat.engine.events import RoundResult, Usage
 from server.chat.engine.policy import TurnPolicy
 from server.chat.engine.runner import TurnContext, run_turn
 from server.prompts.base import BASE
+from server.tool_surface import mention
 
 
 def call(name, call_id="c1"):
@@ -91,13 +92,15 @@ def test_the_reminder_is_an_engine_row_not_the_users_words():
     from server.goals.deliverables import _ENGINE_PREFIXES
 
     assert ask_first.REMINDER.startswith(_ENGINE_PREFIXES)
-    assert ask_first.ASK_TOOL in ask_first.REMINDER
+    assert mention(ask_first.ASK_TOOL) in ask_first.REMINDER
 
 
 def test_every_build_tool_is_a_tool_the_app_has():
-    from server.chat.tool_pool import assemble_full_catalog
+    from server.chat.tool_pool import assemble_handler_catalog
 
-    names = {t.get("name") for t in assemble_full_catalog()}
+    # BUILD_TOOLS names handlers: a call is read from the conversation as
+    # its handler call (server/tool_dispatch.py::resolved_name).
+    names = {t.get("name") for t in assemble_handler_catalog()}
     assert ask_first.BUILD_TOOLS <= names
 
 

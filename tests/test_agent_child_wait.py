@@ -23,6 +23,7 @@ from server.agents.config import AgentConfig, with_run_limits
 from server.agents.runtime import run_agent
 from server.agents.runtime_support import budget_readout
 from server.agents.tool_access import WAITS_ON_AGENTS, ToolScope
+from server.tool_surface import name_of
 from tests.golden_harness import FakeBedrockClient, msg_end, msg_start, text_block, tool_use_block
 
 START = 10_000.0
@@ -105,7 +106,7 @@ def _turn_start_elapsed(agent_id: str) -> list[float]:
 def test_a_coordinator_waiting_on_its_workers_is_not_stopped_by_the_time_limit(monkeypatch):
     """Four 12-minute workers: 48 minutes of waiting, far past a 15-minute
     limit counted on the wall clock, and the coordinator still finishes."""
-    result, started = _run_coordinator(monkeypatch, _Model("spawn_agent", calls=4))
+    result, started = _run_coordinator(monkeypatch, _Model(name_of("spawn_agent"), calls=4))
 
     assert len(started) == 4
     assert _minutes() >= 4 * 12
@@ -118,7 +119,7 @@ def test_its_own_work_still_runs_on_the_time_limit(monkeypatch):
     """The control: rounds that take its own time, with nothing to wait on,
     end the run at the limit."""
     result, started = _run_coordinator(
-        monkeypatch, _Model("list_agents", calls=20, round_minutes=5)
+        monkeypatch, _Model(name_of("list_agents"), calls=20, round_minutes=5)
     )
 
     assert started == []

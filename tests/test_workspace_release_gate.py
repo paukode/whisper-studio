@@ -72,14 +72,14 @@ async def _batch(tool_uses, latch, *, unattended=False):
     from concurrent.futures import ThreadPoolExecutor
 
     from server.approval.bootstrap import register_defaults
-    from server.chat.tool_pool import assemble_full_catalog
+    from server.chat.tool_pool import assemble_handler_catalog
     from server.preview.tools import PREVIEW_TOOLS
     from server.tool_inputs import schemas_for_tools
 
     register_defaults()
     # Exercise workspace release with canonical preview schemas, independently
     # of whether this test machine has installed the optional browser runtime.
-    schemas = schemas_for_tools([*assemble_full_catalog(), *PREVIEW_TOOLS])
+    schemas = schemas_for_tools([*assemble_handler_catalog(), *PREVIEW_TOOLS])
     pool = ThreadPoolExecutor(max_workers=2)
     try:
         return await te.execute_tool_batch(

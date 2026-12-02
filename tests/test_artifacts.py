@@ -165,7 +165,10 @@ def test_router_records_created_artifacts_and_dispatches_edits():
         )
         assert "Clock" in out and fx[0]["program_artifact"]["title"] == "Clock"
         # The result names the tools for later changes and how to call them.
-        assert "read_artifact" in out and "edit_artifact" in out and "tool_search" in out
+        from server.tool_surface import mention
+
+        assert mention("read_artifact") in out and mention("edit_artifact") in out
+        assert mention("tool_search") in out
         read_out, _ = await route_tool("read_artifact", {}, tool_use_id="r1", **common)
         read = json.loads(read_out)
         assert read["html"] == "<!DOCTYPE html><h1>12:00</h1>"
@@ -187,6 +190,9 @@ def test_router_records_created_artifacts_and_dispatches_edits():
 
 def test_tools_are_in_the_catalog():
     from server.chat.tool_pool import assemble_full_catalog
+    from server.tool_surface import to_handler
 
-    names = {t["name"] for t in assemble_full_catalog()}
-    assert {"create_artifact", "read_artifact", "edit_artifact"} <= names
+    tools = {t["name"]: t for t in assemble_full_catalog()}
+    actions = tools["Artifact"]["input_schema"]["properties"]["action"]["enum"]
+    reached = {to_handler("Artifact", {"action": a})[0] for a in actions}
+    assert {"create_artifact", "read_artifact", "edit_artifact"} <= reached

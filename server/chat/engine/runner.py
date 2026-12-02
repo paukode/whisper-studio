@@ -28,6 +28,7 @@ import time
 from dataclasses import dataclass
 
 from server.tool_dispatch import resolved_call
+from server.tool_surface import start_name
 from server.utils import BoundedUUIDSet, ndjson_dumps
 
 from .context import TurnContext
@@ -524,14 +525,17 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                         # each round's calls as an activity group of their
                         # own (src/components/chat/AgentCard.tsx).
                         _f = {
-                            "skill": ev.name,
+                            # The handler name where the tool has one handler; a
+                            # merged tool shows its own name until its input
+                            # says which handler runs (the skill_input frame).
+                            "skill": start_name(ev.name),
                             "input": {},
                             "tool_use_id": ev.id,
                             "round": round_num,
                         }
                         yield f"data: {ndjson_dumps(_f)}\n\n"
                     elif isinstance(ev, ToolCallProgress):
-                        _p = {"name": ev.name, "chars": ev.chars, "tool_use_id": ev.id}
+                        _p = {"name": start_name(ev.name), "chars": ev.chars, "tool_use_id": ev.id}
                         # The file name or title, when it arrived before the
                         # content: the UI says what is being written.
                         if ev.named:

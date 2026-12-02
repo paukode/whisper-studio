@@ -9,6 +9,7 @@ from server.chat.engine import midturn_inbox
 from server.chat.engine.runner import _midturn_text, _remind
 from server.chat.loop_hints import WIND_DOWN_AT, near_cap_reminder
 from server.goals import deliverables as d
+from server.tool_surface import mention
 
 
 def test_claimed_paths_finds_wsfile_links_and_absolute_deliverable_paths():
@@ -98,7 +99,7 @@ def test_check_claims_flags_an_artifact_card_claim_without_a_create_artifact_cal
         {"role": "assistant", "content": "Done. The app is available in the artifact card above."},
     ]
     fb = d.check_claims(msgs, None)
-    assert fb and "artifact card" in fb and "create_artifact" in fb
+    assert fb and "artifact card" in fb and mention("create_artifact") in fb
     with_call = [
         msgs[0],
         {
@@ -133,7 +134,7 @@ def test_a_card_the_session_already_holds_meets_a_claim_about_it():
     assert d.artifact_claim_unmet(msgs) is True
     assert d.check_claims(msgs, None, session_has_artifact=True) is None
     held = d.check_claims(msgs, None)
-    assert held and "artifact card" in held and "create_artifact" in held
+    assert held and "artifact card" in held and mention("create_artifact") in held
 
 
 def test_a_session_card_does_not_excuse_a_missing_file(tmp_path):
@@ -207,7 +208,7 @@ def test_a_claim_about_a_card_the_session_never_had_is_held(claim_gate):
     artifacts._versions.pop(sid, None)
     held = claim_gate(sid, _CARD_REPLY)
     assert held.block is True and held.source == "deliverable"
-    assert "create_artifact" in held.feedback
+    assert mention("create_artifact") in held.feedback
 
 
 def test_a_lookup_that_fails_holds_the_claim(claim_gate, monkeypatch):

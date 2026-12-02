@@ -72,9 +72,11 @@ def test_a_change_from_outside_still_asks_for_a_reread(ws):
     f.write_text("changed elsewhere\n")
     later = os.path.getmtime(f) + 5
     os.utime(f, (later, later))
+    from server.tool_surface import mention
+
     assert _call(executors._exec_ws_write_file, path="a.txt", content="x\n") == (
-        "Error: The file changed on disk since it was read. Read it again with ws_read_file, "
-        "then repeat this call."
+        "Error: The file changed on disk since it was read. Read it again with "
+        f"{mention('ws_read_file')}, then repeat this call."
     )
 
 

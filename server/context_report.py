@@ -18,6 +18,8 @@ from __future__ import annotations
 import logging
 import re
 
+from server.tool_surface import ACTION_NAMES
+
 log = logging.getLogger("whisper-studio")
 
 # Length of the word window used to spot duplicated prose. Short enough to catch
@@ -139,7 +141,7 @@ def find_missing_tool_refs(sections: dict[str, str], catalog_names: set[str]) ->
     for name, text in sections.items():
         scannable = _PATHLIKE_RE.sub(" ", text or "")
         for ref in sorted(set(_TOOL_REF_RE.findall(scannable))):
-            if ref in catalog_names or ref in _NOT_TOOLS:
+            if ref in catalog_names or ref in _NOT_TOOLS or ref in ACTION_NAMES:
                 continue
             missing.append({"section": name, "tool": ref})
     return missing
