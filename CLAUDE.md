@@ -21,10 +21,17 @@ headless runs.
    across plan mode and workspace connect or disconnect. Per-turn
    restrictions are enforced in `server/tool_executor.py` and the executors,
    never by rewriting the tools array (that invalidates the prompt cache).
-2. **Static before dynamic.** System prompt sections at or below
-   `PromptLayer.WORKSPACE` are cached; anything that varies per request goes
-   on `DYNAMIC` or later (`server/prompts/__init__.py`). Session-stable text
-   parked on a dynamic layer is re-billed on every round.
+   The array is the core set for a whole session. A found tool never joins
+   it: a Claude request declares it deferred and the model calls it by name
+   (`server/chat/engine/claude_tools.py`); a GPT or on-device model calls it
+   through `use_tool` (`server/tool_dispatch.py`).
+2. **Static before dynamic, data out of the system prompt.** System prompt
+   sections at or below `PromptLayer.WORKSPACE` are cached; an instruction
+   the user switches (plan mode) goes on `DYNAMIC`. Data that changes from
+   turn to turn (memory, git status, the task list) goes on `TURN_STATE`,
+   which is not system prompt text: the route puts it into the turn's user
+   message (`server/chat/turn_state.py`). Session-stable text parked on a
+   dynamic layer is re-billed on every round.
 3. **Reminders are persisted, not injected request-only.** Anything the model
    must see mid-turn is appended to the last user message
    (`server/chat/loop_hints.py::inject_reminder`), so the token prefix never

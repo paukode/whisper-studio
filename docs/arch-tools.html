@@ -359,8 +359,8 @@
       <b>progressive tool disclosure</b> (feature flag <code>progressive_tools</code>, default
       <b>on</b>) a turn advertises only a curated core set.
       Each other tool is one line in a deferred index in the cached system
-      block. The model finds such a tool with <code>tool_search</code> and calls it
-      with <code>use_tool</code>. That trims roughly <b>60-75%</b> of
+      block. The model finds such a tool with <code>tool_search</code>. A Claude model then calls
+      the tool by its name. A GPT model or an on-device model calls it with <code>use_tool</code>. That trims roughly <b>60-75%</b> of
       tool-schema tokens per turn. The partitioning applies uniformly to interactive chat, cron runs,
       sub-agents, and headless turns; the full catalog remains the source of truth for
       <code>tool_search</code>. See
@@ -405,9 +405,22 @@
       <dt>One array for a session</dt><dd>The tools array is the core set, and it does not change
         in a session. A tool that the model finds does not go into the array: a
         <code>tool_search</code> match, the artifact tools after <code>create_artifact</code>, a
-        skill. The model calls such a tool with <code>use_tool</code> in each turn. Thus each
-        turn sends the same tools array and the same deferred index, and the provider reads them
-        from the prompt cache.</dd>
+        skill. Thus each turn sends the same tools array and the same deferred index, and the
+        provider reads them from the prompt cache.</dd>
+      <dt>Found tools on Claude</dt><dd><code class="path">server/chat/engine/claude_tools.py</code>
+        changes the form of a Claude request. The request declares each found tool with
+        <code>defer_loading</code>, and the result of the search contains only references to the
+        found tools. The provider keeps a deferred tool out of the cached part of the request and
+        shows it to the model at the reference. The model calls the tool by its name, and the
+        provider does the check of the arguments. A Claude request does not contain
+        <code>use_tool</code>. The stored conversation keeps the result of the search as text,
+        so the same history is correct for each provider.</dd>
+      <dt>Found tools on GPT and on-device models</dt><dd>These providers cannot add a tool to a
+        request without a change to its cached part. The GPT endpoint accepts
+        <code>defer_loading</code> and ignores it (measured on 2026-12-02 with
+        <code>openai.gpt-6.2-astra</code>). Thus these models call a found tool with the
+        dispatcher. <code>uses_dispatcher</code> in <code class="path">server/tool_dispatch.py</code>
+        makes the decision for a model.</dd>
       <dt>Dispatcher</dt><dd><code>use_tool</code> (<code class="path">server/tool_dispatch.py</code>)
         is a core tool. Its input is the name of a tool and the arguments of that tool. The tool
         batch replaces a dispatcher call with the call of the named tool before the first lifecycle

@@ -157,7 +157,10 @@
         message.</li>
       <li><b>Build the tool catalogue.</b> <code>assemble_partitioned_pool</code> divides the pool
         into the advertised core set and a deferred index. The index is in the cached system block.
-        The tools array and the index stay the same for the full session. See
+        The tools array and the index stay the same for the full session.
+        Memory, git status and the task list are not in the system prompt. The route puts them
+        into the user message of the turn (<code class="path">server/chat/turn_state.py</code>),
+        thus a change to them does not change the cached part of the request. See
         <a href="arch-tools.html#progressive-disclosure">progressive tool disclosure</a>.</li>
     </ul>
     <p>The endpoint then hands a <code>TurnContext</code> to the unified turn engine
