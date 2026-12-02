@@ -322,11 +322,37 @@ def _content_parts(blocks: list, role: str) -> list[dict]:
     return parts
 
 
+# The role of the item that carries the system prompt. Measured on mantle with
+# GPT-6.2 Astra (2026-12-02, four calls per placement): a prompt in the
+# request's ``instructions`` field is never read from the prompt cache, so its
+# tokens are full price on every call; the same text as the first input item
+# is cached with the tools and the conversation after it.
+SYSTEM_ROLE = "developer"
+
+
+def with_system(system: str, items: list[dict]) -> list[dict]:
+    """``items`` with the system prompt as the first input item."""
+    return [{"role": SYSTEM_ROLE, "content": system}, *items]
+
+
+def split_system(items) -> tuple[str, list]:
+    """The system prompt of a Responses ``input`` and the items after it."""
+    rows = list(items) if isinstance(items, list) else []
+    first = rows[0] if rows else None
+    if (
+        isinstance(first, dict)
+        and first.get("role") == SYSTEM_ROLE
+        and isinstance(first.get("content"), str)
+    ):
+        return first["content"], rows[1:]
+    return "", rows
+
+
 def to_responses_input(messages: list[dict]) -> list[dict]:
     """App messages [{role, content}] -> Responses ``input`` items. Roles map 1:1
     (user/assistant). String content passes through; list content (multimodal:
     text + image attachments) maps to typed parts so images reach the model. The
-    system prompt is sent separately as ``instructions``, not as an input item."""
+    system prompt is not one of them: ``with_system`` puts it first."""
     items: list[dict] = []
     for m in messages:
         role = m.get("role", "user")

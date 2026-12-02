@@ -107,12 +107,12 @@ class OpenAIBedrockAdapter:
 
         region = oai.region_for(self.model_key)
         client = oai.build_client(region)
-        instructions = system + oai.GPT_INSTRUCTIONS_SUFFIX
-        input_items = canonical_to_responses_items(messages)
+        input_items = oai.with_system(
+            system + oai.GPT_INSTRUCTIONS_SUFFIX, canonical_to_responses_items(messages)
+        )
 
         kwargs: dict = {
             "model": self.model_id,
-            "instructions": instructions,
             "input": input_items,
             "max_output_tokens": max_tokens,
             "store": False,

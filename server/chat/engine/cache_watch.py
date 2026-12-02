@@ -415,7 +415,7 @@ def fingerprint(*, settings: dict, system, tools, rows, known: tuple = ()) -> Fi
     )
 
 
-_WIRE_PARTS = ("system", "messages", "tools", "instructions", "input", "stream")
+_WIRE_PARTS = ("system", "messages", "tools", "input", "stream")
 
 
 def claude_fingerprint(body: dict, known: tuple = (), **extra) -> Fingerprint:
@@ -431,12 +431,16 @@ def claude_fingerprint(body: dict, known: tuple = (), **extra) -> Fingerprint:
 
 
 def responses_fingerprint(request: dict, known: tuple = (), **extra) -> Fingerprint:
-    """An OpenAI Responses request as posted to bedrock-mantle."""
+    """An OpenAI Responses request as posted to bedrock-mantle. The system
+    prompt is its first input item there."""
+    from server.openai_bedrock.runtime import split_system
+
+    system, items = split_system(request.get("input"))
     return fingerprint(
         settings={**{k: v for k, v in request.items() if k not in _WIRE_PARTS}, **extra},
-        system=request.get("instructions"),
+        system=system,
         tools=request.get("tools"),
-        rows=_responses_rows(request.get("input")),
+        rows=_responses_rows(items),
         known=known,
     )
 
