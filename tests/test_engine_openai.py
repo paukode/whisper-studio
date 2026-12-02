@@ -498,7 +498,11 @@ def test_gpt_turn_streams_through_engine(monkeypatch):
     assert '"context_max": 922000' in joined  # window metadata reached the meter
     assert lines[-1] == "[DONE]"
     assert fr.captured[0]["prompt_cache_key"] == "ws-golden-session"
-    assert fr.captured[0]["instructions"].endswith("them.")  # GPT suffix appended
+    # The system prompt (GPT suffix appended) is the first input item, where
+    # the endpoint caches it, and is not sent as ``instructions``.
+    system = fr.captured[0]["input"][0]
+    assert system["role"] == "developer" and system["content"].endswith("them.")
+    assert "instructions" not in fr.captured[0]
 
 
 def test_gpt_tool_round_through_shared_executor(monkeypatch):

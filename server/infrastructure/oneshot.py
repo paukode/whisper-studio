@@ -208,13 +208,12 @@ def _openai_one_shot(
 ) -> str:
     """One Responses completion on mantle, logged before result validation."""
     from server.costs.calls import record_responses
-    from server.openai_bedrock.runtime import build_sync_client, region_for
+    from server.openai_bedrock.runtime import build_sync_client, region_for, with_system
 
     client = build_sync_client(region_for(model_key))
     request = {
         "model": model_id,
-        "instructions": system,
-        "input": user,
+        "input": with_system(system, [{"role": "user", "content": user}]),
         "max_output_tokens": max(16, max_tokens),
         "reasoning": {"effort": "low"},
         "store": False,

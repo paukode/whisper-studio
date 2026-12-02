@@ -148,7 +148,7 @@ class OpenAIResponsesAdapter:
         self.model_key = model_key
         self.model_id = model_id
         self.session_id = session_id
-        self.instructions = system_prompt + oai.GPT_INSTRUCTIONS_SUFFIX
+        self.system = system_prompt + oai.GPT_INSTRUCTIONS_SUFFIX
         self.effort = oai.reasoning_effort_for(model_key, effort_label)
         self.region = oai.region_for(model_key)
         # The round in flight, for inflight_usage (None between rounds).
@@ -157,7 +157,7 @@ class OpenAIResponsesAdapter:
     def describe_request(self) -> dict:
         """Provider half of a request snapshot (server/chat/request_snapshots.py)."""
         return {
-            "instructions": self.instructions,
+            "system": self.system,
             "reasoning_effort": self.effort,
             "region": self.region,
         }
@@ -249,14 +249,15 @@ class OpenAIResponsesAdapter:
         from server.costs.capture import json_chars, responses_counts
 
         oai = self.oai
-        input_items = self.to_input_items(messages)
+        # The system prompt is the first input item, where the endpoint
+        # caches it (see runtime.SYSTEM_ROLE).
+        input_items = oai.with_system(self.system, self.to_input_items(messages))
         oa_tools = self._translate_tools(tools) if tools else None
         # Stable per-session cache key: the endpoint reuses the cached
         # system+tools prefix across the session's turns.
         session_key = f"ws-{self.session_id or self.model_key}"
         request = {
             "model": self.model_id,
-            "instructions": self.instructions,
             "input": input_items,
             "reasoning": {"effort": self.effort, "summary": "auto"},
             "stream": True,
