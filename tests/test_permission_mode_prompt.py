@@ -350,3 +350,18 @@ def test_chat_route_builds_the_prompt_for_the_live_mode(monkeypatch, mode):
     else:
         assert GUARDED_MODE.strip() in text
         assert BYPASS_MODE.strip() not in text
+
+
+def test_plan_mode_runs_a_read_only_command_and_refuses_a_write():
+    """Git reads go through the shell, so plan mode lets a read-only command
+    run and refuses any other, like the write tools."""
+    from server.tool_executor import _PLAN_MODE_BLOCKED, plan_mode_blocks
+
+    for command in ("git status --short", "git log --oneline -1", "ls -la", "grep -rn TODO ."):
+        assert not plan_mode_blocks("ws_run_command", {"command": command}), command
+    for command in ("touch x", "ls README.md && touch x", "git commit -m x", "rm -rf build", ""):
+        assert plan_mode_blocks("ws_run_command", {"command": command}), command
+    assert plan_mode_blocks("ws_run_command", None)
+    for name in _PLAN_MODE_BLOCKED - {"ws_run_command"}:
+        assert plan_mode_blocks(name, {"path": "a"}), name
+    assert not plan_mode_blocks("ws_read_file", {"path": "a"})

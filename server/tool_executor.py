@@ -71,6 +71,23 @@ _PLAN_MODE_BLOCKED = {
     "ws_merge_worktree",
 }
 
+
+def plan_mode_blocks(tool_name: str, tool_input) -> bool:
+    """Whether plan mode refuses this call. A shell command is the one
+    listed tool with a use in planning: git and the other reads go through
+    it. A command the read-only classifier passes runs (under the read-only
+    OS profile of a read-only scope, server/sandbox.py); any other command
+    is refused like the write tools."""
+    if tool_name not in _PLAN_MODE_BLOCKED:
+        return False
+    if tool_name != "ws_run_command":
+        return True
+    from server.workspace.read_only import _is_read_only_command
+
+    command = (tool_input or {}).get("command") if isinstance(tool_input, dict) else None
+    return not (isinstance(command, str) and _is_read_only_command(command.strip()))
+
+
 # Max denials before auto-blocking
 MAX_AUTO_DENIALS = 2
 
@@ -459,13 +476,12 @@ async def execute_tool_batch(
             return
 
         # Plan mode block: emit SSE so frontend can offer the upgrade dialog
-        if plan_mode and tool_name in _PLAN_MODE_BLOCKED:
+        if plan_mode and plan_mode_blocks(tool_name, state.tool_use.get("input")):
             state.status = "skipped"
             state.output = (
-                f"[Plan Mode] Tool '{tool_name}' is blocked while plan mode is active. "
-                "The tool stays advertised so the catalog is stable; it is refused "
-                "here at execution. Design the plan and call Plan instead; "
-                "the user exits plan mode to apply it."
+                f"[Plan Mode] {_surface_mention(tool_name)} is blocked while plan mode is "
+                "active (a shell command runs only when it is read-only). Design the "
+                "plan and call Plan instead; the user exits plan mode to apply it."
             )
             state.side_effects = [
                 {
