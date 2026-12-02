@@ -57,6 +57,7 @@ calling the classifier.
 import json
 import logging
 import os
+import re
 
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
@@ -474,6 +475,66 @@ def targets_app_config(tool_input: dict) -> bool:
     return False
 
 
+# The inputs of the command tools that hold text a shell or an interpreter
+# runs: ws_run_command and terminal_run (command), run_python and
+# office_script (code), terminal_send (input).
+_COMMAND_TEXT_FIELDS = ("command", "code", "input")
+
+
+def _spellings(path: str) -> set[str]:
+    """``path`` as a command may write it: as given, resolved, and from ~."""
+    home = os.path.expanduser("~")
+    out = set()
+    for form in {path, os.path.realpath(path)}:
+        out.add(form.casefold())
+        if form.startswith(home + os.sep):
+            out.add(("~" + form[len(home) :]).casefold())
+            out.add(("$HOME" + form[len(home) :]).casefold())
+    return out
+
+
+def command_targets_app_config(tool_input: dict) -> bool:
+    """Whether a command's text names one of the app's own grant and config
+    files or directories (server.infrastructure.paths.app_config_paths /
+    app_config_dirs).
+
+    Commands run with no OS sandbox (server/sandbox.py), so nothing else
+    keeps one from rewriting permissions.json or a hook. The text matches
+    when it holds a config file's path or a config directory's path in any
+    spelling, or a config file's NAME together with the path of the folder
+    that file is in (``cd ~/.whisper/data && echo {} > permissions.json``).
+    A command the read-only classifier passes never reaches this check: it
+    runs with no card, and reading these files is free."""
+    text = " ".join(
+        str(tool_input.get(f)) for f in _COMMAND_TEXT_FIELDS if isinstance(tool_input.get(f), str)
+    ).casefold()
+    if not text:
+        return False
+    from server.infrastructure.paths import app_config_dirs, app_config_paths
+
+    for directory in app_config_dirs():
+        if any(s in text for s in _spellings(directory)):
+            return True
+    for config in app_config_paths():
+        if any(s in text for s in _spellings(config)):
+            return True
+        name = os.path.basename(config).casefold()
+        named = re.search(rf"(?<![\w.-]){re.escape(name)}(?![\w-])", text)
+        if named and any(s in text for s in _spellings(os.path.dirname(config))):
+            return True
+    return False
+
+
+def changes_app_config(category: str, tool_input: dict) -> bool:
+    """Whether the call may change the app's own grant and config files: a
+    file write that targets one (targets_app_config), or a command that
+    names one (command_targets_app_config). Such a call follows the
+    app-config table (_app_config_decision), never a blanket session answer."""
+    if category in FILE_WRITE_CATEGORIES:
+        return targets_app_config(tool_input)
+    return command_targets_app_config(tool_input)
+
+
 def _app_config_decision(mode: str) -> str | None:
     """How a write to one of the app's own config files behaves per mode (the
     user's table): bypassPermissions allows with no card, dontAsk denies, auto
@@ -525,13 +586,13 @@ def resolve_static_decision(
         return "ask"
 
     # The app's own grant and config files (server.infrastructure.paths.
-    # app_config_paths / app_config_dirs): a write, save or delete of one
-    # decides what the assistant may do next, so it follows the permission mode
+    # app_config_paths / app_config_dirs): a write, save or delete of one,
+    # or a command that names one, decides what the assistant may do next, so it follows the permission mode
     # (the user's table: bypass allow, dontAsk deny, auto classifier, every
     # other mode ask) instead of the no-card allow the rest of the folder gets.
     # Checked before the app storage rule below and before the session-approval
     # step, so a blanket "yes for all writes" never covers these files.
-    if category in FILE_WRITE_CATEGORIES and targets_app_config(tool_input):
+    if changes_app_config(category, tool_input):
         return _app_config_decision(mode)
 
     # The app's own folders (~/.whisper: rules, profile, scratch, memory,

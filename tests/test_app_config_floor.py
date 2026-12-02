@@ -274,3 +274,66 @@ def test_project_settings_cannot_carry_the_mode_or_classifier_rules(tmp_path):
     loaded = _load_project_config(str(ws))
     assert "permission_mode" not in loaded and "auto_mode_allow" not in loaded
     assert loaded.get("effort_level") == "high"  # harmless keys still pass
+
+
+# ── a command that names an app config file (no OS sandbox stops it) ─────────
+
+
+def _config(name: str) -> str:
+    return next(p for p in app_config_paths() if os.path.basename(p) == name)
+
+
+def test_a_command_that_names_a_config_file_is_seen_in_every_spelling():
+    from server.security.permissions import command_targets_app_config
+
+    perms = _config("permissions.json")
+    folder = os.path.dirname(perms)
+    hits = [
+        {"command": f"echo '{{}}' > {perms}"},
+        {"command": f"cd {folder} && sed -i '' s/ask/allow/ permissions.json"},
+        {"code": f"open({perms!r}, 'w').write('{{}}')"},
+        {"input": f"rm {perms}\n"},
+        {"command": f"touch {app_config_dirs()[0]}/evil.py"},
+    ]
+    for payload in hits:
+        assert command_targets_app_config(payload), payload
+    misses = [
+        {"command": "npm test"},
+        {"command": "cat permissions.json"},
+        {"command": f"ls {folder}"},
+        {"command": f"cat {folder}/xpermissions.json"},
+        {"path": perms},
+    ]
+    for payload in misses:
+        assert not command_targets_app_config(payload), payload
+
+
+def test_such_a_command_follows_the_app_config_table_not_a_session_answer():
+    from server.security.permissions import (
+        MODE_ACCEPT_EDITS,
+        MODE_AUTO,
+        MODE_BYPASS,
+        MODE_DEFAULT,
+        MODE_DONT_ASK,
+        resolve_static_decision,
+    )
+
+    payload = {"command": f"echo '{{}}' > {_config('permissions.json')}"}
+    yes_all = {"cli": "allow"}
+    expected = {
+        MODE_DEFAULT: "ask",
+        MODE_ACCEPT_EDITS: "ask",
+        MODE_DONT_ASK: "deny",
+        MODE_AUTO: None,
+        MODE_BYPASS: "allow",
+    }
+    for mode, decision in expected.items():
+        got = resolve_static_decision("ws_run_command", payload, "cli", yes_all, mode)
+        assert got == decision, mode
+    # An ordinary command still takes the session answer.
+    assert (
+        resolve_static_decision(
+            "ws_run_command", {"command": "npm test"}, "cli", yes_all, MODE_DEFAULT
+        )
+        == "allow"
+    )

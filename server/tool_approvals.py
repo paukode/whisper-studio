@@ -25,10 +25,9 @@ from server.auto_mode import classify_tool_call
 from server.security import secret_reads
 from server.security.explainer import explain_permission
 from server.security.permissions import (
-    FILE_WRITE_CATEGORIES,
     approval_floor,
+    changes_app_config,
     resolve_static_decision,
-    targets_app_config,
 )
 from server.utils import ndjson_dumps
 
@@ -232,7 +231,7 @@ async def gate_approval(
         # A write to the app's own grant or config files follows the permission
         # mode (the app-config table), so a person decides it. An unattended
         # run has none, so it is refused rather than auto-approved.
-        if spec.category in FILE_WRITE_CATEGORIES and targets_app_config(ws_parsed):
+        if changes_app_config(spec.category, ws_parsed):
             return ApprovalStep(
                 OUTPUT,
                 "[Error] A write to the app's own grant or config files needs a "
@@ -403,7 +402,7 @@ async def gate_approval(
             "always_asks": (
                 secret == "ask"
                 or approval_floor(state.tool_name, ws_parsed, category, mode) is not None
-                or (category in FILE_WRITE_CATEGORIES and targets_app_config(ws_parsed))
+                or changes_app_config(category, ws_parsed)
             ),
         }
     }

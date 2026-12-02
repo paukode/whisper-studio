@@ -138,8 +138,8 @@ def app_storage_roots() -> list[str]:
 # app storage rule above does not cover them: a tool write to one follows the
 # permission mode instead (server/security/permissions.py, the app-config
 # table), never the no-card allow the rest of the app's folder gets, and a
-# command that no person reviewed cannot write one through the OS sandbox
-# (server/sandbox.py). These live in the data root.
+# command that names one follows the same table
+# (permissions.command_targets_app_config). These live in the data root.
 APP_CONFIG_FILES = (
     "permissions.json",
     "mcp_servers.json",
