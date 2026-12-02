@@ -139,16 +139,13 @@ def test_an_unattended_agent_cannot_type_into_the_visible_terminal():
 
 
 def _capture_sandbox_run(monkeypatch):
-    from server import sandbox
-
     seen = {}
 
-    async def fake_run_in_sandbox(command, cwd=None, timeout=None, write_mode="open", **kw):
-        seen.update(cwd=cwd, write_mode=write_mode, write_root=kw.get("write_root"))
+    async def fake_run_hidden(command, cwd=None, timeout=None, **kw):
+        seen.update(cwd=cwd)
         return {"exit_code": 0, "output": "ok", "timed_out": False}
 
-    monkeypatch.setattr("server.terminal.run_in_sandbox", fake_run_in_sandbox)
-    monkeypatch.setattr(sandbox, "pty_sandbox_backend", lambda: "sandbox-exec")
+    monkeypatch.setattr("server.terminal.run_hidden", fake_run_hidden)
     return seen
 
 
@@ -188,138 +185,6 @@ def test_with_no_workspace_a_relative_cwd_starts_at_home(monkeypatch):
 
 
 # ── 3. A confined shell writes only in the workspace ───────────────────────
-
-
-def test_a_sandbox_run_started_elsewhere_is_confined_to_the_workspace(
-    workspace, tmp_path, monkeypatch
-):
-    from server.executors.terminal_run import do_terminal_run
-
-    elsewhere = tmp_path / "elsewhere"
-    elsewhere.mkdir()
-    seen = _capture_sandbox_run(monkeypatch)
-    assert asyncio.run(do_terminal_run({"command": "ls", "cwd": str(elsewhere)}))[0]
-    assert seen == {"cwd": str(elsewhere), "write_mode": "workspace", "write_root": str(workspace)}
-
-    for target in (
-        "server.workspace.state.get_workspace_path",
-        "server.workspace.get_workspace_path",
-    ):
-        monkeypatch.setattr(target, lambda: None)
-    assert asyncio.run(do_terminal_run({"command": "ls"}))[0]
-    assert seen["write_root"] is None
-
-
-def test_terminal_send_is_confined_to_the_workspace(workspace, tmp_path, monkeypatch):
-    from server.executors.terminal_run import do_terminal_send
-
-    seen = {}
-
-    def fake_open(chat_session_id, cwd, write_mode="workspace", scratch_dir=None, write_root=None):
-        seen.update(cwd=cwd, write_mode=write_mode, write_root=write_root)
-        return object()
-
-    async def fake_send(session, text, timeout):
-        return {"wait_reason": "inferred_idle", "output": "ok"}
-
-    monkeypatch.setattr("server.terminal.get_or_open_interactive", fake_open)
-    monkeypatch.setattr("server.terminal.send_and_wait", fake_send)
-    elsewhere = tmp_path / "elsewhere"
-    elsewhere.mkdir()
-    payload = {"input": "1+1", "session_id": "s1", "cwd": str(elsewhere)}
-    assert asyncio.run(do_terminal_send(payload))[0]
-    assert seen == {"cwd": str(elsewhere), "write_mode": "workspace", "write_root": str(workspace)}
-
-
-def test_the_interactive_terminal_reopens_for_a_new_workspace(monkeypatch):
-    from server import terminal
-
-    opened = []
-
-    class FakeSession:
-        def __init__(self, write_root):
-            self.id = f"pty{len(opened)}"
-            self.write_root = write_root
-            self.alive = True
-            # A sandboxed hidden shell has a profile; a Bypass one has none.
-            self.profile_path = None if bypass_sandbox.active() else "/tmp/fake.sb"
-
-        def kill(self):
-            self.alive = False
-
-    from server.security import bypass_sandbox
-
-    def fake_create(cwd, *, hidden, write_mode, scratch_dir, write_root):
-        session = FakeSession(write_root)
-        opened.append(session)
-        with terminal._sessions_lock:
-            terminal._sessions[session.id] = session
-        return session
-
-    monkeypatch.setattr(terminal, "_create_pty_session", fake_create)
-    monkeypatch.setattr(terminal, "_interactive_ptys", {})
-    first = terminal.get_or_open_interactive("chat", "/a", write_root="/a")
-    assert terminal.get_or_open_interactive("chat", "/a", write_root="/a") is first
-    second = terminal.get_or_open_interactive("chat", "/b", write_root="/b")
-    assert second is not first and second.write_root == "/b"
-    assert not first.alive
-    # A Bypass turn never reuses a sandboxed shell, nor the other way round.
-    with bypass_sandbox.entered(True):
-        free = terminal.get_or_open_interactive("chat", "/b", write_root="/b")
-        assert free is not second and free.profile_path is None
-        assert terminal.get_or_open_interactive("chat", "/b", write_root="/b") is free
-    confined = terminal.get_or_open_interactive("chat", "/b", write_root="/b")
-    assert confined is not free and not free.alive
-    with terminal._sessions_lock:
-        assert first.id not in terminal._sessions
-        terminal._sessions.pop(confined.id, None)
-
-
-def test_a_profile_with_no_workspace_writes_no_tree(tmp_path):
-    from server import sandbox
-
-    scratch = os.path.realpath(str(tmp_path / "scratch"))
-    profile = sandbox._generate_macos_profile(None, write_mode="workspace", scratch_dir=scratch)
-    allowed = [line for line in profile.splitlines() if line.startswith("(allow file-write*")]
-    assert f'(allow file-write* (subpath "{scratch}"))' in allowed
-    assert not any(os.path.expanduser("~") + '"' in line for line in allowed)
-    assert all(
-        any(f'"{root}"' in line for root in (scratch, *sandbox._WORKSPACE_WRITE_SYSTEM_ROOTS))
-        for line in allowed
-    )
-
-
-def test_a_shell_started_outside_the_workspace_cannot_write_there_for_real():
-    """End to end through sandbox-exec: the hidden PTY starts in a folder
-    outside the workspace; a write where it started is refused, one in the
-    workspace lands. Both folders are under the home folder, outside temp."""
-    from server.terminal import run_in_sandbox
-
-    home = os.path.expanduser("~")
-    ws = tempfile.mkdtemp(prefix="whisper-tr-ws-", dir=home)
-    elsewhere = tempfile.mkdtemp(prefix="whisper-tr-out-", dir=home)
-    try:
-
-        def run(command, write_root):
-            return asyncio.run(
-                run_in_sandbox(
-                    command,
-                    cwd=elsewhere,
-                    timeout=20,
-                    write_mode="workspace",
-                    write_root=write_root,
-                )
-            )
-
-        run(f"touch here; touch {ws}/there", ws)
-        assert not os.path.exists(os.path.join(elsewhere, "here"))
-        assert os.path.exists(os.path.join(ws, "there"))
-
-        run("touch alone", None)
-        assert not os.path.exists(os.path.join(elsewhere, "alone"))
-    finally:
-        shutil.rmtree(ws, ignore_errors=True)
-        shutil.rmtree(elsewhere, ignore_errors=True)
 
 
 # ── ws_run_command: the card and the floor read the tracked cwd ────────────

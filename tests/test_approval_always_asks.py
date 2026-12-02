@@ -71,14 +71,6 @@ def _request(tool_name, payload, session_approvals):
 def test_a_floor_is_named_and_an_ordinary_call_has_none():
     assert approval_floor("ws_run_command", {"command": "rm -rf build"}, "cli") == "rm"
     assert approval_floor("github_destructive", {}, "github-destructive") == "github-destructive"
-    assert (
-        approval_floor(
-            "ws_run_command",
-            {"command": "make", "sandbox_permissions": "danger-full-access"},
-            "cli",
-        )
-        == "sandbox-escalation"
-    )
     assert approval_floor("ws_run_command", {"command": "npm test"}, "cli") is None
 
 

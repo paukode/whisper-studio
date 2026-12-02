@@ -153,7 +153,7 @@ def test_rejects_sensitive_destination(tmp_path, monkeypatch):
     fake_denied = tmp_path / "denied"
     fake_denied.mkdir()
     monkeypatch.setattr(
-        "server.security.sensitive_paths.expanded_sandbox_paths",
+        "server.security.sensitive_paths.credential_store_paths",
         lambda: [str(fake_denied)],
     )
     dest = str(fake_denied / "secret.txt")

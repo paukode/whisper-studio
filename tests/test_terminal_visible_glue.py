@@ -175,24 +175,6 @@ def test_a_script_whose_child_reads_raw_keys_is_busy(tmp_path):
     _in_terminal(body)
 
 
-def test_scripts_live_where_a_sandboxed_command_cannot_write(tmp_path):
-    """The visible shell sources the script unconfined, so it is not in the
-    scratch folder or temp: the OS sandbox denies writes to its folder even
-    for a workspace that holds the data root."""
-    from server.infrastructure.paths import data_root
-    from server.sandbox import _generate_macos_profile
-
-    folder = t.command_script_dir()
-    assert not folder.startswith(tempfile.gettempdir())
-    profile = _generate_macos_profile(
-        data_root(), write_mode="workspace", scratch_dir=str(tmp_path)
-    )
-    deny = f'(deny file-write* (subpath "{folder}"))'
-    allow = f'(allow file-write* (subpath "{os.path.realpath(data_root())}"))'
-    assert deny in profile
-    assert profile.index(deny) > profile.index(allow)
-
-
 def test_a_nested_shell_at_its_prompt_is_idle():
     async def body(s, shell_pgrp):
         os.write(s.master_fd, b"/bin/bash --noprofile --norc -i\n")

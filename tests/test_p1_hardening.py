@@ -31,7 +31,7 @@ def test_run_python_runs_an_isolated_script(monkeypatch):
     import server.executors.code as code
 
     captured: dict = {}
-    monkeypatch.setattr(code, "run_sandboxed", _fake_run(captured))
+    monkeypatch.setattr(code, "run_shell", _fake_run(captured))
     monkeypatch.setattr("server.workspace.get_workspace_path", lambda: None)
     monkeypatch.setattr("server.workspace.own_scratch_dir", lambda _s: None)
 
@@ -46,30 +46,6 @@ def test_run_python_runs_an_isolated_script(monkeypatch):
 
     path = re.search(r"(\S*whisper_run_\S*script\.py)", command).group(1)
     assert not os.path.exists(os.path.dirname(path))
-
-
-def test_office_script_is_confined_to_the_work_dir(monkeypatch):
-    import server.documents.script as sc
-
-    captured: dict = {}
-    monkeypatch.setattr(
-        sc, "run_sandboxed", _fake_run(captured, returncode=1, stdout="", stderr="x")
-    )
-    sc.run_office_script("print(1)", "docx")
-    assert captured.get("write_mode") == "workspace"
-
-
-def test_a_shell_hook_is_confined_to_the_workspace(monkeypatch):
-    captured: dict = {}
-    monkeypatch.setattr("server.sandbox.run_sandboxed", _fake_run(captured, stdout=""))
-    from server.hooks.engine import _run_shell_hook
-    from server.hooks.schema import HookDef
-
-    _run_shell_hook(
-        HookDef(event="PreToolUse", command="true"), {"event": "PreToolUse"}, "/ws", "/ws"
-    )
-    assert captured.get("write_mode") == "workspace"
-    assert captured.get("write_root") == "/ws"
 
 
 def test_trusted_skill_matches_a_path_token_not_a_substring(monkeypatch, tmp_path):

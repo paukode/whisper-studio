@@ -1,7 +1,7 @@
 """is_sensitive_path() — the shared boolean helper new absolute-path callers
 (save_file's destination check, its approval executor) reuse instead of
 writing their own denylist logic. Must agree with the canonical
-expanded_sandbox_paths() list the OS sandbox already draws from."""
+credential_store_paths() list the OS sandbox already draws from."""
 
 import os
 

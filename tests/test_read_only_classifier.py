@@ -284,17 +284,3 @@ def test_operand_shaped_writers_need_approval(command):
 )
 def test_list_and_print_forms_stay_direct(command):
     assert _is_read_only_command(command) is True
-
-
-def test_a_command_that_skips_approval_runs_without_write_access(tmp_path, monkeypatch):
-    # A classifier fooled into passing a writer must not be the last line: the
-    # direct path runs under the read-only sandbox, approved commands do not.
-    monkeypatch.setattr(executors, "get_workspace_path", lambda: str(tmp_path))
-    monkeypatch.setattr(executors, "_is_read_only_command", lambda command: True)
-
-    out = executors._exec_ws_run_command({"command": "echo seen; touch made"}, [], [])
-    assert "seen" in out
-    assert not (tmp_path / "made").exists()
-
-    executors.run_workspace_command("touch made", str(tmp_path))
-    assert (tmp_path / "made").exists()

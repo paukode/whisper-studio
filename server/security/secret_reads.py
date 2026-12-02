@@ -22,8 +22,9 @@ credential store without a person's yes.
 The limit of the command check: it reads the command line. A script that
 builds a credential path at run time is not seen.
 
-SECRET_READS_KEY marks a call a person approved. ``tool_executor`` removes
-it from every incoming call, so only the approval hub sets it. The approval
+SECRET_READS_KEY marks a call a person approved. ``tool_executor`` sets it
+to False on every incoming call (overwriting anything the model or a hook
+sent), so only the approval hub turns it on. The approval
 gate (server/tool_approvals.py) is the one place that decides a command's
 ``secret_access``: it reaches an executor only through a person's yes.
 """
@@ -63,7 +64,7 @@ def decision(mode: str) -> str:
 
 def stamped(call_input: dict | None) -> bool:
     """Whether a person approved this call's credential read (set by the
-    approval hub, removed from every incoming call by tool_executor)."""
+    approval hub; tool_executor sets it to False on every incoming call)."""
     return bool((call_input or {}).get(SECRET_READS_KEY))
 
 

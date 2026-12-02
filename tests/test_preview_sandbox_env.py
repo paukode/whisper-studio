@@ -1,7 +1,7 @@
 """A preview dev server gets the same env as every other sandboxed child.
 
 DevServerProcess.spawn runs the dev server under the sandbox profile, so its
-env comes from sandbox._merged_env: no GitHub token, and the caller's env
+env comes from sandbox.command_env: no GitHub token, and the caller's env
 applied last. Each test spawns a real child that prints its environment.
 """
 

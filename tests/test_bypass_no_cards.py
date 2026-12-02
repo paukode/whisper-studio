@@ -104,11 +104,10 @@ def test_rm_of_the_filesystem_root_is_still_refused_in_bypass():
 # ── The cards that are gone in Bypass ────────────────────────────────────────
 
 
-def test_bypass_lifts_the_rm_escalation_and_visible_terminal_floors(perms, workspace):
+def test_bypass_lifts_the_rm_and_visible_terminal_floors(perms, workspace):
     calls = (
         ("ws_run_command", {"command": "rm -rf ~/old"}),
         ("ws_run_command", {"command": "rm -rf $BUILD_DIR"}),
-        ("terminal_run", {"command": "touch ~/x", "sandbox_permissions": "danger-full-access"}),
         ("terminal_run", {"command": "npm test", "mode": "visible"}),
     )
     for tool, payload in calls:

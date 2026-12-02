@@ -172,7 +172,7 @@ GIT_READ_TOOLS = [
             "[Git] Fetch from a remote: refresh the remote-tracking branches and prune the "
             "ones deleted upstream. Working files are untouched. Use it before comparing "
             "against origin, pulling, or checking whether a branch is behind. Runs with the "
-            "user's git credentials, which shell commands in the sandbox do not have."
+            "user's git credentials."
         ),
         "input_schema": {
             "type": "object",

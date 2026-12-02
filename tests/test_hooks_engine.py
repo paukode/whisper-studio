@@ -100,7 +100,7 @@ def no_spawn(monkeypatch):
     def refuse(*a, **k):
         raise AssertionError("a hook that uses an old variable must not run")
 
-    monkeypatch.setattr("server.sandbox.run_sandboxed", refuse)
+    monkeypatch.setattr("server.sandbox.run_shell", refuse)
 
 
 def test_old_hook_vars_finds_each_old_variable_once():

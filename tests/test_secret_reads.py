@@ -44,7 +44,7 @@ needs_sandbox_exec = pytest.mark.skipif(
 )
 
 TABLE = {
-    MODE_BYPASS: "allow",
+    MODE_BYPASS: "ask",
     MODE_DONT_ASK: "deny",
     MODE_DEFAULT: "ask",
     MODE_ACCEPT_EDITS: "ask",
@@ -61,54 +61,19 @@ def test_the_mode_table():
 # ── the OS sandbox ───────────────────────────────────────────────────────────
 
 
-def test_a_secret_read_profile_keeps_only_the_write_deny():
-    keychains = os.path.realpath(os.path.expanduser("~/Library/Keychains"))
-    closed = sandbox._generate_macos_profile("/tmp")
-    opened = sandbox._generate_macos_profile("/tmp", secret_reads=True)
-    assert f'(deny file-read* file-write* (subpath "{keychains}"))' in closed
-    assert f'(deny file-write* (subpath "{keychains}"))' in opened
-    assert "file-read*" not in opened.replace("(allow file-read*", "")
-
-
-@needs_sandbox_exec
-def test_the_kernel_reads_but_never_writes_with_secret_reads():
-    keychains = os.path.expanduser("~/Library/Keychains")
-    if not os.path.isdir(keychains):
-        pytest.skip("no ~/Library/Keychains on this machine")
-    probe = os.path.join(keychains, "whisper-secret-reads-probe")
-
-    def run(command, **kw):
-        return sandbox.run_sandboxed(command, cwd="/tmp", timeout=20, **kw)
-
-    try:
-        assert run(f"ls {keychains}").returncode != 0
-        assert run(f"ls {keychains}", secret_reads=True).returncode == 0
-        assert run(f"touch {probe}", secret_reads=True).returncode != 0
-        assert not os.path.exists(probe)
-    finally:
-        if os.path.exists(probe):
-            os.remove(probe)
-
-
 def test_the_validator_lets_a_secret_read_name_its_path():
     assert validate_command("cat ~/.ssh/config")
     assert validate_command("cat ~/.ssh/config", secret_reads=True) is None
 
 
-def test_a_hidden_keychain_says_how_to_ask():
-    out = "security: SecKeychainCopyDefault: A default keychain could not be found."
-    assert "secret_access=true" in secret_reads.denial_hint("security find-identity", out)
-    assert secret_reads.denial_hint("ls", "No such file or directory") is None
-
-
 # ── the approval gate settles a command's secret_access ───────────────────────
 
 
-def test_bypass_reads_with_no_request_and_other_modes_strip_a_forged_one():
+def test_every_mode_strips_a_forged_stamp_and_keeps_a_request_for_the_card():
     spec = registry.get("run_python")
     payload = {"code": "print(1)", secret_reads.SECRET_READS_KEY: True}
     assert _settle_secret_access(spec, payload, MODE_BYPASS) is None
-    assert payload == {"code": "print(1)", "secret_access": True}
+    assert payload == {"code": "print(1)"}
     payload = {"code": "print(1)", "secret_access": False, secret_reads.SECRET_READS_KEY: True}
     assert _settle_secret_access(spec, payload, MODE_DEFAULT) is None
     assert payload == {"code": "print(1)"}
@@ -158,7 +123,7 @@ def test_a_command_asking_for_secrets_asks_every_time(monkeypatch):
         "server.executors.code.do_run_python", lambda p: ran.append(p) or (True, "")
     )
     payload = {"action": "run_python", "code": "print(1)", "secret_access": True}
-    for mode in (MODE_DEFAULT, MODE_ACCEPT_EDITS, MODE_PLAN, MODE_AUTO):
+    for mode in (MODE_DEFAULT, MODE_ACCEPT_EDITS, MODE_PLAN, MODE_AUTO, MODE_BYPASS):
         _out, request = _gate("run_python", payload, mode=mode)
         assert request is not None and request["always_asks"] is True, mode
         assert request["payload"]["secret_access"] is True
@@ -168,8 +133,6 @@ def test_a_command_asking_for_secrets_asks_every_time(monkeypatch):
     out, request = _gate("run_python", payload, mode=MODE_DEFAULT, unattended=True)
     assert request is None and "no person to ask" in out
     assert ran == []
-    _out, request = _gate("run_python", payload, mode=MODE_BYPASS)
-    assert request is None and ran and ran[0]["secret_access"] is True
 
 
 # ── a file read of a secret path ─────────────────────────────────────────────
@@ -215,7 +178,7 @@ def test_bypass_reads_a_secret_file_directly(ssh):
     assert "secret-host" in executors._exec_ws_read_file(stamped, [], [])
 
 
-def test_the_executor_stamps_bypass_and_overwrites_a_forged_stamp(monkeypatch):
+def test_the_executor_overwrites_a_forged_stamp_in_every_mode(monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
 
     from server import tool_executor as te
@@ -262,4 +225,4 @@ def test_the_executor_stamps_bypass_and_overwrites_a_forged_stamp(monkeypatch):
         asyncio.run(batch(MODE_BYPASS))
     finally:
         executor.shutdown(wait=True)
-    assert [call[secret_reads.SECRET_READS_KEY] for call in seen] == [False, True]
+    assert [call[secret_reads.SECRET_READS_KEY] for call in seen] == [False, False]

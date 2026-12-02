@@ -127,7 +127,7 @@ APPROVAL_GATED_TOOLS: list[dict] = [
             "running app, site, or dev server: it renders in the right-side Live pane. Use it "
             "instead of terminal_run for anything that serves a page, and never just print a "
             "localhost URL for the user to open themselves. terminal_run cannot do this: its "
-            "sandbox mode kills the server on timeout and either mode is invisible to the Live "
+            "hidden mode kills the server on timeout and either mode is invisible to the Live "
             "pane. Does not load a page yet: call preview_navigate next, then "
             "preview_screenshot / preview_snapshot / preview_console_logs to inspect it. Reuse a "
             "running session this chat started rather than starting a duplicate, and "

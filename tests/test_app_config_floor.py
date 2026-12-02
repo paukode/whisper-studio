@@ -190,32 +190,6 @@ def test_an_unattended_agent_cannot_write_a_config_file(home):
     assert config.read_text() == ORIGINAL
 
 
-def test_a_confined_command_profile_denies_the_config_files(home):
-    profile = sandbox._generate_macos_profile(str(home), write_mode="workspace")
-    last_allow = profile.rindex("(allow file-write*")
-    for path in app_config_paths():
-        deny = f'(deny file-write* (literal "{os.path.realpath(path)}"))'
-        assert deny in profile, path
-        assert profile.index(deny) > last_allow, path
-    # A command a person approved keeps its open writes (no config denies).
-    assert "permissions.json" not in sandbox._generate_macos_profile(str(home), write_mode="open")
-
-
-def test_the_kernel_keeps_a_confined_command_off_the_config_files(home):
-    def run(command, write_mode="workspace"):
-        return sandbox.run_sandboxed(command, cwd=str(home), timeout=20, write_mode=write_mode)
-
-    for target in ("data/permissions.json", "data/PERMISSIONS.JSON"):
-        assert run(f"echo '{{}}' > {target}").returncode != 0, target
-    assert run("mv data/hooks.json data/hooks.bak").returncode != 0
-    assert (home / "data" / "permissions.json").read_text() == ORIGINAL
-    assert (home / "data" / "hooks.json").read_text() == ORIGINAL
-    # Other files in the data root stay writable for a confined command.
-    assert run("echo more >> data/notes.txt").returncode == 0
-    # A command a person approved on its card writes where it asks.
-    assert run("echo '{}' > data/permissions.json", write_mode="open").returncode == 0
-
-
 # ── The tools that write config: config_set and cron ─────────────────────────
 
 

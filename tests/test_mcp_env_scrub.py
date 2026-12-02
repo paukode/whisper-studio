@@ -27,7 +27,7 @@ def test_sandbox_denylist_is_the_github_subset():
     # The sandbox deliberately scrubs ONLY the GitHub tokens (sandboxed code
     # authenticates to AWS/Bedrock via inherited env creds); pin that the two
     # consumers keep drawing from the same canonical module.
-    assert sandbox._SANDBOX_ENV_DENYLIST == GITHUB_ENV_VARS
+    assert sandbox._ENV_DENYLIST == GITHUB_ENV_VARS
     assert GITHUB_ENV_VARS < CREDENTIAL_ENV_VARS
 
 

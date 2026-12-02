@@ -88,15 +88,15 @@ def test_kill_escalates_when_a_leaderless_group_ignores_sigterm(tmp_path):
 
 
 def test_sandboxed_timeout_kills_backgrounded_children(tmp_path):
-    """run_sandboxed callers (the workspace shell endpoint, run_python,
+    """run_shell callers (the workspace shell endpoint, run_python,
     aws_cli, hooks): a timed-out command whose shell already exited must not
     leave its backgrounded work running. The ws_run_command paths go through
     the handoff instead (tests/test_left_running_group.py)."""
-    from server.sandbox import run_sandboxed
+    from server.sandbox import run_shell
 
     pid_file = tmp_path / "bgpid"
     try:
-        run_sandboxed(
+        run_shell(
             f"(exec sleep 30) & echo $! > {pid_file}; echo started",
             cwd=str(tmp_path),
             timeout=1,

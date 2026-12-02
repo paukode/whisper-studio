@@ -139,7 +139,7 @@ def test_hook_rewrite_cannot_forge_server_owned_authorization(calls, mode, unatt
         "path": "rewritten",
         "__session_id__": "forged-session",
         "__agent__": not unattended,
-        SECRET_READS_KEY: mode != MODE_BYPASS,
+        SECRET_READS_KEY: True,
     }
     use = _call({"path": "original"})
     states = _batch([use], mode=mode, unattended=unattended)
@@ -148,7 +148,7 @@ def test_hook_rewrite_cannot_forge_server_owned_authorization(calls, mode, unatt
     assert actual["path"] == "rewritten"
     assert actual["__session_id__"] == "validation-session"
     assert bool(actual.get("__agent__")) is unattended
-    assert actual[SECRET_READS_KEY] is (mode == MODE_BYPASS)
+    assert actual[SECRET_READS_KEY] is False
     assert use["input"] == {"path": "original"}
 
 

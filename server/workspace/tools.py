@@ -461,9 +461,7 @@ def _run_command_tool() -> list[dict]:
                 "same process is handed off, not restarted). Set run_in_background=true to "
                 "start in background immediately for known long-running commands. In a "
                 "chat, a finished background command's result comes back to you on its own, "
-                "so do not poll it; task_status and task_output read a task earlier. ps "
-                "cannot run here (macOS refuses setuid programs in the sandbox): use "
-                "pgrep -fl <pattern> to find processes."
+                "so do not poll it; task_status and task_output read a task earlier."
             ),
             "input_schema": {
                 "type": "object",

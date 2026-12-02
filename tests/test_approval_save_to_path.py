@@ -121,7 +121,7 @@ def test_rejects_sensitive_path(tmp_path, monkeypatch):
     fake_denied = tmp_path / "denied"
     fake_denied.mkdir()
     monkeypatch.setattr(
-        "server.security.sensitive_paths.expanded_sandbox_paths",
+        "server.security.sensitive_paths.credential_store_paths",
         lambda: [str(fake_denied)],
     )
     staged = stage_file_bytes(b"should not land", "secret.txt")

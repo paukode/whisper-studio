@@ -539,7 +539,7 @@ async def execute_tool_batch(
             call_input["__agent__"] = True
         from server.security.secret_reads import SECRET_READS_KEY
 
-        call_input.pop(SECRET_READS_KEY, None)
+        call_input[SECRET_READS_KEY] = False
 
         # --- Dispatch ---
         if tool_scope is not None:
