@@ -1,11 +1,13 @@
 """Provider-neutral transcript-tail renderer for the goal evaluator.
 
 The evaluator judges a rendered TEXT tail, never the raw messages array, so
-the input stays token-bounded. Tool results are head+tail sliced (same
-philosophy as server/chat/budget.py) so a giant file dump can't blow the cap.
+the input stays token-bounded. Each tool result is cut to its head and its
+tail, so a giant file dump cannot pass the cap.
 """
 
 from __future__ import annotations
+
+from server.tool_dispatch import resolved_name
 
 DEFAULT_MAX_MESSAGES = 15
 DEFAULT_CAP_CHARS = 12_000
@@ -38,7 +40,7 @@ def _render_blocks(content) -> str:
         if btype == "text":
             parts.append(b.get("text", ""))
         elif btype == "tool_use":
-            parts.append(f"[tool_use {b.get('name', '?')}]")
+            parts.append(f"[tool_use {resolved_name(b) or '?'}]")
         elif btype == "tool_result":
             raw = b.get("content", "")
             if isinstance(raw, list):

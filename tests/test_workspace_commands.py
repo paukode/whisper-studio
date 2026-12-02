@@ -10,7 +10,6 @@ from server.workspace.commands import (
     _interpret_exit_code,
     _is_silent_command,
     _needs_stdin_redirect,
-    _truncate_shell_output,
 )
 
 
@@ -67,20 +66,3 @@ def test_is_silent_command():
     assert _is_silent_command("mv a b") is True
     assert _is_silent_command("/bin/rm -rf x") is True
     assert _is_silent_command("ls -la") is False
-
-
-def test_truncate_shell_output_passthrough_when_small():
-    assert _truncate_shell_output("short") == "short"
-
-
-def test_truncate_shell_output_truncates_large(tmp_path, monkeypatch):
-    monkeypatch.setattr(C, "_SHELL_OUTPUT_DIR", str(tmp_path))
-    big = "x" * 60_000
-    out = _truncate_shell_output(big)
-    assert len(out) < len(big)
-    assert "truncated" in out
-    assert "Full output saved to:" in out
-    # The full payload was persisted to the (monkeypatched) cache dir.
-    written = list(tmp_path.glob("output_*.txt"))
-    assert len(written) == 1
-    assert written[0].read_text() == big

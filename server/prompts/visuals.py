@@ -35,6 +35,7 @@ VISUAL_CHOICE = (
     "an animation, an image, a slide) is yours to design. Choose its colors, type, "
     "materials, light, camera and motion yourself, to fit the subject and what the user "
     "asked for. A file you save is opened outside this app, so it carries its own complete "
-    "look and inherits nothing. Before you say a visual piece is done, open it, look at it "
-    "from the views that matter, and fix what does not look right."
+    "look and inherits nothing. Before you say a visual piece is done, look at it once from "
+    "the views that matter and fix what does not look right; the verification rule sets how "
+    "much more to check."
 )

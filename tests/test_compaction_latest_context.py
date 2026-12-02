@@ -21,8 +21,6 @@ from tests.test_engine_openai import FakeEvent, _adapter, _collect
 
 @pytest.mark.parametrize("ending", ["tool_use", "max_tokens"])
 def test_later_failed_compaction_keeps_post_summary_context(monkeypatch, ending):
-    from server.chat.engine import activity_labels
-
     original = _history()
     supplied = copy.deepcopy(original)
     replacement = [{"role": "user", "content": "Earlier context summary"}, *original[-8:]]
@@ -40,7 +38,6 @@ def test_later_failed_compaction_keeps_post_summary_context(monkeypatch, ending)
     monkeypatch.setattr(compaction, "compact_messages_with_claude", compact)
     monkeypatch.setattr(compaction, "thresholds_for", lambda *args: (1, 1_000_000))
     monkeypatch.setattr("server.tool_executor.route_tool", route)
-    monkeypatch.setattr(activity_labels, "start_label_task", lambda *args: None)
 
     class Adapter:
         provider = "test"

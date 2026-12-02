@@ -1,10 +1,18 @@
 """Core/deferred tool partition for progressive disclosure.
 
 Advertising all ~70-99 tool schemas costs ~15-25K tokens of JSON per turn.
-Progressive disclosure advertises a curated CORE set plus whatever
-this session has ACTIVATED (via tool_search or history replay); everything
-else appears only as a one-line entry in the deferred index inside the system
-prompt, discoverable and loadable on demand.
+Progressive disclosure advertises a curated CORE set and nothing else;
+every other tool appears only as a one-line entry in the deferred index
+inside the system prompt. The model finds such a tool with tool_search and
+calls it through the dispatcher (use_tool, server/tool_dispatch.py), in that
+turn and in every later one.
+
+The array and the index are the same for the whole session. Both sit at the
+front of every request, before the conversation, so a tool that joined the
+array after it was found cost the prompt cache of the whole conversation at
+the start of the next turn (measured: every turn after a tool_search began
+with nothing read from the cache). What a session finds or uses therefore
+never changes them.
 
 The partition applies to the full catalog, which is byte-stable across
 per-turn state (plan mode, workspace connect or disconnect): restrictions
@@ -16,8 +24,9 @@ import logging
 log = logging.getLogger("whisper-studio")
 
 # Curated always-advertised set: the primitives nearly every turn touches,
-# the discovery tools themselves (tool_search must never be deferrable — it
-# is the way back), and the orchestration tools ultracode depends on seeing.
+# the discovery tools themselves (tool_search and use_tool can never be
+# deferred: they are the way to every other tool), and the orchestration
+# tools ultracode depends on seeing.
 CORE_TOOLS: frozenset[str] = frozenset(
     {
         # workspace primitives
@@ -30,19 +39,19 @@ CORE_TOOLS: frozenset[str] = frozenset(
         "ws_grep",
         "ws_glob",
         "workspace_semantic_search",
-        # discovery — never deferred
+        # discovery and the dispatcher: never deferred
         "tool_search",
+        "use_tool",
         "skill_list",
         "skill_invoke",
         # interaction
         "ask_user_question",
         # the user's rules: "remember this" must never wait behind tool_search
         "rules_write",
-        # visuals — "draw me a diagram" must work on the first turn
+        # visuals: "draw me a diagram" must work on the first turn
         "create_visual",
         "create_chart",
         "notify_user",
-        "read_cached_result",
         # todo tracker (in-conversation plans)
         "task_create",
         "task_update",
@@ -56,14 +65,14 @@ CORE_TOOLS: frozenset[str] = frozenset(
         # orchestration (ultracode's directive references these by name)
         "spawn_agent",
         "team_create",
-        # workflow runtime — only present in the catalog in ultracode mode, but
+        # workflow runtime: only present in the catalog in ultracode mode, but
         # core so they're never deferred behind tool_search when they ARE there.
         "workflow_run",
         "workflow_status",
         "workflow_wait",
         "workflow_save",
         "workflow_list",
-        # CI watch + autofix — likewise ultracode-only in the catalog, core when
+        # CI watch + autofix: likewise ultracode-only in the catalog, core when
         # present so they aren't deferred behind tool_search.
         "ci_watch",
         "ci_status",
@@ -111,35 +120,24 @@ def core_names(*, chat: bool = True) -> frozenset[str]:
         extra.add("skill_manage")
     if chat:
         extra |= CHAT_CORE_TOOLS
-    # tool_search is the way back to everything else; it can never defer.
-    defer.discard("tool_search")
+    # tool_search and the dispatcher are the way to everything else; they
+    # can never defer.
+    defer -= {"tool_search", "use_tool"}
     return (CORE_TOOLS | extra) - defer
 
 
-def partition_pool(
-    catalog: list[dict], activated: list[str], *, chat: bool = True
-) -> tuple[list[dict], list[dict], int]:
+def partition_pool(catalog: list[dict], *, chat: bool = True) -> tuple[list[dict], list[dict], int]:
     """Split the full catalog into (advertised, deferred, core_count).
 
-    Advertised ordering is cache-critical: core tools keep the catalog's
-    existing sorted order (stable prefix), activated tools are APPENDED in
-    activation order and never re-sorted, so each new activation invalidates
-    only the appended tail of the tools cache block, not the core prefix.
-    ``core_count`` is the length of that stable prefix — the caching layer
-    places a breakpoint on tools[core_count-1] so the prefix keeps hitting
-    across activation events.
+    Advertised is the core set in the catalog's own sorted order, deferred is
+    every other tool. Nothing a session does moves a tool from one to the
+    other. ``core_count`` is the length of the advertised list: the caching
+    layer places a breakpoint on its last tool.
     """
     core = core_names(chat=chat)
-    by_name = {t["name"]: t for t in catalog}
     advertised: list[dict] = [t for t in catalog if t["name"] in core]
     core_count = len(advertised)
-    seen = {t["name"] for t in advertised}
-    for name in activated:
-        tool = by_name.get(name)
-        if tool is not None and name not in seen:
-            advertised.append(tool)
-            seen.add(name)
-    deferred = [t for t in catalog if t["name"] not in seen]
+    deferred = [t for t in catalog if t["name"] not in core]
     from server.tool_inputs import ToolCatalog
 
     return ToolCatalog(advertised, available=catalog), deferred, core_count

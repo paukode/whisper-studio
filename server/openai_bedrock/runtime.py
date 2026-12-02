@@ -15,6 +15,7 @@ import threading
 import time
 
 from server.infrastructure.config import load_config
+from server.infrastructure.model_call_limits import STREAM_IDLE_CUT_S
 
 log = logging.getLogger("whisper-studio")
 
@@ -27,6 +28,12 @@ _BASE_URL = "https://bedrock-mantle.{region}.api.aws/openai/v1"
 _TOKEN_TTL_S = 45 * 60
 _token_cache: dict[str, tuple[str, float]] = {}
 _token_lock = threading.Lock()
+
+# The connect, write and pool waits of the streaming client; its read wait is
+# the stream idle cut (build_client).
+_CONNECT_TIMEOUT_S = 120.0
+# Every wait of the blocking one-shot client.
+_ONESHOT_TIMEOUT_S = 120.0
 
 # Tools dropped from the pool for GPT models: they follow instructions literally and
 # turn "think for N seconds" into an actual `sleep` call. Excluded so the model
@@ -228,16 +235,22 @@ def _get_bearer_token(region: str) -> str:
 def build_client(region: str):
     """Fresh AsyncOpenAI client for the bedrock-mantle OpenAI endpoint with a
     current bearer token. Cheap to construct; we make a new one per turn so a
-    refreshed token is always picked up."""
+    refreshed token is always picked up.
+
+    Every call on this client streams. The read timeout is the idle cut of a
+    stream: a connection that sends no bytes for STREAM_IDLE_CUT_S is dead,
+    the same limit a Bedrock Claude stream has. Any bytes reset it, a
+    keepalive too, so a model that reasons in silence behind keepalives stays
+    open until the total cap of the call (the stream adapter stops it). The
+    cut raises a read timeout, which the adapter reports as a retryable
+    fault."""
+    import httpx
     from openai import AsyncOpenAI
 
     return AsyncOpenAI(
         api_key=_get_bearer_token(region),
         base_url=_BASE_URL.format(region=region),
-        # Generous backstop so a genuinely long reasoning gap doesn't trip a
-        # spurious client timeout; the stream adapter early-releases and
-        # heartbeats well before this fires.
-        timeout=120.0,
+        timeout=httpx.Timeout(_CONNECT_TIMEOUT_S, read=STREAM_IDLE_CUT_S),
         max_retries=1,
     )
 
@@ -250,7 +263,9 @@ def build_sync_client(region: str):
     return OpenAI(
         api_key=_get_bearer_token(region),
         base_url=_BASE_URL.format(region=region),
-        timeout=120.0,
+        # The whole answer of a non-streaming call arrives after one wait,
+        # so this bounds the call well under the total cap.
+        timeout=_ONESHOT_TIMEOUT_S,
         max_retries=1,
     )
 
@@ -307,11 +322,37 @@ def _content_parts(blocks: list, role: str) -> list[dict]:
     return parts
 
 
+# The role of the item that carries the system prompt. Measured on mantle with
+# GPT-6.2 Astra (2026-12-02, four calls per placement): a prompt in the
+# request's ``instructions`` field is never read from the prompt cache, so its
+# tokens are full price on every call; the same text as the first input item
+# is cached with the tools and the conversation after it.
+SYSTEM_ROLE = "developer"
+
+
+def with_system(system: str, items: list[dict]) -> list[dict]:
+    """``items`` with the system prompt as the first input item."""
+    return [{"role": SYSTEM_ROLE, "content": system}, *items]
+
+
+def split_system(items) -> tuple[str, list]:
+    """The system prompt of a Responses ``input`` and the items after it."""
+    rows = list(items) if isinstance(items, list) else []
+    first = rows[0] if rows else None
+    if (
+        isinstance(first, dict)
+        and first.get("role") == SYSTEM_ROLE
+        and isinstance(first.get("content"), str)
+    ):
+        return first["content"], rows[1:]
+    return "", rows
+
+
 def to_responses_input(messages: list[dict]) -> list[dict]:
     """App messages [{role, content}] -> Responses ``input`` items. Roles map 1:1
     (user/assistant). String content passes through; list content (multimodal:
     text + image attachments) maps to typed parts so images reach the model. The
-    system prompt is sent separately as ``instructions``, not as an input item."""
+    system prompt is not one of them: ``with_system`` puts it first."""
     items: list[dict] = []
     for m in messages:
         role = m.get("role", "user")

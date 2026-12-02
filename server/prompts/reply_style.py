@@ -15,7 +15,7 @@ length, tone and format to the user's WHISPER.md and rules files
 (server/prompts/rules.py) and to what the user asks for in a message.
 
 There is no narration between tool calls because the chat already shows each
-call as an activity row with a caption (src/components/chat/ActivityRow.tsx).
+call as an activity row with a fixed label (src/components/chat/ActivityRow.tsx).
 
 How the claim reader (server/goals/claims.py) reads the recap is pinned by
 tests/test_gate_work_recap.py: the text names the table's header, so the

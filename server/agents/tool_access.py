@@ -17,18 +17,22 @@ refuses every other name, and tool_search finds nothing outside it. A call to
 an entitled tool that is not offered yet still runs, as in chat: the boundary
 is the entitlement, not the loading step.
 
-OFFERED, rebuilt every round from the entitlement: a whitelisted agent gets
-its whole list. A whitelist is short and complete by construction, and
-deferral left the memory agents without the memory tools they exist to use
-(tool_search is not on their list). Any other agent gets the core set, the
-parent session's activations and its own, and the deferred index lists the
-rest. Its tool_search loads land in its own activation set, so they are
-offered from its next round (GPT agents can only call tools they were
-offered) and the parent chat's tools array is left alone.
+OFFERED, fixed for the run (a run is one turn, and its tools array never
+changes inside a turn: server/chat/tool_pool.fixed_for_turn): a whitelisted
+agent gets its whole list. A whitelist is short and complete by construction,
+and deferral left the memory agents without the memory tools they exist to
+use (tool_search is not on their list). Any other agent gets the core set,
+the parent session's activations and its own, and the deferred index lists
+the rest. A tool it loads with tool_search is called in the same run through
+the dispatcher (use_tool, a core tool; GPT agents can only call tools they
+were offered), and the load lands in its own activation set, so a resumed
+run is offered it and the parent chat's tools array is left alone.
 
 The rules are fixed for the run; the catalog they apply to is read again each
 round, so an MCP server that connects mid-run is available to the agent from
-its next round, through the same filters. An agent started from a plan-mode
+its next round through the dispatcher, through the same filters. A dispatcher
+call is judged by the tool it names (server/tool_executor.py): an agent
+reaches nothing through it that it could not call directly. An agent started from a plan-mode
 turn or by a read-only agent runs read-only (read_only_scope, applied in
 run_agent), and so does anything it starts or resumes. Refused calls
 count: REFUSAL_STREAK_LIMIT of them in a row, the executor's scope refusals
@@ -62,12 +66,6 @@ def started_read_only() -> bool:
     return read_only_scope.get()
 
 
-def activation_key(agent_id: str) -> str:
-    """The key an agent run's tool_search activations live under, apart from
-    the session it shares with its parent."""
-    return f"agent:{agent_id}"
-
-
 # Tools that run other agents and return once they finish: spawn_agent (inline;
 # a detached spawn returns at once), team_create and skill_invoke, and the
 # blocking waits task_wait and workflow_wait (server/tasks/wait.py). Each agent
@@ -82,15 +80,14 @@ WAITS_ON_AGENTS = frozenset(
 @dataclass
 class ToolScope:
     """What one agent run may execute. The tool executor refuses any name
-    outside ``permitted``; tool_router bounds tool_search to it and activates
-    under ``activation_key``. ``permitted`` is refreshed each round
+    outside ``permitted``; tool_router bounds tool_search to it.
+    ``permitted`` is refreshed each round
     (AgentToolAccess.offered). ``budget`` is the run's live budget
     (server.agents.extensions): REFUSAL_STREAK_LIMIT refused calls in a row
     set its "finish" flag, which the runner reads at the next round start, and
     the time spent waiting on child agents adds up in its "waited" total."""
 
     permitted: frozenset[str]
-    activation_key: str
     budget: dict | None = None
     refused_in_a_row: int = 0
 
@@ -140,9 +137,7 @@ class AgentToolAccess:
         self._progressive = (
             config.allowed_tools is None and bool(session_id) and is_enabled("progressive_tools")
         )
-        self.scope = ToolScope(
-            permitted=frozenset(), activation_key=activation_key(agent_id), budget=budget
-        )
+        self.scope = ToolScope(permitted=frozenset(), budget=budget)
         self.refresh()
 
     def refresh(self) -> None:
@@ -183,29 +178,30 @@ class AgentToolAccess:
 
     def offered(self) -> list[dict]:
         """This round's tools array: every entitled tool when nothing is
-        deferred, else the core set plus the session's and the agent's own
-        activations, then the runtime tools. Refreshes the entitlement first."""
+        deferred, else the core set, then the runtime tools. Refreshes the
+        entitlement first."""
         self.refresh()
         if not self._progressive:
             return [*self._catalog, *self._runtime]
-        from server.chat.tool_activation import get_ordered
         from server.chat.tool_partition import partition_pool
 
-        activated = [*get_ordered(self._session_id), *get_ordered(self.scope.activation_key)]
-        advertised, _deferred, _core_count = partition_pool(self._catalog, activated, chat=False)
+        advertised, _deferred, _core_count = partition_pool(self._catalog, chat=False)
         from server.tool_inputs import ToolCatalog
 
         return ToolCatalog(
             [*advertised, *self._runtime], available=[*self._catalog, *self._runtime]
         )
 
-    def deferred_index(self) -> str:
+    def deferred_index(self, *, dispatcher: bool = True) -> str:
         """The system-prompt index of entitled tools not offered yet, or ""
         when there are none or the agent is not offered tool_search, the only
-        way to load them."""
+        way to load them. ``dispatcher`` says how the agent's model calls a
+        found tool (tool_dispatch.uses_dispatcher)."""
         from server.chat.tool_index import build_deferred_index
 
         offered = {t["name"] for t in self.offered()}
         if "tool_search" not in offered:
             return ""
-        return build_deferred_index([t for t in self._catalog if t["name"] not in offered])
+        return build_deferred_index(
+            [t for t in self._catalog if t["name"] not in offered], dispatcher=dispatcher
+        )

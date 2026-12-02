@@ -99,7 +99,7 @@ def haiku_has_effort(model_id: str) -> bool:
 
 
 def quiet_call_fields(model_id: str) -> dict:
-    """Body fields that keep a short internal call (classifier, caption,
+    """Body fields that keep a short internal call (classifier,
     title, OCR) from thinking.
 
     Haiku 5.5 thinks by default. On a call with a small max_tokens that

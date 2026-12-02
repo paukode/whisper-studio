@@ -10,8 +10,12 @@ skill?". Every token before that message is a warm prompt-cache read, and the
 reviewer sees the full conversation, not an excerpt.
 
 Only memory and skill tools (and read-only workspace reads) may run inside
-the fork; anything else the model calls gets a refusal tool_result. The fork
-never touches the live conversation, never emits SSE, and records its usage
+the fork; anything else the model calls gets a refusal tool_result. The
+request itself is the parent's: the fork sets no effort, output limit or tool
+choice of its own and never changes the tools array. What it may add to the
+history is bounded: MAX_ROUNDS model calls, each tool result within the caps
+of server/chat/result_store.py, and a workspace read within REVIEW_READ_CAP.
+The fork never touches the live conversation, never emits SSE, and records its usage
 against the session with a distinct turn number so the cost is visible.
 """
 
@@ -23,7 +27,15 @@ from typing import Any
 
 log = logging.getLogger("whisper-studio")
 
-MAX_ROUNDS = 6
+MAX_ROUNDS = 5
+# The most characters one workspace read (READ_TOOLS) adds to the review,
+# about 3,000 tokens. The general limits allow a 100,000 character file read
+# (25,000 tokens), which every later round of the review would send again;
+# the review writes a few lines of memory and needs a passage, not a file.
+# 12,000 characters still hold a whole memory-sized note or about 300 lines
+# of code, and four reads at the cap add less than 12,000 tokens to a review.
+REVIEW_READ_CAP = 12_000
+READ_TOOLS: frozenset[str] = frozenset({"ws_read_file", "ws_grep", "ws_glob"})
 REVIEW_TURN_BASE = 900  # cost rows for fork rounds are numbered from here
 
 ALLOWED_TOOLS: frozenset[str] = frozenset(
@@ -110,6 +122,32 @@ async def _dispatch(fork: ReviewFork, tool_use: dict, tool_schemas: dict) -> str
     return output if isinstance(output, str) else str(output)
 
 
+def _bounded(fork: ReviewFork, tool_use: dict, output: str) -> str:
+    """``output`` as it enters the review's history: within REVIEW_READ_CAP
+    for a workspace read, and within the tool's own cap for every tool
+    (server/chat/result_store.py, the same intake limit as a chat turn)."""
+    from server.chat import result_store
+
+    name = str(tool_use.get("name") or "")
+    call_id = str(tool_use.get("id") or "")
+    if name in READ_TOOLS and len(output) > REVIEW_READ_CAP:
+        if name == "ws_read_file":
+            # The file is on disk already: no copy, the model reads less of it.
+            return (
+                f"[Learning review] This read is {len(output):,} characters, over the review's "
+                f"limit of {REVIEW_READ_CAP:,} for one read. Read a smaller range (offset and "
+                "limit), or search the file with ws_grep."
+            )
+        return result_store.save_result(
+            fork.session_id,
+            call_id,
+            name,
+            output,
+            f"over the review's limit of {REVIEW_READ_CAP:,} for one search",
+        )
+    return result_store.cap_result(fork.session_id, call_id, name, output)
+
+
 def _record_usage(fork: ReviewFork, round_num: int, usage: Any) -> None:
     """Record one billed review round. A failure ends the review and reaches
     the extraction's outer handler, which logs it."""
@@ -135,13 +173,15 @@ async def run_review(
     since_index: int = 0,
     review_skills: bool = True,
     project_scope: bool = False,
+    existing_memory: str = "",
     max_rounds: int = MAX_ROUNDS,
 ) -> dict:
     """Replay the turn with one appended review message and let the model
-    call memory and skill tools. Returns a small stats dict."""
-    from server.chat.budget import make_budget_tool_result
+    call memory and skill tools. ``existing_memory`` is the list of memory
+    files for that message. Returns a small stats dict."""
     from server.chat.engine.events import RoundError, RoundResult
     from server.memory.prompts import build_learning_review_prompt
+    from server.tool_dispatch import resolve_calls
     from server.tool_inputs import (
         ToolInputError,
         schemas_for_tools,
@@ -153,9 +193,9 @@ async def run_review(
         recent_user_turns=count_user_prompts(fork.messages, since_index),
         review_skills=review_skills,
         project_scope=project_scope,
+        existing_memory=existing_memory,
     )
     messages = list(fork.messages) + [{"role": "user", "content": prompt}]
-    budget = make_budget_tool_result([])
     stats: dict[str, Any] = {
         "rounds": 0,
         "tool_calls": [],
@@ -206,9 +246,15 @@ async def run_review(
             stats["ended"] = "done"
             return stats
         # Preflight every executable sibling before even the first memory write.
+        # A dispatcher call is judged as the call it stands for, here and in
+        # _dispatch, so it reaches exactly what a direct call reaches. The
+        # history keeps the call as the model sent it.
         try:
             validate_call_ids(tool_uses)
+            tool_uses, undispatched, _ = resolve_calls(tool_uses, tool_schemas)
             for tu in tool_uses:
+                if tu["id"] in undispatched:
+                    continue
                 if tu["name"] in ALLOWED_TOOLS:
                     validate_tool_input(tu["name"], tu.get("input"), tool_schemas)
         except ToolInputError as exc:
@@ -219,13 +265,16 @@ async def run_review(
         messages.append({"role": "assistant", "content": result.content})
         tool_results = []
         for tu in tool_uses:
-            output = await _dispatch(fork, tu, tool_schemas)
+            if tu["id"] in undispatched:
+                output = f"[Refused] This call did not run. {undispatched[tu['id']]}"
+            else:
+                output = await _dispatch(fork, tu, tool_schemas)
             stats["tool_calls"].append(tu.get("name"))
             tool_results.append(
                 {
                     "type": "tool_result",
                     "tool_use_id": tu.get("id"),
-                    "content": budget(str(tu.get("name") or ""), output),
+                    "content": _bounded(fork, tu, output),
                 }
             )
         messages.append({"role": "user", "content": tool_results})
@@ -236,6 +285,8 @@ async def run_review(
 __all__ = [
     "ALLOWED_TOOLS",
     "MAX_ROUNDS",
+    "READ_TOOLS",
+    "REVIEW_READ_CAP",
     "REVIEW_TURN_BASE",
     "ReviewFork",
     "count_user_prompts",

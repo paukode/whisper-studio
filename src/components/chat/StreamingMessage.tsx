@@ -12,8 +12,8 @@ import { TeamAgentRows } from '@/components/chat/AgentRows';
 import { DeliveryChips } from '@/components/chat/DeliveryChips';
 import { findMatchingTeamReports } from '@/hooks/chatStream/teamProgress';
 import { mergeDeliveries } from '@/hooks/chatStream/deliveries';
-import { liveCaption } from '@/hooks/chatStream/activityLabels';
 import type { Delivery } from '@/types/chat';
+import { usageHint, usageParts } from '@/utils/usageLine';
 import { activeMs, waitSummary } from '@/hooks/chatStream/waitClock';
 
 export interface StreamingMessageProps {
@@ -49,10 +49,8 @@ export const StreamingMessage: React.FC<StreamingMessageProps> = ({ content, isS
   const waitSpans = useActiveChatStore((s) => s.waitSpans);
   const inputTokens = useActiveChatStore((s) => s.inputTokens);
   const outputTokens = useActiveChatStore((s) => s.outputTokens);
+  const cacheReadTokens = useActiveChatStore((s) => s.cacheReadTokens);
   const streamToolUse = useActiveChatStore((s) => s.currentStreamToolUse);
-  // Captions that landed for the live calls: a row shows its caption at
-  // once, not only after the commit.
-  const streamLabels = useActiveChatStore((s) => s.currentStreamLabels);
   // Turn-local team reports, folded live from team_progress SSE events.
   // Rendering them here is what makes agents visibly run in parallel DURING
   // the turn.
@@ -104,7 +102,12 @@ export const StreamingMessage: React.FC<StreamingMessageProps> = ({ content, isS
   const writing = content ? null : writingCall(streamToolUse);
 
   const formatMs = (ms: number) => (ms / 1000).toFixed(1) + 's';
-  const formatTokens = (n: number) => n.toLocaleString();
+  // New and cached input apart (src/utils/usageLine.ts).
+  const turnUsage = {
+    input_tokens: inputTokens,
+    output_tokens: outputTokens,
+    cache_read_tokens: cacheReadTokens ?? undefined,
+  };
 
   // Determine display elapsed (live or final)
   const displayElapsed = content ? thinkingElapsedMs : elapsed;
@@ -218,20 +221,12 @@ export const StreamingMessage: React.FC<StreamingMessageProps> = ({ content, isS
             }
             if (isActivityEntry(entry)) {
               return (
-                <ActivityRow
-                  key={`activity-${idx}`}
-                  tools={entry.tools}
-                  writtenLabel={liveCaption(streamLabels, entry.tools)}
-                />
+                <ActivityRow key={`activity-${idx}`} tools={entry.tools} />
               );
             }
             // An exempt tool (a screenshot, a picker) draws as a row of one.
             return (
-              <ActivityRow
-                key={`${entry.toolName}-${idx}`}
-                tools={[entry]}
-                writtenLabel={liveCaption(streamLabels, [entry])}
-              />
+              <ActivityRow key={`${entry.toolName}-${idx}`} tools={[entry]} />
             );
           })}
         </div>
@@ -269,16 +264,14 @@ export const StreamingMessage: React.FC<StreamingMessageProps> = ({ content, isS
            *  timer stopped, next to the thinking time they explain. */}
           {waited && <span className="thinking-waited thinking-waited--meta">{waited}</span>}
           {inputTokens > 0 && (
-            <>
-              <span>{'\u00B7'}</span>
-              <span>{formatTokens(inputTokens)} in</span>
-            </>
-          )}
-          {outputTokens > 0 && (
-            <>
-              <span>{'\u00B7'}</span>
-              <span>{formatTokens(outputTokens)} out</span>
-            </>
+            <span className="turn-usage" title={usageHint(turnUsage)} style={{ display: 'flex', gap: 8 }}>
+              {usageParts(turnUsage).map((part) => (
+                <React.Fragment key={part}>
+                  <span>{'\u00B7'}</span>
+                  <span>{part}</span>
+                </React.Fragment>
+              ))}
+            </span>
           )}
         </div>
       )}

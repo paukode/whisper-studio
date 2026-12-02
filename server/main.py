@@ -44,7 +44,6 @@ from server.infrastructure.config_raw_routes import router as config_raw_router
 from server.infrastructure.data_retention import router as data_retention_router
 from server.infrastructure.feature_flags import router as feature_flags_router
 from server.infrastructure.paths import bootstrap_home
-from server.infrastructure.result_cache import router as result_cache_router
 from server.infrastructure.sessions import router as sessions_router
 from server.lsp_proxy import router as lsp_proxy_router
 from server.mcp import mcp_manager
@@ -217,7 +216,6 @@ _EXECUTOR_MODULES = (
     "server.documents.executors",  # create_docx / create_pptx / create_xlsx / create_pdf
     "server.prompt_tools",  # verify_change / create_program / github_actions
     "server.executors.preview",  # metadata-only — dispatch is in tool_router.py
-    "server.executors.result_cache",
     "server.search",  # ws_grep / ws_glob
     "server.index",  # workspace_semantic_search
     "server.git.executor",
@@ -517,7 +515,6 @@ app.include_router(agents_router)
 app.include_router(config_router)
 app.include_router(config_raw_router)
 app.include_router(data_retention_router)
-app.include_router(result_cache_router)
 app.include_router(request_snapshots_router)
 app.include_router(compaction_log_router)
 app.include_router(compact_router)

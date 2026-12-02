@@ -12,45 +12,28 @@ import re
 import pytest
 
 from server.git.prompts import build_git_instructions_prompt
-from server.prompts import build_system_prompt, build_system_prompt_split
+from server.prompts import build_system_prompt, build_system_prompt_split, build_turn_state
 from server.prompts.reply_style import REPLY_STYLE
-from server.prompts.workspace import (
-    CODE_OUTPUT_RULE_GENERIC,
-    CODE_OUTPUT_RULE_WORKSPACE,
-    workspace_prompt,
-)
+from server.prompts.working import FILE_DELIVERY
+from server.prompts.workspace import workspace_prompt
 
-# ── The code-output rule is a branch, never both branches ─────────────────────
+# ── How files are delivered has one owner ─────────────────────────────────────
 
 
 @pytest.mark.parametrize("ws_path", [None, "/tmp/ws"])
-def test_exactly_one_code_output_rule(ws_path):
-    """The generic rule ("print the complete file in a fence") and the workspace
-    rule ("edit via ws_* tools, don't print files") are contradictory. Shipping
-    both leaves the model to guess, so exactly one must be present.
+def test_file_delivery_rule_is_the_same_with_and_without_a_workspace(ws_path):
+    """A session always has a working folder (the workspace, or its scratch
+    folder), so one rule covers both states: files are made with the file
+    tools. The rule sits in the cached block exactly once.
 
-    Regression: the rules were swapped with ``str.replace`` against a copy of the
-    text inlined in BASE. The two copies drifted by one character (", do" vs
-    ". Do"), the replace silently became a no-op, and every workspace session
-    carried the generic rule while ALSO being told to use ws_* tools.
+    Regression: with no workspace the prompt demanded the complete code in the
+    reply, while its own no-workspace section and a skill said to build files
+    with the tools. The model reasoned about the disagreement in every round.
     """
-    prompt = build_system_prompt(ws_path=ws_path, session_id="s")
-    has_generic = CODE_OUTPUT_RULE_GENERIC.strip() in prompt
-    has_workspace = CODE_OUTPUT_RULE_WORKSPACE.strip() in prompt
-
-    assert has_generic != has_workspace, (
-        f"expected exactly one code-output rule, got generic={has_generic} "
-        f"workspace={has_workspace}"
-    )
-    assert has_workspace if ws_path else has_generic
-
-
-def test_code_output_rule_text_is_not_duplicated_in_the_prompt():
-    """Each rule appears once. A second copy anywhere means the text was inlined
-    somewhere as well as registered, which is how the drift started."""
-    prompt = build_system_prompt(ws_path="/tmp/ws", session_id="s")
-    assert prompt.count(CODE_OUTPUT_RULE_WORKSPACE.strip()) == 1
-    assert "always output the FULL updated code" not in prompt
+    static, dynamic = build_system_prompt_split(ws_path=ws_path, session_id="s")
+    assert static.count(FILE_DELIVERY) == 1
+    assert FILE_DELIVERY not in dynamic
+    assert build_system_prompt(ws_path=ws_path, session_id="s") == static + dynamic
 
 
 # ── Static git instructions are cached; live git status is not ────────────────
@@ -75,11 +58,13 @@ def test_git_instructions_are_static_and_status_is_dynamic(tmp_path, monkeypatch
     )
 
     static, dynamic = build_system_prompt_split(ws_path=str(repo), session_id="s")
+    state = build_turn_state(ws_path=str(repo), session_id="s")
 
     assert "# Commits" in static
-    assert "# Commits" not in dynamic
-    assert "Current branch: feat/x" in dynamic
-    assert "Current branch: feat/x" not in static
+    assert "# Commits" not in dynamic + state
+    # The live status changes as files change: it is not system prompt text.
+    assert "Current branch: feat/x" in state
+    assert "Current branch: feat/x" not in static + dynamic
 
 
 def test_git_sections_appear_and_disappear_together(monkeypatch):

@@ -413,7 +413,10 @@ def test_every_gpt_model_runs_an_agent_and_keeps_its_cache_key(monkeypatch):
         _check_gpt_request(second, key)
         # One session, one cache key: round 2 is routed to round 1's cache.
         assert second["prompt_cache_key"] == first["prompt_cache_key"], key
-        assert second["instructions"] == first["instructions"], key
+        # The system prompt is the first input item, where the endpoint caches
+        # it: the ``instructions`` field is never read from the cache.
+        assert "instructions" not in first and "instructions" not in second, key
+        assert first["input"][0]["role"] == "developer", key
         assert second["tools"] == first["tools"], key
         assert second["input"][: len(first["input"])] == first["input"], key
         _check_gpt_structured(distill, key)

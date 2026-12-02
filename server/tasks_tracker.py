@@ -176,8 +176,9 @@ TASK_TOOLS = [
     {
         "name": "task_create",
         "description": (
-            "Create a new task to track a step in a multi-step workflow. "
-            "Use this to decompose complex requests into trackable steps visible to the user."
+            "Create a task that tracks one step of a multi-step request, visible to the "
+            "user. Create all the steps of a plan in one round, together with the first "
+            "real tool call of the work, never in a round of their own."
         ),
         "input_schema": {
             "type": "object",
@@ -196,7 +197,11 @@ TASK_TOOLS = [
     },
     {
         "name": "task_update",
-        "description": "Update a task's status. Mark tasks in_progress when starting, completed when done.",
+        "description": (
+            "Set a task's status: in_progress when you start it, completed when it is done. "
+            "Never send this call alone: it goes in one round with the tool call that does "
+            "the next piece of work, and several status changes go together."
+        ),
         "input_schema": {
             "type": "object",
             "properties": {
@@ -212,7 +217,10 @@ TASK_TOOLS = [
     },
     {
         "name": "task_list",
-        "description": "List all tasks in the current session to review progress.",
+        "description": (
+            "List the tasks of the current session. The current list is already shown to "
+            "you in every round, so do not call this to read back what you wrote."
+        ),
         "input_schema": {
             "type": "object",
             "properties": {},
@@ -232,7 +240,10 @@ TASK_TOOLS = [
     },
     {
         "name": "task_stop",
-        "description": "Cancel and remove a task that is no longer needed.",
+        "description": (
+            "Cancel and remove a task that is no longer needed. Send it in the same round "
+            "as other tool calls, never alone."
+        ),
         "input_schema": {
             "type": "object",
             "properties": {

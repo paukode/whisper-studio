@@ -647,6 +647,14 @@ def _delete_session_sync(session_id: str) -> None:
     except Exception:
         log.warning("session delete: kept tool results cleanup failed for %s", session_id)
 
+    # So do the results saved to files for their size.
+    try:
+        from server.chat import result_store
+
+        result_store.forget(session_id)
+    except Exception:
+        log.warning("session delete: saved tool results cleanup failed for %s", session_id)
+
     # Cron jobs owned by this session must not silently die: disable + flag
     # them orphaned (re-homeable) and repoint their run history to the inbox
     # so nothing is lost. Function-local import avoids an import cycle.

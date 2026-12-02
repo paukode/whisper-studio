@@ -311,8 +311,9 @@ class WorkflowRun:
             await self._error(mid, rpc.ERR_INTERNAL, str(e))
 
     # Bulky sub-call output kept inline in the DURABLE journal copy; past this
-    # the journal stores a head preview + a result-cache reference while the
-    # running program still receives the full value in its variables.
+    # the journal stores a head preview and the path of the full text (a file
+    # of the session, server/chat/result_store.py) while the running program
+    # still receives the full value in its variables.
     _TOOL_LOG_PREVIEW = 2000
     # A single script may not fan out more read-only tool calls than this — a
     # runaway-loop backstop, generous for real orchestration.
@@ -416,12 +417,14 @@ class WorkflowRun:
         # Spill the DURABLE copy; the program keeps the full value.
         if len(result) > self._TOOL_LOG_PREVIEW:
             try:
-                from server.infrastructure import result_cache
+                from server.chat import result_store
 
-                cache_file = result_cache.write(f"toolscript_{name}", result)
-            except Exception as e:  # noqa: BLE001 - the preview is still journaled
-                log.warning("workflow %s: tool result %s not cached: %s", self.run_id, name, e)
-                cache_file = ""
+                saved_to = result_store.save_text(
+                    self.session_id, f"workflow-{self.run_id}-{seq}-{name}", result
+                )
+            except OSError as e:  # the preview is still journaled
+                log.warning("workflow %s: tool result %s not saved: %s", self.run_id, name, e)
+                saved_to = ""
             preview = result[: self._TOOL_LOG_PREVIEW]
             self.journal.tool_call(
                 {
@@ -430,7 +433,7 @@ class WorkflowRun:
                     "status": "ok",
                     "bytes": len(result),
                     "preview": preview,
-                    "cache_file": cache_file,
+                    "saved_to": saved_to,
                 }
             )
         else:

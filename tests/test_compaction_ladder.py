@@ -1,5 +1,5 @@
-"""Compaction ladder: prune-and-remeasure before paying for a summary, and a
-durable start/end bracket around every run with boot-time orphan detection."""
+"""Compaction: one summary under pressure, and a durable start/end bracket
+around every run with boot-time orphan detection."""
 
 import asyncio
 import json
@@ -16,7 +16,7 @@ def log_root(tmp_path, monkeypatch):
 
 
 def _messages(n=12, result_chars=4000):
-    """A history whose bulk is old tool results — exactly what pruning sheds."""
+    """A history whose bulk is old tool results."""
     msgs = []
     for i in range(n):
         msgs.append(
@@ -41,15 +41,19 @@ def _read_log(log_root, session="s1"):
     return [json.loads(ln) for ln in path.read_text().splitlines() if ln.strip()]
 
 
-def test_prune_alone_resolves_pressure_without_a_summary(log_root, monkeypatch):
-    """When age-tiered pruning brings the history back under the trigger, no
-    summary model call happens at all."""
+def test_pressure_is_resolved_by_one_summary_and_never_by_shortening_results(log_root, monkeypatch):
+    """Old tool results are not shortened to make room: the history is
+    replaced by a summary, and the kept tail is the caller's own messages."""
     monkeypatch.setattr(compaction, "thresholds_for", lambda *_a, **_k: (60_000, 80_000))
+    monkeypatch.setattr(compaction, "_summary_model_key", lambda key: key)
+    calls = []
 
-    def no_summary(*a, **k):
-        raise AssertionError("summary path must not run when pruning resolves pressure")
+    def summary(*a, **k):
+        calls.append(1)
+        return "note"
 
-    monkeypatch.setattr("server.infrastructure.oneshot.one_shot", no_summary)
+    monkeypatch.setattr("server.infrastructure.oneshot.one_shot", summary)
+    monkeypatch.setattr("server.local.runtime.is_local_model", lambda _k: False)
     msgs = _messages(result_chars=10_000)
     # A clean user boundary before the recent tail is required.
     msgs.insert(16, {"role": "user", "content": "continue"})
@@ -58,15 +62,16 @@ def test_prune_alone_resolves_pressure_without_a_summary(log_root, monkeypatch):
     out = asyncio.run(
         compaction.compact_messages_with_claude(msgs, "model-id", session_id="s1", model_key="k")
     )
-    assert compaction.estimate_message_size(out) <= 60_000
+    assert len(calls) == 1
+    assert out[1:] == msgs[16:]
     records = _read_log(log_root)
     assert records[0]["event"] == "start"
-    assert records[-1] == {**records[-1], "event": "end", "outcome": "pruned-only"}
+    assert records[-1] == {**records[-1], "event": "end", "outcome": "summary"}
 
 
-def test_overflow_trigger_never_stops_at_the_prune_rung(log_root, monkeypatch):
-    """A provider-reported overflow outranks the char estimate: even when the
-    pruned size looks fine, the ladder continues past rung 0."""
+def test_overflow_trigger_always_goes_to_the_summary(log_root, monkeypatch):
+    """A provider-reported overflow outranks the char estimate: the summary
+    is attempted, and its failure is an error."""
     monkeypatch.setattr(compaction, "thresholds_for", lambda *_a, **_k: (10_000_000, 12_000_000))
     msgs = _messages()
 

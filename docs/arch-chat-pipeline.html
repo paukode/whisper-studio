@@ -96,7 +96,12 @@
         git status, recalled memory, tool guidance) must sit on <code>DYNAMIC</code> or later, and
         session-stable text parked on a dynamic layer is re-billed on every round. Plan mode rides
         <code>DYNAMIC</code> on purpose: it is about a hundred fixed tokens in the uncached tail,
-        against invalidating the whole cached prefix twice per planning session. A third,
+        against invalidating the whole cached prefix twice per planning session. The plan text is
+        sent with or without a connected folder, and it names the tools that the executor refuses.
+        The workspace block has one write-approval paragraph for each permission mode
+        (<code class="path">server/prompts/workspace.py</code>). The paragraph tells the model
+        which writes pause the turn in that mode and which writes it can send in one round. The
+        cached block thus changes one time when you change the mode. A third,
         <em>moving</em> cache checkpoint is placed on the last message each round
         (<code>annotate_messages_cache</code>, <code class="path">server/chat/caching.py</code>), so
         the conversation history caches round-over-round instead of being re-billed as uncached input.</li>
@@ -190,7 +195,16 @@
         provider fault surfaces as a retryable <code>RoundError</code> and the round re-runs, up to
         <code>_ROUND_RETRIES_MAX</code> (2) times with linear backoff, instead of ending the turn.
         Each retry still consumes a round from the budget, so a flapping provider is doubly
-        bounded.</p></li>
+        bounded.</p>
+        <p>One model call has two time limits, for each provider
+        (<code class="path">server/infrastructure/model_call_limits.py</code>). The call can stay
+        open for a maximum of <b>600 seconds</b> (<code>MODEL_CALL_CAP_S</code>) from the moment
+        the request is sent. This limit is on the total time, so it also stops a stream that
+        continues to send output. An open stream that sends no bytes for <b>90 seconds</b>
+        (<code>STREAM_IDLE_CUT_S</code>) is cut. A provider keepalive is not model output, but it
+        shows that the connection is alive, so it starts the 90 seconds again. A call that
+        one of these limits stops is a retryable <code>RoundError</code>, and the retry rule
+        above applies: the round runs again only if no answer text is on the screen.</p></li>
       <li><h4>Parse content blocks</h4><p>Chunks are parsed into <code>text</code>,
         <code>thinking</code>, and <code>tool_use</code> blocks and streamed onward.</p></li>
       <li><h4>Act on the stop reason</h4><p><code>tool_use</code> runs the tools, appends the
@@ -301,9 +315,8 @@
       <tbody>
         <tr><td><code>text</code></td><td>A streamed text chunk.</td></tr>
         <tr><td><code>thinking</code> / <code>thinking_start</code> / <code>thinking_stop</code></td><td>An adaptive thinking block and its boundaries (all providers; the local path routes its reasoning here too).</td></tr>
-        <tr><td><code>skill</code> / <code>skill_input</code> / <code>skill_result</code></td><td>A tool call started, its parsed input, and a truncated preview of its output. The <code>skill</code> frame also gives <code>round</code>, the number of the model round that made the call. The first round of each request is 0. A request that continues a turn after an approval or an answer also starts at 0.</td></tr>
+        <tr><td><code>skill</code> / <code>skill_input</code> / <code>skill_result</code></td><td>A tool call started, its parsed input, and a truncated preview of its output. The <code>skill</code> frame also gives <code>round</code>, the number of the model round that made the call. The first round of each request is 0. A request that continues a turn after an approval or an answer also starts at 0. For a call that the model sent through <code>use_tool</code>, <code>skill_input</code> and <code>skill_result</code> carry the name and the input of the tool that ran.</td></tr>
         <tr><td><code>skill_progress</code></td><td>How many characters of a still-streaming tool call's arguments have arrived. A whole HTML app can take minutes to stream, so the running step shows the size so far next to its spinner. The frame also carries the file name or the title in <code>input</code> when that argument is complete, and the headline of the reply then reads <code>Writing report.html…</code> in place of <code>Thinking…</code>.</td></tr>
-        <tr><td><code>activity_label</code></td><td>A short caption that the auxiliary model returned for the tool calls of one round, with the IDs of these calls. Only a chat turn gets captions, and only a cloud model writes them. A chat that uses an on-device model gets no captions. The server sends the frames in round order, while the next round streams or before <code>[DONE]</code>. At the end of the turn, the server waits maximum 3 s for the captions that are not complete, and sends each caption when it is complete. This wait occurs before the server closes the mid-turn inbox. Thus, when the turn ends with an answer, the turn can also answer a message that you send during the wait. If the turn has a round left, it answers that message. If no round is left, the server tells you that the message is not answered. When a message waits in the inbox before the end of the answer, the server does not wait for the captions. The next round starts immediately, and the server sends the captions during that round. A turn that stops for an approval or a question does not wait. If the call is refused, fails, or does not return in 3 s, the server sends no frame (<code class="path">server/chat/engine/activity_labels.py</code>).</td></tr>
         <tr><td><code>usage</code></td><td>Token counters, cost estimate, and remaining context (<code>context_used</code>/<code>context_max</code>).</td></tr>
         <tr><td><code>midturn_read</code></td><td>The server added a message that you sent during the turn to the model input. The frame gives the <code>text</code> of the message. The client closes the answer before this point and shows the message below it.</td></tr>
         <tr><td><code>round_discarded</code></td><td>The server stopped the current round before the model started its answer, and the next round adds your message. The client removes the reasoning text of the stopped round.</td></tr>
@@ -313,7 +326,6 @@
         <tr><td><code>approval_request</code> / <code>user_question</code></td><td>The turn paused on an approval, or on an <code>ask_user_question</code>.</td></tr>
         <tr><td><code>stop_hook_block</code> / <code>goal_eval</code> / <code>goal_cap_reached</code></td><td>Completion-gate decisions: a block and its reason, a goal verdict, or the consecutive-block cap being reached.</td></tr>
         <tr><td><code>budget_warning</code></td><td>The session or daily cost cap tripped, carrying <code>budget_kind</code>, <code>budget_limit</code>, and <code>budget_current</code>. The first one announces the reserved final round; the second ends the turn.</td></tr>
-        <tr><td><code>tool_result_truncated</code></td><td>A tool's output was trimmed before it reached the model; the full text stays in the result cache for <code>read_cached_result</code>.</td></tr>
         <tr><td><code>error</code></td><td>A mid-stream failure, appended inline so a partial answer is not lost.</td></tr>
         <tr><td><code>[DONE]</code></td><td>The stream is complete.</td></tr>
       </tbody>
@@ -337,6 +349,64 @@
       carries its <code>session_id</code> and is routed to that session, so it reaches a session you
       are not currently watching. See <a href="arch-frontend.html">Frontend architecture</a>.</p>
 
+    <h2 id="cache-watch">The prompt-cache watch</h2>
+    <p>A provider caches a request by its exact prefix: the settings, the system text, the tools,
+      then the conversation. One changed byte stops the cache at that byte, and the provider bills
+      the remaining prompt at the full rate. The token counts show the loss. They do not show the
+      cause. The prompt-cache watch (<code class="path">server/chat/engine/cache_watch.py</code>)
+      finds the cause.</p>
+    <p>Each provider adapter gives the watch the request that it sends and the usage that the
+      provider returns. For each request, the watch keeps a fingerprint. The fingerprint has one
+      hash for each cache-key setting, each section of the system text, each tool, and each input
+      item. The watch keeps
+      one state for each run, model, and cost source. It keeps a maximum of 32 states in memory.</p>
+    <p>A call is a cache break when one of these conditions is true:</p>
+    <ul>
+      <li>The cached tokens decreased by more than 5 percent and by a minimum of 2,000 tokens.</li>
+      <li>The provider read 0 tokens from the cache for a prompt of 2,000 tokens or more. This
+        condition does not apply to the first call of a state.</li>
+    </ul>
+    <p>For a break, the watch compares the two fingerprints in the cache order and gives the first
+      difference as the cause:</p>
+    <ol>
+      <li>A setting changed. The watch gives the name and the two values.</li>
+      <li>The system text changed. The watch gives the section and the change in characters.</li>
+      <li>The tools changed. The watch gives the tools that were added, removed, or changed.</li>
+      <li>An input item changed or is not there. The watch gives its position, role, type, tool
+        name, and the two sizes.</li>
+      <li>The prompt did not change. The watch gives the time since the last call: more than
+        60 minutes, more than 5 minutes, or a short time (the provider is the cause).</li>
+    </ol>
+    <p>A break has three results:</p>
+    <ul>
+      <li>One <code>[cache break]</code> line at the <code>WARNING</code> level in the log.</li>
+      <li>One text file in the <code>cache-breaks</code> folder below the data root. The file shows
+        the two fingerprints and a diff of the part that changed. The diff shows a maximum of
+        2,000 characters of the part and no picture data. The folder keeps the 50 newest files.</li>
+      <li>One <code>cache_break</code> entry in the cost row of the call. See
+        <a href="arch-costs.html#cache-breaks">Costs</a>.</li>
+    </ul>
+    <p>These calls can start with an empty cache, and they are not breaks:</p>
+    <ul>
+      <li>The first call of a state.</li>
+      <li>The first call of a new user turn.</li>
+      <li>The call after a summary.</li>
+      <li>The call after the idle step that clears old tool results.</li>
+    </ul>
+    <p>The code that makes a summary or clears old tool results calls
+      <code>cache_watch.expect_reset</code>. For each of these calls, the watch writes a
+      <code>[cache reset]</code> line at the <code>INFO</code> level, with the cause. If the break
+      rule also applies, the watch writes the file and a <code>cache_reset</code> entry.</p>
+    <p>A <code>[cache drift]</code> line at the <code>INFO</code> level shows a smaller loss. The
+      watch writes it when the break rule does not apply and the prefix changed. It also writes
+      it when the provider did not read 2,000 tokens or more of the last prompt.</p>
+    <p>The settings that are part of the cache key do not change during a turn. The adapter reads
+      the model ID, the effort, the output limit, and the system text one time, when the turn
+      starts. A turn can continue after an approval card or a question card. That turn uses the
+      same adapter again, if the model, the effort, the mode, and the workspace did not change.
+      A last round that the time limit or the cost limit starts keeps the tools in the request.</p>
+    <p>An error in the watch does not stop a turn. The watch writes the error to the log.</p>
+
     <h2 id="compaction-persistence">Compaction &amp; persistence</h2>
     <p>Compaction (<code class="path">server/chat/compaction.py</code>) runs before the first call
       when the history is already large, after each tool round, after an output-limit continuation, and when the provider
@@ -346,25 +416,22 @@
       (<code class="path">server/chat/image_size.py</code>). On Claude, that is one token for each
       28 x 28 pixel patch. On GPT, that is 1.2 tokens for each 32 x 32 pixel patch. The true prompt size of
       the last round also starts compaction when it is at 95 percent of the budget. Compaction has
-      two steps. First a local pre-pass clears older <code>tool_result</code> blocks: it shortens
-      their text by age and replaces each picture a tool returned (a screenshot) with a marker.
-      Pictures that the user attached stay. The pre-pass keeps the newest eight
-      messages as they are and changes all older ones, also the older tool rounds of the current
-      turn. If that alone fits, it is used. There is one exception: when only the true prompt size
-      started compaction, the estimate is not reliable, and the summary step always runs.
-      Otherwise one summary call condenses the older messages and keeps the recent ones. The cut
+      one step: one summary call condenses the older messages and keeps the newest eight
+      messages as they are. Compaction does not shorten a <code>tool_result</code> block of a
+      turn that runs. Each changed byte of the history stops the prompt cache of the provider
+      from that byte, and the provider then bills the remainder of the prompt in full. The cut
       between the two parts is at the start of a user turn. One long turn (one prompt and many tool
       rounds) has no such cut near the end, so the cut can also be inside that turn, on an assistant
       message, so that no tool call is separated from its result. Then the turn's prompt stays word
       for word, and the summary follows it. When the older part is too large for the summary model,
-      the summary reads the shortened version of that part. The summary is a handover note with
+      the summary reads that part with a marker in the position of each tool result. The summary is a handover note with
       these sections: context, decisions, outcomes (with how each one was checked), assumptions,
       pending work, and current work. The call has room for 8,192 output tokens. A note that stops
       at that limit is used as far as it got, with a marker at its end. The summary
       model is the <code>auxiliary_models.compaction</code> entry, or the session's own model when
       that entry is <code>main</code> or not set. A failed summary never replaces the history. When the
       summary fails, is empty, or does not make the history smaller, the result depends on
-      why compaction started. Before a rejection, the turn continues with the cleared history, and
+      why compaction started. Before a rejection, the turn continues with the unchanged history, and
       the next summary waits until the history is 10 percent larger. After the provider rejected
       the prompt as too long, compaction <b>fails closed</b>: the history stays unchanged and the
       turn stops with an error that says to check the compaction model or start a new
@@ -373,8 +440,18 @@
     <p>A request also has a limit on pictures from tools, because a picture is small in tokens but
       large in bytes. When a history holds more than <code>MAX_TOOL_PICTURES</code> (60) such
       pictures, <code>limit_tool_pictures</code> replaces the oldest with a marker and keeps the
-      newest <code>KEEP_TOOL_PICTURES</code> (30). Pictures that you attached stay. After a failed
-      summary, compaction does not touch the history again until the history is 10 percent larger.</p>
+      newest <code>KEEP_TOOL_PICTURES</code> (30). Pictures that you attached stay. This is the only
+      step that changes earlier tool results while a turn runs, and it runs only above the limit
+      of 60 pictures.</p>
+    <p>The size of a tool result is set one time, when the result goes into the history
+      (<code class="path">server/chat/result_store.py</code>, see
+      <a href="arch-tools.html">Tools</a>). Old tool results are cleared only after a long pause.
+      When you answer an approval card or a question card 60 minutes or more after the model
+      stopped, the prompt cache of the provider is expired. The continuation then keeps the 5
+      newest tool results and replaces each older result with the marker
+      <code>[Old tool result cleared]</code> (<code>clear_idle_tool_results</code>). A new turn
+      does not contain the tool results of earlier turns: the history of a new turn is the text of
+      the conversation.</p>
     <p>Automatic compaction changes only the request it runs for. The <code>/compact</code> command
       (<code class="path">server/chat/compact_route.py</code>) is different: it always writes one
       summary of the whole history, with the user's optional note in the prompt, and appends it to
@@ -422,11 +499,12 @@
       <dt><code class="path">server/goals/gate.py</code></dt><dd><code>run_completion_gate</code>: Stop hooks, the deliverable and requested-file checks, then the goal gates and the goal evaluator, any of which can refuse to end the turn.</dd>
       <dt><code class="path">server/chat/engine/midturn_inbox.py</code></dt><dd>The per-session queue for a message sent while a turn is already running.</dd>
       <dt><code class="path">server/chat/loop_hints.py</code></dt><dd><code>inject_reminder</code>, the near-cap wind-down text, and the token-accurate context meter.</dd>
+      <dt><code class="path">server/chat/engine/cache_watch.py</code></dt><dd>The prompt-cache watch: a fingerprint of each request, the break rule, the cause, and the diff files in <code>cache-breaks</code>.</dd>
       <dt><code class="path">server/chat/ask_first.py</code></dt><dd>The reminder for a chat turn that starts to build and did not ask you a question. The engine adds it one time in a turn, to the tool results of the first call that makes a new file or card. The engine does not refuse the call.</dd>
       <dt><code class="path">server/chat/ask_habit.py</code></dt><dd>The count of question cards that you skipped in a row, in <code>ask_habit.json</code> below the data root. At 3, the ask-first reminder stops. One answered card sets the count to 0.</dd>
       <dt><code class="path">server/chat/loop_guard.py</code></dt><dd>Repeated-call, repeated-failure, and cycle detection, plus the per-turn tool caps.</dd>
       <dt><code class="path">server/prompts/__init__.py</code></dt><dd><code>PromptLayer</code> and the static/dynamic split that keeps the cached prefix stable.</dd>
-      <dt><code class="path">server/chat/compaction.py</code></dt><dd>History compaction: it clears old tool output, then writes one summary. It fails closed only after a rejected prompt. <code>compaction_anchors.py</code> supplies the verbatim user messages and the anchor index.</dd>
+      <dt><code class="path">server/chat/compaction.py</code></dt><dd>History compaction: it writes one summary, and it clears old tool results only after a pause of 60 minutes. It fails closed only after a rejected prompt. <code>compaction_anchors.py</code> supplies the verbatim user messages and the anchor index.</dd>
       <dt><code class="path">server/tool_router.py</code></dt><dd>Pure tool dispatch.</dd>
       <dt><code class="path">server/tool_executor.py</code></dt><dd>Batching, permissions, hooks, result shaping.</dd>
       <dt><code class="path">server/tool_approvals.py</code></dt><dd>The approval gate: inline runs, session rules, and the approval card.</dd>

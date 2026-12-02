@@ -1,14 +1,23 @@
 """Mode-specific prompt modifiers: plan mode and the permission modes."""
 
-PLAN_MODE = (
-    "\n\nPLAN MODE ACTIVE: You are in read-only planning mode. "
-    "You may read files and analyze the codebase, but you MUST NOT use any write tools "
-    "(ws_write_file, ws_create_file, ws_delete_file, ws_run_command). "
-    "When you have designed the plan, call the create_plan tool with the FULL detailed plan "
-    "in `markdown`, a short `title`, and a one-line `summary`. Then reply with ONLY that "
-    "one-line summary — do NOT write the plan body in your message. The plan is saved and "
-    "shown to the user in the side pane, where they can review and approve it."
-)
+
+def plan_mode_text(blocked) -> str:
+    """The plan-mode text. ``blocked`` is the set of tools the executor
+    refuses while plan mode is active (server/tool_executor.py
+    _PLAN_MODE_BLOCKED): the text names exactly those, so the two cannot
+    drift."""
+    names = ", ".join(sorted(blocked))
+    return (
+        "\n\nPLAN MODE ACTIVE: You are in read-only planning mode. "
+        "You may read files and analyze the codebase, but you MUST NOT use these tools: "
+        f"{names}. Each one is refused with '[Plan Mode]' and changes nothing, so do not send "
+        "it. This rule comes before the WRITE APPROVAL rule of the permission mode. "
+        "When you have designed the plan, call the create_plan tool with the FULL detailed plan "
+        "in `markdown`, a short `title`, and a one-line `summary`. Then reply with ONLY that "
+        "one-line summary: do NOT write the plan body in your message. The plan is saved and "
+        "shown to the user in the side pane, where they can review and approve it."
+    )
+
 
 # The permission-mode line (server/prompts/__init__.py "permission_mode"). One
 # branch is emitted per request, chosen on the mode in permissions.json. Both

@@ -135,10 +135,6 @@ class _State:
         self.status = "pending"
 
 
-def _budget_passthrough(_name, output):
-    return output
-
-
 def _write_approval_state():
     payload = '{"action": "ws_write_file", "path": "foo.txt", "content": "hi", "original": ""}'
     return _State(tool_id="tu_1", tool_name="ws_write_file", output=approval_request(payload))
@@ -157,7 +153,6 @@ def test_classifier_allow_skips_the_approval_banner(monkeypatch):
     tool_results, sse_events, has_pending_approval, has_user_question = asyncio.run(
         process_tool_results(
             [_write_approval_state()],
-            budget_fn=_budget_passthrough,
             session_approvals={},
             config={},
             model_id="test-model",
@@ -183,7 +178,6 @@ def test_classifier_confirm_still_shows_the_banner(monkeypatch):
     tool_results, sse_events, has_pending_approval, has_user_question = asyncio.run(
         process_tool_results(
             [_write_approval_state()],
-            budget_fn=_budget_passthrough,
             session_approvals={},
             config={},
             model_id="test-model",
@@ -214,7 +208,6 @@ def test_classifier_and_explainer_bill_the_chat_session_not_the_turn_scope(monke
     asyncio.run(
         process_tool_results(
             [_write_approval_state()],
-            budget_fn=_budget_passthrough,
             session_approvals={},
             config={"permission_explainer_enabled": True},
             model_id="test-model",
@@ -376,7 +369,6 @@ def test_process_tool_results_passes_recent_messages_to_classifier(monkeypatch):
     asyncio.run(
         process_tool_results(
             [_write_approval_state()],
-            budget_fn=_budget_passthrough,
             session_approvals={},
             config={},
             model_id="test-model",
@@ -401,7 +393,6 @@ def _run_write_approval(monkeypatch, session_id):
     return asyncio.run(
         process_tool_results(
             [_write_approval_state()],
-            budget_fn=_budget_passthrough,
             session_approvals={},
             config={},
             model_id="test-model",

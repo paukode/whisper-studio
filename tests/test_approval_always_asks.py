@@ -53,7 +53,6 @@ def _request(tool_name, payload, session_approvals):
     _results, sse_events, has_pending, _q = asyncio.run(
         process_tool_results(
             [_State("tu_1", tool_name, payload)],
-            budget_fn=lambda _n, out: out,
             session_approvals=session_approvals,
             config={},
             model_id="",

@@ -245,6 +245,7 @@ def test_missing_explicit_cloud_key_never_uses_another_model(monkeypatch):
         },
     )
     client = Mock(side_effect=AssertionError("must refuse before client construction"))
+    monkeypatch.setattr("server.chat.infra._get_bedrock_client", client)
     with pytest.raises(RuntimeError, match="not configured"):
         oneshot.one_shot(
             "sys",
@@ -253,7 +254,6 @@ def test_missing_explicit_cloud_key_never_uses_another_model(monkeypatch):
             engine="cloud",
             cloud_model_key="missing",
             source="condensation",
-            get_bedrock_client=client,
         )
     client.assert_not_called()
 

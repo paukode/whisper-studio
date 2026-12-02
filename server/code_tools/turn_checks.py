@@ -45,7 +45,8 @@ def changed_code_files(messages: list, ws: str | None) -> list[str]:
     """The Python and JS/TS files the current turn wrote, as absolute paths in
     the order it first wrote them. Only files that exist now: one the turn
     wrote and then removed has nothing to check."""
-    from server.goals.deliverables import call_input, resolve_path, turn_messages
+    from server.goals.deliverables import resolve_path, turn_messages
+    from server.tool_dispatch import resolved_call
 
     found: list[str] = []
     for m in turn_messages(messages):
@@ -55,9 +56,10 @@ def changed_code_files(messages: list, ws: str | None) -> list[str]:
         for block in content:
             if not isinstance(block, dict) or block.get("type") != "tool_use":
                 continue
-            if block.get("name") not in _WRITE_TOOLS:
+            # A write sent through the dispatcher is the same write.
+            name, given = resolved_call(block)
+            if name not in _WRITE_TOOLS:
                 continue
-            given = call_input(block)
             named = str(given.get("destination") or given.get("path") or "")
             if not named:
                 continue

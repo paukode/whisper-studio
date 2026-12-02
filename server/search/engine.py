@@ -12,8 +12,6 @@ import subprocess
 import sys
 from functools import lru_cache
 
-from server.infrastructure.paths import data_root
-
 log = logging.getLogger("whisper-studio")
 
 # VCS directories to exclude from search (noise and slow to traverse)
@@ -25,10 +23,6 @@ VCS_EXCLUDE_GLOBS = [
     "!.jj",
     "!.sl",
 ]
-
-# Persist threshold: results larger than this are saved to disk
-_PERSIST_THRESHOLD_BYTES = 20_000
-_SEARCH_OUTPUT_DIR = os.path.join(data_root(), "search_output")
 
 # ---------------------------------------------------------------------------
 # Ripgrep binary detection (memoized — checked once per process)
@@ -117,37 +111,6 @@ def apply_pagination(
     if len(items) > effective:
         return items[:effective], True
     return items, False
-
-
-def truncate_large_output(output: str) -> str:
-    """If output exceeds persist threshold, save full version to disk and truncate.
-
-    Returns the output unchanged if under threshold, or a truncated version
-    with head + tail + reference to the persisted file.
-    """
-    if len(output.encode("utf-8", errors="replace")) <= _PERSIST_THRESHOLD_BYTES:
-        return output
-
-    import time
-
-    os.makedirs(_SEARCH_OUTPUT_DIR, exist_ok=True)
-    filename = f"search_{int(time.time() * 1000)}.txt"
-    filepath = os.path.join(_SEARCH_OUTPUT_DIR, filename)
-    try:
-        with open(filepath, "w") as f:
-            f.write(output)
-    except Exception:
-        filepath = "(failed to persist)"
-
-    lines = output.split("\n")
-    head = "\n".join(lines[:50])
-    tail = "\n".join(lines[-20:])
-    return (
-        f"{head}\n\n"
-        f"... ({len(output)} chars, {len(lines)} lines total — truncated for token efficiency) ...\n\n"
-        f"{tail}\n"
-        f"Full output saved to: {filepath}"
-    )
 
 
 def unreadable_note(stderr: str) -> str:

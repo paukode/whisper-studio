@@ -1,9 +1,18 @@
-"""Context compaction: clear old tool output first, then one structured summary.
+"""Context compaction: one structured summary, and the clearing of old tool
+results after a long pause.
 
 A summary uses exactly one selected model. A failed, empty, oversized or
 non-shrinking summary never replaces the caller's history. When the window
 still has room (every trigger but a real overflow), a failed summary does not
-end the turn: the turn goes on with the cleared history.
+end the turn: the turn goes on with the history as it was.
+
+Nothing here shortens an earlier tool result while a turn runs: each changed
+byte of the history ends the provider's prompt cache from that byte on, and
+the rest of the prompt is billed in full again. The size of a result is
+decided once, when it enters the history (server/chat/result_store.py). Old
+results are cleared only after IDLE_CLEAR_SECONDS with no model call, when
+the cache has expired and the prefix is rebuilt in any case
+(clear_idle_tool_results).
 """
 
 import asyncio
@@ -124,53 +133,50 @@ def limit_tool_pictures(messages: list) -> list:
     return messages
 
 
-def _clip_result_text(text: str, tier: int) -> str:
-    """An old tool result's text at its age tier (0 oldest), never longer."""
-    if tier == 0:
-        candidate = f"[{text[:80].replace(chr(10), ' ')}... (removed for compaction)]"
-    elif tier == 1:
-        candidate = text[:500] + "\n...[truncated]" if len(text) > 500 else text
-    else:
-        candidate = text[:2000] + "\n...[truncated]" if len(text) > 2000 else text
-    return candidate if len(candidate) < len(text) else text
+# The provider's prompt cache holds at most an hour. After this long with no
+# model call the whole prompt is written to the cache again, so clearing old
+# tool results then costs nothing and makes that write smaller.
+IDLE_CLEAR_SECONDS = 60 * 60
+# The newest tool results a clearing keeps as they are.
+KEEP_TOOL_RESULTS = 5
+RESULT_CLEARED = "[Old tool result cleared]"
 
 
-def microcompact_messages(messages: list, keep_recent: int = 6) -> list:
-    """Pure age-tiered clearing of old tool results. Text is shortened by
-    age. A picture a tool returned (a screenshot) is replaced by a marker at
-    every age: it showed a state that later rounds replaced. Pictures the
-    user attached are not tool results and stay."""
-    messages = deepcopy(messages)
-    total = len(messages)
-    if total <= keep_recent:
+def clear_old_tool_results(messages: list, keep: int = KEEP_TOOL_RESULTS) -> list:
+    """A copy of the history in which every tool result but the newest
+    ``keep`` is RESULT_CLEARED (pictures a tool returned go with their
+    result). Tool pairs, the calls' arguments and every other message stay.
+    The same list comes back when there is nothing to clear."""
+    count = sum(
+        1
+        for message in messages
+        if isinstance(message.get("content"), list)
+        for block in message["content"]
+        if isinstance(block, dict) and block.get("type") == "tool_result"
+    )
+    if count <= keep:
         return messages
-    old_count = total - keep_recent
-    tier1_end = old_count // 3
-    tier2_end = (old_count * 2) // 3
-    for i, message in enumerate(messages[:old_count]):
-        content = message.get("content", "")
-        if message.get("role") != "user" or not isinstance(content, list):
+    messages = deepcopy(messages)
+    left = count - keep
+    for message in messages:
+        content = message.get("content")
+        if not isinstance(content, list):
             continue
-        tier = 0 if i < tier1_end else 1 if i < tier2_end else 2
         for block in content:
-            if not isinstance(block, dict) or block.get("type") != "tool_result":
-                continue
-            result = block.get("content", "")
-            if isinstance(result, str):
-                block["content"] = _clip_result_text(result, tier)
-            elif isinstance(result, list):
-                block["content"] = [_clear_result_part(part, tier) for part in result]
+            if left and isinstance(block, dict) and block.get("type") == "tool_result":
+                block["content"] = RESULT_CLEARED
+                left -= 1
     return messages
 
 
-def _clear_result_part(part, tier: int):
-    if not isinstance(part, dict):
-        return part
-    if part.get("type") == "image":
-        return {"type": "text", "text": PICTURE_CLEARED}
-    if part.get("type") == "text" and isinstance(part.get("text"), str):
-        return {**part, "text": _clip_result_text(part["text"], tier)}
-    return part
+def clear_idle_tool_results(messages: list, idle_seconds: float) -> list:
+    """The history for a conversation that continues after ``idle_seconds``
+    with no model call: old tool results cleared once the pause reached
+    IDLE_CLEAR_SECONDS, else the same list. Never called between the rounds
+    of a running turn."""
+    if idle_seconds < IDLE_CLEAR_SECONDS:
+        return messages
+    return clear_old_tool_results(messages)
 
 
 def _is_clean_user_start(msg: dict) -> bool:
@@ -253,8 +259,8 @@ async def compact_messages_with_claude(
 
     Raises CompactionError only when the request really overflowed
     (``trigger="context-overflow"``) and no summary could shrink it. On every
-    other trigger a failed summary returns the cleared history (or the
-    history as it was) so the turn goes on.
+    other trigger a failed summary returns the history as it was so the turn
+    goes on.
 
     The historical name/signature remains for callers. model_id is not a
     fallback route. Cancellation propagates after best-effort error telemetry.
@@ -273,8 +279,7 @@ async def compact_messages_with_claude(
 
     outcome, detail = "error", ""
     after_chars = before_chars
-    # A summary of this history failed a moment ago. Clearing it again each
-    # round would change old rows each round for nothing (prompt cache).
+    # A summary of this history failed a moment ago: no new attempt yet.
     if summary_held(session_id, messages, model_key, trigger):
         return messages
     try:
@@ -285,6 +290,12 @@ async def compact_messages_with_claude(
             messages, model_id, session_id, model_key, trigger
         )
         after_chars = estimate_message_size(result, model_key)
+        if result is not messages:
+            # The history was replaced: the next call starts on a cold cache
+            # on purpose, which the prompt-cache watch must not call a break.
+            from server.chat.engine import cache_watch
+
+            cache_watch.expect_reset(session_id, f"summary compaction ({trigger})")
         return result
     except asyncio.CancelledError:
         outcome, detail = "error", "cancelled"
@@ -395,53 +406,39 @@ async def _compact_strategies(
     model_key: str,
     trigger: str = "pressure",
 ) -> tuple[list, str, str]:
-    """Clear old tool output, then one summary. Returns the new history, the
-    outcome and a detail (the reason, when a summary failed).
+    """One summary of the old part. Returns the new history, the outcome and
+    a detail (the reason, when a summary failed).
 
-    Clearing shortens old tool results and removes old tool pictures
-    everywhere but the newest ``KEEP_RECENT`` messages, inside the current
-    turn too. A summary cuts at a clean user turn, or inside one long turn
-    (see _summary_cut), and then keeps that turn's prompt verbatim before the
-    summary. A summary that fails while the window still has room leaves the
-    cleared history; only a real overflow raises."""
+    A summary cuts at a clean user turn, or inside one long turn (see
+    _summary_cut), and then keeps that turn's prompt verbatim before the
+    summary. The newest ``KEEP_RECENT`` messages stay as they are. No step
+    shortens single tool results: the history is replaced by a summary or it
+    is not changed. A summary that fails while the window still has room
+    leaves the history as it was; only a real overflow raises."""
     messages = deepcopy(messages)
 
     def size(history: list) -> int:
         return estimate_message_size(history, model_key)
 
     before_chars = size(messages)
-    trigger_chars, hard_ceiling = thresholds_for(model_key)
+    hard_ceiling = thresholds_for(model_key)[1]
     keep = min(KEEP_RECENT, len(messages))
-    pruned = microcompact_messages(messages, keep_recent=keep)
-    pruned_chars = size(pruned)
     overflow = trigger == "context-overflow"
-    cleared = pruned if pruned_chars < before_chars else messages
-    cleared_outcome = "pruned-only" if cleared is pruned else "unchanged"
-    # "token-pressure": the real prompt size asked for this while the estimate
-    # is under its trigger, so the estimate cannot say clearing was enough.
-    by_estimate = trigger != "token-pressure"
-    if (
-        not overflow
-        and by_estimate
-        and cleared is pruned
-        and pruned_chars <= min(trigger_chars, hard_ceiling)
-    ):
-        return pruned, "pruned-only", ""
     split, turn = _summary_cut(messages, keep)
     if split == 0:
         if overflow:
             raise CompactionError("no place to cut the history for a summary")
-        return cleared, cleared_outcome, ""
+        return messages, "unchanged", ""
     if not overflow and _summary_on_hold(session_id, before_chars):
-        return cleared, cleared_outcome, "summary on hold after a failed summary"
+        return messages, "unchanged", "summary on hold after a failed summary"
 
-    # Clearing was not enough. The summary sees the original text and tool
-    # arguments/results when they fit the summary model, else the cleared old
-    # part (one long turn can be larger than any model's window).
+    # The summary sees the original text and tool arguments/results when they
+    # fit the summary model, else the old part with its tool results cleared
+    # (one long turn can be larger than any model's window).
     try:
         old_messages, recent_messages = messages[:split], messages[split:]
         if not _summary_input_fits(old_messages, model_key):
-            old_messages = pruned[:split]
+            old_messages = clear_old_tool_results(old_messages, keep=0)
         # The kept prompt is not repeated in the summary's verbatim user excerpts.
         extras_from = None if turn is None else [m for i, m in enumerate(old_messages) if i != turn]
         summary = await summarize_messages(
@@ -466,11 +463,9 @@ async def _compact_strategies(
             raise CompactionError(reason) from None
         _hold_summary(session_id, before_chars)
         log.warning(
-            "Compaction summary failed (%s); the turn continues on the %s history",
-            reason,
-            "cleared" if cleared is pruned else "unchanged",
+            "Compaction summary failed (%s); the turn continues on the unchanged history", reason
         )
-        return cleared, "summary-failed", reason
+        return messages, "summary-failed", reason
     _summary_hold.pop(session_id, None)
     return result, "summary", ""
 

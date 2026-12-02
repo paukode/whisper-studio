@@ -158,11 +158,35 @@
     <p>Prompt tokens are normalized the same way (<code>prompt_tokens_for</code>: uncached input plus
       cache read plus cache write), so GPT and Claude figures add up.</p>
 
+    <h3 id="cache-breaks">Cache breaks in the cost log</h3>
+    <p>The prompt-cache watch (see <a href="arch-chat-pipeline.html#cache-watch">the chat
+      pipeline</a>) finds the calls that lost their prompt cache. It writes the result into the
+      <code>count_detail</code> column of the cost row of that call. No table is added.</p>
+    <ul>
+      <li><code>cache_break</code>: a loss with no known reason.</li>
+      <li><code>cache_reset</code>: a loss with a known reason, for example a new turn or a
+        summary.</li>
+    </ul>
+    <p>Each entry holds these fields: <code>lost</code> (the prompt tokens that the provider did
+      not read from the cache), <code>before</code> and <code>after</code> (the cached tokens of
+      the two calls), <code>kind</code>, <code>cause</code>, and <code>file</code> (the name of the
+      diff file). <code>get_session_cache_breaks(session_id)</code> in
+      <code class="path">server/costs/tracker.py</code> returns the number of breaks and resets of
+      a session and the tokens that each group lost. No endpoint and no panel shows these numbers
+      at this time.</p>
+
     <h2 id="logging">Logging a call</h2>
     <p><code>record_turn</code> writes one row per billed model call into <code>session_costs</code>
       in <code class="path">storage/sessions.db</code>. For a turn the unit is the <b>model round</b>:
       a turn with five tool rounds writes five rows. An agent's rounds are recorded by the same engine
       under the parent session, exactly once; there is no second rollup row per agent.</p>
+    <p>A call that ends with no result also gets a row: a fault in the middle of the stream, a
+      round that the engine sends again, or a round that stops to read a new message. The
+      adapter reports what the provider processed (<code>inflight_usage</code>).
+      <code>TurnUsage</code> in <code class="path">server/chat/engine/turn_usage.py</code> writes each
+      row and adds the same counts to the totals of the turn. Thus the totals of the
+      <code>usage</code> frame are equal to the sum of the rows of the turn. When a failed call ends
+      the turn, the engine sends its <code>usage</code> frame before the <code>error</code> frame.</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Column</th><th>Meaning</th></tr></thead>
       <tbody>
@@ -187,8 +211,9 @@
       <tbody>
         <tr><td><code>chat</code>, <code>agent</code>, <code>workflow</code>, <code>cron</code>, <code>headless</code>, <code>wake</code></td><td>Turn-engine rounds, tagged by the caller through <code>TurnContext.cost_source</code>. A structured-output distillation call bills under its run's source.</td></tr>
         <tr><td><code>memory</code></td><td>Memory extraction and consolidation runs, the learning review fork, memory recall.</td></tr>
-        <tr><td><code>compaction</code>, <code>title</code>, <code>query_rewrite</code>, <code>classifier</code>, <code>explainer</code>, <code>evaluator</code>, <code>ci_diagnose</code>, <code>activity_label</code>, <code>condensation</code>, <code>ocr</code>, <code>index</code>, <code>buddy</code>, <code>doctor</code></td><td>Side tasks that call Bedrock directly, logged by <code class="path">calls.py</code> in the thread that made the call (so a call its caller timed out on is still logged). <code>index</code> includes the Cohere Embed v4 and Rerank 3.5 calls of the cloud index backends, counted from Bedrock's input token-count header or, without one, as characters / 4 of the body posted.</td></tr>
+        <tr><td><code>compaction</code>, <code>title</code>, <code>query_rewrite</code>, <code>classifier</code>, <code>explainer</code>, <code>evaluator</code>, <code>ci_diagnose</code>, <code>condensation</code>, <code>ocr</code>, <code>index</code>, <code>buddy</code>, <code>doctor</code></td><td>Side tasks that call Bedrock directly, logged by <code class="path">calls.py</code> in the thread that made the call (so a call its caller timed out on is still logged). <code>index</code> includes the Cohere Embed v4 and Rerank 3.5 calls of the cloud index backends, counted from Bedrock's input token-count header or, without one, as characters / 4 of the body posted.</td></tr>
         <tr><td><code>unattributed</code></td><td>Rows written before sources were recorded.</td></tr>
+        <tr><td><code>activity_label</code></td><td>Rows from the activity captions that a model wrote in earlier versions. No call writes this source now.</td></tr>
       </tbody>
     </table></div>
 
@@ -200,7 +225,7 @@
     <div class="table-wrap"><table>
       <thead><tr><th>Task key</th><th>Default when unset</th></tr></thead>
       <tbody>
-        <tr><td><code>memory_recall</code>, <code>goal_evaluator</code>, <code>title</code>, <code>auto_mode_classifier</code>, <code>permission_explainer</code>, <code>query_rewrite</code>, <code>ci_diagnose</code>, <code>activity_label</code></td><td>Haiku</td></tr>
+        <tr><td><code>memory_recall</code>, <code>goal_evaluator</code>, <code>title</code>, <code>auto_mode_classifier</code>, <code>permission_explainer</code>, <code>query_rewrite</code>, <code>ci_diagnose</code></td><td>Haiku</td></tr>
         <tr><td><code>compaction</code>, <code>learning_review</code></td><td>The session's own model</td></tr>
       </tbody>
     </table></div>
@@ -221,7 +246,8 @@
       tokens, and what caching saved at list rates net of the cache-write premium.</p>
     <p><code>get_session_usage(session_id)</code> serves the session cap, and through
       <code>session_readout</code> the composer readout:
-      that session's prompt tokens, output tokens, rounds and cost, priced now.</p>
+      that session's prompt tokens, the part of them read from the cache
+      (<code>cache_read_tokens</code>), output tokens, rounds and cost, priced now.</p>
 
     <h2 id="remaining-context">Tracking remaining context</h2>
     <p>Remaining-capacity tracking answers "how much room is left in this conversation before it has
@@ -303,7 +329,12 @@
         <h3>Live in the chat</h3>
         <p>Each turn's <code>usage</code> SSE event carries the running token counts, the per-turn
           <code>estimated_cost_usd</code>, and <code>context_used</code> / <code>context_max</code>, so the
-          current turn's cost and remaining context update as tokens stream.</p>
+          current turn's cost and remaining context update as tokens stream. The token line shows
+          the input in two parts: <code>total_prompt</code> minus <code>total_cache_read</code> is
+          "new in", and <code>total_cache_read</code> is "cached in"
+          (<code class="path">src/utils/usageLine.ts</code>). The message keeps these counts in
+          <code>_usage</code>, and the session save stores them. A message saved without
+          <code>cache_read_tokens</code> shows one input number.</p>
       </div>
       <div class="card">
         <h3>The Costs tab</h3>
@@ -330,7 +361,7 @@
       <tbody>
         <tr><td><code>GET /api/costs/usage?from=&amp;to=&amp;granularity=day|week|month&amp;split=model|session|source</code></td><td>The Costs tab's report for an inclusive UTC-day range: <code>range</code>, <code>totals</code> (cost, normalized prompt tokens, cache read and write, output, calls, estimated calls, cache hit rate, cache savings), zero-filled <code>buckets</code> with a per-key breakdown, and one <code>rows</code> entry per split key (label, cost, share, prompt tokens, cached share, output, calls, estimated calls, note, deleted). <code>from</code> omitted means the first recorded day; <code>to</code> omitted means today. A bad date or value is a 422.</td></tr>
         <tr><td><code>GET /api/costs/export?from=&amp;to=&amp;format=csv|json</code></td><td>The range's calls as a file download, each with its source, count source and a cost priced at export time.</td></tr>
-        <tr><td><code>GET /api/costs/session/{session_id}</code></td><td>One session's running totals (prompt tokens, output tokens, cost, rounds) for the composer readout, plus <code>gpt_rounds</code>, <code>estimated_rounds</code> and <code>note</code> (the dated GPT list-rate note when any round ran on GPT), which the readout shows beside its cost. The client fetches it when a session opens and after each turn.</td></tr>
+        <tr><td><code>GET /api/costs/session/{session_id}</code></td><td>One session's running totals (prompt tokens, the cache-read part of them, output tokens, cost, rounds) for the composer readout, plus <code>gpt_rounds</code>, <code>estimated_rounds</code> and <code>note</code> (the dated GPT list-rate note when any round ran on GPT), which the readout shows beside its cost. The client fetches it when a session opens and after each turn.</td></tr>
       </tbody>
     </table></div>
 

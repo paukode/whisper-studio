@@ -19,7 +19,6 @@ from server.search.engine import (
     apply_pagination,
     pagination_hint,
     rg_raw,
-    truncate_large_output,
     unreadable_note,
 )
 from server.workspace import get_workspace_path
@@ -98,7 +97,7 @@ def exec_ws_grep(tool_input, transcript, current_attachments):
     result = _format_output(lines, output_mode, head_limit, offset)
     if partial:
         result += "\n" + unreadable_note(stderr)
-    return truncate_large_output(result)
+    return result
 
 
 def _no_match_message(output_mode: str) -> str:

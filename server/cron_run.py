@@ -129,11 +129,9 @@ async def _execute_cron_prompt(job_id: str) -> None:
     # on an early failure.
     notifications: list[str] = []
     try:
-        from server.chat.tool_activation import activate_from_history
         from server.chat.tool_index import build_deferred_index
         from server.chat.tool_pool import assemble_partitioned_pool
         from server.infrastructure.config import load_config
-        from server.infrastructure.sessions import visible_chat_history
         from server.local.runtime import is_local_model_id
         from server.workspace import get_workspace_path
 
@@ -204,19 +202,13 @@ async def _execute_cron_prompt(job_id: str) -> None:
             # continuation would get a sliver of time and end at once.
             return time.monotonic() - run_started >= SOFT_LIMIT_FRACTION * time_limit
 
-        # The turn's only user message, built here (rather than down by
-        # ctx = TurnContext(...)) so it's already in scope for
-        # activate_from_history below; reused verbatim for the TurnContext.
+        # The turn's only user message; reused verbatim for the TurnContext.
         messages = [{"role": "user", "content": job["prompt"]}]
 
-        # Progressive tool disclosure: re-derive this session's activations
-        # from visible history first (self-healing across restarts, exactly
-        # like server/chat/routes.py), then assemble the core+activated pool,
-        # rebuilt every round like a chat turn's so a tool the job loads with
-        # tool_search is offered from its next round, as the index promises.
-        # Everything else is deferred into a compact index folded into the
-        # system prompt below.
-        activate_from_history(session_id, visible_chat_history(messages))
+        # Progressive tool disclosure: the tools array is the core set, like
+        # a chat turn's: a tool the job loads with tool_search runs through
+        # the dispatcher (use_tool). Everything else is deferred into a
+        # compact index folded into the system prompt below.
         # The run's tools work under this latch, like a chat turn's: once the
         # user disconnects (or switches away from) the workspace it started
         # in, its workspace tools are refused instead of acting on the folder
@@ -227,11 +219,17 @@ async def _execute_cron_prompt(job_id: str) -> None:
         _advertised, deferred, _core_count = assemble_partitioned_pool(
             session_id=session_id, chat=False
         )
-        deferred_tool_index = build_deferred_index(deferred)
+        from server.tool_dispatch import uses_dispatcher
 
-        def _tool_catalog() -> tuple[list[dict], int | None]:
+        deferred_tool_index = build_deferred_index(deferred, dispatcher=uses_dispatcher(model_key))
+
+        def _round_tools() -> tuple[list[dict], int | None]:
             pool, _deferred, _core = assemble_partitioned_pool(session_id=session_id, chat=False)
             return _assemble_cron_tools(pool), None
+
+        from server.chat.tool_pool import fixed_for_turn
+
+        _tool_catalog = fixed_for_turn(_round_tools)
 
         from server.prompts.rules import append_rules
 

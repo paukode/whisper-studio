@@ -19,6 +19,7 @@ import { AutoModeBreakerBanner } from './AutoModeBreakerBanner';
 import { CodeChecksBanner } from './CodeChecksBanner';
 import { formatMessageTimestamp, formatSegmentTimestamp } from '@/utils/formatTimestamp';
 import { downloadFile } from '@/utils/downloadFile';
+import { usageLine } from '@/utils/usageLine';
 import { toError } from '@/utils/toError';
 import { useTaskStore } from '@/stores/taskStore';
 import { fetchSessionTasks } from '@/api/tasks';
@@ -270,7 +271,7 @@ export const ChatPanel: React.FC = () => {
         }
         if (msg.content) md += `${msg.content}\n\n`;
         if (msg._usage) {
-          md += `*[${msg._usage.input_tokens.toLocaleString()} in / ${msg._usage.output_tokens.toLocaleString()} out]*\n\n`;
+          md += `*[${usageLine(msg._usage)}]*\n\n`;
         }
       }
       md += `---\n\n`;

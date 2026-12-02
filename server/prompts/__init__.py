@@ -4,12 +4,14 @@ Assembles the system prompt from a section registry with priority ordering.
 Each section is a named, prioritized block, enabled per request.
 
 Layers:
-  1. Identity (base persona, code-output rule, user rules): always included
+  1. Identity (base persona, file delivery, tool calls, verification, user
+     rules): always included
   2. Mode (brief, the permission-mode line): conditional on session config
   3. Workspace (workspace and git instructions, project instructions,
-     learning guidance, rules capture, reply style, visuals, deferred tool index)
+     learning guidance, rules capture, task tracking, reply style, visuals,
+     MCP note, deferred tool index)
   4. Dynamic (plan mode, memory, session memory, git status): per request
-  5. Tool guidance (task tracking and the live task list): per request
+  5. Tool guidance (the live task list): per request
 
 The static/dynamic boundary is between layers 3 and 4: layers 1-3 are stable
 within a session (prompt-cached), while layers 4-5 change per request.
@@ -23,15 +25,18 @@ from enum import IntEnum
 
 from server.git.prompts import build_git_instructions_prompt, build_git_status_prompt
 from server.prompts.base import BASE
-from server.prompts.modes import BYPASS_MODE, GUARDED_MODE, PLAN_MODE
+from server.prompts.modes import BYPASS_MODE, GUARDED_MODE, plan_mode_text
 from server.prompts.reply_style import REPLY_STYLE
 from server.prompts.rules import rules_block as _user_rules_block
 from server.prompts.visuals import VISUAL_CHOICE
-from server.prompts.workspace import (
-    CODE_OUTPUT_RULE_GENERIC,
-    CODE_OUTPUT_RULE_WORKSPACE,
-    workspace_prompt,
+from server.prompts.working import (
+    FILE_DELIVERY,
+    MCP_TOOLS,
+    TASK_TRACKING,
+    TOOL_CALLS,
+    VERIFICATION,
 )
+from server.prompts.workspace import workspace_prompt
 
 __all__ = ["build_system_prompt", "build_system_prompt_split", "get_registry"]
 
@@ -44,6 +49,11 @@ class PromptLayer(IntEnum):
     WORKSPACE = 30
     DYNAMIC = 40
     TOOL_GUIDANCE = 50
+    # Data that changes while a session runs (memory, git status, the task
+    # list). It is not part of the system prompt: it goes into the turn's
+    # user message (server/chat/turn_state.py), after the conversation, so a
+    # change to it leaves the cached front of the request as it was.
+    TURN_STATE = 60
 
 
 @dataclass
@@ -97,17 +107,6 @@ def get_registry() -> PromptRegistry:
 
 
 # ── Section builders ─────────────────────────────────────────────────
-
-
-def _build_code_output_rule(ws_path: str | None = None, **_) -> str:
-    """Pick the code-output rule that matches the current surface.
-
-    With a workspace the model edits files via ws_* tools; without one the reply
-    itself is the deliverable, so it must carry complete fenced code. Emitting
-    both at once tells the model to do two contradictory things, so this is a
-    branch, never a concatenation.
-    """
-    return CODE_OUTPUT_RULE_WORKSPACE if ws_path else CODE_OUTPUT_RULE_GENERIC
 
 
 def _build_workspace_section(
@@ -184,6 +183,13 @@ def _build_permission_mode_section(permission_mode: str = "", **_) -> str:
     return BYPASS_MODE if permission_mode == _BYPASS else GUARDED_MODE
 
 
+def _build_plan_mode_section(**_) -> str:
+    """The plan-mode text, naming the tools the executor refuses."""
+    from server.tool_executor import _PLAN_MODE_BLOCKED
+
+    return plan_mode_text(_PLAN_MODE_BLOCKED)
+
+
 def _git_context_on(ws_path: str | None) -> bool:
     """Whether the git prompt sections apply: a workspace, the flag, a repo.
 
@@ -217,36 +223,45 @@ def _build_git_status_section(ws_path: str | None = None, **_) -> str:
     return "\n" + status if status else ""
 
 
-def _build_task_tracking_section(session_id: str = "default", **_) -> str:
-    guidance = (
-        "\n\nTASK TRACKING: For complex multi-step requests, use task_create to create tasks, "
-        "task_update to mark them in_progress/completed, and task_list to review progress. "
-        "When you begin a fresh multi-step plan after an earlier one is already finished, "
-        "task_stop the old completed tasks first so the task list reflects only the current plan."
-    )
-    # Inject the live task list (with IDs) so a resumed or continued turn keeps
-    # working the SAME plan instead of re-deriving it and creating duplicates.
-    # The task tracker is stored out-of-band from the chat transcript, so after
-    # a page refresh the model would otherwise come back blind to the tasks it
-    # already created. Reading the list here also self-heals stray in_progress
-    # state (get_session_tasks enforces a single active task).
+def _build_mcp_tools_section(**_) -> str:
+    """The note on mcp_ tools, only while a connected MCP server offers one.
+
+    A sentence about tools the model does not have is paid for on every
+    request and can only mislead. The text changes when a server connects or
+    disconnects, which rewrites the tools array (and so the cache) anyway.
+    """
+    from server.mcp import mcp_manager
+
+    return MCP_TOOLS if mcp_manager.get_bedrock_tools() else ""
+
+
+def _build_live_task_list(session_id: str = "default", **_) -> str:
+    """The session's task list with ids, or "" when it has none.
+
+    The fixed task-tracking rule is the cached ``task_tracking`` section; only
+    this list varies per request. It is here so a resumed or continued turn
+    keeps working the SAME plan instead of re-deriving it and creating
+    duplicates, and so the model never spends a round on task_list: the
+    tracker is stored outside the chat transcript, so after a page refresh
+    the model would otherwise come back blind to the tasks it already
+    created. Reading the list also self-heals stray in_progress state
+    (get_session_tasks enforces a single active task).
+    """
     from server.tasks_tracker import get_session_tasks
 
     tasks = get_session_tasks(session_id)
-    if tasks:
-        rendered = "\n".join(
-            f"  - [{t.get('status', 'pending')}] {t.get('id')}: {t.get('subject', '')}"
-            for t in tasks
-        )
-        guidance += (
-            "\n\nEXISTING TASKS for this session (already created — do NOT recreate them):\n"
-            f"{rendered}\n"
-            "Continue this plan: call task_update with the id shown above to advance a task "
-            "(mark the next one in_progress, then completed when it is done). Only call "
-            "task_create for genuinely new work that is not already listed, and keep exactly "
-            "one task in_progress at a time."
-        )
-    return guidance
+    if not tasks:
+        return ""
+    rendered = "\n".join(
+        f"  - [{t.get('status', 'pending')}] {t.get('id')}: {t.get('subject', '')}" for t in tasks
+    )
+    return (
+        "\n\nEXISTING TASKS for this session (already created, do NOT recreate them):\n"
+        f"{rendered}\n"
+        "Continue this plan: call task_update with the id shown above to advance a task. Only "
+        "call task_create for new work that is not already listed, and keep exactly one task "
+        "in_progress at a time."
+    )
 
 
 # ── Register built-in sections ───────────────────────────────────────
@@ -260,12 +275,33 @@ _registry.register(
     )
 )
 
+# How the work is done (server/prompts/working.py): each of the three rules
+# has this one owner. Fixed text on the cached identity layer, the same bytes
+# with and without a workspace.
 _registry.register(
     PromptSection(
-        name="code_output_rule",
+        name="file_delivery",
+        layer=PromptLayer.IDENTITY,
+        priority=2,
+        content=FILE_DELIVERY,
+    )
+)
+
+_registry.register(
+    PromptSection(
+        name="tool_calls",
         layer=PromptLayer.IDENTITY,
         priority=3,
-        builder=_build_code_output_rule,
+        content=TOOL_CALLS,
+    )
+)
+
+_registry.register(
+    PromptSection(
+        name="verification",
+        layer=PromptLayer.IDENTITY,
+        priority=4,
+        content=VERIFICATION,
     )
 )
 
@@ -304,7 +340,7 @@ _registry.register(
         name="plan_mode",
         layer=PromptLayer.DYNAMIC,
         priority=5,
-        content=PLAN_MODE,
+        builder=_build_plan_mode_section,
         enabled=False,  # Enabled dynamically
     )
 )
@@ -427,7 +463,7 @@ def _build_deferred_tool_index(deferred_tool_index: str | None = None, **_) -> s
     changes when the tool catalog changes, which busts the tools cache
     prefix anyway, so it adds zero extra cache invalidations.
     """
-    return deferred_tool_index or ""
+    return ("\n\n" + deferred_tool_index) if deferred_tool_index else ""
 
 
 _registry.register(
@@ -442,7 +478,7 @@ _registry.register(
 _registry.register(
     PromptSection(
         name="session_memory_context",
-        layer=PromptLayer.DYNAMIC,
+        layer=PromptLayer.TURN_STATE,
         priority=-10,  # Before memory_context
         content="",
     )
@@ -451,7 +487,7 @@ _registry.register(
 _registry.register(
     PromptSection(
         name="memory_context",
-        layer=PromptLayer.DYNAMIC,
+        layer=PromptLayer.TURN_STATE,
         priority=-5,  # Before git_context
         content="",
     )
@@ -460,18 +496,37 @@ _registry.register(
 _registry.register(
     PromptSection(
         name="git_context",
-        layer=PromptLayer.DYNAMIC,
+        layer=PromptLayer.TURN_STATE,
         priority=0,
         builder=_build_git_status_section,
     )
 )
 
+# The fixed task-tracking rule is cached; the live list below is per request.
 _registry.register(
     PromptSection(
         name="task_tracking",
-        layer=PromptLayer.TOOL_GUIDANCE,
-        priority=0,
-        builder=_build_task_tracking_section,
+        layer=PromptLayer.WORKSPACE,
+        priority=34,
+        content=TASK_TRACKING,
+    )
+)
+
+_registry.register(
+    PromptSection(
+        name="live_task_list",
+        layer=PromptLayer.TURN_STATE,
+        priority=10,
+        builder=_build_live_task_list,
+    )
+)
+
+_registry.register(
+    PromptSection(
+        name="mcp_tools",
+        layer=PromptLayer.WORKSPACE,
+        priority=38,
+        builder=_build_mcp_tools_section,
     )
 )
 
@@ -502,13 +557,21 @@ def _resolve_sections(
     ultracode: bool = False,
     deferred_tool_index: str = "",
     permission_mode: str = "",
-) -> tuple[str, str]:
-    """Resolve the section registry into a ``(static, dynamic)`` pair.
+) -> tuple[str, str, str]:
+    """Resolve the section registry into ``(static, dynamic, state)``.
 
     - ``static``  = layers <= WORKSPACE (30): identity, mode, workspace rules,
       git workflow instructions. Session-stable, so safe to prompt-cache.
-    - ``dynamic`` = layers >= DYNAMIC (40): memory, git status, session memory,
-      tool guidance, ultracode directive. Changes per request.
+    - ``dynamic`` = layers DYNAMIC (40) and TOOL_GUIDANCE (50): instructions
+      the user switches (plan mode, the ultracode directive).
+    - ``state``   = layer TURN_STATE (60): memory, session memory, git status,
+      the task list. Data that changes from turn to turn. It is NOT system
+      prompt text: the route puts it into the turn's user message.
+
+    ``static + dynamic`` is the system prompt. A GPT or an on-device request
+    carries the system prompt as one item at the very front, so data that
+    changed between two turns made every turn start with nothing read from
+    the prompt cache (measured: the task list alone did it).
 
     The split is what makes the cheap half cheap, so a section belongs in
     ``static`` unless its text genuinely varies per request. Static text parked
@@ -525,7 +588,10 @@ def _resolve_sections(
     # Configure the per-request sections.
     plan_section = registry.get("plan_mode")
     if plan_section:
-        plan_section.enabled = plan_mode and bool(ws_path)
+        # With or without a connected folder: the executor refuses the write
+        # tools in plan mode either way (the scratch folder is the working
+        # folder of a session with none).
+        plan_section.enabled = plan_mode
 
     mem_section = registry.get("memory_context")
     if mem_section:
@@ -551,14 +617,19 @@ def _resolve_sections(
 
     static_main: list[str] = []
     dyn_main: list[str] = []
+    state_main: list[str] = []
     for section in registry.get_sections():
         if not section.enabled:
             continue
-        is_static = int(section.layer) <= int(PromptLayer.WORKSPACE)
         text = section.resolve(**kwargs)
         if not text:
             continue
-        (static_main if is_static else dyn_main).append(text)
+        if int(section.layer) <= int(PromptLayer.WORKSPACE):
+            static_main.append(text)
+        elif int(section.layer) >= int(PromptLayer.TURN_STATE):
+            state_main.append(text)
+        else:
+            dyn_main.append(text)
 
     static_block = "".join(static_main)
     dynamic_block = "".join(dyn_main)
@@ -567,7 +638,7 @@ def _resolve_sections(
 
         dynamic_block += build_ultracode_directive()
 
-    return static_block, dynamic_block
+    return static_block, dynamic_block, "".join(state_main)
 
 
 def build_system_prompt(
@@ -587,7 +658,7 @@ def build_system_prompt(
     This is the main entry point for callers that do not cache (local models,
     compaction, etc.). It delegates to :func:`_resolve_sections` and joins.
     """
-    static_block, dynamic_block = _resolve_sections(
+    static_block, dynamic_block, _state = _resolve_sections(
         ws_path=ws_path,
         session_id=session_id,
         plan_mode=plan_mode,
@@ -617,7 +688,7 @@ def build_system_prompt_split(
     cloud path can prompt-cache the static prefix. By construction,
     ``static + dynamic == build_system_prompt(<same args>)`` exactly.
     """
-    return _resolve_sections(
+    static_block, dynamic_block, _state = _resolve_sections(
         ws_path=ws_path,
         session_id=session_id,
         plan_mode=plan_mode,
@@ -628,3 +699,33 @@ def build_system_prompt_split(
         deferred_tool_index=deferred_tool_index,
         permission_mode=permission_mode,
     )
+    return static_block, dynamic_block
+
+
+def build_turn_state(
+    *,
+    ws_path: str | None,
+    session_id: str,
+    plan_mode: bool = False,
+    whisper_md_context: str = "",
+    memory_context: str = "",
+    session_memory_context: str = "",
+    ultracode: bool = False,
+    deferred_tool_index: str = "",
+    permission_mode: str = "",
+) -> str:
+    """The data of this turn that is not system prompt text: memory, session
+    memory, git status and the task list, or "" when there is none. Same
+    arguments as :func:`build_system_prompt`. The route puts it into the
+    turn's user message (server/chat/turn_state.py)."""
+    return _resolve_sections(
+        ws_path=ws_path,
+        session_id=session_id,
+        plan_mode=plan_mode,
+        whisper_md_context=whisper_md_context,
+        memory_context=memory_context,
+        session_memory_context=session_memory_context,
+        ultracode=ultracode,
+        deferred_tool_index=deferred_tool_index,
+        permission_mode=permission_mode,
+    )[2].strip()

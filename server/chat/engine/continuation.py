@@ -13,10 +13,9 @@ from __future__ import annotations
 # compaction_anchors).
 CONTINUE_AFTER_MAX_TOKENS = (
     "Continue exactly where you left off. Do not repeat anything. "
-    "IMPORTANT: If you were in the middle of a code block (```html or similar), "
-    "continue the code directly: do NOT close and reopen the fence, do NOT add explanation "
-    "text before or inside the code. Just continue the code from the exact point it was cut "
-    "off. The output will be concatenated to your previous response."
+    "Your next output is joined to the end of your last one, so start at the exact point it "
+    "stopped: add no introduction and say nothing about the cut. If a tool call was cut off, "
+    "that call did not run: send it again, whole."
 )
 
 

@@ -27,18 +27,6 @@ PLUGINS_DIR = plugins_root()
 DATA_DIR = data_root()
 PLUGINS_CONFIG_PATH = os.path.join(DATA_DIR, "plugins_config.json")
 
-# Plugins that ship with the product and provide a safety guarantee. These
-# are loaded unconditionally on startup — independent of plugins_config.json
-# — and the toggle endpoint refuses to disable them. The UI surfaces them
-# as a locked, checked toggle so the user understands they are non-optional.
-#
-# Rationale: ``security_checks`` scans file writes for dangerous patterns
-# (eval, subprocess shell=True, hardcoded secrets, SQL injection shapes,
-# innerHTML XSS sinks). Letting the user accidentally — or the model
-# silently via a config edit — disable it would defeat the in-bubble
-# safety net for ws_write_file / ws_edit_file / ws_create_file.
-PROTECTED_PLUGINS: frozenset[str] = frozenset({"security_checks"})
-
 # Upload guards.
 _MAX_PLUGIN_BYTES = 512 * 1024  # 512 KB
 _SAFE_PLUGIN_NAME_RE = re.compile(r"[A-Za-z0-9_]+\.py")
@@ -120,10 +108,10 @@ def plugin_tools() -> list[dict]:
     into the per-turn tool pool by ``assemble_full_catalog``.
 
     Only plugins present in ``_plugin_tools`` are loaded, but we additionally
-    gate on the persisted enabled set (plus PROTECTED_PLUGINS) so a plugin can
-    never leak a tool into the pool while disabled — the enabled flag is the
-    source of truth the pool consults each turn."""
-    enabled = set(load_plugins_config()["enabled"]) | PROTECTED_PLUGINS
+    gate on the persisted enabled set so a plugin can never leak a tool into
+    the pool while disabled: the enabled flag is the source of truth the pool
+    consults each turn."""
+    enabled = set(load_plugins_config()["enabled"])
     out: list[dict] = []
     for name, tools in _plugin_tools.items():
         if name in enabled:
@@ -273,14 +261,10 @@ def init_plugins(app: FastAPI):
 
     discovered = discover_plugins()
     config = load_plugins_config()
-    # PROTECTED_PLUGINS are loaded even if the user hand-removed them from
-    # the config file — they are part of the product's safety contract,
-    # not user-configurable. Union (not intersection) so a missing config
-    # still loads them.
-    effective_enabled = set(config.get("enabled", [])) | PROTECTED_PLUGINS
+    enabled = set(config.get("enabled", []))
 
     for plugin_info in discovered:
-        if plugin_info["name"] in effective_enabled:
+        if plugin_info["name"] in enabled:
             load_plugin(plugin_info, app)
 
     log.info(
@@ -310,7 +294,6 @@ async def list_plugins():
     result = []
     for p in discovered:
         loaded = _loaded_plugins.get(p["name"], {})
-        is_protected = p["name"] in PROTECTED_PLUGINS
         result.append(
             {
                 "name": p["name"],
@@ -318,10 +301,7 @@ async def list_plugins():
                 "description": loaded.get("description", p["name"]),
                 "status": loaded.get("status", "discovered"),
                 "error": loaded.get("error"),
-                # Protected plugins are reported as enabled regardless of the
-                # config file's contents so the UI never shows them as "Off".
-                "enabled": is_protected or p["name"] in enabled,
-                "protected": is_protected,
+                "enabled": p["name"] in enabled,
                 # Tool names the plugin registered live (empty until loaded).
                 # Lets the UI / tests confirm executors reached the pool.
                 "tools": loaded.get("tools", []),
@@ -343,15 +323,7 @@ async def toggle_plugin(name: str):
     executors) or in-process hooks cannot fully hot-(un)register those into a
     running app — the response flags ``restartRequired`` and says so when the
     toggled plugin uses them. Tool executors are always live.
-
-    Protected plugins are non-toggleable and respond with 409 — they are part of
-    the product's safety contract (see PROTECTED_PLUGINS).
     """
-    if name in PROTECTED_PLUGINS:
-        raise HTTPException(
-            status_code=409,
-            detail=(f"Plugin '{name}' is required for safety and cannot be disabled."),
-        )
     discovered = discover_plugins()
     info = next((p for p in discovered if p["name"] == name), None)
     if info is None:
@@ -435,11 +407,6 @@ async def upload_plugin(file: UploadFile = File(...), overwrite: str = Form("fal
         raise HTTPException(status_code=400, detail="Plugin name cannot start with '_'.")
     if stem.lower() == "readme":
         raise HTTPException(status_code=400, detail="'README' is a reserved name.")
-    if stem in PROTECTED_PLUGINS:
-        raise HTTPException(
-            status_code=409,
-            detail=f"'{stem}' is a protected built-in plugin and cannot be replaced.",
-        )
     data = await file.read()
     if len(data) > _MAX_PLUGIN_BYTES:
         raise HTTPException(

@@ -92,6 +92,30 @@
       The waits stay under the answer while it streams. When the answer is complete, the
       message shows only the thinking time.</p>
 
+    <h2 id="token-line">Read the token line</h2>
+    <p>While the answer streams, the line above it shows the tokens of the turn. The counter below
+      the composer shows the same three numbers for the full session. An exported session has one
+      token line for each answer.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Number</th><th>What it counts</th></tr></thead>
+      <tbody>
+        <tr><td><b>new in</b></td><td>The prompt tokens that the provider did not read from the prompt cache. The provider bills these tokens at the full input rate.</td></tr>
+        <tr><td><b>cached in</b></td><td>The prompt tokens that the provider read from the prompt cache. The provider bills these tokens at a much lower rate.</td></tr>
+        <tr><td><b>out</b></td><td>The tokens that the model wrote.</td></tr>
+      </tbody>
+    </table></div>
+    <p>An example is "1,026,869 new in / 6,812,004 cached in / 95,657 out". A turn with tools sends
+      the conversation to the model one time for each step. Thus the two input numbers add all the
+      steps, and they can be much larger than the conversation. The numbers also include a model
+      call that failed, because the provider bills the prompt of that call.</p>
+    <p>Point at the line to see the numbers in full sentences. The text also shows how many of the
+      new tokens the provider wrote to the cache.</p>
+    <p>A message from an older version of the app has no record of its cached tokens. Its line shows
+      one input number, for example "7,838,873 in / 95,657 out". This number includes the cached
+      tokens.</p>
+    <p>Each model has its own prompt cache. Thus the first message after you change the model has
+      no cached input, and the full history counts as new input.</p>
+
     <h2 id="mid-turn">Add a message to a turn that runs</h2>
     <p>You can send a message before the answer is complete. During a turn, the input box shows
       <em>"Add to the running turn..."</em>. The app adds your message to the turn that runs. The app

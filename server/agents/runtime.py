@@ -540,11 +540,6 @@ async def run_agent(
                 log.warning("agent %s teardown: worktree tidy failed: %r", agent_id, e)
         message_bus.delete_mailbox(agent_id)
         budget_extensions.unregister(agent_id)
-        # The run's own tool_search activations end with it.
-        from server.agents.tool_access import activation_key
-        from server.chat.tool_activation import forget as _forget_activations
-
-        _forget_activations(activation_key(agent_id))
         # Prune stale completed agents once the top-level (coordinator) run
         # finishes consuming results. register()/update_status() are the only
         # things that ever touched the in-memory _agents dict, so without a
@@ -603,7 +598,6 @@ async def _run_agent_loop(
     """
     from server.agents.tool_access import AgentToolAccess
     from server.attachment_store import load_session_attachments
-    from server.chat.tool_activation import activate_from_history
     from server.workspace import get_workspace_path
 
     loop = asyncio.get_event_loop()
@@ -660,11 +654,12 @@ async def _run_agent_loop(
 
     # Tool access (server/agents/tool_access.py): the rules of what this run
     # may execute are fixed here and applied to the current catalog each
-    # round, and the engine refuses every other name (ctx.tool_scope). Each
-    # round's array is rebuilt from it, so a tool loaded with tool_search is
-    # offered from the next round. A resumed run's own earlier calls
-    # re-activate into its own set, never the parent session's. Repeated
-    # refused calls end the run through the live budget (extension).
+    # round, and the engine refuses every other name (ctx.tool_scope). The
+    # tools array is fixed for the run (a run is one turn): a tool loaded
+    # with tool_search runs through the dispatcher (use_tool). A resumed
+    # run's own earlier calls re-activate into its own set, never the parent
+    # session's. Repeated refused calls end the run through the live budget
+    # (extension).
     access = AgentToolAccess(
         config,
         agent_id=agent_id,
@@ -672,18 +667,22 @@ async def _run_agent_loop(
         session_id=session_id,
         budget=extension,
     )
-    activate_from_history(access.scope.activation_key, messages)
-    deferred_tool_index = access.deferred_index()
+    from server.agents.providers import model_key_for_id
+    from server.tool_dispatch import uses_dispatcher
+
+    deferred_tool_index = access.deferred_index(
+        dispatcher=uses_dispatcher(model_key_for_id(model_id))
+    )
     if deferred_tool_index:
         system += "\n\n" + deferred_tool_index
 
-    def _tool_catalog() -> tuple[list[dict], int | None]:
-        return access.offered(), None
+    from server.chat.tool_pool import fixed_for_turn
+
+    _tool_catalog = fixed_for_turn(lambda: (access.offered(), None))
 
     # Provider adapter selection — the same chat_model_meta.provider check
     # server/chat/routes.py uses to choose between the two chat/engine
     # adapters for interactive chat.
-    from server.agents.providers import model_key_for_id
     from server.chat.infra import _get_chat_model_meta
     from server.local.runtime import is_local_model_id
 
@@ -988,6 +987,8 @@ async def _run_agent_loop(
                 elif "budget_warning" in frame:
                     cost_capped = True
                 elif "skill_input" in frame:
+                    # The engine resolves a dispatched call before it sends
+                    # the frame (runner.py), so this is the real tool.
                     tool_name = frame["skill_input"]
                     tool_input_visible = frame.get("input") or {}
                     tools_called.append(tool_name)

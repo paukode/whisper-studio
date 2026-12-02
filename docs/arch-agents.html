@@ -111,9 +111,10 @@
         list every round and gets no deferred index. Any other type gets the same
         <a href="arch-tools.html#progressive-disclosure">progressive tool disclosure</a> as chat: the
         core set plus the session's activations and its own, with an index of the rest appended to its
-        system prompt. Its <code>tool_search</code> finds only tools it may run and loads them into the
-        agent's own set, so they are offered from its next round and the parent chat's tools do not
-        change.</p></li>
+        system prompt. Its <code>tool_search</code> finds only tools it may run. The agent calls a
+        match in the same run with <code>use_tool</code>, and the executor does the scope check on
+        the tool that the call names. The tools array of a run does not change, and the parent
+        chat's tools do not change.</p></li>
       <li><h4>Runs the loop</h4><p>Up to the round limit from Settings
         (<code>config.max_turns</code> once resolved), bounded also by the time limit from Settings
         (<code>deadline_seconds</code>, the primary "don't loop forever" brake) and by the session cost
@@ -206,9 +207,9 @@
       dispatch through the router too, with the caller's id, depth, and team threaded via the
       ambient <code>agent_nesting_ctx</code> context variable; <code>complete_coordination</code> is
       a normal tool call whose summary is captured from the engine's frames rather than a hard
-      mid-round stop. Tool output is budgeted the same way chat budgets it, around 50,000 bytes per
-      result, keeping the head and the tail and naming a cache file the model can read in full with
-      <code>read_cached_result</code>. Results that are themselves model prompts (prompt and folder
+      mid-round stop. Tool output has the same size limits as in chat
+      (<code class="path">server/chat/result_store.py</code>): a result over its limit goes to a
+      file, and the agent receives the path and a preview. Results that are themselves model prompts (prompt and folder
       skills, <code>summarize_transcript</code>, <code>analyze_document</code>) are exempt, because
       their instructions sit at the tail.</p>
 

@@ -2,7 +2,6 @@ import { createStore } from 'zustand/vanilla';
 import type { ChatMessage, ApprovalCategory, Delivery, ToolUseEvent, PreviewKind, RiskHint, TeamProgressEvent, TeamReportData, TurnModelSettings } from '@/types/chat';
 import { foldTeamProgressIntoMap, foldTeamResultsInto } from '@/hooks/chatStream/teamProgress';
 import { mergeDeliveries } from '@/hooks/chatStream/deliveries';
-import type { WrittenLabel } from '@/hooks/chatStream/activityLabels';
 import { activeMs, beginWait, endAllWaits, endWait, waitKindOfTool, type WaitSpan, type WaitKind } from '@/hooks/chatStream/waitClock';
 
 /** One wait reason per tool row. An untagged frame's row carries the tool
@@ -107,12 +106,6 @@ export interface ChatState {
   thinkingOpen: boolean;
   /** Tool traces shown in real-time during streaming */
   currentStreamToolUse: ToolUseEvent[];
-  /** Captions (activity_label frames) for calls in currentStreamToolUse, in
-   *  arrival order, so a live row shows its caption the moment it lands
-   *  (StreamingMessage). The commit takes its own copy (labelCommit in
-   *  sseStream); these clear with the live rows, so a committed caption is
-   *  never shown twice. */
-  currentStreamLabels: WrittenLabel[];
   /** Turn-local team reports, folded live from team_progress / team_results
    *  SSE events WHILE the assistant message does not exist yet. Rendered by
    *  StreamingMessage; taken (and cleared) at commit time so the report ends
@@ -163,6 +156,10 @@ export interface ChatState {
   waitReasons: Record<string, WaitKind>;
   inputTokens: number;
   outputTokens: number;
+  /** The part of inputTokens read from the prompt cache, or null while the
+   *  turn has not reported it: the token line then shows the whole prompt
+   *  as one number (src/utils/usageLine.ts). */
+  cacheReadTokens: number | null;
   estimatedCost: number;
   /** Session-cumulative counterparts: every turn's tokens and cost added up,
    *  which is what the composer readout shows. The per-turn fields above reset
@@ -171,6 +168,8 @@ export interface ChatState {
    *  reopened so they cover the whole conversation, not just this page load. */
   sessionInputTokens: number;
   sessionOutputTokens: number;
+  /** The cached part of sessionInputTokens, null until it is known. */
+  sessionCacheReadTokens: number | null;
   sessionCost: number;
   /** The recorded session's pricing note (the dated GPT list-rate note when
    *  any round ran on GPT, '' otherwise) and how many of its rounds had
@@ -201,8 +200,6 @@ export interface ChatState {
    *  that stopped before its answer takes its thinking back. */
   replaceLiveThinking: (text: string) => void;
   addStreamToolUse: (trace: ToolUseEvent) => void;
-  /** Show a caption on the live rows that hold one of its calls. */
-  addStreamLabel: (label: WrittenLabel) => void;
   /** Update the first still-running live row whose toolId equals `key`: the
    *  provider's tool_use id when the frame carried one, else the tool name. */
   updateStreamToolUse: (key: string, updates: Partial<ToolUseEvent>) => void;
@@ -286,7 +283,14 @@ export interface ChatState {
   setStreamStatus: (status: string | null) => void;
   setThinkingOpen: (open: boolean) => void;
   setThinkingStop: () => void;
-  setUsage: (input: number, output: number, cost?: number, contextUsed?: number, contextMax?: number) => void;
+  setUsage: (
+    input: number,
+    output: number,
+    cost?: number,
+    contextUsed?: number,
+    contextMax?: number,
+    cacheRead?: number,
+  ) => void;
   /** Seed the session-cumulative totals from the server's recorded spend
    *  (session hydration). Never lowers a running total, so it can't undo a
    *  turn that streamed while the fetch was in flight. */
@@ -295,6 +299,7 @@ export interface ChatState {
     output: number,
     cost: number,
     marks?: { note: string; estimatedRounds: number },
+    cacheRead?: number,
   ) => void;
   setThinkingElapsed: (ms: number) => void;
 
@@ -359,7 +364,6 @@ export const createChatStore = () => createStore<ChatState>()((set, get) => ({
   thinkingOpen: false,
   streamStatus: null,
   currentStreamToolUse: [],
-  currentStreamLabels: [],
   liveTeamReports: {},
   liveDeliveries: [],
   pendingMidTurn: [],
@@ -376,8 +380,10 @@ export const createChatStore = () => createStore<ChatState>()((set, get) => ({
   waitReasons: {},
   inputTokens: 0,
   outputTokens: 0,
+  cacheReadTokens: null,
   estimatedCost: 0,
   sessionInputTokens: 0,
+  sessionCacheReadTokens: null,
   sessionOutputTokens: 0,
   sessionCost: 0,
   sessionCostNote: '',
@@ -423,12 +429,6 @@ export const createChatStore = () => createStore<ChatState>()((set, get) => ({
         ...(kind ? beginWait(state, toolWaitReason(trace.toolId), kind, performance.now()) : {}),
       };
     });
-  },
-
-  addStreamLabel: (label: WrittenLabel) => {
-    set((state) => ({
-      currentStreamLabels: [...state.currentStreamLabels, label],
-    }));
   },
 
   updateStreamToolUse: (key: string, updates: Partial<ToolUseEvent>) => {
@@ -511,7 +511,6 @@ export const createChatStore = () => createStore<ChatState>()((set, get) => ({
       thinkingOpen: false,
       streamStatus: null,
       currentStreamToolUse: [],
-      currentStreamLabels: [],
       // A fresh turn starts with a clean live report: a prior turn that
       // errored before its commit site could take them must not leak here.
       liveTeamReports: {},
@@ -523,6 +522,7 @@ export const createChatStore = () => createStore<ChatState>()((set, get) => ({
         : { waitSpans: [], waitReasons: {} }),
       inputTokens: 0,
       outputTokens: 0,
+      cacheReadTokens: null,
       estimatedCost: 0,
       contextUsed: 0,
       contextMax: 0,
@@ -551,7 +551,6 @@ export const createChatStore = () => createStore<ChatState>()((set, get) => ({
         currentThinkingContent: '',
         thinkingOpen: false,
         currentStreamToolUse: [],
-        currentStreamLabels: [],
         thinkingStartTime: null,
         ...endAllWaits(state, performance.now()),
         liveDeliveries: [],
@@ -581,7 +580,6 @@ export const createChatStore = () => createStore<ChatState>()((set, get) => ({
       currentThinkingContent: '',
       thinkingOpen: false,
       currentStreamToolUse: [],
-      currentStreamLabels: [],
       thinkingStartTime: performance.now(),
       thinkingElapsedMs: 0,
     }));
@@ -745,7 +743,7 @@ export const createChatStore = () => createStore<ChatState>()((set, get) => ({
     }
   },
 
-  setUsage: (input: number, output: number, cost?: number, contextUsed?: number, contextMax?: number) => {
+  setUsage: (input, output, cost, contextUsed, contextMax, cacheRead) => {
     // Usage frames carry running totals for the CURRENT turn, and every stream
     // start resets the per-turn fields (see startTurn), so the growth since
     // the last frame is what the session totals accrue. Clamped at 0: a turn
@@ -755,6 +753,7 @@ export const createChatStore = () => createStore<ChatState>()((set, get) => ({
     const dIn = Math.max(0, input - prev.inputTokens);
     const dOut = Math.max(0, output - prev.outputTokens);
     const dCost = cost !== undefined ? Math.max(0, cost - prev.estimatedCost) : 0;
+    const dRead = cacheRead !== undefined ? Math.max(0, cacheRead - (prev.cacheReadTokens ?? 0)) : 0;
     set({
       inputTokens: input,
       outputTokens: output,
@@ -762,17 +761,26 @@ export const createChatStore = () => createStore<ChatState>()((set, get) => ({
       sessionOutputTokens: prev.sessionOutputTokens + dOut,
       sessionCost: prev.sessionCost + dCost,
       ...(cost !== undefined ? { estimatedCost: cost } : {}),
+      ...(cacheRead !== undefined
+        ? {
+            cacheReadTokens: cacheRead,
+            sessionCacheReadTokens: (prev.sessionCacheReadTokens ?? 0) + dRead,
+          }
+        : {}),
       ...(contextUsed !== undefined ? { contextUsed } : {}),
       ...(contextMax !== undefined ? { contextMax } : {}),
     });
   },
 
-  hydrateSessionUsage: (input, output, cost, marks) => {
+  hydrateSessionUsage: (input, output, cost, marks, cacheRead) => {
     const prev = get();
     set({
       sessionInputTokens: Math.max(prev.sessionInputTokens, input),
       sessionOutputTokens: Math.max(prev.sessionOutputTokens, output),
       sessionCost: Math.max(prev.sessionCost, cost),
+      ...(cacheRead !== undefined
+        ? { sessionCacheReadTokens: Math.max(prev.sessionCacheReadTokens ?? 0, cacheRead) }
+        : {}),
       ...(marks
         ? { sessionCostNote: marks.note, sessionEstimatedRounds: marks.estimatedRounds }
         : {}),

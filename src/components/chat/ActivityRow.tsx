@@ -28,10 +28,6 @@ import { useDockStore } from '@/stores/dockStore';
 
 export interface ActivityRowProps {
   tools: ToolUseEvent[];
-  /** The model-written caption for this group (ChatMessage.activityLabels,
-   *  keyed by the group's first toolId). Until it lands the deterministic
-   *  sentence is the label; after, the sentence is the tail. */
-  writtenLabel?: string;
   /** A preview screenshot's saved size and setter, so a committed message
    *  keeps the size the user dragged it to. Without it the shot shows at its
    *  natural size with no grip. */
@@ -303,9 +299,9 @@ function CallLine({ tool, expanded, onToggle, wsPath, mediaFor }: CallLineProps)
   );
 }
 
-export const ActivityRow: React.FC<ActivityRowProps> = ({ tools, writtenLabel, mediaFor }) => {
+export const ActivityRow: React.FC<ActivityRowProps> = ({ tools, mediaFor }) => {
   const wsPath = useUIStore((s) => s.wsPath);
-  const desc = useMemo(() => describeGroup(tools, writtenLabel), [tools, writtenLabel]);
+  const desc = useMemo(() => describeGroup(tools), [tools]);
   const chips = useMemo(() => groupChips(tools), [tools]);
   const { state } = desc;
   const since = useMemo(() => runningSince(tools), [tools]);

@@ -254,7 +254,6 @@ export const TOOL_ICON: Record<string, React.ReactNode> = {
   // Sessions, config, services
   list_sessions: ICON.history,
   session_search: ICON.history,
-  read_cached_result: ICON.box,
   config_get: ICON.sliders,
   config_set: ICON.sliders,
   list_mcp_resources: ICON.link,

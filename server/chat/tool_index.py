@@ -1,7 +1,11 @@
 """Deferred-tool index: the compact catalog the model discovers tools from.
 
 One line per deferred tool (name plus the first sentence of its description,
-truncated), headed by a short instruction to load tools via tool_search.
+truncated), headed by a short instruction: find a tool with tool_search, call
+it through the dispatcher (use_tool).
+Deferred skills are listed after the tools in a block of their own, with a
+character budget set by the model's context window
+(server.skills.build_skill_listing).
 Deterministic (sorted) so it lives in the prompt-cached static block without
 churning the prefix; the index only changes when the catalog itself changes,
 which busts the tools cache block anyway.
@@ -22,19 +26,46 @@ def _first_sentence(text: str, limit: int = 100) -> str:
     return s
 
 
-def build_deferred_index(deferred: list[dict]) -> str:
-    """The system-prompt block listing deferred tools, or '' when none."""
+def build_deferred_index(
+    deferred: list[dict], *, window_tokens: int | None = None, dispatcher: bool = True
+) -> str:
+    """The system-prompt block listing deferred tools and skills, or '' when
+    none. ``window_tokens`` is the model's context window, which sets the
+    budget of the skill listing (None: the fallback budget). ``dispatcher``
+    says how this model calls a found tool (tool_dispatch.uses_dispatcher):
+    through use_tool, or by the tool's own name."""
+    if not deferred:
+        return ""
+    from server.skills import SKILLS, build_skill_listing
+
+    skills = [t for t in deferred if t["name"] in SKILLS]
+    deferred = [t for t in deferred if t["name"] not in SKILLS]
+    blocks = [
+        _tool_lines(deferred, dispatcher),
+        build_skill_listing(skills, window_tokens=window_tokens, dispatcher=dispatcher),
+    ]
+    return "\n\n".join(b for b in blocks if b)
+
+
+HOW_TO_CALL_DISPATCHED = (
+    "it returns each match's schema. Call a match with use_tool (the tool's name and its "
+    "arguments)."
+)
+HOW_TO_CALL_DIRECT = "it loads each match. Then call a match by its name, like any other tool."
+
+
+def _tool_lines(deferred: list[dict], dispatcher: bool = True) -> str:
     if not deferred:
         return ""
     lines = [
         "## Additional tools (not loaded)",
-        "These tools exist but their schemas are not loaded into this request. "
-        "Call tool_search with a keyword query (or select:name1,name2 for exact "
-        "names) to load them; matches become callable on your next round.",
+        "These tools exist but are not in your tool list. Call tool_search with "
+        "a keyword query (or select:name1,name2 for exact names): "
+        + (HOW_TO_CALL_DISPATCHED if dispatcher else HOW_TO_CALL_DIRECT),
         "",
     ]
     for tool in sorted(deferred, key=lambda t: t["name"]):
-        lines.append(f"- {tool['name']} — {_first_sentence(tool.get('description', ''))}")
+        lines.append(f"- {tool['name']}: {_first_sentence(tool.get('description', ''))}")
     return "\n".join(lines)
 
 

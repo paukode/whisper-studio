@@ -273,8 +273,9 @@ def register(app, executor_registry):
       that API, <code>fn(payload)</code> returns a dict with <code>decision</code>,
       <code>reason</code>, <code>updatedInput</code>, and <code>additionalContext</code>. Use <code>register_hook</code> for more than the two results "run" and "block".</p>
 
-    <p>The bundled <code class="path">plugins/security_checks.py</code> is an example. It is a
-      <b>protected plugin</b>: it is always enabled, and you cannot disable it in "Settings". It
+    <p>The bundled <code class="path">plugins/security_checks.py</code> is an example. It is
+      disabled by default, the same as each other plugin. To use it, enable it in "Settings". When
+      it is enabled, it
       examines <code>ws_write_file</code>, <code>ws_edit_file</code>, and
       <code>ws_create_file</code>. It finds dangerous patterns in the new content, for example an
       <code>eval(</code> call, an <code>os.system(</code> call, or a secret in the code. Then it

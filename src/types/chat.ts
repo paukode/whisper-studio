@@ -100,6 +100,20 @@ export interface WorkspaceRef {
   folder?: boolean;
 }
 
+/** The tokens of one turn (or one leg of it), summed over every model call
+ *  it sent, saved with the message.
+ *
+ *  `input_tokens` is the whole prompt, the part read from the cache included.
+ *  `cache_read_tokens` is that cached part and `cache_write_tokens` the part
+ *  written to the cache. Both are absent on a message saved before they were
+ *  recorded: absent means not known, never zero (src/utils/usageLine.ts). */
+export interface MessageUsage {
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens?: number;
+  cache_write_tokens?: number;
+}
+
 export interface ChatMessage {
   role:
     | 'user'
@@ -155,7 +169,7 @@ export interface ChatMessage {
    *  opens only when the user opens it, and the choice is saved with the
    *  session. */
   _thinkingOpen?: boolean;
-  _usage?: { input_tokens: number; output_tokens: number };
+  _usage?: MessageUsage;
   /** Index-grounding summary for this turn: how many indexed folders were
    *  searched and how many passages were injected. `searched: 0` renders as
    *  "no index searched", so a silent no-grounding can't masquerade as the
@@ -227,10 +241,6 @@ export interface ChatMessage {
    *  for a visual and `shot-<tool index>` for a preview screenshot. A missing
    *  key is the natural size. UI-only: the prompt never reads it. */
   mediaSizes?: Record<string, MediaSize>;
-  /** Model-written captions for the activity groups of this message, keyed
-   *  by the first toolId of the group; the deterministic label is the
-   *  fallback and the tail. */
-  activityLabels?: Record<string, string>;
   /** Inline artifact from the create_artifact tool */
   programArtifact?: {
     title: string;
@@ -562,10 +572,6 @@ export interface SSEEventData {
   };
   /** Present only alongside a preview_screenshot skill_result. */
   preview_image?: { media_type: string; data: string };
-  /** A model-written caption for the activity group that holds the calls of
-   *  one round, keyed by the round's first labelled call; `tool_use_ids`
-   *  names every call of the round (chatStream/activityLabels.ts). */
-  activity_label?: { tool_use_id: string; tool_use_ids?: string[]; label: string };
 
   // Approvals (new generic shape)
   approval_request?: ApprovalRequest;
@@ -623,14 +629,6 @@ export interface SSEEventData {
    *  cron_event. Dispatched as a fresh ChatMessage with role='session_message'. */
   session_message?: SessionMessagePayload;
 
-  // Tool result truncation (oversize tool outputs persisted to the result cache)
-  tool_result_truncated?: {
-    tool_name?: string;
-    full_size?: number;
-    kept_bytes?: number;
-    cache_filename?: string | null;
-  };
-
   // Usage/tokens
   usage?: {
     input_tokens?: number;
@@ -642,6 +640,10 @@ export interface SSEEventData {
      *  "tokens in" — unlike total_input, which counts only the uncached
      *  remainder and reads as ~0 whenever prompt caching is working. */
     total_prompt: number;
+    /** The part of total_prompt read from the prompt cache, and the part
+     *  written to it, cumulative over the turn's model calls. */
+    total_cache_read?: number;
+    total_cache_creation?: number;
     estimated_cost_usd: number;
     context_used?: number;
     context_max?: number;

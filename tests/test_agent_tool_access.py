@@ -23,9 +23,8 @@ import server.tool_executor as te
 from server.agents import journal as journal_mod
 from server.agents.config import AGENT_TYPES, AgentConfig, _is_write_tool
 from server.agents.runtime import run_agent
-from server.agents.tool_access import AgentToolAccess, ToolScope, activation_key
+from server.agents.tool_access import AgentToolAccess, ToolScope
 from server.agents.tools import get_agent_runtime_tools
-from server.chat.tool_activation import get_ordered
 from server.chat.tool_partition import core_names
 from server.chat.tool_pool import assemble_full_catalog
 from server.tasks import registry, shell
@@ -73,7 +72,15 @@ def _run(**kw):
 
 
 def _offered(fake, round_num: int = 0) -> set[str]:
-    return {t["name"] for t in fake.requests[round_num].get("tools", [])}
+    """The tools the request lists (a found tool is declared deferred)."""
+    return {
+        t["name"] for t in fake.requests[round_num].get("tools", []) if not t.get("defer_loading")
+    }
+
+
+def _found(fake, round_num: int) -> list[str]:
+    """The found tools the request declares as deferred."""
+    return [t["name"] for t in fake.requests[round_num].get("tools", []) if t.get("defer_loading")]
 
 
 def _result(fake, call: int) -> str:
@@ -93,7 +100,7 @@ def _index_entries(fake) -> list[str]:
     names: list[str] = []
     for line in _system(fake).split(INDEX_HEADING, 1)[1].splitlines():
         if line.startswith("- "):
-            names.append(line[2:].split(" ", 1)[0])
+            names.append(line[2:].split(":", 1)[0])
         elif names:
             break
     return names
@@ -305,7 +312,7 @@ def test_tool_batch_refuses_names_outside_the_scope_and_only_when_scoped(monkeyp
         )
 
     try:
-        scope = ToolScope(permitted=frozenset({"ws_read_file"}), activation_key="agent:x")
+        scope = ToolScope(permitted=frozenset({"ws_read_file"}))
         scoped = asyncio.run(batch(scope))
         assert calls == ["ws_read_file"]
         assert scoped[1].output.startswith("[Refused]")
@@ -323,18 +330,91 @@ def test_read_only_agent_is_shown_and_finds_only_tools_it_may_run(monkeypatch, w
     wanted = ["ws_delete_file", "run_python", "memory_write", "git_log"]
     fake = _script(monkeypatch, ("tool_search", {"query": "select:" + ",".join(wanted)}))
     session_id = f"s-{uuid.uuid4().hex[:8]}"
-    result = _run(agent_type="plan", session_id=session_id, workspace_path=str(workspace))
+    _run(agent_type="plan", session_id=session_id, workspace_path=str(workspace))
 
     index = _index_entries(fake)
     assert "git_log" in index
     assert [n for n in index if _is_write_tool(n)] == []
-    found = [m["name"] for m in json.loads(_result(fake, 0))["matches"]]
-    assert found == ["git_log"]
-    # Loaded into the agent's own set: offered from its next round, while
-    # the parent chat's tools do not change and the set ends with the run.
-    assert "git_log" not in _offered(fake, 0) and "git_log" in _offered(fake, 1)
-    assert get_ordered(session_id) == []
-    assert get_ordered(activation_key(result.agent_id)) == []
+    # The model reads references to what it found, and only to that.
+    assert _result(fake, 0) == [{"type": "tool_reference", "tool_name": "git_log"}]
+    # The listed tools stay as the run began; the found tool is declared deferred.
+    assert "git_log" not in _offered(fake, 0) and _offered(fake, 1) == _offered(fake, 0)
+    assert _found(fake, 0) == [] and _found(fake, 1) == ["git_log"]
+
+
+# ── the dispatcher inside an agent ───────────────────────────────────────────
+
+
+def _journal_tool_names(agent_id: str) -> list[str]:
+    path = os.path.join(journal_mod.load(agent_id)["dir"], "events.jsonl")
+    events = [json.loads(line) for line in open(path)]
+    return [e["tool_name"] for e in events if e["phase"] == "tool_call"]
+
+
+def test_an_agent_calls_a_tool_it_found_in_the_same_run_by_its_name(monkeypatch):
+    assert "config_get" in _deferred_names()
+    fake = _script(
+        monkeypatch,
+        ("tool_search", {"query": "select:config_get"}),
+        ("config_get", {}),
+    )
+    result = _run(agent_type="general")
+
+    # A Claude model has no dispatcher: the found tool is declared deferred.
+    assert "use_tool" not in _offered(fake) and "config_get" not in _offered(fake)
+    assert _offered(fake, 0) == _offered(fake, 1) == _offered(fake, 2)
+    assert _found(fake, 1) == _found(fake, 2) == ["config_get"]
+    assert _result(fake, 0) == [{"type": "tool_reference", "tool_name": "config_get"}]
+    assert not _result(fake, 1).startswith("[Refused]")
+    assert _journal_tool_names(result.agent_id) == ["tool_search", "config_get"]
+    assert _journal_statuses(result.agent_id) == ["ok", "ok"]
+
+
+def test_read_only_agent_cannot_write_through_the_dispatcher(monkeypatch, workspace):
+    calls = [
+        ("ws_create_file", {"path": "made.txt", "content": "x"}),
+        ("ws_run_command", {"command": "echo ran > ran.txt"}),
+    ]
+    fake = _script(
+        monkeypatch, *[("use_tool", {"name": name, "arguments": args}) for name, args in calls]
+    )
+    result = _run(agent_type="explore", workspace_path=str(workspace))
+
+    for i in range(len(calls)):
+        assert _result(fake, i).startswith("[Refused]")
+    assert list(workspace.iterdir()) == []
+    assert _journal_statuses(result.agent_id) == ["error", "error"]
+
+
+def test_the_same_dispatched_call_from_a_writing_agent_does_write(monkeypatch, workspace):
+    """The control for the test above."""
+    fake = _script(
+        monkeypatch,
+        ("use_tool", {"name": "ws_create_file", "arguments": {"path": "made.txt", "content": "x"}}),
+    )
+    _run(agent_type="general", workspace_path=str(workspace))
+
+    assert not _result(fake, 0).startswith("[Refused]")
+    assert (workspace / "made.txt").read_text() == "x"
+
+
+def test_whitelisted_agent_reaches_nothing_outside_its_list_through_the_dispatcher(monkeypatch):
+    fake = _script(
+        monkeypatch,
+        (
+            "use_tool",
+            {
+                "name": "memory_write",
+                "arguments": {"filename": "session_memory.md", "content": "x"},
+            },
+        ),
+        ("use_tool", {"name": "workflow_run", "arguments": {"script": "x"}}),
+    )
+    _run(agent_type="session_summarizer", depth=1, cost_source="memory")
+
+    assert "use_tool" not in _offered(fake)
+    assert _result(fake, 0).startswith("[Refused]")
+    assert _result(fake, 1).startswith("[Refused]")
 
 
 def test_tool_search_in_an_agent_never_finds_the_workflow_tools():
@@ -345,7 +425,7 @@ def test_tool_search_in_an_agent_never_finds_the_workflow_tools():
     async def search(scope):
         output, _ = await route_tool(
             "tool_search",
-            {"query": "select:workflow_run,memory_list", "activate": False},
+            {"query": "select:workflow_run,memory_list"},
             loop=asyncio.get_running_loop(),
             executor=None,
             transcript="",
@@ -359,5 +439,5 @@ def test_tool_search_in_an_agent_never_finds_the_workflow_tools():
         return [m["name"] for m in json.loads(output)["matches"]]
 
     assert asyncio.run(search(None)) == ["workflow_run", "memory_list"]
-    scope = ToolScope(permitted=frozenset({"memory_list"}), activation_key="agent:x")
+    scope = ToolScope(permitted=frozenset({"memory_list"}))
     assert asyncio.run(search(scope)) == ["memory_list"]

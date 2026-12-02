@@ -11,7 +11,7 @@
  */
 import { getChatStore } from '@/stores/sessionRuntimes';
 import type { PendingApproval } from '@/stores/chatStore';
-import type { VizArtifact } from '@/types/chat';
+import type { MessageUsage, VizArtifact } from '@/types/chat';
 import { TOAST_PRIORITY, useUIStore } from '@/stores/uiStore';
 import { useTaskStore, normalizeTasks } from '@/stores/taskStore';
 import { useDockStore } from '@/stores/dockStore';
@@ -31,7 +31,6 @@ import { createStreamPacer } from './streamPacer';
 import { renderEventCards } from './sseEventCards';
 import { syncAutoAppliedTab } from './autoApplied';
 import { toolMetaFromFrame } from './toolMeta';
-import { labelCommit, patchCommittedLabel, writtenLabelFromFrame, type WrittenLabel } from './activityLabels';
 import { patchCommittedRows } from './committedRows';
 import { NOT_RUN_RESULT } from './notRun';
 import { activeMs } from './waitClock';
@@ -99,7 +98,7 @@ export function committedToolUse(t: SkillTrace): ToolUseEvent {
  * from 0 again, so without the base the leg's first round would take the
  * paused leg's number, and a tool-only row it commits, drawn in one list
  * with the paused row (turnEntries.traceRuns), would join that round's
- * activity group and take its caption.
+ * activity group.
  */
 export function nextRoundBase(messages: readonly ChatMessage[]): number {
   let top = -1;
@@ -133,8 +132,9 @@ export async function readSSEStream(
   skillTraces: SkillTrace[];
   thinkingText: string;
   thinkingMs: number;
-  inputTokens: number;
-  outputTokens: number;
+  /** The tokens of every model call this stream reported, or undefined when
+   *  it reported none. */
+  usage: MessageUsage | undefined;
   hasPendingApprovals: boolean;
   hasUserQuestion: boolean;
   /** How many mid-turn segments were committed before a card (see
@@ -160,10 +160,6 @@ export async function readSSEStream(
    *  resolution, a failed setup or model load: an error frame that carries
    *  an `error_code`): its reason. Null when the turn ran. */
   refusal: string | null;
-  /** Captions (activity_label frames) for calls this stream had not
-   *  committed when it ended: the caller's commit takes them with
-   *  labelCommit. */
-  activityLabels: WrittenLabel[];
 }> {
   // Parallel sessions: bind the OWNING session's store from the sessionId
   // this stream was started with. Never resolve the active session here —
@@ -179,8 +175,7 @@ export async function readSSEStream(
   let fullResponse = '';
   let thinkingText = '';
   let thinkingMs = 0;
-  let inputTokens = 0;
-  let outputTokens = 0;
+  let usage: MessageUsage | undefined;
   const skillsUsed: string[] = [];
   const skillTraces: SkillTrace[] = [];
   let firstTextReceived = false;
@@ -198,10 +193,6 @@ export async function readSSEStream(
   // The ask_user_question calls of this round, one card once the stream has
   // paused on them (see commitQuestions).
   const roundQuestions: Array<{ question: string; options: string[]; toolUseId: string }> = [];
-  // Captions for calls still streaming: each rides on the message that
-  // commits its calls (labelCommit at every commit site). The store's
-  // currentStreamLabels holds them too, for the live rows.
-  const pendingLabels: WrittenLabel[] = [];
   // Not const: each flushed segment restarts the thinking clock, so a "Thinking
   // 42s" after a card measures the wait since that card rather than replaying
   // the whole turn's elapsed time under every segment.
@@ -238,14 +229,14 @@ export async function readSSEStream(
     // The segment commits the full text below; drop what is still unpainted.
     textPacer.reset();
     thinkingPacer.reset();
-    store().flushStreamSegment(labelCommit({
+    store().flushStreamSegment({
       role: 'assistant',
       content: fullResponse,
       timestamp: new Date().toISOString(),
       toolUse: toolUse.length > 0 ? toolUse : undefined,
       _thinkingMs: thinkingMs > 0 ? Math.round(thinkingMs) : undefined,
       _thinkingText: thinkingText || undefined,
-    }, store().messages, pendingLabels));
+    });
     fullResponse = '';
     thinkingText = '';
     roundThinkingStart = 0;
@@ -270,7 +261,7 @@ export async function readSSEStream(
     const toolUseEntries: ToolUseEvent[] = skillTraces
       .filter((t) => t.name !== 'ask_user_question')
       .map(committedToolUse);
-    st.addMessage(labelCommit({
+    st.addMessage({
       role: 'assistant',
       content: fullResponse,
       timestamp: new Date().toISOString(),
@@ -284,7 +275,7 @@ export async function readSSEStream(
       _thinkingText: thinkingText || undefined,
       // The answer resumes this turn on the settings it ran on.
       turnSettings,
-    }, st.messages, pendingLabels));
+    });
     roundQuestions.length = 0;
     fullResponse = '';
     skillTraces.length = 0;
@@ -377,11 +368,20 @@ export async function readSSEStream(
               ? skillTraces.find((t) => t.id === parsed.tool_use_id)
               : skillTraces[skillTraces.length - 1];
             if (trace) {
+              // The frame names the tool that runs. For a call the model
+              // sent through the dispatcher (server/tool_dispatch.py) that
+              // is the tool it named, with that tool's arguments: the
+              // server resolves it, so the row never needs to.
+              const key = rowKey(trace);
+              trace.name = parsed.skill_input;
               trace.input = parsed.input;
-              store().updateStreamToolUse(
-                rowKey(trace),
-                { input: parsed.input as Record<string, unknown>, argsStreaming: false },
-              );
+              store().updateStreamToolUse(key, {
+                toolName: parsed.skill_input,
+                input: parsed.input as Record<string, unknown>,
+                argsStreaming: false,
+                // An untagged row is keyed by its name: keep the key in step.
+                ...(trace.id ? {} : { toolId: rowKey(trace) }),
+              });
             }
           }
 
@@ -473,20 +473,6 @@ export async function readSSEStream(
             // a no-op for read-only tools because the listener is debounced.
             if (!isError && (toolName === 'ws_create_file' || toolName === 'ws_write_file')) {
               window.dispatchEvent(new CustomEvent('whisper-workspace-refresh'));
-            }
-          }
-
-          // ── activity_label (a model-written caption for a group of calls) ──
-          // Calls still streaming show it on their live row now and keep it
-          // for the message that commits them; calls already committed get
-          // it on their row now, saved.
-          if (parsed.activity_label) {
-            const written = writtenLabelFromFrame(parsed.activity_label);
-            if (written && skillTraces.some((t) => t.id && written.ids.includes(t.id))) {
-              pendingLabels.push(written);
-              store().addStreamLabel(written);
-            } else if (written) {
-              patchCommittedLabel(sessionId, written);
             }
           }
 
@@ -894,43 +880,6 @@ export async function readSSEStream(
             });
           }
 
-          // ── tool_result_truncated ──
-          // Backend persists oversize tool outputs to the result cache and
-          // emits this event so the UI can tell the user the model saw a
-          // trimmed head+tail slice. Toast links to the full output via
-          // /api/result-cache/{filename}.
-          if (parsed.tool_result_truncated) {
-            const t = parsed.tool_result_truncated as {
-              tool_name?: string;
-              full_size?: number;
-              kept_bytes?: number;
-              cache_filename?: string | null;
-            };
-            const tool = t.tool_name ?? 'tool';
-            const sizeKb = t.full_size ? Math.round(t.full_size / 1024) : null;
-            const keptKb = t.kept_bytes ? Math.round(t.kept_bytes / 1024) : null;
-            const sizeText = sizeKb !== null ? ` produced ~${sizeKb} KB` : ' produced a large output';
-            const keptText =
-              keptKb !== null
-                ? `a trimmed ~${keptKb} KB (head+tail) was sent to the model`
-                : 'a trimmed slice was sent to the model';
-            useUIStore.getState().addToast({
-              type: 'info',
-              message: `Tool "${tool}"${sizeText}; ${keptText}.`,
-              duration: 8000,
-              key: `truncate-${tool}`,
-              source: 'chat',
-              ...(t.cache_filename
-                ? {
-                    action: {
-                      label: 'View full output',
-                      href: `/api/result-cache/${encodeURIComponent(t.cache_filename)}`,
-                    },
-                  }
-                : {}),
-            });
-          }
-
           // ── status (turn setup phase, before any model output) ──
           if (parsed.status) {
             store().setStreamStatus(parsed.status);
@@ -962,16 +911,24 @@ export async function readSSEStream(
           //
           // `total_prompt` is the input side: it counts every prompt token sent,
           // where `total_input` counts only the portion that missed the prompt
-          // cache (a few tokens on a warm turn).
+          // cache (a few tokens on a warm turn). `total_cache_read` is the part
+          // of it read from the cache: the token line shows the two apart
+          // (src/utils/usageLine.ts).
           if (parsed.usage) {
-            inputTokens = parsed.usage.total_prompt;
-            outputTokens = parsed.usage.total_output;
+            usage = {
+              input_tokens: parsed.usage.total_prompt,
+              output_tokens: parsed.usage.total_output,
+              cache_read_tokens: parsed.usage.total_cache_read,
+              cache_write_tokens: parsed.usage.total_cache_creation,
+            };
             const cost = parsed.usage.estimated_cost_usd;
             // context_used/context_max are real per-round token counts;
             // feed them to the status bar's context meter.
             const ctxUsed = parsed.usage.context_used;
             const ctxMax = parsed.usage.context_max;
-            store().setUsage(inputTokens, outputTokens, cost, ctxUsed, ctxMax);
+            store().setUsage(
+              usage.input_tokens, usage.output_tokens, cost, ctxUsed, ctxMax, usage.cache_read_tokens,
+            );
             // A usage frame ends a round: the next one's thinking starts here.
             roundThinkingStart = thinkingText.length;
           }
@@ -1033,8 +990,7 @@ export async function readSSEStream(
     skillTraces,
     thinkingText,
     thinkingMs,
-    inputTokens,
-    outputTokens,
+    usage: usage && (usage.input_tokens > 0 || usage.output_tokens > 0) ? usage : undefined,
     hasPendingApprovals,
     hasUserQuestion,
     flushedSegments,
@@ -1043,6 +999,5 @@ export async function readSSEStream(
     pendingVisuals,
     pendingPlan,
     refusal,
-    activityLabels: pendingLabels,
   };
 }

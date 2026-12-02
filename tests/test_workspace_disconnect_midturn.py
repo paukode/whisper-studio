@@ -317,7 +317,6 @@ async def _run_batch(tool_uses: list[dict], latch):
         )
         results, sse, pending, question = await te.process_tool_results(
             states,
-            budget_fn=lambda _name, out: out,
             session_approvals={},
             config={},
             model_id="",

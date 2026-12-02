@@ -22,6 +22,8 @@ import asyncio
 import json
 import logging
 
+from server.tool_dispatch import resolved_call
+
 log = logging.getLogger("whisper-studio")
 
 # ── Default rules ──────────────────────────────────────────────────────────────
@@ -99,8 +101,10 @@ def _summarize_message(msg: dict) -> str:
                 continue
             btype = block.get("type")
             if btype == "tool_use":
-                name = block.get("name", "?")
-                inp = json.dumps(block.get("input", {}), default=str)[:150]
+                # A dispatched call reads as the tool it ran.
+                name, given = resolved_call(block)
+                inp = json.dumps(given, default=str)[:150]
+                name = name or "?"
                 parts.append(f"called {name}({inp})")
             elif btype == "text":
                 text = (block.get("text") or "").strip()

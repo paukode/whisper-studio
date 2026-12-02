@@ -154,7 +154,7 @@
         <tr>
           <td><code>WHISPER_DATA_DIR</code></td>
           <td><code class="path">&lt;user root&gt;/data</code></td>
-          <td>Where app data lives: the result cache, the JSON stores,
+          <td>Where app data lives: the saved tool results, the JSON stores,
             <code class="path">permissions.json</code>, <code class="path">voiceprints.json</code>, memory
             and workflows. Wins over the <code>data_dir</code> config key, which is the other way to set
             the same thing.</td>
@@ -258,7 +258,9 @@ HOST=0.0.0.0 PORT=8080 python -m server.main</code></pre></div>
           <td><code>WHISPER_LLAMA_ONESHOT_TIMEOUT</code></td>
           <td><code>600</code> seconds</td>
           <td>Timeout for a single non-streaming on-device completion, such as the map step of
-            transcript condensation.</td>
+            transcript condensation. A value above 600 has no effect: no model call waits longer
+            than 10 minutes, and that limit includes the time the request waits behind another
+            chat on the same model.</td>
         </tr>
         <tr>
           <td><code>WHISPER_LOCAL_BUSY_WAIT_S</code></td>

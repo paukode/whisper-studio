@@ -1,8 +1,8 @@
 """
-Tool router — pure dispatch layer.
+Tool router: pure dispatch layer.
 
 Maps tool names to handler functions. No lifecycle management (hooks, permissions,
-input cloning, abort) — that belongs in tool_executor.py.
+input cloning, abort): that belongs in tool_executor.py.
 
 Each route returns (output_string, side_effects_list) where side_effects are dicts
 ready for ndjson_dumps.
@@ -57,7 +57,7 @@ async def route_tool(
     ``tool_scope`` (server.agents.tool_access.ToolScope) is the calling agent
     run's entitlement, None outside an agent. The executor already refused
     every name outside it; here it bounds what tool_search finds and keys
-    where its matches are activated.
+    where its matches are recorded as found.
 
     Returns:
         (output, side_effects) where side_effects is a list of dicts.
@@ -76,7 +76,7 @@ async def route_tool(
         return output, side_effects
 
     # --- Live preview tools ---
-    # Async branch (not @register_executor's sync/thread-pool path) — the
+    # Async branch (not @register_executor's sync/thread-pool path): the
     # Playwright objects a preview session owns must stay bound to this one
     # running event loop.
     from server.preview.tools import PREVIEW_TOOL_NAMES
@@ -170,7 +170,7 @@ async def route_tool(
         return output, side_effects
 
     # --- create_artifact: emit a self-contained artifact card ---
-    # (SSE key stays `program_artifact` — internal, decoupled from the tool name.)
+    # (SSE key stays `program_artifact`: internal, decoupled from the tool name.)
     if tool_name == "create_artifact":
         title = tool_input.get("title", "Untitled Artifact")
         html = tool_input.get("html", "")
@@ -187,15 +187,15 @@ async def route_tool(
         )
         # Remember it so read_artifact / edit_artifact can change it in place
         # later in the session instead of regenerating it (server/artifacts.py).
-        from server.artifacts import activate_artifact_tools, record_artifact
+        from server.artifacts import record_artifact
 
         record_artifact(
             session_id, title=title, html=html, description=description, tool_use_id=tool_use_id
         )
-        activate_artifact_tools(session_id)
         output = (
             f"Artifact '{title}' added to the chat. The user can preview and download it. "
-            "For later changes use read_artifact and edit_artifact rather than regenerating."
+            "For later changes use read_artifact and edit_artifact (find them with "
+            "tool_search) rather than regenerating."
         )
         return output, side_effects
 
@@ -221,7 +221,7 @@ async def route_tool(
     # --- create_visual / create_chart: inline diagram or chart card ---
     # Both emit the same `viz_artifact` side effect (one card, two kinds) and
     # neither is approval-gated: nothing is written and nothing runs on the
-    # host — the chart spec is evaluated in a sandboxed iframe.
+    # host: the chart spec is evaluated in a sandboxed iframe.
     if tool_name in ("create_visual", "create_chart"):
         from server.visuals import check_svg_geometry, validate_chart_spec, validate_svg
 
@@ -288,7 +288,7 @@ async def route_tool(
         )
         output = (
             f"Plan '{title}' saved and opened in the side pane. "
-            "Now reply with ONLY the one-line summary — do not repeat the plan here."
+            "Now reply with ONLY the one-line summary: do not repeat the plan here."
         )
         return output, side_effects
 
@@ -375,20 +375,18 @@ async def route_tool(
         from server.infrastructure.effort import is_ultracode
 
         # The TRUE full catalog (pre-partition): every registered tool,
-        # including plan/result-cache/preview/worktree/background-task tools.
-        # Deferred tools found here are ACTIVATED for this session so they're
-        # callable next round. ultracode rides along so the catalog matches the
-        # round's own — searching for "workflow" from an ultracode turn must not
+        # including the plan, preview, worktree and background-task tools.
+        # A match comes back with its schema, to call through the dispatcher
+        # (the executor resolves use_tool before this router is reached).
+        # ultracode rides along so the catalog matches the
+        # round's own: searching for "workflow" from an ultracode turn must not
         # come back empty for tools the very same turn can call.
         all_t = assemble_full_catalog(ultracode=is_ultracode(effort_label))
-        activation_key = session_id
         if tool_scope is not None:
             # An agent finds only what it may run (a read-only agent is never
-            # handed a write tool's schema), and what it loads is offered from
-            # its own next round without touching the parent chat's tools.
+            # handed a write tool's schema).
             all_t = [t for t in all_t if t["name"] in tool_scope.permitted]
-            activation_key = tool_scope.activation_key
-        output = execute_tool_search(tool_input, all_t, session_id=activation_key)
+        output = execute_tool_search(tool_input, all_t)
         return output, side_effects
 
     # --- MCP resources ---
@@ -416,7 +414,7 @@ async def route_tool(
                 }
             }
         )
-        # Durable record behind the header bell — the toast alone is lost on
+        # Durable record behind the header bell: the toast alone is lost on
         # a 5s timer if nobody is looking. Best-effort by design.
         try:
             from server.notifications import record_notification
@@ -538,8 +536,8 @@ async def route_tool(
         return output, side_effects
 
     if tool_name == "receive_messages":
-        # Agent-runtime-only tool (server.agents.tools.get_agent_runtime_tools)
-        # — never advertised outside an agent's own loop, so _nesting is
+        # Agent-runtime-only tool (server.agents.tools.get_agent_runtime_tools):
+        # never advertised outside an agent's own loop, so _nesting is
         # always set here in practice; degrade gracefully if it somehow isn't.
         if _nesting is None:
             return (

@@ -134,7 +134,7 @@ def test_only_calls_that_wait_on_agents_add_to_the_waited_total(monkeypatch, too
 
     monkeypatch.setattr(te, "route_tool", route)
     budget = {"rounds": 0, "seconds": 0.0, "waited": 0.0}
-    scope = ToolScope(permitted=frozenset({tool}), activation_key="agent:x", budget=budget)
+    scope = ToolScope(permitted=frozenset({tool}), budget=budget)
     executor = ThreadPoolExecutor(max_workers=1)
 
     async def batch():
@@ -187,7 +187,7 @@ def test_a_task_wait_counts_as_waited_only_on_agent_tasks(monkeypatch, tmp_path,
 
     monkeypatch.setattr(te, "route_tool", route)
     budget = {"rounds": 0, "seconds": 0.0, "waited": 0.0}
-    scope = ToolScope(permitted=frozenset({"task_wait"}), activation_key="agent:x", budget=budget)
+    scope = ToolScope(permitted=frozenset({"task_wait"}), budget=budget)
     executor = ThreadPoolExecutor(max_workers=1)
 
     async def batch():

@@ -69,6 +69,18 @@ _LINK_RE = re.compile(r"\[([^\]\n]*)\]\(\s*(?:<([^<>\n]+)>|([^()<>\n]+?))\s*\)")
 _CELL_PATH_RE = re.compile(rf"\s*[*_]*((?:~|/)[^|`\"<>\n]*?{_EXT})[*_]*\s*", re.IGNORECASE)
 _WHOLE_PATH_RE = re.compile(rf"(?:~|/).*{_EXT}", re.IGNORECASE)
 _TWO_PATHS_RE = re.compile(rf"\s(?:~|/)|{_EXT}\s", re.IGNORECASE)
+# A label marks a path's start and the end of the line its end ("Saved at:
+# ~/Downloads/Q3 Report/summary.pdf"), so the path may hold spaces there too.
+# The label is one of these words, not any colon: after "Note:" the rest of
+# the line is prose.
+_LABEL = (
+    r"\b(?:saved|written|stored|exported|created|moved|copied|located|file|path|location"
+    r"|output|folder|destination)(?:[ \t]+(?:to|at|in|as|into|under|here|file|path|folder"
+    r"|location))?[*_]*:[*_]*[ \t]*"
+)
+_LABELLED_PATH_RE = re.compile(
+    rf"{_LABEL}[*_]*((?:~|/(?!/))[^`'\"<>|\n]*?{_EXT})[*_]*\.?\s*$", re.IGNORECASE
+)
 
 # ── Reading a reply for claims ─────────────────────────────────────────────
 # A path is a claim only where the reply says the file was made. Its clause
@@ -139,6 +151,20 @@ _FOLDER_RE = re.compile(
     rf"(?<![\w/.~@:%-])({_ROOT}(?:/\.?[\w@+-][\w@+ .-]*?)+/?)(?=[\s`'\".,;:)!?*_]|$)"
 )
 _FILE_NAME_RE = re.compile(r"(?<!^)(?<!/)\.[A-Za-z0-9]{1,10}$")
+# Any other file or a folder whose name holds spaces ("~/Downloads/Demo
+# Folder Name/"), where the reply marks both of its ends: backticks, double
+# quotes, a markdown link's target, or a label and the end of the line with a
+# closing slash ("Saved in: ~/Downloads/Demo Folder Name/"). The marked run
+# must be one rooted path and nothing else: a second path, a flag ("~/bin/tool
+# --all") or a part that starts or ends with a space makes it a command or
+# prose, and the bare paths inside it are read instead.
+_SPACED_PATH_RE = re.compile(rf"{_ROOT}(?:/[\w@+ .,&()-]+)+/?")
+_NOT_ONE_PATH_RE = re.compile(r"\s(?:~|/|--?\w)|/\s|\s$")
+_MARKED_OTHER_RES = (
+    re.compile(r"`([^`\n]+)`"),
+    re.compile(r"[\"\u201c]([^\"\u201c\u201d\n]+)[\"\u201d]"),
+)
+_LABELLED_FOLDER_RE = re.compile(rf"{_LABEL}[*_]*([^`'\"<>|\n]+?/)[*_]*\.?\s*$", re.IGNORECASE)
 
 # ── Finding the paths a text names ─────────────────────────────────────────
 
@@ -203,6 +229,10 @@ def _path_spans(text: str) -> list[_Span]:
     for m in _WSFILE_RE.finditer(text):
         if _free(spans, *m.span()):
             spans.append(_Span(m.start(), m.end(), unquote(m.group(1)), True, m.start()))
+    for m in _LABELLED_PATH_RE.finditer(text):
+        path = m.group(1)
+        if " " in path and not _TWO_PATHS_RE.search(path) and _free(spans, *m.span(1)):
+            spans.append(_Span(m.start(1), m.end(1), path, False, m.start(1)))
     for m in _ABS_PATH_RE.finditer(text):
         if _free(spans, *m.span(1)):
             spans.append(_Span(m.start(1), m.end(1), m.group(1), False, m.start(1)))
@@ -336,9 +366,14 @@ _EDIT_PREP_RE = re.compile(
 _RENAME_VERB_RE = re.compile(r"^(?:renamed|moved)$", re.IGNORECASE)
 _RENAME_TO_RE = re.compile(r"^[\s`'\"*_)\]]*(?:to|into|as)\b", re.IGNORECASE)
 # The tail of a path with spaces written bare ("~/My Folder/a.py" read as
-# "~/My" and "Folder/a.py"): neither part is the path, so neither is read.
+# "~/My" and "Folder/a.py", "~/My Demo Folder/" as "~/My"): neither part is
+# the path, so neither is read. More words than one count as the rest of a
+# name only where each starts with a capital or a digit and a slash closes
+# them: "~/Downloads and updated docs/" still names ~/Downloads.
 _SPACED_PATH_AHEAD_RE = re.compile(r"(?:~|/)[^\s`'\"]*\s$")
-_SPACED_PATH_AFTER_RE = re.compile(r"\s[^\s/`'\"]+/")
+_SPACED_PATH_AFTER_RE = re.compile(
+    r"\s[^\s/`'\"]+/|(?:[ \t][A-Z0-9][^\s/~`'\"]*)+/(?=[\s`'\".,;:)!?*_]|$)"
+)
 
 
 class _Found(NamedTuple):
@@ -350,11 +385,47 @@ class _Found(NamedTuple):
     folder: bool
 
 
+def _spaced_path(run: str) -> str | None:
+    """``run`` when it is one rooted path with a space in it (see
+    _SPACED_PATH_RE), else None."""
+    run = run.strip()
+    if " " in run and _SPACED_PATH_RE.fullmatch(run) and not _NOT_ONE_PATH_RE.search(run):
+        return run
+    return None
+
+
+def _spaced_spans(clause: str) -> list[_Span]:
+    """The files and folders with spaces in their names that ``clause``
+    marks at both ends (see _SPACED_PATH_RE)."""
+    spans: list[_Span] = []
+    for m in _LINK_RE.finditer(clause):
+        target = (m.group(2) or m.group(3) or "").strip()
+        if target[:7].lower() == "file://":
+            target = target[7:]
+        path = _spaced_path(unquote(target))
+        if path:
+            spans.append(_Span(m.start(), m.end(), path, False, m.end(1)))
+    for pattern in _MARKED_OTHER_RES:
+        for m in pattern.finditer(clause):
+            path = _spaced_path(m.group(1))
+            if path and _free(spans, *m.span()):
+                spans.append(_Span(m.start(), m.end(), path, False, m.start()))
+    for m in _LABELLED_FOLDER_RE.finditer(clause):
+        path = _spaced_path(m.group(1))
+        if path and _free(spans, *m.span(1)):
+            spans.append(_Span(m.start(1), m.end(1), path, False, m.start(1)))
+    return spans
+
+
 def _other_paths(clause: str, docs: list[_Span]) -> list[_Found]:
     """The files and folders ``clause`` names besides its documents
     (``docs``), outside any web address, in text order."""
     taken = list(docs) + [_Span(*m.span(), "", False, m.start()) for m in _URL_RE.finditer(clause)]
     found: list[_Found] = []
+    for span in _spaced_spans(clause):
+        if _free(taken, span.start, span.end):
+            taken.append(span)
+            found.append(_Found(span, False, not _FILE_NAME_RE.search(span.path.rstrip("/"))))
     for pattern, folder in ((_OTHER_FILE_RE, False), (_FOLDER_RE, True)):
         for m in pattern.finditer(clause):
             path = m.group(1).rstrip(" ")

@@ -4,9 +4,10 @@
 EXECUTORS: dict[str, callable] = {}
 
 # Safety metadata per executor — keyed by executor name.
-# Each entry: {"read_only": bool, "concurrent_safe": bool, "emits_prompt": bool}
+# Each entry: {"read_only": bool, "concurrent_safe": bool, "emits_prompt": bool,
+# "result_cap": int | None}
 # Defaults are fail-closed: read_only=False, concurrent_safe=False,
-# emits_prompt=False.
+# emits_prompt=False. result_cap None means the cap of the tool's kind.
 EXECUTOR_META: dict[str, dict] = {}
 
 
@@ -16,6 +17,7 @@ def register_executor(
     read_only: bool = False,
     concurrent_safe: bool = False,
     emits_prompt: bool = False,
+    result_cap: int | None = None,
 ):
     """Decorator to register a tool executor function with safety metadata.
 
@@ -26,9 +28,15 @@ def register_executor(
         emits_prompt: True if the result is a model PROMPT (instructions plus
             the user's input, e.g. a style hint or question wrapped around a
             transcript/document) rather than computed data. Such results must
-            bypass the oversize-output budgeter: their instructions sit at the
-            payload tail, so head-truncation would silently strip them and
+            bypass the size cap (server/chat/result_store.py): their
+            instructions sit at the payload tail, so a preview of the start
+            would silently strip them and
             leave the model unable to act on what remains.
+        result_cap: The tool's own limit on the size of a result that enters
+            the history, in characters (server/chat/result_store.py). None
+            takes the cap of the tool's kind; 0 (result_store.UNCAPPED) means
+            the tool keeps its own limit and its result is never saved to a
+            file in its place.
 
     Defaults are fail-closed: everything is assumed unsafe unless declared otherwise.
     """
@@ -39,6 +47,7 @@ def register_executor(
             "read_only": read_only,
             "concurrent_safe": concurrent_safe,
             "emits_prompt": emits_prompt,
+            "result_cap": result_cap,
         }
         return fn
 
@@ -54,7 +63,7 @@ def is_concurrent_safe(executor_name: str) -> bool:
 
 
 def emits_model_prompt(executor_name: str) -> bool:
-    """Check if an executor's result is a model prompt (must skip budgeting)."""
+    """Check if an executor's result is a model prompt (never cut by the size cap)."""
     meta = EXECUTOR_META.get(executor_name)
     if meta is None:
         return False

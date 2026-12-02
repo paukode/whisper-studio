@@ -21,7 +21,6 @@ from server.ask_user import ALL_TOOLS as ASK_USER_TOOLS
 from server.cron_scheduler import CRON_TOOLS
 from server.documents.tools import DOCUMENT_TOOLS
 from server.executors import is_concurrent_safe as _executor_concurrent_safe
-from server.executors.result_cache import RESULT_CACHE_TOOLS
 from server.executors.tools import CORE_EXECUTOR_TOOLS
 from server.git.tools import get_git_tools
 from server.lsp import LSP_TOOLS
@@ -59,6 +58,18 @@ _BUILTIN_CONCURRENT_SAFE = {
     "memory_list",
     "session_search",
     "read_artifact",
+    # The preview tools that only read (server/preview/router.py runs them
+    # with no approval card): each returns what the page or the dev server
+    # shows now and changes neither, so several checks of one page run in one
+    # round. The ones that drive the page (navigate, click, fill, eval,
+    # resize, start, stop) stay serial.
+    "preview_list",
+    "preview_logs",
+    "preview_screenshot",
+    "preview_console_logs",
+    "preview_network",
+    "preview_snapshot",
+    "preview_inspect",
 }
 
 
@@ -67,6 +78,9 @@ def _is_tool_concurrent_safe(tool_name: str) -> bool:
 
     Uses executor metadata when available, falls back to built-in set.
     MCP tools are treated as concurrent-safe (they're external read calls).
+    The tool batch asks with the real tool name: a dispatcher call is
+    resolved before it is grouped (server/tool_executor.py), so it runs in
+    parallel exactly when the tool it names does.
     """
     if _executor_concurrent_safe(tool_name):
         return True
@@ -93,10 +107,34 @@ def assemble_partitioned_pool(
 
     if not session_id or not _ff_enabled("progressive_tools"):
         return catalog, [], len(catalog)
-    from server.chat.tool_activation import get_ordered
     from server.chat.tool_partition import partition_pool
 
-    return partition_pool(catalog, get_ordered(session_id), chat=chat)
+    return partition_pool(catalog, chat=chat)
+
+
+def fixed_for_turn(assemble):
+    """Wrap a per-round ``assemble() -> (tools, core_count)`` so the tools
+    array of the turn's first round is the array of every round.
+
+    The array is at the front of the request: a tool added or removed mid-turn
+    (an MCP server that connects or drops, a plugin switched on) would cost
+    the prompt cache for the whole conversation. What exists NOW still comes
+    from each call, as the ``available`` definitions the tool batch checks
+    names and arguments against, so a tool that appeared mid-turn runs through
+    the dispatcher and one that is gone is refused when it is called."""
+    from server.tool_inputs import ToolCatalog
+
+    first: list[tuple[list[dict], int | None]] = []
+
+    def catalog() -> tuple[list[dict], int | None]:
+        tools, core_count = assemble()
+        if not first:
+            first.append((list(tools), core_count))
+        fixed, fixed_core = first[0]
+        available = tools.available if isinstance(tools, ToolCatalog) else list(tools)
+        return ToolCatalog(fixed, available=available), fixed_core
+
+    return catalog
 
 
 def assemble_full_catalog(*, ultracode: bool = False) -> list[dict]:
@@ -143,7 +181,6 @@ def assemble_full_catalog(*, ultracode: bool = False) -> list[dict]:
     # answers "no workspace" with its own folder-picker prompt rather than
     # an error.
     builtin_tools += DOCUMENT_TOOLS
-    builtin_tools += RESULT_CACHE_TOOLS
     builtin_tools += TASK_TOOLS
     from server.tasks.tools import BACKGROUND_TASK_TOOLS
 
@@ -161,6 +198,10 @@ def assemble_full_catalog(*, ultracode: bool = False) -> list[dict]:
     builtin_tools += VISUAL_TOOLS
     builtin_tools += NOTEBOOK_TOOLS
     builtin_tools += AGENT_TOOLS
+    # The dispatcher: the one fixed tool that calls a tool found mid-turn.
+    from server.tool_dispatch import DISPATCH_TOOL
+
+    builtin_tools.append(DISPATCH_TOOL)
 
     # User plugins: tools contributed by ENABLED plugins whose executors are
     # live in the EXECUTORS registry. Gated on the persisted enabled set inside

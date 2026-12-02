@@ -1,7 +1,6 @@
 """Mode-aware blocking one-shot completion, with no model substitution on failure."""
 
 import json
-from collections.abc import Callable
 
 _LOCAL_KEY = "local_gemma"
 
@@ -76,7 +75,6 @@ def one_shot(
     feature: str = "This model call",
     source: str,
     session_id: str = "",
-    get_bedrock_client: Callable[[], object] | None = None,
 ) -> str:
     """Run exactly one selected completion and return nonblank, complete text.
 
@@ -136,9 +134,8 @@ def one_shot(
     )
     from server.costs.calls import invoke_claude
 
-    client = (get_bedrock_client or _get_bedrock_client)()
     payload = invoke_claude(
-        client, model_id=model_id, body=body, source=source, session_id=session_id
+        _get_bedrock_client(), model_id=model_id, body=body, source=source, session_id=session_id
     )
     # invoke_claude has already captured usage, including unsuccessful output.
     if payload.get("stop_reason") == "max_tokens":
@@ -211,13 +208,12 @@ def _openai_one_shot(
 ) -> str:
     """One Responses completion on mantle, logged before result validation."""
     from server.costs.calls import record_responses
-    from server.openai_bedrock.runtime import build_sync_client, region_for
+    from server.openai_bedrock.runtime import build_sync_client, region_for, with_system
 
     client = build_sync_client(region_for(model_key))
     request = {
         "model": model_id,
-        "instructions": system,
-        "input": user,
+        "input": with_system(system, [{"role": "user", "content": user}]),
         "max_output_tokens": max(16, max_tokens),
         "reasoning": {"effort": "low"},
         "store": False,

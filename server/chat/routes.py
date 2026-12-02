@@ -248,6 +248,19 @@ from server.chat.engine.pause import paused_sessions  # noqa: E402
 from server.chat.resume import resume_messages, resume_with_message  # noqa: E402
 
 
+def _skill_call_hint(skill: str, ultracode: bool, model_key: str) -> str:
+    """How the model calls the skill a /skill-name request asked for. A skill
+    is not in the tools array (server/chat/tool_partition.py). For a model
+    that uses the dispatcher the hint carries the schema; a Claude model
+    loads the skill with tool_search and calls it by its name."""
+    from server.chat.tool_partition import core_names
+    from server.chat.tool_pool import assemble_full_catalog
+    from server.tool_dispatch import call_now_hint, uses_dispatcher
+
+    schemas = {t["name"]: t.get("input_schema") for t in assemble_full_catalog(ultracode=ultracode)}
+    return call_now_hint(skill, schemas, skill in core_names(), uses_dispatcher(model_key))
+
+
 async def _record_turn_workspace(session_id: str, latch) -> None:
     """Remember the folder this session's turn ran in, for the sidebar's "Open
     workspace in". Read as the turn's stream closes rather than when it starts:
@@ -1219,26 +1232,44 @@ async def chat_endpoint(request: Request):
 
         _caching_on = _is_ff_enabled("prompt_caching")
 
-        # Progressive tool disclosure: re-derive this session's activations from
-        # visible history (self-healing across restarts/pauses), activate a
-        # requested skill so a /skill-name request can call its tool even when it
-        # is deferred, then compute the deferred index for the static system block.
-        from server.chat.tool_activation import activate, activate_from_history
+        # Progressive tool disclosure: the tools array is the core set and
+        # the deferred index lists every other tool, both the same for the
+        # whole session (server/chat/tool_partition.py). Compute the index
+        # for the static system block.
         from server.chat.tool_index import build_deferred_index
         from server.chat.tool_pool import assemble_partitioned_pool
         from server.infrastructure.sessions import visible_chat_history
 
-        activate_from_history(session_id, visible_chat_history(chat_history))
-        if force_skill:
-            activate(session_id, [force_skill])
         _advertised0, _deferred0, _core_count0 = assemble_partitioned_pool(
             session_id=session_id, ultracode=ultracode_active
         )
-        _deferred_index = build_deferred_index(_deferred0)
+        from server.skills import skill_listing_window
+        from server.tool_dispatch import uses_dispatcher
+
+        _deferred_index = build_deferred_index(
+            _deferred0,
+            window_tokens=skill_listing_window(model_key),
+            dispatcher=uses_dispatcher(model_key),
+        )
 
         system_prompt, system_static, system_dynamic, _cache_ttl = resolve_system_prompt(
             model_id,
             caching_on=_caching_on,
+            ws_path=ws_path,
+            session_id=session_id,
+            plan_mode=plan_mode,
+            whisper_md_context=whisper_md_context,
+            memory_context=memory_context,
+            session_memory_context=session_memory_context,
+            ultracode=ultracode_active,
+            deferred_tool_index=_deferred_index,
+            permission_mode=mode,
+        )
+        # Memory, git status and the task list are not system prompt text:
+        # they go into this turn's user message (server/chat/turn_state.py).
+        from server.prompts import build_turn_state
+
+        _turn_state = build_turn_state(
             ws_path=ws_path,
             session_id=session_id,
             plan_mode=plan_mode,
@@ -1259,7 +1290,6 @@ async def chat_endpoint(request: Request):
             rebuild_history_message,
             render_attachment_blocks,
         )
-        from server.infrastructure.sessions import visible_chat_history
 
         # History rows carry per-message attachmentIds; rebuild re-injects each
         # attachment's content at its original position, so a file attached on an
@@ -1331,6 +1361,8 @@ async def chat_endpoint(request: Request):
         # Grounding state for this turn. Set in the fresh-turn branch below; stays
         # None on approval-resume turns (grounding isn't recomputed there).
         grounding_meta: dict | None = None
+        # The adapter of the turn this request continues (tool_rounds.py).
+        _latched_turn = None
 
         if approved_tool_result:
             # Continuation turn. `approved_tool_result` accepts two shapes:
@@ -1349,6 +1381,7 @@ async def chat_endpoint(request: Request):
                 session_id, [str(a.get("tool_use_id") or "") for a in answers]
             )
             asked = (paused or {}).get("asked")
+            _latched_turn = (paused or {}).get("latched")
             if not paused:
                 log.warning(
                     "Continuation for session %s found no paused state (backend "
@@ -1361,6 +1394,23 @@ async def chat_endpoint(request: Request):
 
             ask_habit.note_answers((paused or {}).get("messages") or messages, answers)
             messages = resume_messages(messages, answers, paused)
+            if paused:
+                # An approved action's output comes back from its card, so
+                # its size is decided here (server/chat/result_store.py).
+                # After an hour or more on the card no prompt cache is left:
+                # old tool results are cleared, the newest ones stay.
+                from server.chat import result_store
+                from server.chat.compaction import clear_idle_tool_results
+
+                result_store.cap_answers(session_id, messages)
+                _before_clear = messages
+                messages = clear_idle_tool_results(
+                    messages, time.time() - paused.get("paused_at", time.time())
+                )
+                if messages is not _before_clear:
+                    from server.chat.engine import cache_watch
+
+                    cache_watch.expect_reset(session_id, "idle clearing of old tool results")
         else:
             parts = []
             if attachment_texts:
@@ -1456,7 +1506,7 @@ async def chat_endpoint(request: Request):
             # user requested gets the rule.
             if force_skill and transcript.strip():
                 parts.append(
-                    f"Call the `{force_skill}` tool now. If it accepts a `notes`, "
+                    f"{_skill_call_hint(force_skill, ultracode_active, model_key)} If it accepts a `notes`, "
                     f"`text`, or `transcript` argument, pass the [Transcript so far] "
                     f"text above as that argument. If it has no such argument, it "
                     f"receives the transcript automatically, so call it with only "
@@ -1464,7 +1514,7 @@ async def chat_endpoint(request: Request):
                 )
             elif force_skill:
                 parts.append(
-                    f"Call the `{force_skill}` tool now using the appropriate "
+                    f"{_skill_call_hint(force_skill, ultracode_active, model_key)} Use the appropriate "
                     f"text from this conversation."
                 )
             if agent_mentions:
@@ -1483,6 +1533,13 @@ async def chat_endpoint(request: Request):
             # Fresh turns only — this branch is already inside `if not
             # approved_tool_result`-equivalent flow (continuations rebuild from
             # paused state and never reach this append).
+            # An on-device model reads memory in its own system prompt
+            # (server/local/runtime.py build_local_system_prompt).
+            from server.chat.turn_state import inject_turn_state
+            from server.local.runtime import is_local_model
+
+            if not is_local_model(model_key):
+                inject_turn_state(messages, _turn_state)
             try:
                 from server.agents.completion_inject import inject_completions
 
@@ -1635,7 +1692,20 @@ async def chat_endpoint(request: Request):
         # catalogue, so re-reading it here would default this to "anthropic" and
         # send an OpenAI model id through the Anthropic adapter.
         _provider = _model_meta.get("provider", "anthropic")
-        if _provider == "openai_bedrock":
+        from server.chat.engine.cache_watch import latch_key
+
+        if _latched_turn and _latched_turn[1] == latch_key(
+            model_key=model_key,
+            effort_label=effort_label,
+            plan_mode=plan_mode,
+            mode=mode,
+            ws_path=ws_path,
+        ):
+            # The same turn goes on after a card: its own adapter, so the
+            # system text and settings of its earlier rounds are sent again
+            # unchanged and their prompt cache is read.
+            adapter = _latched_turn[0]
+        elif _provider == "openai_bedrock":
             from server.chat.engine.openai import OpenAIResponsesAdapter
 
             adapter = OpenAIResponsesAdapter(
@@ -1689,6 +1759,11 @@ async def chat_endpoint(request: Request):
             earlier_deliveries=verified_deliveries(chat_history),
             asked=asked,
         )
+        # The tools array of the first round is the array of every round.
+        from server.chat.engine.runner import _assemble_round_tools
+        from server.chat.tool_pool import fixed_for_turn
+
+        turn_ctx.tool_catalog = fixed_for_turn(lambda: _assemble_round_tools(turn_ctx))
 
         async def guarded_stream():
             # The busy slot is released by staged_stream, which wraps this

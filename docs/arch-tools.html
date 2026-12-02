@@ -76,7 +76,7 @@
       <tbody>
         <tr><td><code>read_only</code></td><td>The executor only reads; no side effects.</td><td><code>False</code></td></tr>
         <tr><td><code>concurrent_safe</code></td><td>Safe to run in parallel with other tools.</td><td><code>False</code></td></tr>
-        <tr><td><code>emits_prompt</code></td><td>The result is a model prompt (instructions wrapped around the user's input), so it skips the result budget.</td><td><code>False</code></td></tr>
+        <tr><td><code>emits_prompt</code></td><td>The result is a model prompt (instructions wrapped around the user's input), so it has no size limit.</td><td><code>False</code></td></tr>
       </tbody>
     </table></div>
     <div class="callout">
@@ -224,22 +224,50 @@
       <dt><code>[WS_PREVIEW_IMAGE]</code></dt><dd>A screenshot; returned as an Anthropic image content block (never budget-truncated) so the model sees pixels, not base64 text.</dd>
     </dl>
     <p>Text from outside the app that starts with one of these markers is not a request. Examples
-      are the result of an MCP tool, a file, a web page, and a cached result. The executor puts
+      are the result of an MCP tool, a file, a web page, and a saved tool result. The executor puts
       <code>[Tool text, not an app request]</code> in front of that text, and the model receives it
       as a normal tool result. This rule applies in all permission modes and in unattended runs.</p>
-    <p>Ordinary string outputs are run through <code>budget_fn</code> to cap oversized results, a
-      truncated preview streams to the SPA as a <code>skill_result</code> event, and the full output
-      becomes the <code>tool_result</code> content the model reads on the next round. The budget
-      (<code class="path">server/chat/budget.py</code>) is 50,000 bytes, kept as a head-plus-tail
-      slice (40,000 characters from the front, 8,000 from the end) with a
-      <code>[... N characters omitted ...]</code> marker between them. The <em>full</em> output is
-      written to the result cache (<code class="path">server/infrastructure/result_cache.py</code>,
-      kept 7 days under the data root), a <code>tool_result_truncated</code> frame names the cache
-      file, and the model can read the rest with <code>read_cached_result</code> by filename, offset,
-      and limit. Outputs whose executor sets <code>emits_prompt</code>, read through
-      <code>produces_model_prompt</code> (folder/prompt skills,
-      <code>summarize_transcript</code>, <code>analyze_document</code>) skip <code>budget_fn</code>
-      entirely, so a head-truncation can never silently strip their trailing instructions.</p>
+    <p>The gate sets the size of each tool result one time, when the result goes into the history
+      (<code class="path">server/chat/result_store.py</code>). The model receives each result
+      again with every later call of the turn, so a large result has a cost on each call. The
+      limits are in characters:</p>
+    <table>
+      <thead><tr><th>Limit</th><th>Value</th><th>Applies to</th></tr></thead>
+      <tbody>
+        <tr><td><code>DEFAULT_CAP</code></td><td>50,000</td><td>Each tool that has no other limit.</td></tr>
+        <tr><td><code>SHELL_CAP</code></td><td>30,000</td><td>Tools that run commands, for example <code>ws_run_command</code>, <code>terminal_run</code> and <code>run_python</code>.</td></tr>
+        <tr><td><code>SEARCH_CAP</code></td><td>20,000</td><td>Search tools, for example <code>ws_grep</code> and <code>ws_glob</code>.</td></tr>
+        <tr><td><code>ROUND_CAP</code></td><td>200,000</td><td>All the results of one round together.</td></tr>
+      </tbody>
+    </table>
+    <p>A tool can give its own limit with <code>register_executor(result_cap=...)</code>. The gate
+      writes a result that is larger than its limit to a file in
+      <code class="path">tool-results/&lt;session id&gt;/</code> under the data root. The name of
+      the file is the id of the tool call, and the gate does not replace a file that exists. The
+      model receives a short block as an alternative: the size of the output, the absolute path of
+      the file, and the first 2,000 characters. The preview stops at the last line end when that
+      line end is in the second half of the preview. A command that failed keeps its exit status
+      after the preview. The model reads the necessary part of the file with
+      <code>ws_read_file</code> or <code>ws_grep</code>. When the results of one round are larger
+      than <code>ROUND_CAP</code> together, the gate saves the largest results first until the
+      round is in the limit. The block is the content that the history keeps, so each later
+      request sends the same bytes. When you delete a session, the app deletes its folder.</p>
+    <p>Three types of result have no file. A picture stays a picture. The result of
+      <code>ws_read_file</code> has its own limit: the tool does not return a file of more than
+      25,000 tokens (100,000 characters) or 256 KB without a range, and the error gives the size.
+      Outputs whose executor sets <code>emits_prompt</code>, read through
+      <code>produces_model_prompt</code> (folder and prompt skills,
+      <code>summarize_transcript</code>, <code>analyze_document</code>) stay complete, because
+      their instructions are at the end. A preview of each result goes to the SPA as a
+      <code>skill_result</code> event, and its <code>meta.truncated</code> field shows that the
+      gate saved the output to a file.</p>
+    <p>A second read of the same range of a file returns one sentence when the file did not change
+      and the first result is in the messages of the turn. The turn engine finds those reads in
+      the messages before each round (<code>reads_in_messages</code> in
+      <code class="path">server/file_state.py</code>). When a summary or a clear operation removes
+      the first result, the read returns the content again. A write or an edit returns one line
+      with the path (an edit also gives the number of replacements) and no file content. The diff
+      for the user comes from the stored edit (<code class="path">server/workspace/edits.py</code>).</p>
 
     <h3 id="tool-progress">Progress on a slow tool call</h3>
     <p>A tool call's <em>arguments</em> stream from the model like anything else, and a whole
@@ -297,8 +325,16 @@
     <p>The section tells the model to set no colors and no fonts on diagram and chart cards. All
       other visual work is the model's to design: an HTML page, a 3D scene, an animation, an image.
       A saved file opens outside the app, where the theme tokens do not exist. Thus, the model
-      gives the file its own colors and fonts. The section also tells the model to open a visual
-      file and look at it before the model reports that the file is complete.</p>
+      gives the file its own colors and fonts. The section also tells the model to look at a visual
+      file one time before the model reports that the file is complete. The
+      <code>verification</code> section of the prompt gives the quantity of other checks.</p>
+    <p>A skill that is not loaded has one line in a separate list after the deferred index. The
+      list has a limit of 1 percent of the context window of the model, in characters (4 characters
+      for each token). The limit is 8,000 characters when the context window is not known. Each
+      line has a maximum of 250 characters. If the list is larger than the limit, the skills that
+      the app supplies keep their full lines, and the other skills divide the remaining characters
+      equally. If one part is smaller than 20 characters, the list shows only the names of the
+      other skills (<code>server/skills.py</code>, <code>build_skill_listing</code>).</p>
     <p>Diagram and chart cards read the theme tokens of the app. They show the diagram or chart again
       when the user changes the palette or the mode. An HTML page from <code>create_artifact</code>
       runs in a sandboxed iframe on an opaque origin. Thus, the page cannot read the stylesheet of the
@@ -321,9 +357,10 @@
       tasks &amp; scheduling, sub-agents, skills / notebooks / MCP, documents, config &amp;
       interaction, and live preview. No consumer ships all of those schemas every turn. With
       <b>progressive tool disclosure</b> (feature flag <code>progressive_tools</code>, default
-      <b>on</b>) a turn advertises only a curated core set plus whatever this session has activated;
-      every other tool costs a single one-line entry in a deferred index inside the cached system
-      block, loadable on demand via <code>tool_search</code>. That trims roughly <b>60-75%</b> of
+      <b>on</b>) a turn advertises only a curated core set.
+      Each other tool is one line in a deferred index in the cached system
+      block. The model finds such a tool with <code>tool_search</code>. A Claude model then calls
+      the tool by its name. A GPT model or an on-device model calls it with <code>use_tool</code>. That trims roughly <b>60-75%</b> of
       tool-schema tokens per turn. The partitioning applies uniformly to interactive chat, cron runs,
       sub-agents, and headless turns; the full catalog remains the source of truth for
       <code>tool_search</code>. See
@@ -333,7 +370,7 @@
     <div class="callout callout--tip">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1h6c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2Z"/></svg></span>
       <div class="callout__body"><p>Cloud Claude is trimmed automatically by progressive
-        disclosure (core plus session-activated tools). A tool-capable on-device model gets the full
+        disclosure (the core tools). A tool-capable on-device model gets the full
         pool. For the complete, grouped list of every tool the assistant can
         call, see the <a href="ref-tools.html">Agent tools reference</a>.</p></div>
     </div>
@@ -359,44 +396,74 @@
     <div class="spec">
       <dt><code>CORE_TOOLS</code></dt><dd>A curated always-advertised set in
         <code class="path">tool_partition.py</code>: workspace primitives, the discovery tools
-        (<code>tool_search</code> can never be deferred - it is the way back), the todo and
+        (<code>tool_search</code> and the dispatcher <code>use_tool</code> can never be deferred: they are the way to each other tool), the todo and
         background-task tools, orchestration, and the workflow / CI tools when present.
         <code>core_names()</code> adds the four memory tools (while <code>auto_memory</code> puts
         them in the catalogue) and <code>skill_manage</code> (while
         <code>skill_self_improvement</code> is on), in chat turns only. The post-turn learning review replays a turn's
         tools array and cannot load a deferred tool, so what it saves with has to be core.</dd>
-      <dt>Session activation</dt><dd>Tools this session has pulled in via <code>tool_search</code> or
-        history replay, tracked in <code class="path">server/chat/tool_activation.py</code> and
-        appended after the core prefix in activation order.</dd>
+      <dt>One array for a session</dt><dd>The tools array is the core set, and it does not change
+        in a session. A tool that the model finds does not go into the array: a
+        <code>tool_search</code> match, the artifact tools after <code>create_artifact</code>, a
+        skill. Thus each turn sends the same tools array and the same deferred index, and the
+        provider reads them from the prompt cache.</dd>
+      <dt>Found tools on Claude</dt><dd><code class="path">server/chat/engine/claude_tools.py</code>
+        changes the form of a Claude request. The request declares each found tool with
+        <code>defer_loading</code>, and the result of the search contains only references to the
+        found tools. The provider keeps a deferred tool out of the cached part of the request and
+        shows it to the model at the reference. The model calls the tool by its name, and the
+        provider does the check of the arguments. A Claude request does not contain
+        <code>use_tool</code>. The stored conversation keeps the result of the search as text,
+        so the same history is correct for each provider.</dd>
+      <dt>Found tools on GPT and on-device models</dt><dd>These providers cannot add a tool to a
+        request without a change to its cached part. The GPT endpoint accepts
+        <code>defer_loading</code> and ignores it (measured on 2026-12-02 with
+        <code>openai.gpt-6.2-astra</code>). Thus these models call a found tool with the
+        dispatcher. <code>uses_dispatcher</code> in <code class="path">server/tool_dispatch.py</code>
+        makes the decision for a model.</dd>
+      <dt>Dispatcher</dt><dd><code>use_tool</code> (<code class="path">server/tool_dispatch.py</code>)
+        is a core tool. Its input is the name of a tool and the arguments of that tool. The tool
+        batch replaces a dispatcher call with the call of the named tool before the first lifecycle
+        step. Thus the agent scope, the hooks, plan mode, the approval cards, the loop guard, the
+        parallel groups, the result caps and the result row use the name and the input of the named
+        tool. If the arguments do not obey the schema of the tool, the refusal contains the schema.
+        The dispatcher refuses a name that is not in the catalogue of the session, and it refuses
+        its own name.</dd>
       <dt>Deferred index</dt><dd>Every remaining tool becomes one line
         (<code>build_deferred_index</code>, <code class="path">server/chat/tool_index.py</code>) in
         the cached system block - a name plus its first sentence - loadable on demand.</dd>
     </div>
     <p>Ordering is cache-stable: the core prefix keeps the catalogue's sorted order and a
-      <code>core_count</code> breakpoint is placed on it, so a new activation invalidates only the
-      appended tail of the tools cache block, not the core prefix. The flag
+      <code>core_count</code> breakpoint is placed on it. The tools array does not change in a session:
+      it is at the start of each request, and a change to it makes the provider read the system
+      prompt and the full conversation again at the full price. <code>tool_search</code> returns the
+      name, the description and the input schema of each match as its tool result, at the end of the
+      conversation. One result gives maximum 5 full schemas (maximum 14,000 characters) and lists
+      maximum 20 more matches by name. A <code>/skill-name</code> request gives the schema of the skill in the user message, so
+      the model calls the skill with <code>use_tool</code> and no search. The flag
       <code>progressive_tools</code> defaults <b>on</b> and covers every turn-engine consumer: interactive chat, <a href="arch-cron.html">cron runs</a>,
-      and headless turns call <code>activate_from_history</code> +
+      and headless turns call
       <code>assemble_partitioned_pool</code> and carry the deferred index, and
       <a href="arch-agents.html">sub-agents</a> get the same disclosure through their own tool
       access, so <code>tool_search</code> works inside agents and scheduled runs too.</p>
     <p>Sub-agents go through <code class="path">server/agents/tool_access.py</code>. The rules of
       what an agent may run are fixed when it starts: its own catalogue (the chat catalogue outside
       ultracode plus the agent-only tools) through its type's filter, and the executor refuses every
-      other name. The catalogue those rules apply to is read again each round, so an MCP server that
-      connects mid-run is available from the next round, under the same filter. A tool it may run
+      other name. A dispatcher call gets the same check on the tool that it names, so an agent
+      cannot use <code>use_tool</code> to run a tool that it cannot call directly. The tools array of
+      a run does not change. The catalogue those rules apply to is read again each round, so the
+      agent can call the tools of an MCP server that connects mid-run with <code>use_tool</code>,
+      under the same filter. A tool it may run
       that its round merely deferred still runs by name, as in chat. Three refused calls in a row
       (the executor's refusals and the loop guard's alike) make the agent's next round its last, with
       no tools, so it answers with what it has. The memory tools are core in chat turns
       only (<code>CHAT_CORE_TOOLS</code>: the learning review replays a chat turn's tools); agents and scheduled
-      tasks reach them through <code>tool_search</code>, and a scheduled task's tools are rebuilt
-      every round, so what it loads is offered from its next round. Two things differ from chat. An agent with an <code>allowed_tools</code> whitelist is offered its whole
+      tasks find them with <code>tool_search</code> and call them with <code>use_tool</code>. Two things differ from chat. An agent with an <code>allowed_tools</code> whitelist is offered its whole
       whitelist every round and gets no deferred index: the memory agents cannot call
       <code>tool_search</code>, so deferral would leave their own tools out of reach. Any other agent
-      is offered the core set plus the session's activations and its own; its index lists only tools
-      it may run, and its <code>tool_search</code> searches only those and loads them into the
-      agent's own set, so they are offered from its next round and the parent chat's tools do not
-      change.</p>
+      is offered the core set. Its index lists only the tools that it can run, and its
+      <code>tool_search</code> searches only those tools. The agent calls a match with
+      <code>use_tool</code>. The tools array of the agent and of the parent chat do not change.</p>
 
     <h2 id="key-files">Key files</h2>
     <div class="spec">
@@ -410,10 +477,8 @@
       <dt><code class="path">server/hooks/</code></dt><dd>The blocking-hooks engine: <code>engine.py</code> (<code>run_hooks</code>, <code>check_stop_hooks</code>), <code>schema.py</code>, <code>config_loader.py</code>, and <code>routes.py</code>.</dd>
       <dt><code class="path">server/chat/loop_guard.py</code></dt><dd>Repeated-call, repeated-failure and cycle refusals, plus the per-turn <code>tool_loop_caps</code>.</dd>
       <dt><code class="path">server/artifacts.py</code></dt><dd>Artifact version store and the <code>read_artifact</code> / <code>edit_artifact</code> executors.</dd>
-      <dt><code class="path">server/chat/budget.py</code></dt><dd>The head-plus-tail result budget and the <code>tool_result_truncated</code> frame.</dd>
-      <dt><code class="path">server/infrastructure/result_cache.py</code></dt><dd>The full text of a truncated result, read back by <code>read_cached_result</code>.</dd>
+      <dt><code class="path">server/chat/result_store.py</code></dt><dd>The size limits of tool results and the files of the results that are larger.</dd>
       <dt><code class="path">server/chat/tool_partition.py</code></dt><dd><code>CORE_TOOLS</code> and <code>partition_pool</code> for progressive disclosure.</dd>
-      <dt><code class="path">server/chat/tool_activation.py</code></dt><dd>Per-session tool activation tracking (what <code>tool_search</code> has pulled in).</dd>
       <dt><code class="path">server/chat/tool_index.py</code></dt><dd><code>build_deferred_index</code>: the one-line-per-tool deferred catalogue in the cached system block.</dd>
       <dt><code class="path">server/tasks/</code></dt><dd>The unified background-task registry behind <code>task_status</code>/<code>task_output</code>/<code>task_cancel</code>.</dd>
     </div>

@@ -119,7 +119,7 @@ def _system_config() -> dict:
 
 
 DEFAULTS = {
-    # Where app data (result cache, JSON stores, DBs) lives. Empty = the
+    # Where app data (saved tool results, JSON stores, DBs) lives. Empty = the
     # default <user_root>/data (~/.whisper/data in the app). Overridable so a packaged/worktree install can pin
     # a stable location; see server/infrastructure/paths.py.
     "data_dir": "",

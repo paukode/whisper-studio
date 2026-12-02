@@ -104,7 +104,6 @@ async def _batch(tool_uses, latch, *, unattended=False):
 async def _gate(states, latch, *, approvals=None, mode="default", model_id="", unattended=False):
     return await te.process_tool_results(
         states,
-        budget_fn=lambda _name, out: out,
         session_approvals=dict(approvals or {}),
         config={},
         model_id=model_id,

@@ -119,6 +119,8 @@ def test_an_ask_the_user_typed_is_still_checked():
     ("typed", "expect"),
     [
         ("give me a diagram of the pipeline", ("create_visual", "do not save it as a file")),
+        # A deck is one file made with the file tools, never an artifact card.
+        ("make me a deck about the pipeline", ("A deck is the exception", "file tools")),
         ("can you make me a pdf of this?", ("save_file",)),
     ],
 )
@@ -219,7 +221,7 @@ def test_a_paused_turn_keeps_the_typed_words(monkeypatch):
     async def batch(tool_uses, **kw):
         return list(tool_uses)
 
-    async def process(states, budget_fn, **kw):
+    async def process(states, **kw):
         results = [{"type": "tool_result", "tool_use_id": t["id"], "content": ""} for t in states]
         return (results, [], False, True)
 

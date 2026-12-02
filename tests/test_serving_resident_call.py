@@ -385,3 +385,21 @@ def test_the_index_prose_callers_accept_a_cut_off_answer(monkeypatch, module):
 def test_runtime_complete_refuses_a_cloud_key():
     with pytest.raises(ValueError, match="not an on-device model"):
         runtime.complete("sonnet5", "sys", "user")
+
+
+def test_no_one_shot_waits_past_the_model_call_cap(monkeypatch):
+    """Wait and answer together end at the cap for one model call: the
+    request queues inside the server, so the wait is part of the call."""
+    from server.infrastructure import model_call_limits
+
+    assert serving._ONESHOT_TIMEOUT <= model_call_limits.MODEL_CALL_CAP_S
+    _resident(monkeypatch)
+    monkeypatch.setattr(serving, "MODEL_CALL_CAP_S", 0.3)
+    monkeypatch.setattr(serving, "_BUSY_WAIT_TIMEOUT_S", 30.0)
+    _server(monkeypatch, _answers_after(5.0))
+    serving.begin_turn()
+    serving.begin_turn()  # another live turn: the wait allowance applies
+    t0 = time.monotonic()
+    with pytest.raises(serving.ResidentCallError, match="no answer within"):
+        _call(timeout=30.0, held_marks=1)
+    assert time.monotonic() - t0 < 2.0

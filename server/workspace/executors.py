@@ -33,7 +33,6 @@ from .commands import (
     _interpret_exit_code,
     _is_silent_command,
     _needs_stdin_redirect,
-    _truncate_shell_output,
     _validate_command,
 )
 from .filesystem import _ws_list_dir
@@ -274,7 +273,9 @@ def _flag(value) -> bool:
 # --- Workspace Tool Executors ---
 
 
-@register_executor("ws_read_file", read_only=True, concurrent_safe=True)
+# result_cap=0 (result_store.UNCAPPED): the read keeps its own limit below,
+# and its result is never saved to a file in its place.
+@register_executor("ws_read_file", read_only=True, concurrent_safe=True, result_cap=0)
 def _exec_ws_read_file(tool_input, transcript, current_attachments):
     session_id = tool_input.pop("__session_id__", "")
     ws = get_workspace_path() or scratch_work_root(session_id)
@@ -293,10 +294,18 @@ def _exec_ws_read_file(tool_input, transcript, current_attachments):
         return f"Binary file: {path} ({os.path.getsize(full)} bytes)"
     offset = tool_input.get("offset", 1)
     limit = tool_input.get("limit")
-    # Dedup: return stub if same file read with same params and unchanged
-    stub = file_state.check_dedup(session_id, full, offset, limit)
-    if stub:
-        return stub
+    ranged = bool(limit) or bool(offset and offset > 1)
+    # The same range of the same unchanged file, with the earlier result
+    # still in the conversation: one sentence, not the content again.
+    repeat = file_state.check_repeat_read(session_id, full, tool_input)
+    if repeat:
+        return repeat
+    # A large file is never returned whole, and never cut either: the model
+    # is told the size and reads the part it needs.
+    if not ranged:
+        size = os.path.getsize(full)
+        if size > READ_WHOLE_MAX_BYTES:
+            return _too_large_to_read(path, f"{size:,} bytes")
     try:
         with open(full, errors="replace") as f:
             lines = f.readlines()
@@ -307,48 +316,36 @@ def _exec_ws_read_file(tool_input, transcript, current_attachments):
         lines = lines[offset - 1 :]
     if limit:
         lines = lines[:limit]
-    numbered = []
     start = max(offset or 1, 1)
-    for i, line in enumerate(lines):
-        numbered.append(f"{start + i:>5}\t{line.rstrip()}")
+    numbered = [f"{start + i:>5}\t{line.rstrip()}" for i, line in enumerate(lines)]
     result = "\n".join(numbered)
-
-    # Token gating: cap at ~25k tokens (~100k chars).
-    # For files over budget, return head + tail so the LLM sees both
-    # the beginning and end of the file, with a note about the gap.
-    TOKEN_BUDGET_CHARS = 100_000
-    if len(result) > TOKEN_BUDGET_CHARS:
-        result_lines = numbered
-        head_budget = TOKEN_BUDGET_CHARS // 2
-        tail_budget = TOKEN_BUDGET_CHARS // 2
-        # Find how many lines fit in each half
-        head_lines = []
-        head_chars = 0
-        for line in result_lines:
-            if head_chars + len(line) + 1 > head_budget:
-                break
-            head_lines.append(line)
-            head_chars += len(line) + 1
-        tail_lines = []
-        tail_chars = 0
-        for line in reversed(result_lines):
-            if tail_chars + len(line) + 1 > tail_budget:
-                break
-            tail_lines.insert(0, line)
-            tail_chars += len(line) + 1
-        skipped = len(result_lines) - len(head_lines) - len(tail_lines)
-        if skipped > 0:
-            result = "\n".join(head_lines)
-            result += f"\n\n... [{skipped} lines omitted: file exceeds token budget ({total_lines} total lines)] ...\n\n"
-            result += "\n".join(tail_lines)
-            result += (
-                f"\n\n(Token budget: showing first {len(head_lines)} + last {len(tail_lines)} lines. "
-                f"Use offset/limit to read specific sections.)"
-            )
-        # Fall through, result is now within budget
+    if len(result) > READ_MAX_CHARS:
+        tokens = f"about {len(result) // 4:,} tokens"
+        if not ranged:
+            return _too_large_to_read(path, f"{total_lines:,} lines, {tokens}")
+        return (
+            f"Error: lines {start} to {start + len(numbered) - 1} of {path} are {tokens}, "
+            f"over the limit of {READ_MAX_CHARS // 4:,} for one read. Read a smaller range."
+        )
 
     file_state.record_read(session_id, full, offset, limit, len(numbered), total_lines)
     return result
+
+
+# What one ws_read_file call may return: about 25,000 tokens at 4 characters
+# a token. A read with no range also refuses a file over READ_WHOLE_MAX_BYTES
+# before it opens it.
+READ_MAX_CHARS = 100_000
+READ_WHOLE_MAX_BYTES = 256 * 1024
+
+
+def _too_large_to_read(path: str, size: str) -> str:
+    return (
+        f"Error: {path} is too large to read whole ({size}; the limit for one read is "
+        f"about {READ_MAX_CHARS // 4:,} tokens or {READ_WHOLE_MAX_BYTES // 1024} KB). "
+        "Read a range with offset and limit, or search the file with ws_grep for "
+        "the part you need."
+    )
 
 
 @register_executor("ws_list_directory", read_only=True, concurrent_safe=True)
@@ -528,6 +525,8 @@ def _exec_ws_edit_file(tool_input, transcript, current_attachments):
         # An edit, not a whole-file write: what the session knows of the file
         # after it is what it knew before (file_state.record_write).
         "edit": True,
+        # How many places changed: the result says so in place of a diff.
+        "replacements": count if replace_all else 1,
     }
     # Flag a fuzzy match so the approval banner can tell the user the edit
     # only matched after quote normalization, the model's old_string did not
@@ -861,7 +860,6 @@ def run_workspace_command(
         output = "Done."
     else:
         output = "(no output)"
-    output = _truncate_shell_output(output)
     meaning = _interpret_exit_code(command, result.returncode)
     if meaning:
         output += f"\n(exit code {result.returncode}: {meaning})"

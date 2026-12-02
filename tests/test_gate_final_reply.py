@@ -175,7 +175,7 @@ def _fake_tools(monkeypatch):
     async def batch(tool_uses, **kw):
         return list(tool_uses)
 
-    async def process(states, budget_fn, **kw):
+    async def process(states, **kw):
         results = [{"type": "tool_result", "tool_use_id": t["id"], "content": "ok"} for t in states]
         return (results, [], False, False)
 

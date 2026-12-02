@@ -15,7 +15,7 @@ first if you're touching this one.
 
 Two differences from ``_run_agent_loop``, both deliberate:
 
-  - The tool catalog is the same core+activated pool interactive chat gets
+  - The tool catalog is the same core pool interactive chat gets
     via progressive tool disclosure (``assemble_partitioned_pool``, built
     ONCE here rather than reassembled per round), no ``filter_tools_for_agent``
     narrowing and no ``get_agent_runtime_tools`` (spawn_agent/send_message/
@@ -115,9 +115,8 @@ def _utc_now_iso() -> str:
 
 
 def _round_catalog(session_id: str) -> list[dict]:
-    """This round's advertised tools: the core pool plus everything tool_search
-    has activated for ``session_id`` so far, deduplicated by name. The chat-only
-    core set (memory tools included) stays deferred, since nobody attends."""
+    """This round's advertised tools: the core pool, deduplicated by name.
+    The chat-only core set (memory tools included) stays deferred, since nobody attends."""
     from server.chat.tool_pool import assemble_partitioned_pool
 
     advertised, _deferred, _core = assemble_partitioned_pool(session_id=session_id, chat=False)
@@ -181,7 +180,7 @@ async def run_headless_turn(
         scope_id: Keys this run's turn-scoped state (goal store, auto-mode
             breaker) as f"exec:{scope_id}" instead of f"exec:{session_id}".
             Lets several runs share one ``session_id`` (tool dispatch, agent
-            registry, costs and tool activations all stay keyed by
+            registry and costs all stay keyed by
             session_id) while each keeps its own turn state. None keys it as
             f"exec:{session_id}".
         cost_source: The ``source`` recorded on this run's cost rows
@@ -195,7 +194,6 @@ async def run_headless_turn(
     from server.agents.runtime import _resolve_agent_model
     from server.agents.runtime_support import distill_run_output
     from server.chat.infra import _get_chat_model_meta
-    from server.chat.tool_activation import activate_from_history
     from server.chat.tool_index import build_deferred_index
     from server.chat.tool_pool import assemble_partitioned_pool
     from server.infrastructure.config import load_config
@@ -294,31 +292,29 @@ async def run_headless_turn(
                 {"role": "user", "content": prompt, "timestamp": _utc_now_iso()},
             )
 
-        # The turn's only user message, built here (rather than down by
-        # ctx = TurnContext(...)) so it's already in scope for
-        # activate_from_history below; reused verbatim for the TurnContext.
+        # The turn's only user message; reused verbatim for the TurnContext.
         messages = [{"role": "user", "content": prompt}]
 
-        # ── Tool catalog: core + this session's activated tools, reassembled
-        # EVERY round ─────────────────────────────────────────────────────────
-        # Progressive tool disclosure: re-derive this session's activations
-        # from visible history first (self-healing across restarts, exactly
-        # like server/chat/routes.py), then assemble_partitioned_pool for this
+        # ── Tool catalog: the core set ───────────────────────────────────────
+        # Progressive tool disclosure: assemble_partitioned_pool for this
         # session, but WITHOUT filter_tools_for_agent or
-        # get_agent_runtime_tools (see the module docstring). The catalog is
-        # rebuilt per round (like _assemble_round_tools in the chat engine):
-        # a tool_search activation in round N must be advertised in round N+1,
-        # otherwise the model keeps searching for a tool it can never call.
-        # Everything deferred at the start is folded into a compact index
-        # appended to the system prompt below.
-        activate_from_history(session_id, messages)
+        # get_agent_runtime_tools (see the module docstring). The tools array
+        # is the core set, like a chat turn's: a tool the model loads with
+        # tool_search runs through the dispatcher (use_tool). Everything
+        # deferred is folded into a compact index appended to the system
+        # prompt below.
         _advertised0, deferred, _core_count = assemble_partitioned_pool(
             session_id=session_id, chat=False
         )
-        deferred_tool_index = build_deferred_index(deferred)
+        from server.tool_dispatch import uses_dispatcher
 
-        def _tool_catalog() -> tuple[list[dict], int | None]:
-            return _round_catalog(session_id), None
+        deferred_tool_index = build_deferred_index(
+            deferred, dispatcher=uses_dispatcher(resolved_model_key)
+        )
+
+        from server.chat.tool_pool import fixed_for_turn
+
+        _tool_catalog = fixed_for_turn(lambda: (_round_catalog(session_id), None))
 
         system = (
             "You are completing a single headless task with no human attending this "
@@ -463,11 +459,8 @@ async def run_headless_turn(
                         yield {"type": "error", "message": frame["error"]}
                     elif "skill_input" in frame:
                         tool_name = frame["skill_input"]
-                        yield {
-                            "type": "tool_call",
-                            "name": tool_name,
-                            "input": frame.get("input") or {},
-                        }
+                        tool_input = frame.get("input") or {}
+                        yield {"type": "tool_call", "name": tool_name, "input": tool_input}
                     elif "skill_result" in frame:
                         tool_name = frame["skill_result"]
                         output = frame.get("output") or ""

@@ -20,7 +20,6 @@ export const ToastContainer: React.FC = () => {
           count={toast.count}
           leaving={toast.leaving}
           shownAt={toast.shownAt}
-          action={toast.action}
           onClose={dismissToast}
         />
       ))}

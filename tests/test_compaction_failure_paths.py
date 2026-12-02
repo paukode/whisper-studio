@@ -108,7 +108,6 @@ def _assert_failed_once(frames):
 @pytest.mark.parametrize("action", ["overflow", "tool", "output-limit"])
 def test_each_engine_compaction_failure_keeps_prior_history(monkeypatch, action):
     import server.tool_executor as tool_executor
-    from server.chat.engine import activity_labels
 
     messages = _history()
     original = copy.deepcopy(messages)
@@ -126,7 +125,6 @@ def test_each_engine_compaction_failure_keeps_prior_history(monkeypatch, action)
     monkeypatch.setattr(compaction, "compact_messages_with_claude", fail)
     monkeypatch.setattr(compaction, "thresholds_for", lambda *args, **kwargs: (1, 2))
     monkeypatch.setattr(tool_executor, "route_tool", route)
-    monkeypatch.setattr(activity_labels, "start_label_task", lambda *args, **kwargs: None)
     adapter = _Adapter(action)
     frames = _run(adapter, messages)
 

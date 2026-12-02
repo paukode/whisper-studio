@@ -21,6 +21,7 @@ from server.agents.providers.base import (
     TurnUsage,
     structured_from_text,
 )
+from server.infrastructure.model_call_limits import call_deadline, capped
 
 log = logging.getLogger("whisper-studio")
 
@@ -106,12 +107,12 @@ class OpenAIBedrockAdapter:
 
         region = oai.region_for(self.model_key)
         client = oai.build_client(region)
-        instructions = system + oai.GPT_INSTRUCTIONS_SUFFIX
-        input_items = canonical_to_responses_items(messages)
+        input_items = oai.with_system(
+            system + oai.GPT_INSTRUCTIONS_SUFFIX, canonical_to_responses_items(messages)
+        )
 
         kwargs: dict = {
             "model": self.model_id,
-            "instructions": instructions,
             "input": input_items,
             "max_output_tokens": max_tokens,
             "store": False,
@@ -157,8 +158,10 @@ class OpenAIBedrockAdapter:
         order: list[str] = []
         try:
             async with _sem():
+                # One call: open for at most MODEL_CALL_CAP_S from its send.
+                deadline = call_deadline()
                 stream = await client.responses.create(**kwargs)
-                async for event in stream:
+                async for event in capped(stream, deadline):
                     meter["events"] += 1
                     et = getattr(event, "type", "")
                     if et == "response.output_text.delta":

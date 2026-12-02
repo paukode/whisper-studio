@@ -39,7 +39,6 @@ def _explained_input(monkeypatch, payload: dict, mode: str) -> dict:
     asyncio.run(
         process_tool_results(
             [state],
-            budget_fn=lambda _n, out: out,
             session_approvals={},
             config={"permission_explainer_enabled": True},
             model_id="test-model",
