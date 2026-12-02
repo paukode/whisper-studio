@@ -36,7 +36,7 @@ def exec_workspace_graph_query(tool_input, transcript, current_attachments):
         return (
             "This workspace has not been indexed yet, so the knowledge graph is "
             "unavailable. Ask the user to index it (and enable typed relations) "
-            "from the workspace dialog. Until then, use workspace_semantic_search."
+            "from the workspace dialog. Until then, use SemanticSearch."
         )
     entity = (tool_input.get("entity") or "").strip()
     if not entity:
@@ -55,7 +55,7 @@ def exec_workspace_graph_query(tool_input, transcript, current_attachments):
         return (
             f"No typed relationships found for {entity!r}. Typed relations must be "
             "enabled and indexed for this workspace; otherwise use "
-            "workspace_semantic_search to find passages mentioning it."
+            "SemanticSearch to find passages mentioning it."
         )
 
     lines = [f"Typed relationships for {entity!r}:", ""]

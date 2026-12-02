@@ -203,7 +203,7 @@ def exec_web_search(tool_input, transcript, current_attachments):
             return f"Search error: {e}"
     # Tier 2: no Tavily key, but the AgentCore browser is enabled — drive it.
     if _agentcore_browser_enabled():
-        log.info("web_search → AgentCore browser fallback: %s", query)
+        log.info("WebSearch → AgentCore browser fallback: %s", query)
         return (
             "No Tavily key is set, but the Amazon Bedrock AgentCore browser is enabled. "
             "Answer this query by driving that browser: call start_browser_session, then "

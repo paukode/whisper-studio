@@ -55,8 +55,8 @@ DEFAULT_CAPS: dict[str, int] = {
 SLEEP_NOTE_FROM = 3
 
 _WAIT_INSTEAD = (
-    "To wait for background work, call task_wait (shell commands, agents) or "
-    "workflow_wait (workflow runs): each blocks in one call until the work ends. "
+    "To wait for background work, call Job (action wait) (shell commands, agents) or "
+    "Workflow (action wait) (workflow runs): each blocks in one call until the work ends. "
     "Or end the turn: completion wakes you."
 )
 

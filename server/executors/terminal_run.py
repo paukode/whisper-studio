@@ -167,7 +167,7 @@ _OPENED_NOTE = "[terminal] No terminal was open, so a new one was opened for thi
 
 # How to stop a run of the assistant that still holds the visible terminal.
 _STOP_HINT = (
-    "To stop it, call terminal_send with target='visible' and input '\\x03' (Ctrl-C), "
+    "To stop it, call Terminal (action send) with target='visible' and input '\\x03' (Ctrl-C), "
     "or ask the user to press Ctrl-C in that terminal tab."
 )
 
@@ -179,7 +179,7 @@ def _still_running(program: str) -> str:
     return (
         f"Your earlier command is still running in the visible terminal{who}. "
         "Further visible runs are refused until it ends, so nothing is typed into it. "
-        "Wait for it to end and call terminal_run again. " + _STOP_HINT
+        "Wait for it to end and call Terminal (action run) again. " + _STOP_HINT
     )
 
 
@@ -504,16 +504,16 @@ _INTERRUPT_KEY = "\x03"
 _WAIT_REASON_HINTS = {
     "inferred_idle": (
         "Output went quiet and the program appears to be waiting. If it prompted, "
-        "send input with terminal_send; otherwise it may still be working — send an "
+        "send input with Terminal (action send); otherwise it may still be working — send an "
         "empty input or wait."
     ),
     "timeout": (
         "The program kept producing output past the wait budget and has not "
-        "settled. Call terminal_send again to keep reading, or raise the timeout."
+        "settled. Call Terminal (action send) again to keep reading, or raise the timeout."
     ),
     "session_exit": (
         "The interactive shell has exited. The session is closed; open a new one "
-        "with terminal_send (a fresh PTY starts automatically)."
+        "with Terminal (action send) (a fresh PTY starts automatically)."
     ),
 }
 
@@ -604,7 +604,7 @@ async def _send_keys_to_visible(payload: dict, text: str) -> tuple[bool, str]:
     if text != _INTERRUPT_KEY:
         return False, (
             "target='visible' sends only '\\x03' (Ctrl-C), with no other text, to stop "
-            "your own visible command that timed out. Use terminal_run mode='visible' to "
+            "your own visible command that timed out. Use Terminal (action run) mode='visible' to "
             "run a command there."
         )
     session = latest_visible_session()

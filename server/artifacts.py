@@ -164,7 +164,9 @@ def execute_read_artifact(tool_input: dict, session_id: str) -> str:
         if title and known:
             return json.dumps({"error": f"no artifact titled {title!r}", "artifacts": known})
         return json.dumps(
-            {"error": "no artifact exists in this session yet; create one with create_artifact"}
+            {
+                "error": "no artifact exists in this session yet; create one with Artifact (action create)"
+            }
         )
     html = art["html"]
     lines = html.split("\n")
@@ -176,7 +178,7 @@ def execute_read_artifact(tool_input: dict, session_id: str) -> str:
         "total_lines": total_lines,
         "source": art["source"],
         "hint": (
-            "Change it with edit_artifact (old_text must be unique) instead of regenerating; "
+            "Change it with Artifact (action edit) (old_text must be unique) instead of regenerating; "
             "the card updates in place."
         ),
     }
@@ -263,7 +265,9 @@ def execute_edit_artifact(
     if art is None:
         return (
             json.dumps(
-                {"error": "no artifact to edit in this session; create one with create_artifact"}
+                {
+                    "error": "no artifact to edit in this session; create one with Artifact (action create)"
+                }
             ),
             [],
         )
@@ -274,7 +278,7 @@ def execute_edit_artifact(
                 {
                     "error": error,
                     "applied": 0,
-                    "hint": "Nothing was changed. Call read_artifact to copy the exact text.",
+                    "hint": "Nothing was changed. Call Artifact (action read) to copy the exact text.",
                 }
             ),
             [],
@@ -327,8 +331,8 @@ EDIT_ARTIFACT_TOOL = {
         "Change an artifact you created earlier in this session IN PLACE with targeted text "
         "replacements, instead of regenerating the whole HTML. Each edit replaces one unique "
         "old_text with new_text (set replace_all for repeated text). All edits apply "
-        "atomically; the updated card replaces the previous one. Call read_artifact first to "
-        "copy exact text. Use create_artifact only for a full rewrite."
+        "atomically; the updated card replaces the previous one. Call Artifact (action read) first to "
+        "copy exact text. Use Artifact (action create) only for a full rewrite."
     ),
     "input_schema": {
         "type": "object",

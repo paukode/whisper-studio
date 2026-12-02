@@ -16,7 +16,7 @@ TOOL = {
         "available. Use when the user wants @claude responding in issues and PRs or "
         "automated PR reviews in GitHub Actions. Do not use for debugging failing CI "
         "runs or authoring unrelated workflows; handle those directly with "
-        "ws_run_command and gh."
+        "Bash and gh."
     ),
     "input_schema": {
         "type": "object",

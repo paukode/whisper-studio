@@ -322,14 +322,14 @@ def requested_file_feedback(
     how = []
     if any(wants_disk(c) for c in owed):
         how.append(
-            "For a file: write it now (save_file, to the place the user named if they named "
+            "For a file: write it now (SaveFile, to the place the user named if they named "
             "one, or the workspace file tools in the connected workspace), confirm the path "
             "from the tool result, and give that path in your reply."
         )
     if not all(wants_disk(c) for c in owed):
         how.append(
-            "For something to look at: show it in the chat now (create_visual or create_chart "
-            "for a diagram or chart, create_artifact for a single page), and do not save it "
+            "For something to look at: show it in the chat now (Visual or Visual "
+            "for a diagram or chart, Artifact (action create) for a single page), and do not save it "
             "as a file unless the user asked for one. A deck is the exception: it is one file, "
             "so write it with the file tools in your working folder and give its path."
         )

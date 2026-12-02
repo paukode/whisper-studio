@@ -253,7 +253,7 @@ def _agent_report_prompt_view(msg: dict) -> dict:
         if meta:
             head += f" [{meta}]"
         if a.get("agent_id"):
-            head += f" record: task_output {a['agent_id']}"
+            head += f" record: Job (action output) {a['agent_id']}"
         parts.append(head + "\n" + str(a.get("result") or "").strip())
     return {
         "role": "user",
@@ -296,7 +296,7 @@ def _question_cards_prompt_view(msg: dict) -> dict:
     for q in msg.get("userQuestions") or []:
         if not isinstance(q, dict):
             continue
-        line = f'[You asked with ask_user_question: "{q.get("question") or ""}"'
+        line = f'[You asked with AskUser: "{q.get("question") or ""}"'
         options = "; ".join(str(o) for o in q.get("options") or [])
         if options:
             line += f" (options: {options})"

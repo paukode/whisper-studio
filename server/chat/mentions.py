@@ -84,12 +84,12 @@ def agent_hint(agents: list[str]) -> str:
     plainly, as for a skill the user picked."""
     if len(agents) == 1:
         return (
-            f"The user asked for the `{agents[0]}` agent. Call spawn_agent with "
+            f"The user asked for the `{agents[0]}` agent. Call Agent with "
             f"agent_type `{agents[0]}` for this task, and write its task from the "
             f"user's message."
         )
     names = ", ".join(f"`{a}`" for a in agents)
     return (
-        f"The user asked for these agents: {names}. Call spawn_agent once for "
+        f"The user asked for these agents: {names}. Call Agent once for "
         f"each, with that agent_type, and write each task from the user's message."
     )

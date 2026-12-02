@@ -89,7 +89,7 @@ def report_payload(task: dict) -> dict:
     command = task.get("command") or task.get("title") or ""
     if kind == "workflow":
         run_id = (task.get("meta") or {}).get("run_id", "")
-        command = f"{task.get('title') or 'Workflow'} (workflow_run, run {run_id})"
+        command = f"{task.get('title') or 'Workflow'} (Workflow (action run), run {run_id})"
     return {
         "task_id": task.get("task_id", ""),
         "command": command,
@@ -131,7 +131,7 @@ def report_body(payload: dict) -> str:
         result,
         f"Command:\n{str(payload.get('command') or '').strip()}",
         f"Last output:\n{tail}" if tail else "No output.",
-        f"The whole output: task_output {{'task_id': '{task_id}'}}",
+        f"The whole output: Job (action output) {{'task_id': '{task_id}'}}",
     ]
     return "\n".join(parts)
 

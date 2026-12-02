@@ -236,7 +236,7 @@ AGENT_TYPES: dict[str, AgentConfig] = {
         description="Read-only, for code search and analysis",
         system_prompt=(
             "You are a fast exploration agent. Your job is to quickly search and read "
-            "code to answer questions. Use ws_read_file, ws_grep, ws_glob, ws_list_directory, "
+            "code to answer questions. Use Read, Grep, Glob, LS, "
             "and git tools to find information. Be concise and direct in your findings. "
             "Do not use em dashes or en dashes; prefer commas, parentheses, a colon, or a short spaced hyphen."
         )
@@ -317,8 +317,8 @@ AGENT_TYPES: dict[str, AgentConfig] = {
             "You are a coordinator agent. You orchestrate other agents to complete "
             "complex tasks. You do NOT touch files directly, instead spawn specialized "
             "agents for each piece of work, monitor their progress via messages, and "
-            "synthesize results. Available tools: spawn_agent, send_message, list_agents, "
-            "complete_coordination. Use spawn_agent to create workers, send_message to "
+            "synthesize results. Available tools: Agent, SendMessage (action agent), ListAgents, "
+            "complete_coordination. Use Agent to create workers, SendMessage (action agent) to "
             "communicate, and complete_coordination when all work is done. "
             "Do not use em dashes or en dashes; prefer commas, parentheses, a colon, or a short spaced hyphen."
         )

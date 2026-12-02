@@ -51,7 +51,7 @@ SEND_MESSAGE_TOOL = {
         "properties": {
             "to_agent_id": {
                 "type": "string",
-                "description": "Target agent ID (from list_agents or spawn_agent result)",
+                "description": "Target agent ID (from ListAgents or Agent result)",
             },
             "content": {
                 "type": "string",

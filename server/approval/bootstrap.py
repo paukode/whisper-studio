@@ -261,7 +261,7 @@ def register_defaults() -> None:
         if len(cmd) > 80:
             cmd = cmd[:77] + "..."
         mode = p.get("mode") or "hidden"
-        return f"terminal_run [{mode}]: {cmd}"
+        return f"Terminal (action run) [{mode}]: {cmd}"
 
     def _terminal_run_command(p: dict) -> str:
         return p.get("command") or "?"
@@ -589,15 +589,15 @@ def register_defaults() -> None:
         exe = p.get("runtimeExecutable")
         if exe:
             args = " ".join(str(a) for a in (p.get("runtimeArgs") or []))
-            return f"preview_start [{name}]: {exe} {args}".strip()
+            return f"Preview (action start) [{name}]: {exe} {args}".strip()
         from server.preview.start_policy import approval_trusts_it
 
         if approval_trusts_it(p):
             return (
-                f"preview_start [{name}]: from .whisper/launch.json, a command not "
+                f"Preview (action start) [{name}]: from .whisper/launch.json, a command not "
                 "approved before (approving lets it start without asking from now on)"
             )
-        return f"preview_start [{name}]: from .whisper/launch.json"
+        return f"Preview (action start) [{name}]: from .whisper/launch.json"
 
     def _preview_start_command(p: dict) -> str:
         exe = p.get("runtimeExecutable")
@@ -659,7 +659,7 @@ def register_defaults() -> None:
         ApprovalSpec(
             category="preview",
             preview="text",
-            summary=lambda p: f"preview_navigate [{p.get('session_name', '?')}]: {p.get('url', '?')}",
+            summary=lambda p: f"Browser (action navigate) [{p.get('session_name', '?')}]: {p.get('url', '?')}",
             executor=_do_preview_navigate,
             risk_hint="medium",
             payload_fields=["session_name", "url", "session_id"],
@@ -670,7 +670,7 @@ def register_defaults() -> None:
         name = p.get("session_name") or "?"
         sel = p.get("selector") or "?"
         extra = " (double-click)" if p.get("doubleClick") else ""
-        return f"preview_click [{name}]: {sel}{extra}"
+        return f"Browser (action click) [{name}]: {sel}{extra}"
 
     register(
         "preview_click",
@@ -689,7 +689,7 @@ def register_defaults() -> None:
         sel = p.get("selector") or "?"
         val = str(p.get("value") or "")
         shown = val if len(val) <= 40 else val[:37] + "..."
-        return f"preview_fill [{name}]: {sel} = {shown!r}"
+        return f"Browser (action fill) [{name}]: {sel} = {shown!r}"
 
     def _preview_fill_command(p: dict) -> str:
         return f"fill({p.get('selector', '?')!r}, {p.get('value', '')!r})"
@@ -710,7 +710,7 @@ def register_defaults() -> None:
     def _preview_eval_summary(p: dict) -> str:
         name = p.get("session_name") or "?"
         expr = (p.get("expression") or "").splitlines()[0][:80]
-        return f"preview_eval [{name}]: {expr}"
+        return f"Browser (action eval) [{name}]: {expr}"
 
     register(
         "preview_eval",
@@ -729,8 +729,8 @@ def register_defaults() -> None:
         name = p.get("session_name") or "?"
         preset = p.get("preset")
         if preset:
-            return f"preview_resize [{name}]: {preset}"
-        return f"preview_resize [{name}]: {p.get('width')}x{p.get('height')}"
+            return f"Browser (action resize) [{name}]: {preset}"
+        return f"Browser (action resize) [{name}]: {p.get('width')}x{p.get('height')}"
 
     register(
         "preview_resize",

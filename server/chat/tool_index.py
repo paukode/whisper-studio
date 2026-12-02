@@ -48,8 +48,7 @@ def build_deferred_index(
 
 
 HOW_TO_CALL_DISPATCHED = (
-    "it returns each match's schema. Call a match with use_tool (the tool's name and its "
-    "arguments)."
+    "it returns each match's schema. Call a match with UseTool (the tool's name and its arguments)."
 )
 HOW_TO_CALL_DIRECT = "it loads each match. Then call a match by its name, like any other tool."
 
@@ -59,7 +58,7 @@ def _tool_lines(deferred: list[dict], dispatcher: bool = True) -> str:
         return ""
     lines = [
         "## Additional tools (not loaded)",
-        "These tools exist but are not in your tool list. Call tool_search with "
+        "These tools exist but are not in your tool list. Call ToolSearch with "
         "a keyword query (or select:name1,name2 for exact names): "
         + (HOW_TO_CALL_DISPATCHED if dispatcher else HOW_TO_CALL_DIRECT),
         "",

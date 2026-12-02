@@ -12,7 +12,7 @@ def plan_mode_text(blocked) -> str:
         "You may read files and analyze the codebase, but you MUST NOT use these tools: "
         f"{names}. Each one is refused with '[Plan Mode]' and changes nothing, so do not send "
         "it. This rule comes before the WRITE APPROVAL rule of the permission mode. "
-        "When you have designed the plan, call the create_plan tool with the FULL detailed plan "
+        "When you have designed the plan, call the Plan tool with the FULL detailed plan "
         "in `markdown`, a short `title`, and a one-line `summary`. Then reply with ONLY that "
         "one-line summary: do NOT write the plan body in your message. The plan is saved and "
         "shown to the user in the side pane, where they can review and approve it."

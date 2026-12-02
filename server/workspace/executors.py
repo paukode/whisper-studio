@@ -77,7 +77,7 @@ def outside_roots_error(path: str, ws: str, session_id: str) -> str:
         f"Error: {path} is outside the connected workspace ({ws}) and outside "
         f"{places}. The ws_* file tools "
         "change files only in those two places (reading works anywhere). To write "
-        "elsewhere, pass the absolute path to ws_create_file or save_file, which asks "
+        "elsewhere, pass the absolute path to Write or SaveFile, which asks "
         "the user to approve the save."
     )
 
@@ -204,9 +204,9 @@ def execute_ws_open_folder(tool_input: dict) -> str:
                     "error": f"No folder is named exactly {raw!r}, but these are close.",
                     "candidates": candidates,
                     "hint": (
-                        "Ask the user which one they meant (ask_user_question, options = these "
+                        "Ask the user which one they meant (AskUser, options = these "
                         "exact names; for a single name, ask whether they meant it, with the "
-                        "options Yes and No), then call ws_open_folder again with that path. Never "
+                        "options Yes and No), then call OpenFolder again with that path. Never "
                         "offer names that are not in this list. Pass create=true only if the "
                         "user asks for a new folder."
                     ),
@@ -219,7 +219,7 @@ def execute_ws_open_folder(tool_input: dict) -> str:
                     "available": browse_names(raw, recents=recents),
                     "hint": (
                         "The name was probably misheard or mistyped. Ask the user which of the "
-                        "available folders they meant (ask_user_question with two or more of "
+                        "available folders they meant (AskUser with two or more of "
                         "those exact names, the closest ones), or for the full path. Never invent folder "
                         "names, and never create a folder unless the user asked for a new one "
                         "(then pass create=true with the full path)."
@@ -235,9 +235,9 @@ def execute_ws_open_folder(tool_input: dict) -> str:
         return json.dumps(
             {
                 "error": (
-                    f"A workspace is already connected at '{existing}'. Use ws_read_file, "
-                    "ws_write_file, and ws_create_file to work with it. If the user explicitly "
-                    "asked to open or switch to this other folder, call ws_open_folder again "
+                    f"A workspace is already connected at '{existing}'. Use Read, "
+                    "Write, and Write to work with it. If the user explicitly "
+                    "asked to open or switch to this other folder, call OpenFolder again "
                     "with switch=true."
                 ),
                 "resolved_path": path,
@@ -342,7 +342,7 @@ def _too_large_to_read(path: str, size: str) -> str:
     return (
         f"Error: {path} is too large to read whole ({size}; the limit for one read is "
         f"about {READ_MAX_CHARS // 4:,} tokens or {READ_WHOLE_MAX_BYTES // 1024} KB). "
-        "Read a range with offset and limit, or search the file with ws_grep for "
+        "Read a range with offset and limit, or search the file with Grep for "
         "the part you need."
     )
 
@@ -397,7 +397,7 @@ def _exec_ws_write_file(tool_input, transcript, current_attachments):
     if not ws_path_changeable(full, ws, session_id, bypass_call(tool_input)):
         return outside_roots_error(path, ws, session_id)
     if not os.path.isfile(full):
-        return f"File not found: {path}. Use ws_create_file for new files."
+        return f"File not found: {path}. Use Write for new files."
     # Write gate: must have a full prior read, file must not have changed
     allowed, reason = file_state.check_write_allowed(session_id, full)
     if not allowed:
@@ -615,7 +615,7 @@ def _exec_ws_create_file(tool_input, transcript, current_attachments):
     if os.path.isdir(full):
         return f"Directory already exists: {path}. You don't need to create directories: they are created automatically when you create files inside them. Proceed to create the files directly."
     if os.path.isfile(full):
-        return f"File already exists: {path}. Use ws_write_file to modify it."
+        return f"File already exists: {path}. Use Write to modify it."
     payload = json.dumps(
         {
             "action": "create",
@@ -885,8 +885,8 @@ def _left_running_message(task_id: str, output_path: str | None) -> str:
     return (
         f"[Left running] The command returned, but processes it started in the "
         f"background are still running, tracked as task_id={task_id}. Their output "
-        f"keeps going to {output_path}; check them with task_status or task_output "
-        f"{{'task_id': '{task_id}'}} and stop them with task_cancel."
+        f"keeps going to {output_path}; check them with Job (action status) or Job (action output) "
+        f"{{'task_id': '{task_id}'}} and stop them with Job (action stop)."
     )
 
 
@@ -930,15 +930,15 @@ def _background_started_message(
             "The command is running in the background. When it finishes, its result "
             "comes back to you in this conversation on its own (a new turn starts if "
             "none is running), so do not poll it or wait for it with sleep: go on with "
-            "other work, or end your turn and say what is running. task_status and "
-            f"task_output {{'task_id': '{task_id}'}} read it earlier if you need to. "
+            "other work, or end your turn and say what is running. Job (action status) and "
+            f"Job (action output) {{'task_id': '{task_id}'}} read it earlier if you need to. "
             f"Raw output file: {output_path}"
         )
     return head + (
         "The command is running in the background. Do other work in the meantime. "
-        f"To wait for it, call task_wait {{'task_ids': ['{task_id}']}}: it blocks in "
-        "one call until the command ends, so do not poll with sleep or task_status. "
-        f"Read its output with task_output {{'task_id': '{task_id}'}}. "
+        f"To wait for it, call Job (action wait) {{'task_ids': ['{task_id}']}}: it blocks in "
+        "one call until the command ends, so do not poll with sleep or Job (action status). "
+        f"Read its output with Job (action output) {{'task_id': '{task_id}'}}. "
         f"Raw output file: {output_path}"
     )
 

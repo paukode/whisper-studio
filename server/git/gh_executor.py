@@ -200,13 +200,13 @@ def _exec_github_api(tool_input, transcript, current_attachments):
         return f"Error: {ep_err}"
     method = (tool_input.get("method") or "").upper()
     if method and method not in ("GET", "HEAD"):
-        return "Error: github_api is read-only; use github_api_write for POST/PATCH/PUT/DELETE."
+        return "Error: GitHub (action api_read) is read-only; use GitHub (action api_write) for POST/PATCH/PUT/DELETE."
     gql = tool_input.get("graphql_query")
     if gql and not _graphql_is_read(gql):
-        return "Error: that GraphQL is not a single read query; use github_api_write for mutations."
+        return "Error: that GraphQL is not a single read query; use GitHub (action api_write) for mutations."
     has_body = bool(tool_input.get("fields") or gql)
     if not classify_api(method, has_body=has_body).is_read:
-        return "Error: this call is not a read; use github_api_write."
+        return "Error: this call is not a read; use GitHub (action api_write)."
     args = _build_api_args(tool_input, body_tmp=None)
     rc, out = run_gh(args, cwd=cwd, timeout=_timeout(tool_input, args))
     return out if rc == 0 else f"Error: {out}"
@@ -232,7 +232,7 @@ def _exec_github_api_write(tool_input, transcript, current_attachments):
         return f"Error: {gov}"
     v = classify_api(method or "POST", has_body=True)
     if v.is_read:
-        return "Error: this looks like a read; use github_api."
+        return "Error: this looks like a read; use GitHub (action api_read)."
     action = "github_api_write_destructive" if v.kind == DANGER else "github_api_write"
     return approval_request(
         {

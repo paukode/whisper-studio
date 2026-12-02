@@ -149,10 +149,14 @@ class AgentToolAccess:
             strip_delegation_tools_at_depth_limit,
         )
         from server.chat.tool_partition import core_names
-        from server.chat.tool_pool import assemble_full_catalog
+        from server.chat.tool_pool import assemble_handler_catalog
+        from server.tool_surface import name_of
 
+        # The rules of an agent type name handlers, so they apply to the
+        # handler catalog; offered() shows the agent the surface of what is
+        # left (server/tool_surface.py).
         config, agent_id, depth = self._config, self._agent_id, self._depth
-        catalog = assemble_full_catalog()
+        catalog = assemble_handler_catalog()
         in_catalog = {t["name"] for t in catalog}
         core = core_names(chat=False)
         # A name in both lists keeps the chat's schema when it is core
@@ -161,7 +165,7 @@ class AgentToolAccess:
         runtime = [
             t
             for t in get_agent_runtime_tools(agent_id, depth)
-            if not (t["name"] in core and t["name"] in in_catalog)
+            if not (name_of(t["name"]) in core and t["name"] in in_catalog)
         ]
         runtime_names = {t["name"] for t in runtime}
         catalog = [t for t in catalog if t["name"] not in runtime_names]
@@ -181,16 +185,15 @@ class AgentToolAccess:
         deferred, else the core set, then the runtime tools. Refreshes the
         entitlement first."""
         self.refresh()
-        if not self._progressive:
-            return [*self._catalog, *self._runtime]
-        from server.chat.tool_partition import partition_pool
-
-        advertised, _deferred, _core_count = partition_pool(self._catalog, chat=False)
+        from server.chat.tool_partition import core_names
         from server.tool_inputs import ToolCatalog
+        from server.tool_surface import surface_names, to_surface
 
-        return ToolCatalog(
-            [*advertised, *self._runtime], available=[*self._catalog, *self._runtime]
-        )
+        tools = to_surface([*self._catalog, *self._runtime])
+        if not self._progressive:
+            return tools
+        always = core_names(chat=False) | surface_names(t["name"] for t in self._runtime)
+        return ToolCatalog([t for t in tools if t["name"] in always], available=tools)
 
     def deferred_index(self, *, dispatcher: bool = True) -> str:
         """The system-prompt index of entitled tools not offered yet, or ""
@@ -199,9 +202,11 @@ class AgentToolAccess:
         found tool (tool_dispatch.uses_dispatcher)."""
         from server.chat.tool_index import build_deferred_index
 
-        offered = {t["name"] for t in self.offered()}
-        if "tool_search" not in offered:
+        tools = self.offered()
+        offered = {t["name"] for t in tools}
+        if "ToolSearch" not in offered:
             return ""
+        every = tools.available if hasattr(tools, "available") else tools
         return build_deferred_index(
-            [t for t in self._catalog if t["name"] not in offered], dispatcher=dispatcher
+            [t for t in every if t["name"] not in offered], dispatcher=dispatcher
         )

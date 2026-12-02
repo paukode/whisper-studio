@@ -44,7 +44,7 @@ WORKFLOW_TOOLS: list[dict] = [
             "workflow (by `name`) or a `resume_from_run_id` launches immediately. Runs "
             "detached from this turn. Do not poll: end the turn or do other work, and "
             "the run's completion wakes you; to block until it ends, call "
-            "workflow_wait. Use for "
+            "Workflow (action wait). Use for "
             "comprehensive, parallel, or adversarially-verified work; answer directly for "
             "simple tasks."
         ),
@@ -77,7 +77,7 @@ WORKFLOW_TOOLS: list[dict] = [
                         "Pin every agent this run spawns to this folder (e.g. the exact path "
                         "the user named, like '~/Downloads/project1'), instead of whatever "
                         "workspace happens to be connected. Must already exist as a directory — "
-                        "use ws_open_folder first if it needs creating. Omit to pin to the "
+                        "use OpenFolder first if it needs creating. Omit to pin to the "
                         "CURRENTLY connected workspace at launch time (frozen for the whole run, "
                         "so a later workspace switch cannot redirect it mid-run)."
                     ),
@@ -100,7 +100,7 @@ WORKFLOW_TOOLS: list[dict] = [
             "mode 'all' (default) waits for every run_id, 'any' returns when the first "
             "one ends. Returns early with timed_out true after timeout_seconds (default "
             "600, at most 1800); call it again to keep waiting. Use this instead of "
-            "sleep or repeated workflow_status calls. Time spent here does not count "
+            "sleep or repeated Workflow (action status) calls. Time spent here does not count "
             "against an agent's time limit."
         ),
         "input_schema": {
@@ -124,7 +124,7 @@ WORKFLOW_TOOLS: list[dict] = [
     },
     {
         "name": "workflow_save",
-        "description": "Save a named, reusable workflow script (invocable later by name via workflow_run). A script the user already approved this session is saved trusted; otherwise the first run by name shows an approval preview card, and the user approving it trusts it durably (trust also allows nested workflow(name) calls).",
+        "description": "Save a named, reusable workflow script (invocable later by name via Workflow (action run)). A script the user already approved this session is saved trusted; otherwise the first run by name shows an approval preview card, and the user approving it trusts it durably (trust also allows nested workflow(name) calls).",
         "input_schema": {
             "type": "object",
             "properties": {

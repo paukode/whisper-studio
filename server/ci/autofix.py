@@ -57,7 +57,7 @@ def build_autofix_script(branch: str, findings: list[dict]) -> str:
         ");\n"
         "phase('Verify')\n"
         "const verify = await agent(\n"
-        "  `Run the repository verification gate using the verify_change tool and `\n"
+        "  `Run the repository verification gate using the VerifyChange tool and `\n"
         "  + `report the final line verbatim (exactly \\`VERIFY PASS\\` or `\n"
         "  + `\\`VERIFY FAIL: <reason>\\`). Do not commit or push.`,\n"
         "  { label: 'verify' }\n"

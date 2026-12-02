@@ -7,7 +7,7 @@ _RESUME_MARKERS = (
     "  \u2022 '[User denied]': that change did not run. Do not propose the same call again; take "
     "the next safe path and continue, and ask only when no such path exists.\n"
     "  \u2022 '[User approved but write failed] \u2026': the disk write failed, so try a different "
-    "approach (smaller ws_edit_file edits, a different path, or ask). Repeating the identical "
+    "approach (smaller Edit edits, a different path, or ask). Repeating the identical "
     "call will fail identically.\n"
 )
 
@@ -133,8 +133,8 @@ def workspace_prompt(ws_path: str, session_id: str = "default", permission_mode:
         "\n\nENVIRONMENTS: This is the user's machine, not an environment you own. Other "
         "projects' interpreters and virtualenvs are off limits, and hunting through the "
         "filesystem for Python installations or installed packages is not allowed. Python "
-        "work goes through run_python (this app's interpreter, which already carries its "
-        "data and Office libraries) and Word, Excel or PowerPoint work through office_script. "
+        "work goes through Python (this app's interpreter, which already carries its "
+        "data and Office libraries) and Word, Excel or PowerPoint work through the docx, xlsx or pptx skill. "
         "When a shell task needs a package the system python3 lacks, make a throwaway "
         "virtualenv in the scratch folder and install there."
         "\n\nCLEANUP: Before you consider any task finished, check whether it left behind a "

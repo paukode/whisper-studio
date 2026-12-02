@@ -123,6 +123,13 @@ _HOOK_NOTE = "\n\n[Hook] "
 _LOOP_NOTE_RE = re.compile(r"\n\n\[Loop guard note: [^\n]*\]\Z")
 
 
+def _surface_mention(handler: str) -> str:
+    """How a refusal names the tool to the model (server/tool_surface.py)."""
+    from server.tool_surface import mention
+
+    return mention(handler)
+
+
 class ToolOutcome(NamedTuple):
     is_error: bool
     exit_code: int | None
@@ -377,9 +384,12 @@ async def execute_tool_batch(
     # for here, before every other step: the scope, the hooks, plan mode, the
     # approvals, the loop guard, the batching and the result frame below all
     # see the real tool name and input, as for a direct call.
-    from server.tool_dispatch import resolve_calls, schema_hint
+    from server.tool_dispatch import resolve_calls, schema_hint, with_handler_schemas
 
     tool_uses, undispatched, dispatched = resolve_calls(tool_uses, tool_schemas)
+    # From here on a call is its handler call (server/tool_surface.py), so it
+    # is checked against the handler's own schema.
+    tool_schemas = with_handler_schemas(tool_schemas)
     states = [ToolState(tool_use=tu) for tu in tool_uses]
     state_by_id = {s.tool_id: s for s in states}
     # A call whose arguments fail the check never runs; the other calls of the
@@ -421,7 +431,7 @@ async def execute_tool_batch(
         if tool_scope is not None and tool_name not in tool_scope.permitted:
             state.status = "skipped"
             state.output = (
-                f"[Refused] '{tool_name}' is not one of this agent's tools, so it did "
+                f"[Refused] {_surface_mention(tool_name)} is not one of this agent's tools, so it did "
                 "not run. Continue with the tools you have."
             )
             log.info("agent tool scope refused %s", tool_name)
@@ -454,7 +464,7 @@ async def execute_tool_batch(
             state.output = (
                 f"[Plan Mode] Tool '{tool_name}' is blocked while plan mode is active. "
                 "The tool stays advertised so the catalog is stable; it is refused "
-                "here at execution. Design the plan and call create_plan instead; "
+                "here at execution. Design the plan and call Plan instead; "
                 "the user exits plan mode to apply it."
             )
             state.side_effects = [

@@ -136,7 +136,7 @@ def _bounded(fork: ReviewFork, tool_use: dict, output: str) -> str:
             return (
                 f"[Learning review] This read is {len(output):,} characters, over the review's "
                 f"limit of {REVIEW_READ_CAP:,} for one read. Read a smaller range (offset and "
-                "limit), or search the file with ws_grep."
+                "limit), or search the file with Grep."
             )
         return result_store.save_result(
             fork.session_id,
@@ -181,7 +181,7 @@ async def run_review(
     files for that message. Returns a small stats dict."""
     from server.chat.engine.events import RoundError, RoundResult
     from server.memory.prompts import build_learning_review_prompt
-    from server.tool_dispatch import resolve_calls
+    from server.tool_dispatch import resolve_calls, with_handler_schemas
     from server.tool_inputs import (
         ToolInputError,
         schemas_for_tools,
@@ -252,6 +252,7 @@ async def run_review(
         try:
             validate_call_ids(tool_uses)
             tool_uses, undispatched, _ = resolve_calls(tool_uses, tool_schemas)
+            tool_schemas = with_handler_schemas(tool_schemas)
             for tu in tool_uses:
                 if tu["id"] in undispatched:
                     continue

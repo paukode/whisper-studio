@@ -91,7 +91,7 @@ def build_git_instructions_prompt() -> str:
     """
     return """# Commits
 
-Match the repository's existing style: read recent messages with git_log before
+Match the repository's existing style: read recent messages with Bash (`git log`) before
 writing one. Say why the change was made rather than restating the diff, and
 stage the files you actually touched rather than everything.
 
@@ -122,17 +122,17 @@ Body:
 
 Whisper's dev server watches the workspace tree, so any git operation that
 rewrites files across it can trigger a reload that ends the chat session. The
-tools whose descriptions carry that warning (git_checkout, git_merge, git_stash
+tools whose descriptions carry that warning (Bash (`git switch`), Bash (`git merge`), Bash (`git stash`)
 pop/apply) must be confirmed with the user before you call them.
 
 Do git and GitHub work through the git_* and github tools, never by shelling out
-through ws_run_command, terminal_run, or any other command tool. The shell path
+through Bash, Terminal (action run), or any other command tool. The shell path
 skips the approval cards, skips the verification the github tools perform, and is
 not authenticated for GitHub, which is how it has produced confident but false
 "I closed the PR" claims. That includes `git worktree add`, checkout, merge,
 rebase, and `reset --hard`.
 
-Syncing with the remote is git_fetch (refresh remote-tracking branches) and
-git_pull (bring the current branch up to date). Both run with the user's own
+Syncing with the remote is Bash (`git fetch`) (refresh remote-tracking branches) and
+Git (action pull) (bring the current branch up to date). Both run with the user's own
 credentials. Never ask the user to run a fetch or pull for you.
 """

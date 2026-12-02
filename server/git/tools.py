@@ -344,12 +344,12 @@ GIT_WRITE_TOOLS = [
         "name": "git_checkout",
         "description": (
             "[Git] Switch to an existing branch or ref. "
-            "Use git_create_branch to create a new branch. "
+            "Use Bash (`git switch -c`) to create a new branch. "
             "Swapping branches rewrites files across the working tree, which the dev "
             "server's file watcher sees as a mass change and answers with a full page "
             "reload, ending the user's chat session. Warn the user that the session "
             "will end and get explicit confirmation before calling this. When the work "
-            "can be done off to the side instead, ws_create_worktree gives an isolated "
+            "can be done off to the side instead, Worktree (action create) gives an isolated "
             "tree the watcher ignores."
         ),
         "input_schema": {
@@ -369,7 +369,7 @@ GIT_WRITE_TOOLS = [
             "[Git] Merge a branch into the current branch. "
             "Rewrites files across the working tree, so the dev server's file watcher "
             "answers with a full page reload that ends the user's chat session. Warn the "
-            "user and get explicit confirmation before calling this. ws_create_worktree "
+            "user and get explicit confirmation before calling this. Worktree (action create) "
             "gives an isolated tree the watcher ignores when the merge can happen there."
         ),
         "input_schema": {

@@ -324,8 +324,8 @@ async def run_headless_turn(
         )
         if not ws_path:
             system += (
-                "\n\nNo workspace folder is connected. File tools (ws_read_file, ws_grep, "
-                "ws_glob, etc.) are not available."
+                "\n\nNo workspace folder is connected. File tools (Read, Grep, "
+                "Glob, etc.) are not available."
             )
         if system_hint:
             system += "\n\n" + system_hint.strip()

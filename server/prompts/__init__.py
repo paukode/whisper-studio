@@ -135,14 +135,14 @@ def _build_no_workspace_section(
     scratch_dir = get_scratch_dir(session_id)
     return (
         f"\n\nNO CODE WORKSPACE: No folder is connected, so '{scratch_dir}', this session's own "
-        "scratch folder, is your working folder. The file tools and ws_run_command work in it: "
+        "scratch folder, is your working folder. The file tools and Bash work in it: "
         "a relative path is inside it and a command starts in it. Build there, and do not ask "
         "where to save before you start. When the user named a place, save the result there "
-        "(destination_path, or save_file). When they named none, leave the result in the "
+        "(destination_path, or SaveFile). When they named none, leave the result in the "
         "scratch folder, give its link in your reply, and offer to open it or to save it where "
         "the user wants; for more than one file, put them in one folder with a name that says "
         "what it holds, inside the place the user chooses. Delete the helpers you made along "
-        "the way. Do not guess a path with ws_open_folder (use that only when the user names a "
+        "the way. Do not guess a path with OpenFolder (use that only when the user names a "
         "folder to open). For a conversation or a throwaway snippet, just answer; no write tool."
     )
 
@@ -258,8 +258,8 @@ def _build_live_task_list(session_id: str = "default", **_) -> str:
     return (
         "\n\nEXISTING TASKS for this session (already created, do NOT recreate them):\n"
         f"{rendered}\n"
-        "Continue this plan: call task_update with the id shown above to advance a task. Only "
-        "call task_create for new work that is not already listed, and keep exactly one task "
+        "Continue this plan: call Tasks (action update) with the id shown above to advance a task. Only "
+        "call Tasks (action create) for new work that is not already listed, and keep exactly one task "
         "in_progress at a time."
     )
 
@@ -384,7 +384,7 @@ def _build_learning_guidance(**_) -> str:
     parts: list[str] = []
     if is_enabled("session_search"):
         parts.append(
-            "Past sessions are searchable with session_search. Before asking the user to "
+            "Past sessions are searchable with SessionSearch. Before asking the user to "
             "repeat something from an earlier session, or something from this session that "
             "compaction summarized away, look it up there first."
         )
@@ -392,7 +392,7 @@ def _build_learning_guidance(**_) -> str:
         parts.append(
             "Skills are your procedural memory. When the user asks you to remember a way of "
             "working, or corrects a multi-step procedure you will need again, encode it with "
-            "skill_manage (view the relevant skill first, patch it if one covers the task, "
+            "SkillManage (view the relevant skill first, patch it if one covers the task, "
             "create a class-level skill only when nothing fits). Memory holds facts about the "
             "user; skills hold how to do a class of task."
         )
@@ -414,7 +414,7 @@ _registry.register(
 # is the routing the model follows when the user asks it to remember one.
 RULES_CAPTURE = (
     "\n\nRULES AND INSTRUCTIONS: The user's instructions above come from their own files under "
-    "~/.whisper, and rules_write is how you change them. A behaviour the user asks you to keep is "
+    "~/.whisper, and Remember is how you change them. A behaviour the user asks you to keep is "
     "a rule for that tool, condensed to one line, not a memory; the tool's description says which "
     "target fits. Name the file you wrote to in one line of your reply."
 )

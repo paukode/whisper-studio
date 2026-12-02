@@ -7,7 +7,7 @@ split, and server/approval/bootstrap.py for the ApprovalSpecs.
 
 _SESSION_NAME = {
     "type": "string",
-    "description": "The preview session's name (from preview_start / preview_list).",
+    "description": "The preview session's name (from Preview (action start) / Preview (action list)).",
 }
 
 READ_ONLY_TOOLS: list[dict] = [
@@ -41,7 +41,7 @@ READ_ONLY_TOOLS: list[dict] = [
     },
     {
         "name": "preview_screenshot",
-        "description": "Capture a screenshot of the preview session's current page. Returns an actual image you can see, downscaled and compressed. Prefer preview_console_logs/preview_network/preview_snapshot for precise checks; use this for visual judgment.",
+        "description": "Capture a screenshot of the preview session's current page. Returns an actual image you can see, downscaled and compressed. Prefer Browser (action console)/preview_network/preview_snapshot for precise checks; use this for visual judgment.",
         "input_schema": {
             "type": "object",
             "properties": {"session_name": _SESSION_NAME},
@@ -125,13 +125,13 @@ APPROVAL_GATED_TOOLS: list[dict] = [
             "Start a dev server for a preview session, by name (resolved against "
             ".whisper/launch.json) or with an ad-hoc command. This is how the user SEES a "
             "running app, site, or dev server: it renders in the right-side Live pane. Use it "
-            "instead of terminal_run for anything that serves a page, and never just print a "
-            "localhost URL for the user to open themselves. terminal_run cannot do this: its "
+            "instead of Terminal (action run) for anything that serves a page, and never just print a "
+            "localhost URL for the user to open themselves. Terminal (action run) cannot do this: its "
             "hidden mode kills the server on timeout and either mode is invisible to the Live "
-            "pane. Does not load a page yet: call preview_navigate next, then "
-            "preview_screenshot / preview_snapshot / preview_console_logs to inspect it. Reuse a "
+            "pane. Does not load a page yet: call Browser (action navigate) next, then "
+            "Browser (action screenshot) / Browser (action snapshot) / Browser (action console) to inspect it. Reuse a "
             "running session this chat started rather than starting a duplicate, and "
-            "preview_stop it when done; a preview another chat started can be inspected but "
+            "Preview (action stop) it when done; a preview another chat started can be inspected but "
             "never stopped, replaced or driven from here. Prefer a named config in "
             ".whisper/launch.json (same shape as .claude/launch.json): the first start of a new "
             "or changed config's command follows the permission mode, and once the user approves "
@@ -233,7 +233,7 @@ APPROVAL_GATED_TOOLS: list[dict] = [
     },
     {
         "name": "preview_eval",
-        "description": "Execute JavaScript in the preview session's page context and return the result. Use for debugging/inspection only; prefer preview_click/preview_fill for interactions.",
+        "description": "Execute JavaScript in the preview session's page context and return the result. Use for debugging/inspection only; prefer Browser (action click)/preview_fill for interactions.",
         "input_schema": {
             "type": "object",
             "properties": {

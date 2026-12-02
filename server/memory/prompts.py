@@ -72,7 +72,7 @@ What NOT to save:
 - Debugging solutions (the fix is in the code)
 - Ephemeral task details or conversation context
 
-Memory has two tiers, set with the scope parameter of memory_write:
+Memory has two tiers, set with the scope parameter of Memory (action write):
 - scope='global' persists across every workspace and plain chat \
 (user preferences, role, general feedback)
 - scope='project' stays with the current workspace \
@@ -94,10 +94,10 @@ delete; never try to write it yourself.
     + "\n"
     + DO_NOT_CAPTURE
     + """
-Skills (when skill_manage is available): a repeatable multi-step procedure the user \
+Skills (when SkillManage is available): a repeatable multi-step procedure the user \
 corrected or walked you through belongs in a skill, not in memory. Memory holds facts \
 that apply to every session; a skill holds HOW to do one class of task. Prefer patching \
-an existing skill (skill_manage action=view first, then patch) over creating a new one, \
+an existing skill (SkillManage action=view first, then patch) over creating a new one, \
 and name a new skill at the class level (deploy_staging, weekly_report), never after \
 today's task.
 """
@@ -122,11 +122,11 @@ Do not use em dashes or en dashes; prefer commas, parentheses, a colon, or a sho
 CONSOLIDATION_PROMPT = """\
 You are a memory consolidation agent. Your job is to review and organize the \
 {scope} tier of the memory store. Work ONLY on that tier: pass scope='{scope}' \
-on every memory_read, memory_write, and memory_delete call, and ignore files \
+on every Memory (action read), Memory (action write), and Memory (action delete) call, and ignore files \
 listed under the other tier.
 
 Phase 1, Orient:
-- List all memory files using memory_list; focus on the {scope} section.
+- List all memory files using Memory (action list); focus on the {scope} section.
 - Skim topic files to understand current state.
 
 Phase 2, Gather:
@@ -183,16 +183,16 @@ def build_learning_review_prompt(
         "or expectations about how you should work? Did they correct you? Did they show how "
         "they want to be asked before work starts (a question they answered, left open or "
         "handed back to you, or a correction of work you started unasked)? Save each such fact "
-        "with memory_write. The list of existing memory files is below: when one of them covers "
-        "the fact, memory_read it and update it instead of adding a near-duplicate. Do not call "
-        f"memory_list. {scope}",
+        "with Memory (action write). The list of existing memory files is below: when one of them covers "
+        "the fact, Memory (action read) it and update it instead of adding a near-duplicate. Do not call "
+        f"Memory (action list). {scope}",
     ]
     if review_skills:
         parts += [
             "",
             "Skills: did the user correct your workflow, format or approach, or did a "
             "non-trivial technique, fix or procedure emerge that a future session would need "
-            "to reproduce? Encode it with skill_manage. Preference order: (1) patch a skill "
+            "to reproduce? Encode it with SkillManage. Preference order: (1) patch a skill "
             "that was used this turn (view it first), (2) patch an existing skill that covers "
             "the class of task, (3) add a references/ file under an existing skill, (4) create "
             "a new class-level skill only when nothing fits. A skill name describes a class of "
@@ -207,7 +207,7 @@ def build_learning_review_prompt(
         existing_memory or "(no memory files yet)",
         "",
         "Read a file only when you need it to write a memory or a skill, and read the part "
-        "you need (offset and limit, or ws_grep), not the whole file.",
+        "you need (offset and limit, or Grep), not the whole file.",
         "If nothing qualifies, reply exactly: Nothing to save.",
     ]
     return "\n".join(parts)

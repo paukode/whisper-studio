@@ -33,7 +33,7 @@ def execute_promote_agent_type(tool_input: dict, session_id: str) -> str:
             {
                 "error": (
                     f"No ephemeral agent type named {name!r} was used yet this "
-                    "session. Use spawn_agent with agent_definition first."
+                    "session. Use Agent with agent_definition first."
                 )
             }
         )

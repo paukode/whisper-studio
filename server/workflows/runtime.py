@@ -372,8 +372,8 @@ class WorkflowRun:
                 rpc.ERR_INTERNAL,
                 f"tool '{name}' is not read-only and cannot be called from a tool "
                 "script. Read-only tools (file reads, greps, searches, git status/"
-                "diff, web fetch/search, aws_boto3, run status reads such as "
-                "workflow_status, task_status and task_output, MCP tools marked "
+                "diff, web fetch/search, AwsRead, run status reads such as "
+                "Workflow (action status), Job (action status) and Job (action output), MCP tools marked "
                 "read-only) run "
                 "here; anything that writes or needs approval must be called directly "
                 "as a normal tool.",

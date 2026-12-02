@@ -72,7 +72,7 @@ BACKGROUND_TASK_TOOLS: list[dict] = [
             "'all' (default) waits for every task_id, 'any' returns when the "
             "first one finishes. Returns early with timed_out true after "
             "timeout_seconds (default 600, at most 1800); call it again to keep "
-            "waiting. Use this instead of sleep or repeated task_status calls. "
+            "waiting. Use this instead of sleep or repeated Job (action status) calls. "
             "Time spent here does not count against an agent's time limit."
         ),
         "input_schema": {
@@ -98,7 +98,7 @@ BACKGROUND_TASK_TOOLS: list[dict] = [
         "name": "task_cancel",
         "description": (
             "Stop a RUNNING background task (shell command, detached agent, or "
-            "workflow run — NOT a todo-list item; those use task_stop). The "
+            "workflow run — NOT a todo-list item; those use Tasks (action remove)). The "
             "task records status 'stopped' and a task event fires in the "
             "session."
         ),
@@ -168,7 +168,7 @@ def _ownership_error(task: dict, session_id: str) -> str | None:
     if owner and session_id and owner != session_id:
         return (
             f"Task {task['task_id']} belongs to another session; this session "
-            "can only inspect it via task_status."
+            "can only inspect it via Job (action status)."
         )
     return None
 

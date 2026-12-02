@@ -228,7 +228,7 @@ def resolve_workflow_workspace(raw: str | None, *, bypass: bool = False) -> tupl
         if not bypass and not inside_workspace(resolved, connected):
             return None, (
                 f"Error: '{raw}' is outside the connected workspace. Call "
-                "ws_open_folder with that path first so the user can approve it, "
+                "OpenFolder with that path first so the user can approve it, "
                 "then retry."
             )
         return resolved, ""

@@ -31,7 +31,7 @@ AWS_BOTO3_TOOL = {
         "resource status, configuration, CloudWatch data, Bedrock model ids, and caller "
         "identity. Do not use for writes (create, update, delete, put, tag), for methods "
         "outside the allowlist such as check_*, simulate_*, or generate_presigned_url, "
-        "or for high-level CLI features like s3 sync; route those to aws_cli, which asks "
+        "or for high-level CLI features like s3 sync; route those to AwsCli, which asks "
         "the user for approval. Runs instantly with no approval prompt. Output has "
         "ResponseMetadata removed. Region "
         "defaults to us-east-1."
@@ -77,19 +77,19 @@ AWS_CLI_TOOL = {
     "name": "aws_cli",
     "description": (
         "Builds and runs AWS CLI commands for write and modify operations (create, "
-        "delete, update, put, deploy, tag, terminate) and for operations aws_boto3 "
+        "delete, update, put, deploy, tag, terminate) and for operations AwsRead "
         "rejects, such as s3 sync or cp, presigned URLs, and check_* or simulate_* "
         "methods. The command runs with the user's AWS credentials and is "
         "shown on an approval card before it executes, so route mutations here rather "
-        'than through terminal_run. It must start with "aws ", has a 30s default '
+        'than through Terminal (action run). It must start with "aws ", has a 30s default '
         "timeout, and output is truncated at 10,000 characters. It runs one aws "
         "command with no shell: pipes, redirects, ;, &&, $VARIABLES and $() do not "
         "work, so send one command per call with literal values (run a read via "
-        "aws_boto3 first to get them). Quote arguments as in a shell, and wrap "
+        "AwsRead first to get them). Quote arguments as in a shell, and wrap "
         "--query JMESPath filters in single quotes. When a mutating command is "
         "missing a required parameter, set "
         "mode to check_params to return a parameter checklist for the user instead of "
-        "running. For ordinary reads (list, describe, get) use aws_boto3 instead; it is "
+        "running. For ordinary reads (list, describe, get) use AwsRead instead; it is "
         "faster and needs no approval."
     ),
     "input_schema": {
@@ -136,7 +136,7 @@ RUN_PYTHON_TOOL = {
         "of a credential store needs secret_access, and AWS write operations are "
         "blocked in-process (only read-shaped boto3 calls pass). Results appear only "
         "if printed; bare expressions are not echoed. Do not use for shell commands "
-        "(use terminal_run) or for read-only AWS queries (prefer aws_boto3, which "
+        "(use Terminal (action run)) or for read-only AWS queries (prefer AwsRead, which "
         "needs no approval)."
     ),
     "input_schema": {
@@ -175,8 +175,8 @@ TERMINAL_RUN_TOOL = {
         "stdin (vim, less, top, watch, ssh without BatchMode=yes, sudo without -n) are "
         "refused before running. Default timeout 30s, max 300s; on timeout partial "
         "output is returned. Works without a connected workspace, but prefer "
-        "ws_run_command for project commands when a workspace is connected. Not for "
-        "long-running servers or watch loops; use preview_start for anything that "
+        "Bash for project commands when a workspace is connected. Not for "
+        "long-running servers or watch loops; use Preview (action start) for anything that "
         "serves a page."
     ),
     "input_schema": {
@@ -228,7 +228,7 @@ TERMINAL_SEND_TOOL = {
         "Sends input to a PERSISTENT interactive terminal for this chat and returns "
         "as soon as the program is ready for more input, with a readiness verdict. "
         "Use this to drive REPLs and programs that prompt for input (python3, a "
-        "database shell, an installer that asks yes/no), where terminal_run's "
+        "database shell, an installer that asks yes/no), where Terminal (action run)'s "
         "one-shot model does not fit. The terminal opens automatically on first use "
         "and keeps its state (variables, cwd, shell history) between calls. The "
         "result starts with wait_reason: inferred_idle (output went quiet and the "
@@ -238,9 +238,9 @@ TERMINAL_SEND_TOOL = {
         "depending on the permission mode, and "
         "the first command line is validated. Default read budget 10s, max 300s. "
         "Writes are confined to the workspace, this session's scratch folder and "
-        "temp; a new workspace opens a fresh terminal. Call terminal_close when done. "
+        "temp; a new workspace opens a fresh terminal. Call Terminal (action close) when done. "
         "With target='visible' it sends only Ctrl-C to the user's visible terminal, and "
-        "only to stop your own terminal_run mode='visible' that timed out and still runs "
+        "only to stop your own Terminal (action run) mode='visible' that timed out and still runs "
         "there."
     ),
     "input_schema": {
@@ -289,9 +289,9 @@ TERMINAL_SEND_TOOL = {
 TERMINAL_CLOSE_TOOL = {
     "name": "terminal_close",
     "description": (
-        "Closes this chat's persistent interactive terminal (opened by terminal_send) "
+        "Closes this chat's persistent interactive terminal (opened by Terminal (action send)) "
         "and kills its process tree. Call it when finished with an interactive "
-        "session to free the PTY; a later terminal_send just opens a fresh one."
+        "session to free the PTY; a later Terminal (action send) just opens a fresh one."
     ),
     "input_schema": {"type": "object", "properties": {}},
 }
@@ -341,11 +341,11 @@ WEB_FETCH_TOOL = {
         "header (URL, HTTP status, title) plus the content converted from HTML to "
         "plain text with heading and list markers, truncated at 30,000 characters. Use "
         "when the user provides a URL or a specific known page must be read. Use "
-        "web_search first when the page must be found. Limits are a 15 second timeout "
+        "WebSearch first when the page must be found. Limits are a 15 second timeout "
         "and no JavaScript rendering, so script-heavy pages may return little text; "
         "localhost, private, and cloud-metadata addresses are blocked; https is "
         "assumed when the scheme is missing; HTTP errors are reported in the Status "
-        "line instead of failing. Not for local files (use ws_read_file) or "
+        "line instead of failing. Not for local files (use Read) or "
         "interactive pages."
     ),
     "input_schema": {
@@ -366,12 +366,12 @@ WEB_SEARCH_TOOL = {
         "Searches the web via the Tavily API and returns up to 5 results, each with "
         "title, URL, and a short content snippet. Use for current events, prices, "
         "versions, docs, and any fact that may postdate training. Results are snippets "
-        "only; follow up with web_fetch on the most promising URL when full page "
+        "only; follow up with WebFetch on the most promising URL when full page "
         "content is needed. Requires a Tavily API key (app Settings or the "
         "TAVILY_API_KEY environment variable); without one the tool explains the "
         "fallback options instead of returning results, so a non-result response means "
         "setup is needed, not that nothing was found. Do not use when the user already "
-        "supplied the exact URL (use web_fetch) or for questions answerable from the "
+        "supplied the exact URL (use WebFetch) or for questions answerable from the "
         "conversation."
     ),
     "input_schema": {
@@ -396,7 +396,7 @@ SUMMARIZE_TRANSCRIPT_TOOL = {
         "the user wants quick action items, key points, a short brief, or basic "
         "meeting notes of what was said in the current session. Do not use for notes "
         "or text the user pasted into chat. Not for attached files (use "
-        "analyze_document). Returns a no-transcript message when nothing has been "
+        "AnalyzeDocument). Returns a no-transcript message when nothing has been "
         "transcribed yet."
     ),
     "input_schema": {
@@ -427,8 +427,8 @@ ANALYZE_DOCUMENT_TOOL = {
         "preview was truncated (the message shows an outline plus a first slice) or a "
         "specific section is needed in full. Do not use for small attachments already "
         "fully visible in the conversation, for images (already visible, analyze "
-        "directly), for workspace files (use ws_read_file), or for the live session "
-        "transcript (use summarize_transcript). Prefer section fetches for large "
+        "directly), for workspace files (use Read), or for the live session "
+        "transcript (use SummarizeTranscript). Prefer section fetches for large "
         "documents. An unmatched filename returns "
         "the list of available attachments."
     ),

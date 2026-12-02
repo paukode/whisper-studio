@@ -61,16 +61,16 @@ def aws_cli_argv(command: str) -> tuple[list[str], str]:
         tokens = list(lexer)
         argv = shlex.split(command)
     except ValueError as e:
-        return [], f"aws_cli cannot read the command: {e}."
+        return [], f"AwsCli cannot read the command: {e}."
     operators = sorted({t for t in tokens if t and set(t) <= _SHELL_OPERATOR_CHARS})
     if operators:
         return [], (
-            "aws_cli runs one aws command with no shell, so "
+            "AwsCli runs one aws command with no shell, so "
             f"{' '.join(operators)} does not work. Send one aws command per call, "
             "with no pipes, redirects or command chains."
         )
     if not argv or argv[0] != "aws":
-        return [], "aws_cli runs only the aws program: the command must start with 'aws'."
+        return [], "AwsCli runs only the aws program: the command must start with 'aws'."
     return [
         "aws",
         *(os.path.expanduser(a) if a == "~" or a.startswith("~/") else a for a in argv[1:]),
@@ -238,7 +238,7 @@ def exec_aws_boto3(tool_input, transcript, current_attachments):
         return (
             f"Blocked: '{method}' is not a read-only operation. Only read methods "
             "(list/get/describe/head/query/scan/select/lookup/search) are allowed here. "
-            "Use the aws_cli tool for writes — it requires user approval."
+            "Use the AwsCli tool for writes — it requires user approval."
         )
     try:
         client = boto3.client(service, region_name=region)

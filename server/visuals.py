@@ -38,8 +38,8 @@ CREATE_VISUAL_TOOL = {
         "diagrams, comparisons, timelines, state machines, sequence and pipeline "
         "diagrams, or when the user asks to 'visualise', 'draw', 'diagram' or "
         "'show me' a concept. Prefer this over ASCII art and over describing a "
-        "diagram in prose. For charts of actual data use create_chart instead; "
-        "for an interactive HTML app use create_program."
+        "diagram in prose. For charts of actual data use Visual instead; "
+        "for an interactive HTML app use Artifact (action build)."
     ),
     "input_schema": {
         "type": "object",
@@ -92,10 +92,10 @@ CREATE_CHART_TOOL = {
         "it as SVG or PNG and copy it to the clipboard. Takes a Vega-Lite v6 "
         "spec. Use for any request to chart, plot, graph or visualise data, "
         "including data read from an attached spreadsheet or CSV and figures "
-        "computed with run_python. Colours, fonts, grid and legend styling are "
+        "computed with Python. Colours, fonts, grid and legend styling are "
         "applied automatically from the app theme, so specify encodings, not "
         "appearance. For a concept diagram with no underlying data use "
-        "create_visual instead."
+        "Visual instead."
     ),
     "input_schema": {
         "type": "object",
@@ -359,7 +359,7 @@ def _lint_svg_geometry(svg: str) -> str | None:
     return (
         "Error: the SVG has coordinate problems that would render badly:\n"
         f"{listed}\n"
-        "Fix the coordinates and call create_visual once more with the full "
+        "Fix the coordinates and call Visual once more with the full "
         "corrected SVG: grow the viewBox height if content needs room, keep "
         "everything inside the canvas with ~20px padding, and separate "
         "overlapping boxes."

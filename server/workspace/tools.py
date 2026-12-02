@@ -30,7 +30,7 @@ def get_global_workspace_tools() -> list[dict]:
                 "spelling-tolerantly under its parent, the usual roots (~, ~/Documents, ~/Desktop, "
                 "~/Downloads, ~/Developer, ~/Projects) and recent workspaces. One confident match "
                 "opens; several matches come back as candidates for you to confirm with the user "
-                "(ask_user_question) before calling again with the chosen path. When a DIFFERENT "
+                "(AskUser) before calling again with the chosen path. When a DIFFERENT "
                 "workspace is already connected, pass switch=true if the user explicitly asked to "
                 "open or switch to this folder; otherwise keep using the connected one. Pass "
                 "create=true only when the user asked for a NEW folder. Opening a folder outside "
@@ -78,7 +78,7 @@ def get_workspace_tools() -> list[dict]:
                 "file by default. When you already know which part you need, read only that part "
                 "with offset and limit. A large file (over about 25,000 tokens or 256 KB) is not "
                 "returned whole: the call returns its size, and you then read a range or find "
-                "the part with ws_grep. A repeat of a read whose result is still in this "
+                "the part with Grep. A repeat of a read whose result is still in this "
                 "conversation returns one sentence while the file is unchanged, so use the "
                 "earlier result."
             ),
@@ -208,7 +208,7 @@ def get_workspace_tools() -> list[dict]:
             "description": (
                 "[Workspace] Semantic search over the indexed workspace by meaning, not keywords. "
                 "Covers ALL indexed files (code, PDFs, Word docs, spreadsheets, and scanned/"
-                "image documents OCR'd at index time), so it sees content ws_grep cannot. "
+                "image documents OCR'd at index time), so it sees content Grep cannot. "
                 "Embeds your natural-language query and returns the most relevant passages "
                 "(file paths + line ranges + snippets) plus passages linked through shared "
                 "entities (a knowledge-graph hop). PREFER THIS for any question about what the "
@@ -287,7 +287,7 @@ def get_workspace_write_tools() -> list[dict]:
             "description": (
                 "[Workspace] Replace the whole content of an existing file. Provide the full new "
                 "content. Use it only for a real complete rewrite: to change part of a file, "
-                "prefer ws_edit_file, which sends only the changed text. The result is one line "
+                "prefer Edit, which sends only the changed text. The result is one line "
                 "with the path, and you then know the file as you wrote it: do not read it "
                 "again to check. May ask the user for approval, depending on the permission mode. "
                 "If no workspace is "
@@ -309,7 +309,7 @@ def get_workspace_write_tools() -> list[dict]:
             "name": "ws_create_file",
             "description": (
                 "[Workspace] Create a new file (to change an existing one, prefer "
-                "ws_edit_file). May ask the user for approval, depending on the permission "
+                "Edit). May ask the user for approval, depending on the permission "
                 "mode. "
                 "Parent directories are created automatically, so never create them "
                 "as a separate step. Do not read the file first; it does not exist yet. "
@@ -352,7 +352,7 @@ def get_workspace_write_tools() -> list[dict]:
                 "it in your reply and offer to open it or to save it where the user wants. "
                 "For a place outside the scratch folder the user confirms the exact path on an "
                 "approval card; your reply must tell the user the full path the file was "
-                "saved to. Use ws_create_file instead for files that belong in the "
+                "saved to. Use Write instead for files that belong in the "
                 "connected workspace."
             ),
             "input_schema": {
@@ -388,12 +388,12 @@ def get_workspace_write_tools() -> list[dict]:
             "name": "ws_edit_file",
             "description": (
                 "[Workspace] Edit an existing file by replacing a specific string. "
-                "Prefer it over ws_write_file for every change that is not a complete rewrite: "
+                "Prefer it over Write for every change that is not a complete rewrite: "
                 "it sends only the changed text. The result is one line with the path and the "
                 "number of replacements, so do not read the file again to check the edit. "
                 "The old_string must match EXACTLY (including indentation). "
                 "The old_string must be unique in the file. "
-                "No ws_read_file is needed first when you already know the exact text. "
+                "No Read is needed first when you already know the exact text. "
                 "Set replace_all=true to replace every occurrence. "
                 "Handles typographic quote normalization automatically."
             ),
@@ -453,7 +453,7 @@ def _run_command_tool() -> list[dict]:
                 "A write command may ask the user for approval, depending on the permission "
                 "mode. Read-only commands run directly. "
                 "Its python3 is the system one and lacks this app's libraries, so prefer "
-                "run_python for Python and office_script for documents; do not reuse other "
+                "Python for Python and the docx, xlsx or pptx skill for documents; do not reuse other "
                 "projects' virtualenvs or look for interpreters, and put any package a shell "
                 "task needs into a fresh virtualenv in this session's scratch folder, not in "
                 "the workspace. "
@@ -461,7 +461,7 @@ def _run_command_tool() -> list[dict]:
                 "same process is handed off, not restarted). Set run_in_background=true to "
                 "start in background immediately for known long-running commands. In a "
                 "chat, a finished background command's result comes back to you on its own, "
-                "so do not poll it; task_status and task_output read a task earlier."
+                "so do not poll it; Job (action status) and Job (action output) read a task earlier."
             ),
             "input_schema": {
                 "type": "object",

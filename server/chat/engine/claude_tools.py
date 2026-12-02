@@ -35,10 +35,11 @@ from __future__ import annotations
 
 import json
 
-from server.tool_dispatch import DISPATCH_TOOL_NAME
+from server.tool_dispatch import DISPATCH_SURFACE_NAME as DISPATCH_TOOL_NAME
+from server.tool_dispatch import SEARCH_SURFACE_NAME
 from server.tool_inputs import ToolCatalog
 
-SEARCH_TOOL_NAME = "tool_search"
+SEARCH_TOOL_NAME = SEARCH_SURFACE_NAME
 # The provider gate of defer_loading and tool_reference on Bedrock.
 TOOL_SEARCH_BETA = "tool-search-tool-2025-10-19"
 

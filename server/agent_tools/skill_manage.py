@@ -168,7 +168,7 @@ def _view(name: str) -> str:
         return json.dumps(
             {"name": name, "kind": "file", "path": flat, "content": content[:_MAX_VIEW_CHARS]}
         )
-    return _err(f"no skill named '{name}'. Call skill_list to see the available names.")
+    return _err(f"no skill named '{name}'. Call Skill to see the available names.")
 
 
 def _create(name: str, tool_input: dict) -> str:
@@ -227,7 +227,7 @@ def _patch(name: str, tool_input: dict) -> str:
         text = f.read()
     n = text.count(old)
     if n == 0:
-        return _err("old_text was not found; call skill_manage action=view and copy the exact text")
+        return _err("old_text was not found; call SkillManage action=view and copy the exact text")
     if n > 1:
         return _err(f"old_text matches {n} places; include more surrounding text so it is unique")
     updated = text.replace(old, new, 1)
@@ -330,7 +330,7 @@ def _require_agent_created(name: str) -> str | None:
 
 def execute_skill_manage(tool_input: dict, session_id: str = "") -> str:
     if not _enabled():
-        return _err("skill_manage is disabled (feature flag skill_self_improvement is off)")
+        return _err("SkillManage is disabled (feature flag skill_self_improvement is off)")
     action = str(tool_input.get("action") or "").strip().lower()
     name = str(tool_input.get("name") or "").strip()
     if not name:

@@ -96,7 +96,7 @@ def inject_completions(session_id: str, messages: list[dict]) -> int:
         lines.append(
             f'- task {t["task_id"]} "{(t.get("title") or "")[:80]}" finished: '
             f"{t['status']}. Summary: {_terminal_paragraph(t.get('result_text') or '')} "
-            f'(full result: task_output("{t["task_id"]}"))'
+            f'(full result: Job (action output)("{t["task_id"]}"))'
         )
     lines.append("Factor these into your response.</system-reminder>")
     note = {"type": "text", "text": "\n".join(lines)}

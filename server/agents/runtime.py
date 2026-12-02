@@ -615,8 +615,8 @@ async def _run_agent_loop(
     ws_note = ""
     if not ws_path and config.agent_type in ("explore", "plan", "verify", "general"):
         ws_note = (
-            "\n\nIMPORTANT: No workspace folder is currently open. File tools (ws_read_file, "
-            "ws_grep, ws_glob, etc.) are not available. You can only use non-workspace tools. "
+            "\n\nIMPORTANT: No workspace folder is currently open. File tools (Read, "
+            "Grep, Glob, etc.) are not available. You can only use non-workspace tools. "
             "If the task requires file access, explain that a workspace must be opened first."
         )
 

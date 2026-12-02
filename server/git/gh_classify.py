@@ -160,12 +160,12 @@ def classify_github(args: list[str]) -> Verdict:
     if family == "api":
         return Verdict(
             REDIRECT,
-            reason="use the github_api / github_api_write tools for raw REST/GraphQL.",
+            reason="use the GitHub (action api_read) / GitHub (action api_write) tools for raw REST/GraphQL.",
         )
     if family == "repo" and verb == "clone":
         return Verdict(
             REDIRECT,
-            reason="use the git_clone tool (it validates the URL and connects the workspace).",
+            reason="use the Git (action clone) tool (it validates the URL and connects the workspace).",
         )
 
     # Catastrophic repo governance, FORBIDDEN, never approvable, never executed.

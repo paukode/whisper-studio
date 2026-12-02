@@ -35,7 +35,7 @@ REMINDER = (
     "<system-reminder>You started to build and asked the user nothing in this turn. Before you "
     "build more, look at what you assumed and at the limits of where the result is made or "
     "used. If an assumption would change the result, or a limit does not allow what the user "
-    "asked for, ask now with ask_user_question: real options, your recommendation first. If "
+    "asked for, ask now with AskUser: real options, your recommendation first. If "
     "nothing is open, the task is small, or the user's rules, your memory or an earlier answer "
     "settle it, go on and end your reply with the assumptions you made.</system-reminder>"
 )

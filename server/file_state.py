@@ -144,14 +144,13 @@ def record_write(session_id: str, abs_path: str, whole: bool = True):
     }
 
 
-_READ_FIRST = "Read the file first (ws_read_file with no offset or limit), then repeat this call."
+_READ_FIRST = "Read the file first (Read with no offset or limit), then repeat this call."
 _READ_WHOLE = (
-    "Only part of the file was read. Read it with ws_read_file with no offset or limit, "
+    "Only part of the file was read. Read it with Read with no offset or limit, "
     "then repeat this call."
 )
 _READ_AGAIN = (
-    "The file changed on disk since it was read. Read it again with ws_read_file, "
-    "then repeat this call."
+    "The file changed on disk since it was read. Read it again with Read, then repeat this call."
 )
 
 

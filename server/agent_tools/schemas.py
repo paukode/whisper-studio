@@ -220,7 +220,7 @@ LIST_MCP_RESOURCES_TOOL = {
     "name": "list_mcp_resources",
     "description": (
         "List available resources from all connected MCP servers. "
-        "Resources are data endpoints you can read with read_mcp_resource."
+        "Resources are data endpoints you can read with McpResources (action read)."
     ),
     "input_schema": {
         "type": "object",
@@ -246,7 +246,7 @@ READ_MCP_RESOURCE_TOOL = {
             },
             "uri": {
                 "type": "string",
-                "description": "Resource URI (from list_mcp_resources)",
+                "description": "Resource URI (from McpResources (action list))",
             },
         },
         "required": ["server", "uri"],
@@ -298,7 +298,7 @@ SPAWN_AGENT_TOOL = {
         "Any custom type saved under .whisper/agents/<name>.md also works as "
         "agent_type. To define a new type on the fly instead of using a "
         "registered name, pass agent_definition and omit agent_type. A good "
-        "ephemeral type can later be saved for reuse with promote_agent_type."
+        "ephemeral type can later be saved for reuse with PromoteAgentType."
     ),
     "input_schema": {
         "type": "object",
@@ -342,7 +342,7 @@ SPAWN_AGENT_TOOL = {
                 "description": (
                     "Run in the background instead of blocking this turn: "
                     "returns a task_id immediately, a completion update is "
-                    "injected into a later turn (do not poll; task_wait "
+                    "injected into a later turn (do not poll; Job (action wait) "
                     "blocks until it finishes). Detached agents run READ-ONLY "
                     "unless isolation='worktree' gives them their own copy "
                     "to write into. Default false."
@@ -385,7 +385,7 @@ SPAWN_AGENT_TOOL = {
                         "type": "string",
                         "description": (
                             "One-line purpose, echoed back in the tool result "
-                            "and usable by promote_agent_type"
+                            "and usable by PromoteAgentType"
                         ),
                     },
                     "system_prompt": {
@@ -428,8 +428,8 @@ PROMOTE_AGENT_TYPE_TOOL = {
     "name": "promote_agent_type",
     "description": (
         "Save an ephemeral agent type (one used earlier this session via "
-        "spawn_agent's agent_definition) as a persistent custom type at "
-        ".whisper/agents/<name>.md, so future spawn_agent calls can use it "
+        "Agent's agent_definition) as a persistent custom type at "
+        ".whisper/agents/<name>.md, so future Agent calls can use it "
         "by name. Re-validates the definition through the same write-tool "
         "safety filtering it went through when it ran."
     ),
@@ -458,7 +458,7 @@ SEND_MESSAGE_TOOL = {
     "name": "send_message",
     "description": (
         "Send a message to another agent by ID, or broadcast to all agents. "
-        "Use list_agents to find agent IDs."
+        "Use ListAgents to find agent IDs."
     ),
     "input_schema": {
         "type": "object",
@@ -495,7 +495,7 @@ LIST_SESSIONS_TOOL = {
     "description": (
         "List this user's other chat sessions (separate conversations/tabs, not "
         "agents within this one) with their IDs and titles. Use this to find a "
-        "target for send_session_message."
+        "target for SendMessage (action session)."
     ),
     "input_schema": {
         "type": "object",
@@ -508,7 +508,7 @@ SEND_SESSION_MESSAGE_TOOL = {
     "name": "send_session_message",
     "description": (
         "Send a short text message to another chat session (found via "
-        "list_sessions) — a finding, a status, or an answer another session is "
+        "ListSessions) — a finding, a status, or an answer another session is "
         "blocked on. Never conversation history or files, just this text. The "
         "receiving session sees it labeled with this session's name and can "
         "reply the same way."
@@ -518,7 +518,7 @@ SEND_SESSION_MESSAGE_TOOL = {
         "properties": {
             "to_session_id": {
                 "type": "string",
-                "description": "Target session ID, from list_sessions",
+                "description": "Target session ID, from ListSessions",
             },
             "content": {
                 "type": "string",

@@ -31,7 +31,7 @@ JUDGE_SYSTEM = (
     "You are a strict completion evaluator inside a coding agent's loop. "
     "You are given a GOAL and the tail of the agent's transcript. Decide whether "
     "the goal is genuinely achieved based on EVIDENCE in the transcript, not the "
-    "agent's own claims. If the transcript contains a verify_change result, weight "
+    "agent's own claims. If the transcript contains a VerifyChange result, weight "
     "'VERIFY PASS' / 'VERIFY FAIL' above any prose the agent wrote. Be skeptical of "
     "'done!' with no supporting tool output.\n\n"
     "Reply with ONLY a JSON object, no prose, no code fence:\n"

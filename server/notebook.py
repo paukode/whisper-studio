@@ -35,7 +35,7 @@ NOTEBOOK_EDIT_TOOL = {
     "description": (
         "Edit a cell in a Jupyter notebook (.ipynb file). "
         "Supports replace (default), insert (add cell after cell_index), and delete modes. "
-        "Always call notebook_read first to understand the current cell structure."
+        "Always call NotebookRead first to understand the current cell structure."
     ),
     "input_schema": {
         "type": "object",

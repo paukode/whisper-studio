@@ -47,7 +47,7 @@ def verify(
                 judged.append(
                     {
                         "role": "assistant",
-                        "content": f"[delivered via notify_user]\n{delivered}",
+                        "content": f"[delivered via Notify]\n{delivered}",
                     }
                 )
         return evaluate(job_prompt, judged, main_model_key=main_model_key, session_id=session_id)

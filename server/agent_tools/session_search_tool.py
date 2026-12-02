@@ -35,7 +35,7 @@ def _int(value, default: int | None) -> int | None:
 
 def execute_session_search(tool_input: dict, session_id: str = "") -> str:
     if not _enabled():
-        return json.dumps({"error": "session_search is disabled (feature flag session_search)"})
+        return json.dumps({"error": "SessionSearch is disabled (feature flag SessionSearch)"})
     query = str(tool_input.get("query") or "").strip()
     target = str(tool_input.get("session_id") or "").strip() or None
     around = _int(tool_input.get("around_index"), None)

@@ -46,8 +46,8 @@ async def do_run_tool_script(payload: dict) -> tuple[bool, str]:
 
     async def _no_agent(prompt, opts):  # noqa: ARG001
         raise RuntimeError(
-            "agent() is unavailable in run_tool_script — it orchestrates read-only "
-            "tools, not model calls. Use tools.<name>(args), or call spawn_agent "
+            "agent() is unavailable in ToolScript — it orchestrates read-only "
+            "tools, not model calls. Use tools.<name>(args), or call Agent "
             "directly as a normal tool."
         )
 

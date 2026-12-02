@@ -117,7 +117,7 @@ def render_attachment_blocks(
                 outline = att.get("outline") or ""
                 note = (
                     f"\n\n[Showing the first {MAX_ATTACHMENT_CHARS:,} of "
-                    f"{full_len:,} characters. Call the analyze_document tool "
+                    f"{full_len:,} characters. Call the AnalyzeDocument tool "
                     f"with section=<number from the outline> to read a specific "
                     f"section in full.]"
                 )
@@ -133,7 +133,7 @@ def render_attachment_blocks(
                     f"\n\n[Complete file on disk: {source}\n"
                     "The text above may be a sample of it. Compute any count, "
                     "total, average, or chart of this data from the file itself "
-                    "with run_python (pandas), never from the text above.]"
+                    "with Python (pandas), never from the text above.]"
                 )
             attachment_texts.append(f"[File: {att['filename']}]\n{doc_text}")
             # Video documents carry retained keyframes — surface them as image

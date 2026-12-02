@@ -61,8 +61,8 @@ def _release_agent_slot(session_id: str) -> None:
 def _concurrency_limit_message() -> str:
     return (
         f"[Concurrency limit] {MAX_CONCURRENT_AGENTS_PER_SESSION} agents are "
-        "already running in this session. Wait for some to finish (task_status "
-        "/ list_agents) before starting more, or shrink this team."
+        "already running in this session. Wait for some to finish (Job (action status) "
+        "/ ListAgents) before starting more, or shrink this team."
     )
 
 
@@ -217,7 +217,7 @@ def _start_detached_from_tool(
             {
                 "error": (
                     f"detached-agent cap reached ({DETACHED_PER_SESSION_CAP} running). "
-                    "Wait for completions (task_status) or stop one (task_cancel)."
+                    "Wait for completions (Job (action status)) or stop one (Job (action stop))."
                 )
             }
         )
@@ -251,7 +251,7 @@ def _start_detached_from_tool(
                 )
                 + "Do not poll it. End the turn or do other work: its "
                 "completion wakes you with the report. To block until it "
-                "finishes, call task_wait with this task_id."
+                "finishes, call Job (action wait) with this task_id."
             ),
         }
     )
@@ -320,7 +320,7 @@ async def execute_spawn_agent(
     requested_model = tool_input.get("model") or ((agent_definition or {}).get("model") or None)
     model_id, model_key, model_warning = resolve_model_override(requested_model, model_id)
     if model_warning:
-        log.warning("spawn_agent model override: %s", model_warning)
+        log.warning("Agent model override: %s", model_warning)
 
     if parent_agent_id is not None:
         # Nested: this spawn_agent call was made FROM INSIDE another agent's
@@ -608,7 +608,7 @@ def execute_send_message(tool_input: dict, session_id: str, from_id: str = "main
                         "note": (
                             "The agent was not running. It has been resumed with its stored "
                             "context; its reply lands in this session as an agent report "
-                            f"(task_output {to_id} shows progress)."
+                            f"(Job (action output) {to_id} shows progress)."
                         ),
                     }
                 )

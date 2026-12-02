@@ -73,7 +73,7 @@ def _team_summary(team_name: str, results: list[dict], stopped_by_user: bool) ->
         title = f"## {r.get('name') or r.get('agent_id') or 'member'} ({r.get('agent_type', 'general')})"
         title += f" [{_status_label(r)}]"
         if r.get("agent_id"):
-            title += f" record: task_output {r['agent_id']}"
+            title += f" record: Job (action output) {r['agent_id']}"
         blocks.append(f"{title}\n{str(r.get('result') or '').strip()[:REPORT_CHARS]}")
     return "\n\n".join(blocks)
 

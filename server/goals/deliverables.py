@@ -492,7 +492,7 @@ def claim_feedback(failed: list, messages: list, workspace: str | None) -> str:
         running = running or verdict.pending
         note = verdict.note
         if claim.kind == c.ARTIFACT:
-            note += " (no create_artifact call has made an artifact card)"
+            note += " (no Artifact (action create) call has made an artifact card)"
         lines.append(f'- "{_shown(claim.clause)}": {note}')
     shown = lines[:6] + ([f"- and {len(lines) - 6} more"] if len(lines) > 6 else [])
     written = sorted(p for p in targeted_paths(messages, workspace) if exists_non_empty(p, None))
@@ -502,7 +502,8 @@ def claim_feedback(failed: list, messages: list, workspace: str | None) -> str:
         # would do it twice.
         tail = (
             "\nA call of this turn that started one of these has not finished: check on it "
-            "(task_wait, task_status, task_output, terminal_send) and never start it again." + tail
+            "(Job (action wait), Job (action status), Job (action output), Terminal (action send)) and never start it again."
+            + tail
         )
     return (
         f"{CLAIM_MARKER} These sentences of your reply were held back from the user, because "

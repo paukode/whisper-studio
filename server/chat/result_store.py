@@ -186,8 +186,8 @@ def save_result(
     try:
         where = f"The full output is saved to {_save(session_id, tool_use_id, text)}."
         how = (
-            " Read the part you need from that file with ws_read_file (offset and "
-            "limit), or search it with ws_grep."
+            " Read the part you need from that file with Read (offset and "
+            "limit), or search it with Grep."
         )
     except OSError as e:
         log.warning("tool result of %s (%s) not saved: %s", tool_use_id, tool_name, e)

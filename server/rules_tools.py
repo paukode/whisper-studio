@@ -54,7 +54,7 @@ RULES_TOOLS: list[dict] = [
             "preferences). Rules are one imperative line each, condensed from the user's "
             "words; append adds lines and skips ones already present, replace rewrites "
             "the whole file (use it to remove or reword a rule, keeping the rest). What "
-            "you notice on your own goes to memory_write, not here."
+            "you notice on your own goes to Memory (action write), not here."
         ),
         "input_schema": {
             "type": "object",
@@ -259,7 +259,7 @@ async def _do_rules_write(payload: dict):
     mode = str(payload.get("mode", "") or "append")
     content = payload.get("content")
     if target not in TARGETS or mode not in MODES or not isinstance(content, str):
-        return ApprovalOutcome(ok=False, error="malformed rules_write approval")
+        return ApprovalOutcome(ok=False, error="malformed Remember approval")
     path, err = _target_path(target)
     if err:
         return ApprovalOutcome(ok=False, error=err)

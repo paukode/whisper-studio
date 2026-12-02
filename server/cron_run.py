@@ -242,7 +242,7 @@ async def _execute_cron_prompt(job_id: str) -> None:
             "every source link or citation the task requests - rather than a "
             "summary of the steps you took. You have the full tool set an "
             "interactive chat has: a cloud browser (Amazon Bedrock AgentCore "
-            "MCP, when enabled) for web research, AWS reads via aws_boto3, and "
+            "MCP, when enabled) for web research, AWS reads via AwsRead, and "
             "workspace tools when a folder is open. Use whatever the task needs."
         )
         if deferred_tool_index:

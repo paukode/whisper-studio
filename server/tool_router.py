@@ -194,8 +194,8 @@ async def route_tool(
         )
         output = (
             f"Artifact '{title}' added to the chat. The user can preview and download it. "
-            "For later changes use read_artifact and edit_artifact (find them with "
-            "tool_search) rather than regenerating."
+            "For later changes use Artifact (action read) and Artifact (action edit) (find them with "
+            "ToolSearch) rather than regenerating."
         )
         return output, side_effects
 
@@ -385,7 +385,10 @@ async def route_tool(
         if tool_scope is not None:
             # An agent finds only what it may run (a read-only agent is never
             # handed a write tool's schema).
-            all_t = [t for t in all_t if t["name"] in tool_scope.permitted]
+            from server.tool_surface import surface_names
+
+            offered = surface_names(tool_scope.permitted)
+            all_t = [t for t in all_t if t["name"] in offered]
         output = execute_tool_search(tool_input, all_t)
         return output, side_effects
 
@@ -427,7 +430,7 @@ async def route_tool(
                 status=tool_input.get("status", "normal"),
             )
         except Exception as e:
-            log.warning("notify_user: durable record failed: %s", e)
+            log.warning("Notify: durable record failed: %s", e)
         # Carry the delivered message in the tool_result itself, not a generic
         # ack: the side-effect dict above is invisible to the model's own
         # transcript and to any evaluator reading it (server.goals.tail.

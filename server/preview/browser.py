@@ -188,7 +188,7 @@ class BrowserSession:
         await _close_quietly(context, browser, playwright)
 
 
-_CLOSED_MESSAGE = "This preview session was stopped; start a new one with preview_start."
+_CLOSED_MESSAGE = "This preview session was stopped; start a new one with Preview (action start)."
 
 
 def _async_playwright():

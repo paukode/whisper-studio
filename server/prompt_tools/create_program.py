@@ -17,8 +17,8 @@ TOOL = {
         "file tools. The same app is never delivered both ways. Do "
         "not use for slide decks or presentations, or for non-web programs such as "
         "Python scripts or CLI tools (build those with workspace tools or "
-        "run_python). For a single chart of data use create_chart, and for a "
-        "diagram that explains something use create_visual; both render inline "
+        "Python). For a single chart of data use Visual, and for a "
+        "diagram that explains something use Visual; both render inline "
         "with no build step. Returns an artifact card or created project files "
         "plus a short summary of what was built."
     ),

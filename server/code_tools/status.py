@@ -122,7 +122,7 @@ def _ruff(ws: str | None) -> ToolStatus:
         id="ruff",
         name="Ruff",
         powers=(
-            "Python checks for the assistant: lsp_diagnostics and, while the checks on the "
+            "Python checks for the assistant: Diagnostics and, while the checks on the "
             "assistant's code are on, a check after every Python file it writes"
         ),
         ok=False,
@@ -203,7 +203,7 @@ def _eslint(ws: str | None) -> ToolStatus:
     status = ToolStatus(
         id="eslint",
         name="ESLint",
-        powers="JS/TS checks for the assistant: lsp_diagnostics",
+        powers="JS/TS checks for the assistant: Diagnostics",
         ok=False,
         version=None,
         source="The workspace's node_modules",

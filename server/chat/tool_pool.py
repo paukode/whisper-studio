@@ -138,7 +138,17 @@ def fixed_for_turn(assemble):
 
 
 def assemble_full_catalog(*, ultracode: bool = False) -> list[dict]:
-    """Two-step tool assembly: collect, then sort and merge.
+    """The catalog a model sees: the tool surface (server/tool_surface.py) of
+    the handler catalog. Also the single source of truth for tool_search,
+    which must see every tool regardless of deferral."""
+    from server.tool_surface import to_surface
+
+    return to_surface(assemble_handler_catalog(ultracode=ultracode))
+
+
+def assemble_handler_catalog(*, ultracode: bool = False) -> list[dict]:
+    """Two-step handler assembly: collect, then sort and merge. The result is
+    keyed by handler name and never goes to a model as it is.
 
     Collect: all registered tools from all sources.
     Sort and merge: built-ins sorted, MCP sorted, concatenated, deduplicated.

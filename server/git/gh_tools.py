@@ -11,7 +11,7 @@ GITHUB_TOOLS = [
             "[GitHub] Run a GitHub CLI (gh) subcommand using the server's authenticated gh. "
             'Pass argv WITHOUT the leading \'gh\', e.g. ["pr","list","--state","open"] or '
             '["pr","close","2"]. Covers pr, issue, run, checks, release, repo, workflow, label, '
-            "gist, project, and search. For raw REST/GraphQL, use github_api / github_api_write "
+            "gist, project, and search. For raw REST/GraphQL, use GitHub (action api_read) / GitHub (action api_write) "
             "instead. Reads run immediately; mutations show the exact command for approval and are "
             "verified afterward. argv only, no shell syntax, pipes, or redirects. auth/config/"
             "secret/extension/alias are blocked. Deleting or transferring a repo, or changing its "
@@ -38,7 +38,7 @@ GITHUB_TOOLS = [
         "name": "github_api",
         "description": (
             "[GitHub] Read any GitHub REST or GraphQL resource via the server's authenticated gh "
-            "(GET/HEAD only; mutations must use github_api_write). Endpoint is a path like "
+            "(GET/HEAD only; mutations must use GitHub (action api_write)). Endpoint is a path like "
             '"repos/{owner}/{repo}/pulls" or "user"; {owner}/{repo} resolve to the connected '
             "workspace repo. For GraphQL, pass a single read query in graphql_query. Credential/"
             "secret/key endpoints are blocked. Runs immediately (read-only)."

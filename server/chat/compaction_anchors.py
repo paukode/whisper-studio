@@ -168,7 +168,7 @@ def extract_anchors(
 def recovery_pointer(session_id: str) -> str:
     return (
         "Recovery: every summarized message is still stored verbatim in this session's "
-        f'history. Call session_search with session_id="{session_id}" and a query (or an '
+        f'history. Call SessionSearch with session_id="{session_id}" and a query (or an '
         "around_index) to read any of it back before asking the user to repeat themselves."
     )
 

@@ -175,7 +175,7 @@ register_flag(
 
 register_flag(
     "progressive_tools",
-    description="Progressive tool disclosure: advertise a core tool set plus session-activated tools; everything else is discoverable via tool_search from a compact index (cuts ~60-75% of tool-schema tokens per turn)",
+    description="Progressive tool disclosure: advertise a core tool set plus session-activated tools; everything else is discoverable via ToolSearch from a compact index (cuts ~60-75% of tool-schema tokens per turn)",
     default=True,
     category="chat",
 )
@@ -293,7 +293,7 @@ register_flag(
 register_flag(
     "skill_self_improvement",
     description=(
-        "Let the assistant create and patch its own folder skills with skill_manage, and "
+        "Let the assistant create and patch its own folder skills with SkillManage, and "
         "let the post-turn learning review update skills when the user corrected the "
         "workflow or a durable technique emerged"
     ),
@@ -304,7 +304,7 @@ register_flag(
 register_flag(
     "session_search",
     description=(
-        "Model-callable full-text search over past sessions (session_search tool, SQLite "
+        "Model-callable full-text search over past sessions (SessionSearch tool, SQLite "
         "FTS5, no model calls) plus a recovery pointer in every compaction summary so "
         "summarized-away messages can be read back verbatim"
     ),

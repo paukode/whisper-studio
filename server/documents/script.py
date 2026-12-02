@@ -116,7 +116,7 @@ def validate_script_request(code: str, out_format: str, source_path: str = "") -
     if out_format not in SUPPORTED_FORMATS:
         return (
             f"Error: path must end in .docx, .xlsx, or .pptx (got '.{out_format}'). "
-            "Use create_pdf for PDFs."
+            "Use the pdf skill for PDFs."
         )
     if source_path:
         ok, resolved = resolve_source_path(source_path)

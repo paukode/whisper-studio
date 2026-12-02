@@ -54,7 +54,7 @@ REPORT_TEMPLATE = (
 # subagent output: the user never saw it, so the parent must relay it).
 RELAY_NOTE = (
     "These reports were not shown to the user. Relay what matters, say how "
-    "confident each report is, and use task_output <agent_id> for a full record."
+    "confident each report is, and use Job (action output) <agent_id> for a full record."
 )
 
 _SAFE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -266,7 +266,7 @@ def salvage_report(
         counts = Counter(tools_called).most_common(10)
         lines.append("Tools used: " + ", ".join(f"{n} x{c}" for n, c in counts))
     if agent_id:
-        lines.append(f"Full record: task_output {agent_id}")
+        lines.append(f"Full record: Job (action output) {agent_id}")
     return "\n\n".join(lines)
 
 

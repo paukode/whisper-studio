@@ -260,14 +260,14 @@ _CHARS_PER_TOKEN = 4
 SKILL_LISTING_HEADER = (
     "## Skills (not loaded)\n"
     "Each skill is a tool that returns its instructions as the tool result. Find one with "
-    "tool_search (select:name), call it with use_tool, and follow what it "
+    "ToolSearch (select:name), call it with UseTool, and follow what it "
     "returns.\n"
 )
 # For a model that calls a found tool by its name (tool_dispatch.uses_dispatcher).
 SKILL_LISTING_HEADER_DIRECT = (
     "## Skills (not loaded)\n"
     "Each skill is a tool that returns its instructions as the tool result. Find one with "
-    "tool_search (select:name), call it by its name, and follow what it returns.\n"
+    "ToolSearch (select:name), call it by its name, and follow what it returns.\n"
 )
 
 

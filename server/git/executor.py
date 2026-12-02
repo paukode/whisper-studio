@@ -25,9 +25,7 @@ from server.workspace import get_workspace_path
 
 
 # The tools that take ``repo`` (GIT_READ_TOOLS in server/git/tools.py).
-_REPO_TOOLS = (
-    "git_status, git_diff, git_log, git_show, git_blame, git_branch_list, git_stash_list, git_fetch"
-)
+_REPO_TOOLS = "Bash (`git status`), Bash (`git diff`), Bash (`git log`), Bash (`git show`), Bash (`git blame`), Bash (`git branch`), Bash (`git stash list`), Bash (`git fetch`)"
 
 
 def _nested_repos(ws: str, limit: int = 12) -> list[str]:
@@ -69,7 +67,7 @@ def _get_git_cwd(tool_input: dict | None = None):
             f"Pass repo (for example repo={nested[0]!r}) to {_REPO_TOOLS}"
             if tool_input is not None
             else f"The read tools ({_REPO_TOOLS}) take repo to name one; to change one, "
-            f"run git -C <folder> through ws_run_command"
+            f"run git -C <folder> through Bash"
         )
         return None, (
             f"Workspace is not a git repository. Repositories inside it: "
@@ -604,7 +602,7 @@ def do_git_pull(payload: dict) -> tuple[bool, str]:
         if not payload.get("rebase") and "fast-forward" in (stderr + stdout).lower():
             hint = (
                 "\n\nLocal commits diverge from the remote: pull again with rebase=true, "
-                "or merge origin/<branch> with git_merge."
+                "or merge origin/<branch> with Bash (`git merge`)."
             )
         return False, f"pull failed: {stderr.strip()}\n\n{stdout.strip()}".rstrip() + hint
     return True, f"Pulled {remote}/{branch or '(current)'}.\n\n{(stdout + stderr).strip()}"
@@ -678,7 +676,7 @@ def do_git_push_pr(payload: dict) -> tuple[bool, str]:
     default_branch = get_default_branch(cwd)
     if branch == default_branch:
         return False, (
-            f"on default branch '{default_branch}': create a new branch first with git_create_branch before pushing a PR"
+            f"on default branch '{default_branch}': create a new branch first with Bash (`git switch -c`) before pushing a PR"
         )
 
     stdout, stderr, rc = _git(["push", "-u", "origin", branch], cwd, timeout=30)

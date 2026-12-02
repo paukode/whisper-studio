@@ -82,7 +82,7 @@ async def _do_config_set(payload: dict):
         return refusal
     updates = payload.get("updates") or {}
     if not isinstance(updates, dict):
-        return ApprovalOutcome(ok=False, error="config_set updates must be an object")
+        return ApprovalOutcome(ok=False, error="Config (action set) updates must be an object")
     return ApprovalOutcome(ok=True, output=_apply_config_updates(updates))
 
 

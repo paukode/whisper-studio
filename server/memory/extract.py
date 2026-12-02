@@ -480,10 +480,10 @@ async def _run_extraction(
         f"## Existing Memories\n{manifest}\n\n"
         f"## Recent Conversation\n{excerpt}\n\n"
         f"{scope_note} "
-        f"Use memory_write to save new memories or update existing ones. "
-        f"Use memory_read to check existing files before overwriting. "
+        f"Use Memory (action write) to save new memories or update existing ones. "
+        f"Use Memory (action read) to check existing files before overwriting. "
         f"Be selective: only save what would be valuable in future sessions. "
-        f"If the user corrected a repeatable workflow, encode it with skill_manage "
+        f"If the user corrected a repeatable workflow, encode it with SkillManage "
         f"(view the relevant skill first) rather than as a memory."
     )
 

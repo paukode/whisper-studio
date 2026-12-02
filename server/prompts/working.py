@@ -21,8 +21,8 @@ does not have.
 FILE_DELIVERY = (
     "\n\nFILES AND CODE: You always have a working folder: the connected workspace, or this "
     "session's scratch folder when no folder is connected. When the work is a file (a program, "
-    "a page, a script, a document), create it and change it with the file tools: ws_create_file "
-    "for a new file, ws_edit_file for a change, ws_write_file to replace a whole file. Never "
+    "a page, a script, a document), create it and change it with the file tools: Write "
+    "for a new file, Edit for a change, Write to replace a whole file. Never "
     "print a whole file in your reply, and do not repeat in the reply what you wrote to a file. "
     "Use a code block only for a short snippet when you explain something. A deliverable has "
     "one home, a file or an artifact card, never both: change it where it is, at the same path, "
@@ -54,18 +54,18 @@ VERIFICATION = (
     "another one, and do not repeat the identical action. After two or three failed attempts "
     "at the same browser or preview action, stop and ask the user. In your reply, say plainly "
     "what you did not verify. When a verification pass needs many screenshots or page checks, "
-    "give it to an agent with spawn_agent: name the file or address and what to check, and ask "
+    "give it to an agent with Agent: name the file or address and what to check, and ask "
     "for its findings only, so the pictures and page dumps stay out of this conversation."
 )
 
 # The fixed half of task tracking. The live list is the per-request half and
 # stays on the TOOL_GUIDANCE layer (server/prompts/__init__.py).
 TASK_TRACKING = (
-    "\n\nTASK TRACKING: For a request with several steps, track the steps with task_create and "
-    "task_update. A task-list call never gets a round of its own: send it in the same round as "
+    "\n\nTASK TRACKING: For a request with several steps, track the steps with Tasks (action create) and "
+    "Tasks (action update). A task-list call never gets a round of its own: send it in the same round as "
     "the next real tool call, and put several status changes in that one round. Do not call "
-    "task_list to read back what you wrote yourself: the current list is shown to you in every "
-    "round. When you begin a new plan after an earlier one is finished, task_stop the old "
+    "Tasks (action list) to read back what you wrote yourself: the current list is shown to you in every "
+    "round. When you begin a new plan after an earlier one is finished, Tasks (action remove) the old "
     "tasks in the round that creates the new ones."
 )
 
