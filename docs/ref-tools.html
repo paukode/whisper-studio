@@ -22,8 +22,9 @@
     <p class="lead">With <b>progressive tool disclosure</b> (feature flag
       <code>progressive_tools</code>, default on) the app advertises only a core set to the model.
       Each other tool is one line in a deferred
-      index. The model finds it with <code>tool_search</code> and calls it with
-      <code>use_tool</code>. The tool list stays the same for the full session. The same partition applies uniformly
+      index. The model finds it with <code>tool_search</code>. A Claude model then calls it by its
+      name. A GPT model or an on-device model calls it with <code>use_tool</code>. The tool list
+      stays the same for the full session. The same partition applies uniformly
       to interactive chat, sub-agents, cron runs, and headless turns. Tools that write your files, run commands, or
       change git or GitHub state pause for your approval before they take effect; read-only tools run
       without prompting. A default install carries a catalogue of about 120 tools, plus whatever your
@@ -66,7 +67,8 @@
         <code class="path">server/chat/tool_partition.py</code>, plus <code>skill_manage</code> while
         <code>skill_self_improvement</code> is on): always advertised, never deferred.
         Unbadged tools appear only as one-line entries in the deferred index. After
-        <code>tool_search</code> finds one, the model calls it with <code>use_tool</code>.</p></div>
+        <code>tool_search</code> finds one, a Claude model calls it by its name, and a GPT model or
+        an on-device model calls it with <code>use_tool</code>.</p></div>
     </div>
 
     <h2 id="approval-legend">Approval at a glance</h2>
@@ -502,7 +504,7 @@
         <tr><td><code>create_visual</code> <span class="badge">★ Core</span></td><td>Render an inline SVG diagram card in chat (sanitized, exportable as SVG/PNG). Submissions run through a coordinate lint plus a geometry check (content outside the viewBox, boxes overlapping); a diagram that fails geometry gets exactly one repair round before it renders regardless.</td><td><span class="badge badge--muted">read</span></td></tr>
         <tr><td><code>create_chart</code> <span class="badge">★ Core</span></td><td>Render an inline data chart card from a Vega-Lite v6 spec.</td><td><span class="badge badge--muted">read</span></td></tr>
         <tr><td><code>create_plan</code></td><td>Save a detailed plan as a document that opens in the side pane; the chat sees only a one-line summary. Used when you ask for a plan or the assistant is in plan mode.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>tool_search</code> <span class="badge">★ Core</span></td><td>Search the full tool catalogue, deferred tools included. Each match returns its name, its description and its input schema (maximum 5 full schemas for each call, then names only). The model calls a match with <code>use_tool</code>. Never deferred.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>tool_search</code> <span class="badge">★ Core</span></td><td>Search the full tool catalogue, deferred tools included. Each match returns its name, its description and its input schema (maximum 5 full schemas for each call, then names only). A Claude model calls a match by its name. A GPT model or an on-device model calls a match with <code>use_tool</code>. Never deferred.</td><td><span class="badge badge--muted">read</span></td></tr>
         <tr><td><code>use_tool</code> <span class="badge">★ Core</span></td><td>The dispatcher: call a tool that is not in the tool list, with its name and its arguments. The call runs as the named tool, with the same checks, the same approval and the same result as a direct call. The tools array thus stays the same for the full turn, which keeps the prompt cache. Never deferred.</td><td><span class="badge badge--muted">as the named tool</span></td></tr>
         <tr><td><code>sleep</code> <span class="badge">★ Core</span></td><td>Wait for a number of seconds, at most 30 per call. Use it for a retry delay, not for background work: <code>task_wait</code> and <code>workflow_wait</code> do that in one call. From the third <code>sleep</code> in a turn, the result points at the wait tools. The eleventh <code>sleep</code> in a turn is refused.</td><td><span class="badge badge--muted">read</span></td></tr>
       </tbody>
