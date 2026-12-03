@@ -177,9 +177,12 @@ under Blockers even if it was not labelled that way. Keep it terse.</code></pre>
     <p>A skill can also be a folder. The folder contains a <code>SKILL.md</code> file and its
       scripts, references, and assets. The app loads the full folder. The instructions of the skill
       can tell Claude to run the scripts of the folder.</p>
-    <p>You cannot edit a folder skill in the app. Edit its files on disk. You can mark a folder
-      skill as <b>trusted</b>. Then, when the skill runs a script from its own folder, the app
-      approves that command automatically. An untrusted folder skill shows the usual approval card.
+    <p>You cannot edit a folder skill in the app. Edit its files on disk. The first time a skill runs a script
+      from its own folder, the app shows an approval card in each permission mode except Bypass.
+      When you select "Yes", the skill becomes <b>trusted</b>: the app approves its later scripts
+      automatically. In Bypass mode, the script runs with no card. In "Don't ask" mode and in a
+      run with no person (a scheduled job, a background agent), the app refuses the first script.
+      To remove the trust, use "Settings", "Skills".
       Refer to <a href="tut-permissions.html">Permissions &amp; approvals</a>.</p>
 
     <h2 id="self-maintained">Skills that Claude writes</h2>
@@ -251,8 +254,8 @@ under Blockers even if it was not labelled that way. Keep it terse.</code></pre>
 
     <div class="callout callout--warn">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg></span>
-      <div class="callout__body"><p><b>WARNING:</b> Read an imported skill before you mark it
-        trusted. The instructions of a skill run with the tools of Claude. Examine its
+      <div class="callout__body"><p><b>WARNING:</b> Read an imported skill before you approve its
+        first script. The instructions of a skill run with the tools of Claude. Examine its
         <code>SKILL.md</code> and its scripts as you examine code from a different person.</p></div>
     </div>
 
