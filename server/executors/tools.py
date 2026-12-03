@@ -406,8 +406,9 @@ SUMMARIZE_TRANSCRIPT_TOOL = {
                 "type": "string",
                 "description": (
                     "One of action_items (tasks and commitments with owners when "
-                    "mentioned), meeting_notes (attendees if identifiable, topics, "
-                    "decisions, actions), key_points (bulleted takeaways), or brief "
+                    "mentioned), meeting_notes (a full write-up: overview, decisions, a "
+                    "who / what / by when table, discussion, blockers, next "
+                    "steps), key_points (bulleted takeaways), or brief "
                     "(2-3 sentences)."
                 ),
                 "enum": ["action_items", "meeting_notes", "key_points", "brief"],
