@@ -12,7 +12,7 @@ is active, and its judge is this same resident model (server/goals/
 local_judge.py); an empty tool-executor model id keeps the permission
 explainer offline, and compaction summarizes via the resident on-device model.
 In Local mode the turn stays offline end to end; in Hybrid mode the auto-mode
-classifier, memory extraction and dream consolidation use cloud models.
+classifier uses a cloud model.
 """
 
 from __future__ import annotations
