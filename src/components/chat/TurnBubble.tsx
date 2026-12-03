@@ -1,10 +1,8 @@
 import React, { useCallback, useMemo } from 'react';
-import type { ChatMessage, Delivery } from '@/types/chat';
+import type { ChatMessage } from '@/types/chat';
 import type { SessionTask } from '@/stores/taskStore';
 import { TurnSegment, sameRows } from '@/components/chat/TurnSegment';
 import { traceRuns } from '@/components/chat/turnEntries';
-import { DeliveryChips } from '@/components/chat/DeliveryChips';
-import { mergeDeliveries } from '@/hooks/chatStream/deliveries';
 import { getActiveChatStore } from '@/stores/sessionRuntimes';
 import { resendUserMessage } from '@/hooks/chatStream/resend';
 import { useUIStore } from '@/stores/uiStore';
@@ -26,20 +24,9 @@ export interface TurnBubbleProps {
    *  reply, and a bubble that remounts must not replay it. */
   noEnter?: boolean;
   /** Set while this turn still streams: draws the live tail (the reply being
-   *  written right now) inside this bubble, after the committed rows. It gets
-   *  the deliveries the committed rows carry so the tail shows the turn's
-   *  Verified chips once, merged with the ones still arriving. The bubble
-   *  never subscribes to the stream itself: the tail does. */
-  renderLive?: (priorDeliveries: readonly Delivery[]) => React.ReactNode;
-}
-
-/** Every row's verified deliveries, merged by kind and target in first-seen
- *  order: the turn shows one Verified row. */
-function turnDeliveries(rows: readonly ChatMessage[]): Delivery[] {
-  return rows.reduce<Delivery[]>(
-    (acc, r) => (r.deliveries && r.deliveries.length > 0 ? mergeDeliveries(acc, r.deliveries) : acc),
-    [],
-  );
+   *  written right now) inside this bubble, after the committed rows. The
+   *  bubble never subscribes to the stream itself: the tail does. */
+  renderLive?: () => React.ReactNode;
 }
 
 const ICON_PROPS = {
@@ -50,21 +37,19 @@ const ICON_PROPS = {
  * One assistant turn, one bubble. The turn's rows (prose before a tool call,
  * the tool work, every card) render in order as TurnSegments, one for each
  * run of rows whose tool traces draw as one list (traceRuns); after the last
- * one, once per turn: the Verified chips over every row's deliveries, the
- * last row's timestamp, and the actions. Copy takes the
- * prose of all rows, Regenerate re-sends the user message the turn answers,
+ * one, once per turn: the last row's timestamp and the actions. Copy takes
+ * the prose of all rows, Regenerate re-sends the user message the turn answers,
  * Delete removes every row of the turn.
  *
  * Structure:
  *   div.chat-msg-wrap.assistant-wrap.turn (one fixed width: style.css)
  *     div.chat-msg.assistant
- *       (segments) (live tail) (chips) (timestamp) (actions)
+ *       (segments) (live tail) (timestamp) (actions)
  */
 const TurnBubbleView: React.FC<TurnBubbleProps> = ({
   rows, indices, taskCheckpoints = NO_CHECKPOINTS, liveCheckpointIdx = -1, noEnter, renderLive,
 }) => {
   const last = rows[rows.length - 1];
-  const deliveries = turnDeliveries(rows);
   const first = indices[0];
   const runs = useMemo(() => traceRuns(rows), [rows]);
 
@@ -105,15 +90,11 @@ const TurnBubbleView: React.FC<TurnBubbleProps> = ({
         ))}
 
         {renderLive ? (
-          // The turn is still being written: the tail carries the chips, and
-          // the timestamp and actions wait for the turn to end.
-          renderLive(deliveries)
+          // The turn is still being written: the timestamp and actions wait
+          // for the turn to end.
+          renderLive()
         ) : (
           <>
-            {/* What the server verified this turn delivered, under the text
-             *  that claimed it (the live tail showed the same chips). */}
-            {deliveries.length > 0 && <DeliveryChips deliveries={deliveries} />}
-
             {last.timestamp && (
               <span className="msg-timestamp">
                 {formatMessageTimestamp(last.timestamp)}

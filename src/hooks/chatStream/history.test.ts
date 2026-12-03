@@ -88,21 +88,6 @@ describe('buildHistoryPayload', () => {
     expect(rows[0].content).toBe('m0');
   });
 
-  it("sends a reply's verified deliveries along for the recap check, beside its text", () => {
-    const report = { kind: 'file', target: '/tmp/report.html', label: 'report.html' };
-    const rows = buildHistoryPayload(
-      [
-        msg({ content: 'save the report' }),
-        msg({ role: 'assistant', content: 'Saved report.html.', deliveries: [report] }),
-      ],
-      true,
-    );
-    expect(rows).toEqual([
-      { role: 'user', content: 'save the report' },
-      { role: 'assistant', content: 'Saved report.html.', deliveries: [report] },
-    ]);
-  });
-
   it('ships question cards with what was asked and the answer, so the model does not ask again', () => {
     const rows = buildHistoryPayload(
       [

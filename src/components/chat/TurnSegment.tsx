@@ -62,8 +62,7 @@ export interface TurnSegmentProps {
  * one run only when nothing else is drawn between their traces, so only the
  * first row has anything above them and a run of more than one row ends in a
  * tool-only row). The bubble
- * around it, the Verified chips, the timestamp and the actions belong to the
- * turn (TurnBubble). A fragment, so prose and rows of neighbouring segments
+ * around it, the timestamp and the actions belong to the turn (TurnBubble). A fragment, so prose and rows of neighbouring segments
  * are siblings and share one spacing rule.
  */
 const TurnSegmentView: React.FC<TurnSegmentProps> = ({ rows, indices, taskCheckpoints, liveCheckpointIdx }) => {

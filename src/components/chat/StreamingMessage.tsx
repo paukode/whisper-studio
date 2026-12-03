@@ -9,10 +9,7 @@ import { ICON } from '@/components/chat/activityIcons';
 import { writingCall } from '@/components/chat/activityLabel';
 import { formatKb } from '@/components/chat/activityChips';
 import { TeamAgentRows } from '@/components/chat/AgentRows';
-import { DeliveryChips } from '@/components/chat/DeliveryChips';
 import { findMatchingTeamReports } from '@/hooks/chatStream/teamProgress';
-import { mergeDeliveries } from '@/hooks/chatStream/deliveries';
-import type { Delivery } from '@/types/chat';
 import { usageHint, usageParts } from '@/utils/usageLine';
 import { activeMs, waitSummary } from '@/hooks/chatStream/waitClock';
 
@@ -22,9 +19,6 @@ export interface StreamingMessageProps {
   /** Inside a turn's bubble (TurnBubble): the live tail of a turn that
    *  already committed rows, drawn with no bubble of its own. */
   embedded?: boolean;
-  /** The deliveries the turn's committed rows carry: the tail shows the
-   *  turn's one Verified row, these merged with the ones still arriving. */
-  priorDeliveries?: readonly Delivery[];
 }
 
 /**
@@ -38,7 +32,7 @@ export interface StreamingMessageProps {
  *    thinking text as it streams
  *  - Remove empty thinking block if no text arrives
  */
-export const StreamingMessage: React.FC<StreamingMessageProps> = ({ content, isStreaming, embedded, priorDeliveries }) => {
+export const StreamingMessage: React.FC<StreamingMessageProps> = ({ content, isStreaming, embedded }) => {
   const thinkingContent = useActiveChatStore((s) => s.currentThinkingContent);
   // Closed until the user opens it; the committed row keeps the choice.
   const thinkingOpen = useActiveChatStore((s) => s.thinkingOpen);
@@ -55,9 +49,6 @@ export const StreamingMessage: React.FC<StreamingMessageProps> = ({ content, isS
   // Rendering them here is what makes agents visibly run in parallel DURING
   // the turn.
   const liveTeamReports = useActiveChatStore((s) => s.liveTeamReports);
-  // Deliveries the server verified in the text streamed so far: the chips the
-  // committed message keeps, shown the moment each one is verified.
-  const liveDeliveries = useActiveChatStore((s) => s.liveDeliveries);
   // On an on-device model the wait before the first token, with no thinking
   // text yet, is generation warm-up, so it reads "Generating…", not "Thinking…".
   const isLocalModel = useSettingsStore((s) => s.models.find((m) => m.key === s.selectedModel)?.is_local ?? false);
@@ -114,10 +105,6 @@ export const StreamingMessage: React.FC<StreamingMessageProps> = ({ content, isS
 
   // Token meta line shown after thinking completes
   const showMeta = content && (thinkingElapsedMs > 0 || inputTokens > 0 || waited);
-
-  const deliveries = priorDeliveries && priorDeliveries.length > 0
-    ? mergeDeliveries(priorDeliveries, liveDeliveries)
-    : liveDeliveries;
 
   const body = (
     <>
@@ -280,8 +267,6 @@ export const StreamingMessage: React.FC<StreamingMessageProps> = ({ content, isS
       {content && (
         <StreamingMarkdown content={content} isStreaming={isStreaming} />
       )}
-
-      {deliveries.length > 0 && <DeliveryChips deliveries={deliveries} />}
 
       {/* Live activity footer: keeps motion visible during the quiet
        *  phases (a long-running tool, or the gap between tool rounds while

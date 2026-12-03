@@ -198,8 +198,7 @@ export async function sendApprovalContinuation(
     // Tool traces are committed even with no text (mirroring the fresh path's
     // approval-pause commit) so the work the continuation did survives the
     // streaming state being cleared. The same exit as the fresh path: the
-    // message lands and the leg ends idle in one update, with the live
-    // deliveries its text claimed.
+    // message lands and the leg ends idle in one update.
     if (contText || result.pendingArtifact || result.pendingVisuals.length > 0 || result.pendingPlan || contTeamReports || contToolUse.length > 0) {
       store().finishStream({
         role: 'assistant',
