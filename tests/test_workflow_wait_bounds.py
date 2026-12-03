@@ -235,7 +235,11 @@ def test_a_blocking_spawn_runs_on_the_chat_model(monkeypatch, session_model):
     monkeypatch.setattr("server.agents.runtime.run_agent", fake_run_agent)
     monkeypatch.setattr(spawn, "_persist_agent_result", lambda *a, **k: None)
     out = json.loads(
-        asyncio.run(spawn.execute_spawn_agent({"task": "look"}, "s1", model_id=session_model))
+        asyncio.run(
+            spawn.execute_spawn_agent(
+                {"report": "what you found", "task": "look"}, "s1", model_id=session_model
+            )
+        )
     )
     assert out["status"] == "completed"
     assert seen["model_id_override"] == session_model

@@ -202,7 +202,6 @@ def _spawn_label(task: str, max_len: int = 60) -> str:
 def _start_detached_from_tool(
     task: str,
     agent_type: str,
-    context: str,
     session_id: str,
     model_id: str | None,
     effort_label: str | None,
@@ -221,14 +220,13 @@ def _start_detached_from_tool(
                 )
             }
         )
-    full_task = f"{context}\n\n{task}".strip() if context else task
     # SAFETY DEFAULT: a detached run has no human present, and agents
     # auto-approve the [WS_APPROVAL] write gate — so detached agents run
     # under the read-only tool filter UNLESS they write into their own
     # isolated worktree (blast radius = the worktree, reviewable/mergeable).
     read_only = isolation != "worktree"
     task_id = start_detached_agent(
-        full_task,
+        task,
         agent_type=agent_type,
         session_id=session_id,
         model_id=model_id,
@@ -306,11 +304,18 @@ async def execute_spawn_agent(
     # Progress cards go where this turn drains them (a workflow run uses its
     # own channel so a concurrent chat turn never adopts its agents).
     progress_channel = event_channel or session_id
+    # The one text the agent reads, built from the parts of the brief
+    # (server/agents/brief.py). A brief with an empty required part starts
+    # no agent.
+    from server.agents.brief import compose
     from server.agents.model_resolve import resolve_model_override
     from server.agents.runtime import run_agent
+    from server.tool_inputs import ToolInputError
 
-    task = tool_input.get("task", "")
-    context = tool_input.get("context", "")
+    try:
+        task = compose(tool_input)
+    except ToolInputError as exc:
+        return f"Error: {exc}"
     isolation = tool_input.get("isolation") or "none"
 
     agent_definition = tool_input.get("agent_definition")
@@ -345,7 +350,6 @@ async def execute_spawn_agent(
                 effort_label=effort_label,
                 parent_agent_id=parent_agent_id,
                 session_id=session_id,
-                context=context,
                 depth=depth + 1,
                 # Without an explicit override the child inherits the parent's
                 # (session) model rather than its agent-type default, so the
@@ -387,7 +391,7 @@ async def execute_spawn_agent(
 
     if tool_input.get("detach"):
         out = _start_detached_from_tool(
-            task, agent_type, context, session_id, model_id, effort_label, isolation
+            task, agent_type, session_id, model_id, effort_label, isolation
         )
         if ephemeral_meta or requested_model:
             payload = json.loads(out)
@@ -426,7 +430,8 @@ async def execute_spawn_agent(
     from server.agents.event_bus import event_bus
 
     team_id = uuid.uuid4().hex[:8]
-    agent_label = _spawn_label(task)
+    # The row is named after the task alone, not the whole brief.
+    agent_label = _spawn_label(str(tool_input.get("task") or ""))
     _teams[team_id] = {
         "name": agent_label,
         "description": "",
@@ -460,7 +465,6 @@ async def execute_spawn_agent(
             task,
             agent_type=agent_type,
             session_id=session_id,
-            context=context,
             agent_name=agent_label,
             team_id=team_id,
             event_channel=event_channel,

@@ -30,7 +30,12 @@ def test_spawn_agent_detach_returns_task_id_immediately(monkeypatch):
     out = json.loads(
         asyncio.run(
             agent_tools.execute_spawn_agent(
-                {"task": "count the stars", "detach": True, "context": "be brief"},
+                {
+                    "report": "what you found",
+                    "task": "count the stars",
+                    "detach": True,
+                    "known": "be brief",
+                },
                 "sess-d",
                 "global.anthropic.claude-opus-4-8",
                 effort_label="high",
@@ -57,7 +62,9 @@ def test_spawn_agent_detach_cap(monkeypatch):
         registry.create_task("agent", session_id="sess-cap", title=f"a{i}")
     out = json.loads(
         asyncio.run(
-            agent_tools.execute_spawn_agent({"task": "one more", "detach": True}, "sess-cap", None)
+            agent_tools.execute_spawn_agent(
+                {"report": "what you found", "task": "one more", "detach": True}, "sess-cap", None
+            )
         )
     )
     assert "cap reached" in out["error"]

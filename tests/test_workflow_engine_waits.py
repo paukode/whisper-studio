@@ -491,7 +491,11 @@ def test_spawn_agent_default_model_is_the_chat_model(monkeypatch, session_model)
 
     monkeypatch.setattr("server.tasks.agents.start_detached_agent", fake_start)
     asyncio.run(
-        spawn.execute_spawn_agent({"task": "look", "detach": True}, "s1", model_id=session_model)
+        spawn.execute_spawn_agent(
+            {"report": "what you found", "task": "look", "detach": True},
+            "s1",
+            model_id=session_model,
+        )
     )
     assert seen["model_id"] == session_model
 

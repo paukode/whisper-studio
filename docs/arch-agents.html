@@ -185,6 +185,24 @@
         Nothing is ever committed on your behalf; the changes show up in <code>git status</code>.</p></div>
     </div>
 
+    <h2 id="the-brief">The brief</h2>
+    <p>An agent starts with no knowledge of the conversation. It reads only its brief, and the
+      caller gets only its final report. The <code>Agent</code> tool, a member of
+      <code>Team (action create)</code> and an agent that starts a child all take the same four
+      parts (<code class="path">server/agents/brief.py</code>):</p>
+    <div class="spec">
+      <dt><code>task</code> (necessary)</dt><dd>Free text of any length: the goal, what it is for, and anything else the agent needs. No rule limits what an agent can be asked to do.</dd>
+      <dt><code>known</code></dt><dd>The facts the caller already has, what it ruled out, where to start, and the traps.</dd>
+      <dt><code>scope</code></dt><dd>What the agent may change and what it must not touch. Left out when there is no limit.</dd>
+      <dt><code>report</code> (necessary)</dt><dd>What the caller needs back, in the form it will use.</dd>
+    </div>
+    <p>The server builds one text from the parts: the task, then each part under its heading. The
+      text is the same for a Claude model, a GPT model and an on-device model. A call with an
+      empty <code>task</code> or an empty <code>report</code> starts no agent, and the result says
+      which part is missing. On its last round the agent gets the report template: it gives first
+      what the brief asked for, then findings, evidence, what it did not check, what it left as it
+      was, and problems it saw outside the task.</p>
+
     <h2 id="the-loop">Inside one turn</h2>
     <p>Each iteration of the loop is small and deliberate. Any mail waiting when the run starts is
       drained into the initial user message; after that, an agent reads new messages by explicitly
@@ -468,6 +486,7 @@
     <div class="spec">
       <dt><code class="path">server/agents/runtime.py</code></dt><dd><code>run_agent</code>: policy setup, model resolution, the <code>run_turn</code> drain loop, and progress events.</dd>
       <dt><code class="path">server/agents/runtime_support.py</code></dt><dd>Worktree entry and harvest, the structured-output distillation, model resolution, and <code>budget_readout</code>.</dd>
+      <dt><code class="path">server/agents/brief.py</code></dt><dd>The parts of a brief, the guidance in the tool description, and <code>compose</code>, which builds the text the agent reads.</dd>
       <dt><code class="path">server/agents/journal.py</code></dt><dd>The on-disk record of every run, its report template, and the relay note. See <a href="arch-agent-recorder.html">Agent flight recorder</a>.</dd>
       <dt><code class="path">server/agents/config.py</code></dt><dd>Agent type presets, <code>with_run_limits</code> (each run's limits from Settings), the write-tool set, and <code>filter_tools_for_agent</code>.</dd>
       <dt><code class="path">server/agents/custom_config.py</code></dt><dd>Custom <code>.whisper/agents/*.md</code> types and ephemeral <code>agent_definition</code> configs.</dd>

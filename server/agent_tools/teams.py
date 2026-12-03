@@ -140,7 +140,19 @@ async def execute_team_create(
 
     team_name = tool_input.get("team_name", "team")
     description = tool_input.get("description", "")
-    agents = tool_input.get("agents", [])
+    # Each member reads one text built from the parts of its brief
+    # (server/agents/brief.py). One member with an empty required part
+    # starts no team.
+    from server.agents.brief import compose
+    from server.tool_inputs import ToolInputError
+
+    agents = []
+    for number, spec in enumerate(tool_input.get("agents") or [], start=1):
+        try:
+            agents.append({**spec, "task": compose(spec)})
+        except ToolInputError as exc:
+            who = spec.get("name") if isinstance(spec, dict) else None
+            return json.dumps({"error": f"Member {who or number}: {exc} No agent was started."})
 
     team_id = uuid.uuid4().hex[:8]
     _teams[team_id] = {

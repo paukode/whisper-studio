@@ -72,7 +72,9 @@ class _Model(FakeBedrockClient):
     def invoke_model_with_response_stream(self, modelId, contentType, accept, body):
         _Clock.now += self.round_minutes * 60
         if json.loads(body).get("tools") and self.n < self.calls:
-            call = tool_use_block(f"t{self.n}", self.tool, {"task": f"part {self.n}"})
+            call = tool_use_block(
+                f"t{self.n}", self.tool, {"report": "what you found", "task": f"part {self.n}"}
+            )
             self._rounds.append([msg_start(), *call, *msg_end(stop_reason="tool_use")])
             self.n += 1
         else:

@@ -6,37 +6,28 @@ They are NOT added to the main chat tool pool (except Agent and SendMessage.agen
 which are also exposed at the top level).
 """
 
+from server.agents.brief import BRIEF_GUIDE, BRIEF_PROPERTIES, BRIEF_REQUIRED
+
 SPAWN_AGENT_TOOL = {
     "name": "Agent",
     "description": (
-        "Spawn a child agent to handle a subtask. The child agent has full tool access "
-        "based on its type. Available types: general (full tools), explore (read-only, fast), "
+        "Start a child agent for a subtask. "
+        + BRIEF_GUIDE
+        + " The child has the tools of its type. Available types: general (full tools), explore (read-only, fast), "
         "plan (read-only, structured planning), verify (runs tests, returns PASS/FAIL verdict), "
         "coordinator (orchestrates other agents, no file access)."
     ),
     "input_schema": {
         "type": "object",
         "properties": {
-            "task": {
-                "type": "string",
-                "description": (
-                    "Self-contained brief for the child agent, written for "
-                    "someone with no chat context: objective, scope and "
-                    "inputs, constraints, and the expected output format "
-                    "with acceptance criteria"
-                ),
-            },
+            **BRIEF_PROPERTIES,
             "agent_type": {
                 "type": "string",
                 "enum": ["general", "explore", "plan", "verify", "coordinator"],
                 "description": "Type of agent to spawn (default: general)",
             },
-            "context": {
-                "type": "string",
-                "description": "Optional context/background for the agent",
-            },
         },
-        "required": ["task"],
+        "required": list(BRIEF_REQUIRED),
     },
 }
 

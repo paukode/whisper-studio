@@ -269,7 +269,10 @@ def test_team_summary_carries_the_whole_report_and_the_relay_rule(monkeypatch):
     monkeypatch.setattr("server.agents.runtime.run_agent", _fake_run_agent)
     out, payload = asyncio.run(
         teams.execute_team_create(
-            {"team_name": "research", "agents": [{"name": "a", "task": "find it"}]},
+            {
+                "team_name": "research",
+                "agents": [{"name": "a", "report": "what you found", "task": "find it"}],
+            },
             "model-x",
             "sess1",
         )
@@ -303,7 +306,10 @@ def test_cancelled_team_delivers_its_reports_to_the_session(monkeypatch):
             teams.execute_team_create(
                 {
                     "team_name": "research",
-                    "agents": [{"name": "a", "task": "find it"}, {"name": "b", "task": "check"}],
+                    "agents": [
+                        {"name": "a", "report": "what you found", "task": "find it"},
+                        {"name": "b", "report": "what you found", "task": "check"},
+                    ],
                 },
                 "model-x",
                 "sess1",

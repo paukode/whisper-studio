@@ -41,7 +41,10 @@ def test_spawn_agent_emits_team_scaffold(monkeypatch):
     out = json.loads(
         asyncio.run(
             agent_tools.execute_spawn_agent(
-                {"task": "Catalog the docs"}, "sess1", "model-x", effort_label="high"
+                {"report": "what you found", "task": "Catalog the docs"},
+                "sess1",
+                "model-x",
+                effort_label="high",
             )
         )
     )
@@ -57,7 +60,7 @@ def test_spawn_agent_emits_team_scaffold(monkeypatch):
     assert ("sess1", "team_completed", captured["team_id"]) in phases
 
     started = next(ev for ch, ev in bus.events if ev.get("phase") == "team_started")
-    assert started["agents"][0]["task"] == "Catalog the docs"
+    assert started["agents"][0]["task"].startswith("Catalog the docs\n\n## Report back")
     assert started["agents"][0]["role"] == "team"
 
 
@@ -98,7 +101,13 @@ def test_spawn_agent_registers_stoppable_team(monkeypatch):
         )
 
     monkeypatch.setattr("server.agents.runtime.run_agent", _fake_run_agent)
-    out = json.loads(asyncio.run(agent_tools.execute_spawn_agent({"task": "work"}, "sess1", "m")))
+    out = json.loads(
+        asyncio.run(
+            agent_tools.execute_spawn_agent(
+                {"report": "what you found", "task": "work"}, "sess1", "m"
+            )
+        )
+    )
     assert seen["registered_while_running"] is True
     assert "task" not in _teams.get(out["team_id"], {})
 
@@ -118,7 +127,11 @@ def test_spawn_agent_team_completed_fires_on_exception(monkeypatch):
 
     monkeypatch.setattr("server.agents.runtime.run_agent", _boom)
     with pytest.raises(RuntimeError):
-        asyncio.run(agent_tools.execute_spawn_agent({"task": "work"}, "sess1", "m"))
+        asyncio.run(
+            agent_tools.execute_spawn_agent(
+                {"report": "what you found", "task": "work"}, "sess1", "m"
+            )
+        )
     assert any(ev.get("phase") == "team_completed" for _ch, ev in bus.events)
 
 
@@ -144,7 +157,9 @@ def test_spawn_agent_preflight_failure_publishes_failed_row(monkeypatch):
         )
 
     monkeypatch.setattr("server.agents.runtime.run_agent", _gated)
-    asyncio.run(agent_tools.execute_spawn_agent({"task": "work"}, "sess1", "m"))
+    asyncio.run(
+        agent_tools.execute_spawn_agent({"report": "what you found", "task": "work"}, "sess1", "m")
+    )
     failed = [ev for _ch, ev in bus.events if ev.get("phase") == "failed"]
     assert failed and "retention" in failed[0]["error"].lower()
 
@@ -157,7 +172,9 @@ def test_spawn_agent_detach_does_not_scaffold(monkeypatch):
     monkeypatch.setattr("server.tasks.agents.start_detached_agent", lambda task, **k: "task-xyz")
     out = json.loads(
         asyncio.run(
-            agent_tools.execute_spawn_agent({"task": "bg work", "detach": True}, "sess1", "model-x")
+            agent_tools.execute_spawn_agent(
+                {"report": "what you found", "task": "bg work", "detach": True}, "sess1", "model-x"
+            )
         )
     )
     assert out["task_id"] == "task-xyz"
@@ -190,7 +207,10 @@ def test_spawn_agent_publishes_on_the_turn_event_channel(monkeypatch):
 
     asyncio.run(
         agent_tools.execute_spawn_agent(
-            {"task": "Review protocol.py"}, "chat-sid", "model-x", event_channel="run:r1"
+            {"report": "what you found", "task": "Review protocol.py"},
+            "chat-sid",
+            "model-x",
+            event_channel="run:r1",
         )
     )
     assert captured["event_channel"] == "run:r1"

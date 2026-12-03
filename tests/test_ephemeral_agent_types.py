@@ -101,6 +101,7 @@ def test_ephemeral_inline_spawn_runs_and_surfaces_type(monkeypatch):
         asyncio.run(
             agent_tools.execute_spawn_agent(
                 {
+                    "report": "what you found",
                     "task": "summarize the readme",
                     "agent_definition": {
                         "name": "readme_summarizer",
@@ -141,6 +142,7 @@ def test_ephemeral_detached_without_worktree_is_forced_read_only(monkeypatch):
         asyncio.run(
             agent_tools.execute_spawn_agent(
                 {
+                    "report": "what you found",
                     "task": "write a report",
                     "detach": True,
                     "agent_definition": {
@@ -179,6 +181,7 @@ def test_ephemeral_worktree_isolation_preserves_write_tools(monkeypatch):
     asyncio.run(
         agent_tools.execute_spawn_agent(
             {
+                "report": "what you found",
                 "task": "refactor files",
                 "detach": True,
                 "isolation": "worktree",

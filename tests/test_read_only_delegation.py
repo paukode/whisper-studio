@@ -36,14 +36,21 @@ CHILD_TASK = "make the file [child]"
 # Each delegation handler, as the call a model makes for it (its surface tool
 # and input, server/tool_surface.py).
 DELEGATIONS = {
-    "Agent": ("Agent", {"task": CHILD_TASK, "agent_type": "general"}),
+    "Agent": ("Agent", {"report": "what you found", "task": CHILD_TASK, "agent_type": "general"}),
     "Skill.run": ("Skill", {"skill_name": "notes", "input": CHILD_TASK}),
     "Team.create": (
         "Team",
         {
             "action": "create",
             "team_name": "makers",
-            "agents": [{"name": "maker", "task": CHILD_TASK, "agent_type": "general"}],
+            "agents": [
+                {
+                    "name": "maker",
+                    "report": "what you found",
+                    "task": CHILD_TASK,
+                    "agent_type": "general",
+                }
+            ],
         },
     ),
 }

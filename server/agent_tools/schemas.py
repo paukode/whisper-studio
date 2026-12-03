@@ -1,9 +1,12 @@
 """Tool schemas surfaced to the model, plus the aggregate ``AGENT_TOOLS`` list.
 
-Pure data — no imports, no side effects. The executors that back these live in
+Data only, no side effects (the parts of an agent's brief come from
+server/agents/brief.py). The executors that back these live in
 sibling modules (config_tools, skill_tools, mcp_tools, search_tools, spawn,
 teams) and are dispatched by server/tool_router.py.
 """
+
+from server.agents.brief import BRIEF_GUIDE, BRIEF_PROPERTIES, BRIEF_REQUIRED
 
 # ── Config tools ──────────────────────────────────────────────────────────────
 
@@ -288,8 +291,8 @@ TOOL_SEARCH_TOOL = {
 SPAWN_AGENT_TOOL = {
     "name": "Agent",
     "description": (
-        "Spawn an independent agent to handle a subtask with full tool access. "
-        "The agent runs a complete tool loop and returns results. Agent types:\n"
+        "Start an independent agent for a subtask. It runs its own tool loop and "
+        "returns a report. " + BRIEF_GUIDE + " Agent types:\n"
         "- general: Full tool access, good for implementation tasks\n"
         "- explore: Read-only, for code search and analysis\n"
         "- plan: Read-only — produces structured implementation plans\n"
@@ -303,15 +306,7 @@ SPAWN_AGENT_TOOL = {
     "input_schema": {
         "type": "object",
         "properties": {
-            "task": {
-                "type": "string",
-                "description": (
-                    "Self-contained brief for the agent, written for someone "
-                    "with no chat context: objective (restated from the user's "
-                    "request), scope and inputs, constraints, and the expected "
-                    "output format with acceptance criteria"
-                ),
-            },
+            **BRIEF_PROPERTIES,
             "agent_type": {
                 "type": "string",
                 "enum": ["general", "explore", "plan", "verify", "coordinator"],
@@ -319,10 +314,6 @@ SPAWN_AGENT_TOOL = {
                     "Type of agent to spawn (default: general). Ignored when "
                     "agent_definition is given."
                 ),
-            },
-            "context": {
-                "type": "string",
-                "description": "Optional context/background for the agent",
             },
             "model": {
                 "type": "string",
@@ -420,7 +411,7 @@ SPAWN_AGENT_TOOL = {
                 "required": ["name", "description"],
             },
         },
-        "required": ["task"],
+        "required": list(BRIEF_REQUIRED),
     },
 }
 
@@ -559,23 +550,14 @@ TEAM_CREATE_TOOL = {
                     "type": "object",
                     "properties": {
                         "name": {"type": "string", "description": "Agent name"},
-                        "task": {
-                            "type": "string",
-                            "description": (
-                                "Self-contained brief for this agent, written for "
-                                "someone with no chat context: the objective "
-                                "(restated from the user's request), scope and "
-                                "inputs, constraints, and the expected output "
-                                "format with acceptance criteria"
-                            ),
-                        },
+                        **BRIEF_PROPERTIES,
                         "agent_type": {
                             "type": "string",
                             "enum": ["general", "explore", "plan", "verify"],
                             "description": "Agent type (default: general)",
                         },
                     },
-                    "required": ["name", "task"],
+                    "required": ["name", *BRIEF_REQUIRED],
                 },
             },
         },

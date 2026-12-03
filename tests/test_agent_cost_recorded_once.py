@@ -69,7 +69,11 @@ def _setup(monkeypatch):
 def test_spawn_agent_adds_no_rollup_row(monkeypatch):
     ran = _setup(monkeypatch)
     out = json.loads(
-        asyncio.run(agent_tools.execute_spawn_agent({"task": "work"}, "sess-once", "m"))
+        asyncio.run(
+            agent_tools.execute_spawn_agent(
+                {"report": "what you found", "task": "work"}, "sess-once", "m"
+            )
+        )
     )
     assert out["status"] == "completed" and ran == ["sess-once"]
     rows = session_cost_rows("sess-once")
@@ -80,7 +84,9 @@ def test_team_member_adds_no_rollup_row(monkeypatch):
     _setup(monkeypatch)
     asyncio.run(
         agent_tools.execute_team_create(
-            {"team_name": "t", "agents": [{"name": "a", "task": "x"}]}, "model-x", "sess-team"
+            {"team_name": "t", "agents": [{"name": "a", "report": "what you found", "task": "x"}]},
+            "model-x",
+            "sess-team",
         )
     )
     rows = session_cost_rows("sess-team")

@@ -51,7 +51,7 @@ def test_team_create_threads_depth_into_members(monkeypatch):
 
     asyncio.run(
         agent_tools.execute_team_create(
-            {"team_name": "t", "agents": [{"name": "a", "task": "x"}]},
+            {"team_name": "t", "agents": [{"name": "a", "report": "what you found", "task": "x"}]},
             "model-x",
             "sess1",
             parent_agent_id="caller-id",
@@ -75,7 +75,9 @@ def test_team_create_defaults_to_depth_zero_for_top_level_calls(monkeypatch):
 
     asyncio.run(
         agent_tools.execute_team_create(
-            {"team_name": "t", "agents": [{"name": "a", "task": "x"}]}, "model-x", "sess1"
+            {"team_name": "t", "agents": [{"name": "a", "report": "what you found", "task": "x"}]},
+            "model-x",
+            "sess1",
         )
     )
 
@@ -96,7 +98,9 @@ def test_team_create_refuses_members_past_concurrency_cap(monkeypatch):
 
     out_json, _payload = asyncio.run(
         agent_tools.execute_team_create(
-            {"team_name": "t", "agents": [{"name": "a", "task": "x"}]}, "model-x", "sess1"
+            {"team_name": "t", "agents": [{"name": "a", "report": "what you found", "task": "x"}]},
+            "model-x",
+            "sess1",
         )
     )
     out = json.loads(out_json)
@@ -119,7 +123,9 @@ def test_concurrency_slot_released_after_team_member_completes(monkeypatch):
 
     asyncio.run(
         agent_tools.execute_team_create(
-            {"team_name": "t", "agents": [{"name": "a", "task": "x"}]}, "model-x", "sess1"
+            {"team_name": "t", "agents": [{"name": "a", "report": "what you found", "task": "x"}]},
+            "model-x",
+            "sess1",
         )
     )
 
@@ -140,7 +146,13 @@ def test_spawn_agent_refuses_past_concurrency_cap(monkeypatch):
 
     monkeypatch.setattr("server.agents.runtime.run_agent", _fake_run_agent)
 
-    out = json.loads(asyncio.run(agent_tools.execute_spawn_agent({"task": "work"}, "sess1", "m")))
+    out = json.loads(
+        asyncio.run(
+            agent_tools.execute_spawn_agent(
+                {"report": "what you found", "task": "work"}, "sess1", "m"
+            )
+        )
+    )
     assert out["status"] == "failed"
     assert "Concurrency limit" in out["output"]
 
@@ -182,7 +194,11 @@ def test_team_create_ignores_a_session_id_in_the_tool_input(monkeypatch):
 
     asyncio.run(
         agent_tools.execute_team_create(
-            {"team_name": "t", "agents": [{"name": "a", "task": "x"}], "session_id": "other"},
+            {
+                "team_name": "t",
+                "agents": [{"name": "a", "report": "what you found", "task": "x"}],
+                "session_id": "other",
+            },
             "model-x",
             "sess1",
         )

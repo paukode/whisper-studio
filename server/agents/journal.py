@@ -38,10 +38,14 @@ REPORT_CHARS = 6000
 # Appended to the final-round reminder of every agent so the last message is a
 # report the parent can act on, not the tail of a narration.
 REPORT_TEMPLATE = (
-    "<system-reminder>Write your final report now, in this shape:\n"
+    "<system-reminder>Write your final report now. Give first what the brief "
+    "asked you to report back, then this shape:\n"
     "FINDINGS: what you established, most important first.\n"
     "EVIDENCE: where each finding comes from (file, URL, command output).\n"
     "NOT CHECKED: what remains open and why you stopped there.\n"
+    "LEFT AS IT WAS: what you were not sure about and did not change.\n"
+    "OUTSIDE THE TASK: problems you saw that the brief did not ask about. Name "
+    "them, do not fix them.\n"
     "CONFIDENCE: high, medium or low, with the reason in one line.\n"
     "TOUCHED: files written, artifacts created, branches or PRs.\n"
     "ONE LINE: the sentence the caller can quote to the user.\n"

@@ -72,7 +72,9 @@ def test_team_create_refuses_members_when_budget_already_exceeded(monkeypatch):
 
     out_json, _payload = asyncio.run(
         agent_tools.execute_team_create(
-            {"team_name": "t", "agents": [{"name": "a", "task": "x"}]}, "model-x", "sess1"
+            {"team_name": "t", "agents": [{"name": "a", "report": "what you found", "task": "x"}]},
+            "model-x",
+            "sess1",
         )
     )
     import json
@@ -97,10 +99,12 @@ def test_team_create_dispatches_normally_when_within_budget(monkeypatch):
 
     asyncio.run(
         agent_tools.execute_team_create(
-            {"team_name": "t", "agents": [{"name": "a", "task": "x"}]}, "model-x", "sess1"
+            {"team_name": "t", "agents": [{"name": "a", "report": "what you found", "task": "x"}]},
+            "model-x",
+            "sess1",
         )
     )
-    assert calls == ["x"]
+    assert calls == ["x\n\n## Report back\nwhat you found"]
 
 
 def test_spawn_agent_refuses_when_budget_already_exceeded(monkeypatch):
@@ -115,7 +119,13 @@ def test_spawn_agent_refuses_when_budget_already_exceeded(monkeypatch):
 
     import json
 
-    out = json.loads(asyncio.run(agent_tools.execute_spawn_agent({"task": "work"}, "sess1", "m")))
+    out = json.loads(
+        asyncio.run(
+            agent_tools.execute_spawn_agent(
+                {"report": "what you found", "task": "work"}, "sess1", "m"
+            )
+        )
+    )
     assert out["status"] == "failed"
     assert "Budget exceeded" in out["output"]
 
@@ -131,7 +141,11 @@ def test_nested_spawn_agent_refuses_when_budget_already_exceeded(monkeypatch):
 
     out = asyncio.run(
         agent_tools.execute_spawn_agent(
-            {"task": "work"}, "sess1", "m", parent_agent_id="caller-id", depth=1
+            {"report": "what you found", "task": "work"},
+            "sess1",
+            "m",
+            parent_agent_id="caller-id",
+            depth=1,
         )
     )
     assert "Budget exceeded" in out
@@ -152,7 +166,10 @@ def test_team_member_result_lands_in_the_task_registry(monkeypatch):
 
     asyncio.run(
         agent_tools.execute_team_create(
-            {"team_name": "t", "agents": [{"name": "a", "task": "investigate x"}]},
+            {
+                "team_name": "t",
+                "agents": [{"name": "a", "report": "what you found", "task": "investigate x"}],
+            },
             "model-x",
             "sess1",
         )
@@ -182,7 +199,9 @@ def test_spawn_agent_result_lands_in_the_task_registry(monkeypatch):
 
     monkeypatch.setattr("server.agents.runtime.run_agent", _fake_run_agent)
 
-    asyncio.run(agent_tools.execute_spawn_agent({"task": "work"}, "sess1", "m"))
+    asyncio.run(
+        agent_tools.execute_spawn_agent({"report": "what you found", "task": "work"}, "sess1", "m")
+    )
 
     task = registry.get_task("registry-agent-2")
     assert task is not None
@@ -202,4 +221,6 @@ def test_a_refused_preflight_agent_is_not_persisted(monkeypatch):
 
     monkeypatch.setattr(registry, "create_task", _fail_if_called)
 
-    asyncio.run(agent_tools.execute_spawn_agent({"task": "work"}, "sess1", "m"))
+    asyncio.run(
+        agent_tools.execute_spawn_agent({"report": "what you found", "task": "work"}, "sess1", "m")
+    )
