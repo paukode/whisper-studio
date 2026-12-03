@@ -393,6 +393,13 @@ async def lifespan(app):
     # scanned/older PDFs during folder indexing. Harmless; keep ERROR+ only.
     logging.getLogger("pdfminer").setLevel(logging.ERROR)
     run_migrations()
+    # Migration 028 moved every transcript out of the database: give the
+    # space back once (a no-op when the file holds little free space).
+    from server.infrastructure.storage_migration import compact_database
+    from server.migrations.runner import DB_PATH as _SESSIONS_DB
+
+    if compact_database(_SESSIONS_DB):
+        log.info("sessions.db compacted")
     # The session files are the sessions; the table is their index. A file
     # that was copied in, restored or removed while the app was closed shows
     # in the session list from this start on.

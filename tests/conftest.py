@@ -47,10 +47,25 @@ def _db_template(tmp_path_factory):
     for mod in (sessions, runner):
         mod.STORAGE_DIR = str(template.parent)
         mod.DB_PATH = str(template)
+    # Migration 028 moves files under the data root and the app home. This
+    # fixture runs before the per-test pins below, so both are pinned here:
+    # the migration must never see the data of the checkout the suite runs in.
+    pinned = {
+        "WHISPER_HOME": str(tmp_path_factory.mktemp("template-home")),
+        "WHISPER_USER_DIR": str(tmp_path_factory.mktemp("template-user")),
+        "WHISPER_DATA_DIR": str(tmp_path_factory.mktemp("template-data")),
+    }
+    before = {name: os.environ.get(name) for name in pinned}
+    os.environ.update(pinned)
     try:
         sessions._ensure_db()  # base schema (sessions table)
         runner.run_migrations()  # everything versioned on top of it
     finally:
+        for name, value in before.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
         for mod, storage_dir, db_path in saved:
             mod.STORAGE_DIR = storage_dir
             mod.DB_PATH = db_path
