@@ -37,17 +37,17 @@
     </figure>
 
     <h2 id="skills">The transcript summarizers</h2>
-    <p>One built-in tool and two bundled skills turn a transcript into a written summary. None of them
-      run anything destructive: the assistant simply writes the summary. <code>SummarizeTranscript</code>
-      and <code>catch_up</code> use the live or recorded session transcript only, which the server
-      supplies automatically. <code>meeting_notes</code> also accepts pasted notes, and uses the session
-      transcript when you paste none.</p>
+    <p>One built-in tool, <code>SummarizeTranscript</code>, turns a transcript into a written summary.
+      The tool changes nothing: the assistant writes the summary. The tool uses only the live or
+      recorded transcript of the session, which the server supplies automatically. It takes no text
+      input. To get notes from text that you paste, ask the assistant in the chat.</p>
     <div class="table-wrap"><table>
-      <thead><tr><th>Summarizer</th><th>What it does</th></tr></thead>
+      <thead><tr><th>Style</th><th>What it gives</th></tr></thead>
       <tbody>
-        <tr><td><code>SummarizeTranscript</code> <span class="badge badge--muted">built-in tool</span></td><td>Summarises the session transcript in one of four fixed styles: <code>action_items</code>, <code>meeting_notes</code>, <code>key_points</code>, or <code>brief</code>. Takes no text input.</td></tr>
-        <tr><td><code>meeting_notes</code> <span class="badge badge--muted">skill</span></td><td>A fuller, polished write-up: overview, decisions, an owner / action / deadline table, discussion points, blockers, and next steps. Also condenses a huge pasted notes argument the same way.</td></tr>
-        <tr><td><code>catch_up</code> <span class="badge badge--muted">skill</span></td><td>A plain-language recap for someone who joined late, plus suggested follow-up and clarifying questions.</td></tr>
+        <tr><td><code>action_items</code></td><td>The tasks and commitments, with the owner when the transcript names one.</td></tr>
+        <tr><td><code>meeting_notes</code></td><td>A full write-up: overview, decisions, a who / what / by when table, discussion points, blockers, and next steps. Empty sections are omitted.</td></tr>
+        <tr><td><code>key_points</code></td><td>The main points as a bulleted list.</td></tr>
+        <tr><td><code>brief</code></td><td>A summary of 2 or 3 sentences.</td></tr>
       </tbody>
     </table></div>
     <p>See the <a href="tut-voice.html#summarize">Voice &amp; meetings</a> tutorial for how to invoke a
@@ -148,7 +148,8 @@
       <dt><code class="path">server/summarize/mapreduce.py</code></dt><dd>The condenser: <code>maybe_condense_transcript</code>, the chunk / map / reduce flow, the cache, the bounds, and the marked truncation when condensing cannot run.</dd>
       <dt><code class="path">server/infrastructure/oneshot.py</code></dt><dd>The mode-aware one-shot completion, <code>resolve_map_engine</code>, and local-key resolution; raises on any failure, so the condenser marks the failed segment or truncates with the reason.</dd>
       <dt><code class="path">server/chat/routes.py</code></dt><dd>The single condense call site in <code>chat_endpoint</code>, after the turn is assembled.</dd>
-      <dt><code class="path">server/skills.py</code></dt><dd>The <code>_TRANSCRIPT_SKILLS</code> set (<code>meeting_notes</code>), the transcript-arg fallback, and the secondary condense of an oversized <code>notes</code>, <code>text</code> or <code>transcript</code> argument the user pasted with no live recording.</dd>
+      <dt><code class="path">server/executors/content.py</code></dt><dd>The <code>SummarizeTranscript</code> executor and the instruction of each style.</dd>
+      <dt><code class="path">server/skills.py</code></dt><dd>The transcript fallback: a skill with a <code>notes</code>, <code>text</code> or <code>transcript</code> argument gets the session transcript when the model sends no text.</dd>
       <dt><code class="path">server/local/route.py</code></dt><dd>The local path: builds the <code>TurnContext</code> (with <code>transcript=</code>) passed into the unified engine's <code>run_turn</code>.</dd>
       <dt><code class="path">server/chat/engine/runner.py</code></dt><dd>The unified turn engine threads the (condensed) transcript into tool execution identically for every provider.</dd>
       <dt><code class="path">server/local/runtime.py</code></dt><dd>The on-device runtime: <code>loaded_key()</code>, <code>is_downloaded()</code>, and <code>complete()</code>.</dd>

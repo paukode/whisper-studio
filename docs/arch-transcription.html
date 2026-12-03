@@ -311,13 +311,10 @@
       clustering. A dictation connection never owns speaker state.</p>
 
     <h2 id="summarization">From transcript to summary</h2>
-    <p>Once you have a transcript, three summarizers turn it into something you can act on: one
-      built-in tool and two bundled skills.
-      <code>SummarizeTranscript</code> produces action items, meeting notes, key points, or a brief;
-      <code>meeting_notes</code> writes a fuller polished record with an owner/action/deadline table;
-      and <code>catch_up</code> gives a plain-language recap for someone who joined late. The server
-      supplies the live or recorded transcript to them automatically, so you ask for a summary without
-      pasting anything.</p>
+    <p>When you have a transcript, the built-in tool <code>SummarizeTranscript</code> turns it into
+      text that you can use: action items, full meeting notes with a who / what / by when table,
+      key points, or a brief. The server supplies the live or recorded transcript to the tool
+      automatically, so you ask for a summary and paste nothing.</p>
     <p>A multi-hour meeting can outgrow the model's context window. Rather than truncate the transcript
       and answer from a partial record, the server condenses an oversized one first with a server-side
       map-reduce pass, so even long sessions summarise end to end. See
