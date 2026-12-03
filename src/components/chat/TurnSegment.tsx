@@ -137,7 +137,7 @@ const TurnSegmentView: React.FC<TurnSegmentProps> = ({ rows, indices, taskCheckp
 
       {/* Tool traces. Two-pass grouping:
        *  1. ``groupAgentTools`` bundles consecutive agent-orchestration calls
-       *     (spawn_agent / send_message / team_*) into a single AgentCard.
+       *     (Agent / SendMessage.agent / team_*) into a single AgentCard.
        *  2. ``groupForActivity`` then bundles consecutive *individual* tool
        *     calls (read / grep / bash / edit) into a single <ActivityRow>,
        *     one line that names what the group did ("Read 3 files") and
@@ -157,8 +157,8 @@ const TurnSegmentView: React.FC<TurnSegmentProps> = ({ rows, indices, taskCheckp
         <div className="skill-traces">
           {groupForActivity(groupAgentTools(toolUse), { minRun: ACTIVITY_MIN_RUN }).map((entry, idx) => {
             if (Array.isArray(entry)) {
-              // A group can anchor SEVERAL reports (team_create plus each
-              // inline spawn_agent's one-member team): render the agent
+              // A group can anchor SEVERAL reports (Team.create plus each
+              // inline Agent's one-member team): render the agent
               // rows of them all, and the generic AgentCard only when none
               // matched. Rendering both for the same group double-carded
               // every inline spawn.
@@ -240,15 +240,15 @@ const TurnSegmentView: React.FC<TurnSegmentProps> = ({ rows, indices, taskCheckp
         </div>
       )}
 
-      {/* Standalone agent rows: any report NOT anchored to a team_create or
-       *  spawn_agent tool-use row above renders directly here. That covers
+      {/* Standalone agent rows: any report NOT anchored to a Team.create or
+       *  Agent tool-use row above renders directly here. That covers
        *  question-round commits where the team trace landed on an earlier
        *  message, and stopped turns that carry only the partial report. */}
       {teamReports &&
         Object.values(teamReports)
           .filter((r) => findMatchingTeamReports(
             toolUse.filter(
-              (t) => t.toolName === 'team_create' || t.toolName === 'spawn_agent',
+              (t) => t.toolName === 'Team.create' || t.toolName === 'Agent',
             ),
             { [r.team_id]: r },
           ).length === 0)

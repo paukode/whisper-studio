@@ -199,7 +199,7 @@ describe('the new-messages pill', () => {
     await act(async () => {
       chat.getState().setMessages([
         ...chat.getState().messages,
-        { role: 'assistant', content: '', timestamp: at(2), toolUse: [{ toolId: 'tu_1', toolName: 'ws_read_file', input: { path: 'a.ts' }, status: 'complete' }] },
+        { role: 'assistant', content: '', timestamp: at(2), toolUse: [{ toolId: 'tu_1', toolName: 'Read', input: { path: 'a.ts' }, status: 'complete' }] },
         { role: 'assistant', content: 'Found it.', timestamp: at(3) },
         { role: 'assistant', content: 'Done.', timestamp: at(4) },
       ]);

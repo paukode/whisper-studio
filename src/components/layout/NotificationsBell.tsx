@@ -20,7 +20,7 @@ interface NotificationRow {
 }
 
 /**
- * Header bell over the durable notification log (`notify_user` writes it via
+ * Header bell over the durable notification log (`Notify` writes it via
  * server/notifications.py at the route_tool choke point; user-facing toasts
  * POST themselves in via the uiStore's addToast). The badge polls the unread
  * count so results delivered while the user was away are visible on return.
@@ -190,7 +190,7 @@ export const NotificationsBell: React.FC = () => {
                   'Nothing unread.'
                 ) : (
                   <>
-                    Nothing yet. Results the assistant flags with <code>notify_user</code>
+                    Nothing yet. Results the assistant flags with <code>Notify</code>
                     {' '}(chat, agents, and scheduled tasks) land here.
                   </>
                 )}

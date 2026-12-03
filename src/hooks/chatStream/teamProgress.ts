@@ -219,7 +219,7 @@ export function foldTeamProgressIntoMap(
 
 /** Mirror of the backend `_spawn_label` (server/agent_tools/spawn.py): first
  *  line of the task, capped at 60 chars with an ellipsis. Used to match a
- *  spawn_agent tool to its one-member team report while the tool is still
+ *  Agent tool to its one-member team report while the tool is still
  *  running (before its result JSON carries the team_id). */
 export function spawnLabel(task: string, maxLen = 60): string {
   const first = (task ?? '').trim().split('\n')[0]?.trim() || 'agent';
@@ -227,10 +227,10 @@ export function spawnLabel(task: string, maxLen = 60): string {
 }
 
 /** All team reports produced by an agent-tool group, in tool order. Matches
- *  team_create AND inline spawn_agent (each inline spawn is a one-member
+ *  Team.create AND inline Agent (each inline spawn is a one-member
  *  team): prefer the exact team_id from the tool's result JSON, fall
- *  back to a name match (team_name for team_create; the spawn label derived
- *  from the task for spawn_agent) while the tool is still running. Shared by
+ *  back to a name match (team_name for Team.create; the spawn label derived
+ *  from the task for Agent) while the tool is still running. Shared by
  *  ChatMessage (committed) and StreamingMessage (live). */
 export function findMatchingTeamReports(
   tools: ToolUseEvent[],
@@ -246,8 +246,8 @@ export function findMatchingTeamReports(
     }
   };
   for (const t of tools) {
-    const isTeam = t.toolName === 'team_create';
-    const isSpawn = t.toolName === 'spawn_agent';
+    const isTeam = t.toolName === 'Team.create';
+    const isSpawn = t.toolName === 'Agent';
     if (!isTeam && !isSpawn) continue;
     // Detached spawns have no scaffold; they show in the header's task list.
     if (isSpawn && (t.input?.detach as boolean | undefined)) continue;

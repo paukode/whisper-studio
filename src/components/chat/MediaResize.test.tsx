@@ -166,14 +166,14 @@ describe('a turn saves picture sizes on the row that holds them', () => {
   it("keys a screenshot by its step's place in toolUse", () => {
     const read: ToolUseEvent = {
       toolId: 'r1',
-      toolName: 'ws_read_file',
+      toolName: 'Read',
       input: { path: '/repo/a.ts' },
       result: 'const a = 1;',
       status: 'complete',
     };
     const shot: ToolUseEvent = {
       toolId: 's1',
-      toolName: 'preview_screenshot',
+      toolName: 'Browser.screenshot',
       input: {},
       result: 'Screenshot of the preview',
       status: 'complete',
@@ -198,7 +198,7 @@ describe('a turn saves picture sizes on the row that holds them', () => {
   it('saves a resize inside a turn of several tool-only rows on its own row', () => {
     const shot = (id: string): ToolUseEvent => ({
       toolId: id,
-      toolName: 'preview_screenshot',
+      toolName: 'Browser.screenshot',
       input: {},
       result: 'Screenshot of the preview',
       status: 'complete',

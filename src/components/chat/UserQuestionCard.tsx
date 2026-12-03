@@ -83,7 +83,7 @@ export const UserQuestionCard: React.FC<{
   const sessionId = useSessionStore((s) => s.currentSessionId);
 
   // Resume through the continuation path (answerPausedTurn) so Bedrock sees
-  // a proper tool_result for the ask_user_question tool_use, not a fresh user
+  // a proper tool_result for the AskUser tool_use, not a fresh user
   // message that leaves the tool_use unmatched.
   const submitAnswer = useCallback((answer: string) => {
     const answers = [{ tool_use_id: message.userQuestion?.toolUseId ?? '', content: answer }];
@@ -212,7 +212,7 @@ export const UserQuestionCard: React.FC<{
 
 /** Multi-question card.
  *
- * Renders every ask_user_question call from the same streaming round. A single
+ * Renders every AskUser call from the same streaming round. A single
  * question shows answer chips and submits the moment one is picked. Two or
  * more questions become a stepper: a tab per question, one question on screen
  * at a time, Back and Next to move between them (a tab jumps straight to its
@@ -258,7 +258,7 @@ export const UserQuestionGroupCard: React.FC<{ message: ChatMessageType }> = ({ 
   const onLast = active === total - 1;
 
   // Batch every answer into ONE continuation so Bedrock receives a tool_result
-  // for each ask_user_question tool_use it emitted. Idempotent while it is
+  // for each AskUser tool_use it emitted. Idempotent while it is
   // answered; a refused resume re-enables the card (answerPausedTurn).
   const submit = useCallback((finalAnswers: Record<string, string>) => {
     if (submittedRef.current || questions.some((q) => q.skipped)) return;

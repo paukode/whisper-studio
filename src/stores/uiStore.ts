@@ -67,7 +67,7 @@ const newestModelBannerFlow = new Map<ModelBannerProducer, number>();
 export interface Toast {
   id: string;
   type: 'success' | 'error' | 'warning' | 'info';
-  /** Optional bold header line (notify_user title). */
+  /** Optional bold header line (Notify title). */
   title?: string;
   message: string;
   duration?: number;
@@ -83,7 +83,7 @@ export interface Toast {
    * header bell (default). Pass `false` for inherently transient feedback —
    * progress ticks, "copied"/"saved" confirmations, slash-command usage
    * hints — and for toasts whose event is ALREADY recorded server-side
-   * (notify_user), which would otherwise double-log.
+   * (Notify), which would otherwise double-log.
    */
   persist?: boolean;
   /** Origin slug for the persistent log (e.g. "chat", "model-download"). Defaults to "app". */

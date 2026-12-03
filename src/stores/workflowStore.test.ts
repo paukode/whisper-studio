@@ -15,7 +15,7 @@ describe('workflowStore.applyEvent', () => {
 
   it('folds per-agent detail events into a per-agent report keyed by agent_id', () => {
     apply({ agent_id: 'a1', agent_name: 'review:bugs', phase: 'started', task: 'find bugs' });
-    apply({ agent_id: 'a1', phase: 'tool_call', tool_name: 'ws_grep', tool_input_preview: 'foo' });
+    apply({ agent_id: 'a1', phase: 'tool_call', tool_name: 'Grep', tool_input_preview: 'foo' });
     apply({ agent_id: 'a1', phase: 'text', text: 'looking...' });
 
     const act = useWorkflowStore.getState().activity[RUN];

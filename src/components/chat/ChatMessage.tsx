@@ -149,7 +149,7 @@ const ChatMessageView: React.FC<ChatMessageProps> = ({ message, index }) => {
   }
 
   // Cross-session message rows: a text message another session sent this
-  // one via send_session_message. Same UI-only-in-storage contract as
+  // one via SendMessage.session. Same UI-only-in-storage contract as
   // cron events (the backend relabels it as a user turn before the
   // model sees it, see visible_chat_history).
   if (message.role === 'session_message') {

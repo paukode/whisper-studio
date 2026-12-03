@@ -82,7 +82,7 @@ describe('AgentReportCard, one agent', () => {
       'ran in the background; the turn that launched it did not wait',
     );
     expect(body.querySelector('.agent-report-text strong')?.textContent).toBe('sessionStore.ts');
-    expect(container.textContent).not.toContain('task_output');
+    expect(container.textContent).not.toContain('Job.output');
 
     fireEvent.click(getByText('Open in the agent pane'));
     const { panels, open } = useDockStore.getState();

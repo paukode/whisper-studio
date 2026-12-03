@@ -14,7 +14,7 @@ export interface ApprovalOutcome {
   output?: string;
   error?: string;
   /**
-   * Set when the approved action connected a new workspace (e.g. git_clone
+   * Set when the approved action connected a new workspace (e.g. Git.clone
    * with open=true). The frontend switches the active workspace to this path.
    */
   ws_folder_opened?: string | null;
@@ -25,7 +25,7 @@ export interface ApprovalOutcome {
    *  same numbers the inline path puts in its skill_result meta; null for
    *  every other action. */
   stats?: ApprovalStats | null;
-  /** A finished command's exit status (ws_run_command, aws_cli), the one
+  /** A finished command's exit status (Bash, AwsCli), the one
    *  the inline path's skill_result frame carries; null for every other
    *  action, and for a command that went to the background or was stopped. */
   exit_code?: number | null;

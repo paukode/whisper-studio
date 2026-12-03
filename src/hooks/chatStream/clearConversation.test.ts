@@ -17,7 +17,7 @@ function card(toolUseId: string): PendingApproval {
   return {
     sessionId: SID,
     toolUseId,
-    action: 'command',
+    action: 'Bash',
     category: 'cli',
     summary: 'echo b >> two.txt',
   } as PendingApproval;

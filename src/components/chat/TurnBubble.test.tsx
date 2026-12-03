@@ -28,7 +28,7 @@ const PUSH: Delivery = { kind: 'push', target: 'main', label: 'main', detail: 't
 
 const read = (path: string, id: string): ToolUseEvent => ({
   toolId: id,
-  toolName: 'ws_read_file',
+  toolName: 'Read',
   input: { path },
   result: 'const a = 1;',
   status: 'complete',
@@ -170,11 +170,11 @@ describe('TurnBubble', () => {
     const tasks = (status: string): SessionTask[] => [{ id: '1', subject: 'Write the fold', status }];
     const created: ChatMessage = {
       role: 'assistant', content: 'Planning.', timestamp: at(1),
-      toolUse: [{ toolId: 'tu_c', toolName: 'task_create', input: { subject: 'Write the fold' }, status: 'complete' }],
+      toolUse: [{ toolId: 'tu_c', toolName: 'Tasks.create', input: { subject: 'Write the fold' }, status: 'complete' }],
     };
     const updated: ChatMessage = {
       role: 'assistant', content: 'Done with it.', timestamp: at(2),
-      toolUse: [{ toolId: 'tu_u', toolName: 'task_update', input: { task_id: '1', status: 'completed' }, status: 'complete' }],
+      toolUse: [{ toolId: 'tu_u', toolName: 'Tasks.update', input: { task_id: '1', status: 'completed' }, status: 'complete' }],
     };
     const { container } = render(
       <TurnBubble
@@ -220,12 +220,12 @@ describe('TurnBubble', () => {
       role: 'assistant', content: '', timestamp: at(2),
       toolUse: [
         read('/repo/a.ts', 'tu_a'),
-        { toolId: 'tu_rm', toolName: 'ws_run_command', input: { command: 'rm -rf build' }, status: 'error', result: 'Blocked by hook' },
+        { toolId: 'tu_rm', toolName: 'Bash', input: { command: 'rm -rf build' }, status: 'error', result: 'Blocked by hook' },
       ],
     };
     const refused: ChatMessage = {
       role: 'assistant', content: '', timestamp: at(3),
-      toolUse: [{ toolId: 'hook_blocked', toolName: 'hook_blocked', input: { tool_name: 'ws_run_command', reason: 'rm is not allowed' }, status: 'error' }],
+      toolUse: [{ toolId: 'hook_blocked', toolName: 'hook_blocked', input: { tool_name: 'Bash', reason: 'rm is not allowed' }, status: 'error' }],
     };
     const after: ChatMessage = { role: 'assistant', content: 'The hook refused it.', timestamp: at(4) };
     const { container } = render(<TurnBubble rows={[opening, tried, refused, after]} indices={[1, 2, 3, 4]} />);
@@ -240,20 +240,20 @@ describe('TurnBubble', () => {
     // Three rounds with no prose between them, stopped during the third: one
     // row, as a Stop commits it. Each round's label names its own group.
     const run = (id: string, command: string, round: number, failed = false): ToolUseEvent => ({
-      toolId: id, toolName: 'ws_run_command', input: { command }, round,
+      toolId: id, toolName: 'Bash', input: { command }, round,
       status: failed ? 'error' : 'complete', isError: failed, exitCode: failed ? 1 : 0,
       result: failed ? 'E501 Line too long\nFound 1 error.\n(exit code 1)' : 'ok',
     });
     const stopped: ChatMessage = {
       role: 'assistant', content: '*(Stopped)*', timestamp: at(2), stopped: true,
       toolUse: [
-        { toolId: 'tu_e', toolName: 'ws_edit_file', input: { path: '/repo/src/ActivityRow.tsx' }, status: 'complete', round: 0 },
-        { toolId: 'tu_c', toolName: 'ws_create_file', input: { path: '/repo/src/ActivityRow.test.ts' }, status: 'complete', round: 0 },
+        { toolId: 'tu_e', toolName: 'Edit', input: { path: '/repo/src/ActivityRow.tsx' }, status: 'complete', round: 0 },
+        { toolId: 'tu_c', toolName: 'Write.create', input: { path: '/repo/src/ActivityRow.test.ts' }, status: 'complete', round: 0 },
         run('tu_t', 'npx tsc --noEmit', 0),
         run('tu_v', 'npm test', 0),
         run('tu_ruff', 'venv/bin/ruff check .', 1, true),
         { ...read('/repo/src/types/chat.ts', 'tu_r1'), round: 2 },
-        { toolId: 'tu_r2', toolName: 'ws_read_file', input: { path: '/repo/src/deliveries.ts' }, status: 'stopped', result: '[Stopped by user]', round: 2 },
+        { toolId: 'tu_r2', toolName: 'Read', input: { path: '/repo/src/deliveries.ts' }, status: 'stopped', result: '[Stopped by user]', round: 2 },
       ],
     };
     const { container } = render(<TurnBubble rows={[opening, stopped]} indices={[1, 2]} />);
@@ -278,7 +278,7 @@ describe('TurnBubble', () => {
     };
     const planned: ChatMessage = {
       role: 'assistant', content: '', timestamp: at(3),
-      toolUse: [{ toolId: 'tu_c', toolName: 'task_create', input: { subject: 'Write the fold' }, status: 'complete' }],
+      toolUse: [{ toolId: 'tu_c', toolName: 'Tasks.create', input: { subject: 'Write the fold' }, status: 'complete' }],
     };
     const { container } = render(
       <TurnBubble rows={[looked, planned]} indices={[1, 2]} taskCheckpoints={new Map([[2, tasks]])} liveCheckpointIdx={2} />,
@@ -300,7 +300,7 @@ describe('TurnBubble', () => {
       role: 'assistant', content: '', timestamp: at(2),
       toolUse: [{
         toolId: 'tu_ws', toolName: 'ws_workspace_prompt', status: 'complete',
-        input: { suggested: '/Users/me/Projects/site', recent: [], tool_name: 'ws_edit_file' },
+        input: { suggested: '/Users/me/Projects/site', recent: [], tool_name: 'Edit' },
       }],
       turnSettings: { model: 'test-model', effort_level: 'normal' },
     };

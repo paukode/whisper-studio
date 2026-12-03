@@ -32,7 +32,7 @@ function approval(toolUseId: string): PendingApproval {
   return {
     cardId: 'card-1',
     toolUseId,
-    action: 'git_create_branch',
+    action: 'create_branch',
     category: 'cli',
     preview: 'command',
     summary: `Create branch ${toolUseId} from main`,
@@ -260,7 +260,7 @@ describe('ApprovalBanner', () => {
 function writeApproval(toolUseId: string, payload: Record<string, unknown>): PendingApproval {
   return {
     ...approval(toolUseId),
-    action: 'ws_write_file',
+    action: 'Write.replace',
     category: 'write',
     preview: 'diff',
     summary: `Write ${String(payload.path)}`,

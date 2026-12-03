@@ -7,28 +7,28 @@ interface Task { id: string; subject: string; status: string }
 
 const create = (t: Task, i = 0): ToolUseEvent => ({
   toolId: `create-${t.id}-${i}`,
-  toolName: 'task_create',
+  toolName: 'Tasks.create',
   input: { subject: t.subject },
   result: JSON.stringify({ task: t, task_id: t.id }),
   status: 'complete',
 });
 const update = (t: Task, i = 0): ToolUseEvent => ({
   toolId: `update-${t.id}-${i}`,
-  toolName: 'task_update',
+  toolName: 'Tasks.update',
   input: { task_id: t.id, status: t.status },
   result: JSON.stringify({ task: t }),
   status: 'complete',
 });
 const list = (tasks: Task[], i = 0): ToolUseEvent => ({
   toolId: `list-${i}`,
-  toolName: 'task_list',
+  toolName: 'Tasks.list',
   input: {},
   result: JSON.stringify({ tasks }),
   status: 'complete',
 });
 const stop = (id: string, i = 0): ToolUseEvent => ({
   toolId: `stop-${id}-${i}`,
-  toolName: 'task_stop',
+  toolName: 'Tasks.remove',
   input: { task_id: id },
   result: '',
   status: 'complete',
@@ -58,7 +58,7 @@ describe('computeTaskCheckpoints', () => {
   });
 
   it('returns an empty map when no message has task tools', () => {
-    const cps = computeTaskCheckpoints([msg([]), msg([{ toolId: 'r', toolName: 'ws_read_file', input: {}, status: 'complete' }])]);
+    const cps = computeTaskCheckpoints([msg([]), msg([{ toolId: 'r', toolName: 'Read', input: {}, status: 'complete' }])]);
     expect(cps.size).toBe(0);
   });
 
@@ -91,7 +91,7 @@ describe('resolveTaskCheckpoints — current row is single-sourced from the stor
       create({ id: 't4', subject: 'D', status: 'pending' }),
       update({ id: 't1', subject: 'A', status: 'completed' }),
     ]), // 1: derived cumulative freezes at 1/4
-    msg([{ toolId: 'r', toolName: 'ws_read_file', input: {}, status: 'complete' }]), // 2: final report, no task tools
+    msg([{ toolId: 'r', toolName: 'Read', input: {}, status: 'complete' }]), // 2: final report, no task tools
   ];
 
   it('derived checkpoint alone is stale (the bug): shows 1/4 not the real 4/4', () => {

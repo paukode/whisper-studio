@@ -27,10 +27,10 @@ const groupIds = (tools: ToolUseEvent[]) => groupForActivity(groupAgentTools(too
 describe('groupForActivity', () => {
   it('bundles 2+ consecutive individual tools into one activity entry', () => {
     const tools = [
-      tool('ws_read_file'),
-      tool('ws_read_file'),
-      tool('ws_grep'),
-      tool('ws_run_command'),
+      tool('Read'),
+      tool('Read'),
+      tool('Grep'),
+      tool('Bash'),
     ];
     const grouped = groupForActivity(groupAgentTools(tools));
     expect(grouped).toHaveLength(1);
@@ -41,26 +41,26 @@ describe('groupForActivity', () => {
   });
 
   it('leaves a single isolated tool call as an individual entry (minRun 2)', () => {
-    const grouped = groupForActivity(groupAgentTools([tool('ws_read_file')]));
+    const grouped = groupForActivity(groupAgentTools([tool('Read')]));
     expect(grouped).toHaveLength(1);
     expect(isActivityEntry(grouped[0])).toBe(false);
     expect(Array.isArray(grouped[0])).toBe(false);
   });
 
   it('bundles even a single tool when minRun is 1 (streaming view)', () => {
-    const grouped = groupForActivity(groupAgentTools([tool('ws_read_file')]), { minRun: 1 });
+    const grouped = groupForActivity(groupAgentTools([tool('Read')]), { minRun: 1 });
     expect(grouped).toHaveLength(1);
     expect(isActivityEntry(grouped[0])).toBe(true);
   });
 
   it('splits around agent-orchestration groups', () => {
     const tools = [
-      tool('ws_read_file'),
-      tool('ws_grep'),
-      tool('spawn_agent'),
-      tool('send_message'),
-      tool('ws_read_file'),
-      tool('ws_read_file'),
+      tool('Read'),
+      tool('Grep'),
+      tool('Agent'),
+      tool('SendMessage.agent'),
+      tool('Read'),
+      tool('Read'),
     ];
     const grouped = groupForActivity(groupAgentTools(tools));
     // activity[2 reads/greps] · agent-array · activity[2 reads]
@@ -74,17 +74,17 @@ describe('groupForActivity', () => {
     // hook_blocked carries no round: it lands after the call it refused and
     // stays in that call's group; the next round opens a group of its own.
     const tools = [
-      tool('ws_read_file', { toolId: 'tu_a', round: 0 }),
-      tool('ws_run_command', { toolId: 'tu_rm', round: 0, status: 'error' }),
+      tool('Read', { toolId: 'tu_a', round: 0 }),
+      tool('Bash', { toolId: 'tu_rm', round: 0, status: 'error' }),
       tool('hook_blocked', { toolId: 'hook_blocked', status: 'error' }),
-      tool('ws_grep', { toolId: 'tu_g', round: 1 }),
-      tool('ws_read_file', { toolId: 'tu_b', round: 1 }),
+      tool('Grep', { toolId: 'tu_g', round: 1 }),
+      tool('Read', { toolId: 'tu_b', round: 1 }),
     ];
     expect(groupIds(tools)).toEqual([['tu_a', 'tu_rm', 'hook_blocked'], ['tu_g', 'tu_b']]);
   });
 
   it('keeps the rows of an older transcript, which carry no round, in one group', () => {
-    const tools = [tool('ws_edit_file', { toolId: 'e' }), tool('ws_run_command', { toolId: 'c' }), tool('ws_read_file', { toolId: 'r' })];
+    const tools = [tool('Edit', { toolId: 'e' }), tool('Bash', { toolId: 'c' }), tool('Read', { toolId: 'r' })];
     expect(groupIds(tools)).toEqual([['e', 'c', 'r']]);
   });
 
@@ -94,8 +94,8 @@ describe('groupForActivity', () => {
     // round is not the card's, so its group does not take the card's error.
     const tools = [
       tool('stop_hook_block', { toolId: 'stop_hook_block', status: 'error', input: { reason: 'Run the tests' } }),
-      tool('ws_read_file', { toolId: 'tu_x', round: 5, input: { path: 'a.ts' } }),
-      tool('ws_read_file', { toolId: 'tu_y', round: 5, input: { path: 'b.ts' } }),
+      tool('Read', { toolId: 'tu_x', round: 5, input: { path: 'a.ts' } }),
+      tool('Read', { toolId: 'tu_y', round: 5, input: { path: 'b.ts' } }),
     ];
     expect(groupIds(tools)).toEqual([['stop_hook_block'], ['tu_x', 'tu_y']]);
     const round = describeGroup(tools.slice(1));
@@ -105,17 +105,17 @@ describe('groupForActivity', () => {
 
   it('keeps activity-exempt tools (workspace picker, ask-user) standalone', () => {
     const tools = [
-      tool('ws_read_file'),
+      tool('Read'),
       tool('ws_workspace_prompt'),
-      tool('ask_user_question'),
-      tool('ws_read_file'),
-      tool('ws_grep'),
+      tool('AskUser'),
+      tool('Read'),
+      tool('Grep'),
     ];
     const grouped = groupForActivity(groupAgentTools(tools));
     // read(lone, minRun2 → standalone) · prompt · ask · activity[read+grep]
     expect(isActivityEntry(grouped[0])).toBe(false); // lone read
     expect((grouped[1] as ToolUseEvent).toolName).toBe('ws_workspace_prompt');
-    expect((grouped[2] as ToolUseEvent).toolName).toBe('ask_user_question');
+    expect((grouped[2] as ToolUseEvent).toolName).toBe('AskUser');
     expect(isActivityEntry(grouped[grouped.length - 1])).toBe(true);
   });
 });
@@ -127,21 +127,21 @@ import { isTasksEntry } from './AgentCard';
 
 describe('task-card grouping', () => {
   it('bundles consecutive task calls into a tasks entry, even a single one', () => {
-    const grouped = groupForActivity(groupAgentTools([tool('task_create')]));
+    const grouped = groupForActivity(groupAgentTools([tool('Tasks.create')]));
     expect(grouped).toHaveLength(1);
     expect(isTasksEntry(grouped[0])).toBe(true);
   });
 
   it('consolidates ALL task calls into one entry even when activity interleaves', () => {
     const grouped = groupForActivity(groupAgentTools([
-      tool('task_create'),
-      tool('task_update'),
-      tool('ws_read_file'),
-      tool('ws_grep'),
-      tool('task_update'),
+      tool('Tasks.create'),
+      tool('Tasks.update'),
+      tool('Read'),
+      tool('Grep'),
+      tool('Tasks.update'),
     ]));
     // ONE tasks entry (at the first task position, holding all 3 task calls)
-    // · activity[read+grep]. The trailing task_update folds into the same card
+    // · activity[read+grep]. The trailing Tasks.update folds into the same card
     // rather than spawning a second one.
     expect(grouped.filter(isTasksEntry)).toHaveLength(1);
     expect(isTasksEntry(grouped[0])).toBe(true);
@@ -151,25 +151,25 @@ describe('task-card grouping', () => {
   });
 
   it('brackets task phases around an exempt interactive card (chronological order)', () => {
-    // A task_update AFTER ask_user_question must NOT fold up into the earlier
+    // A Tasks.update AFTER AskUser must NOT fold up into the earlier
     // card: that would render it above the question. Two cards bracket it.
     const grouped = groupForActivity(groupAgentTools([
-      tool('task_create'),
-      tool('ask_user_question'),
-      tool('task_update'),
+      tool('Tasks.create'),
+      tool('AskUser'),
+      tool('Tasks.update'),
     ]), { minRun: 1 });
     expect(grouped).toHaveLength(3);
     expect(isTasksEntry(grouped[0])).toBe(true);
-    expect((grouped[1] as ToolUseEvent).toolName).toBe('ask_user_question');
+    expect((grouped[1] as ToolUseEvent).toolName).toBe('AskUser');
     expect(isTasksEntry(grouped[2])).toBe(true);
   });
 
   it('brackets task phases around an agent group (chronological order)', () => {
     const grouped = groupForActivity(groupAgentTools([
-      tool('task_update'),
-      tool('spawn_agent'),
-      tool('send_message'),
-      tool('task_update'),
+      tool('Tasks.update'),
+      tool('Agent'),
+      tool('SendMessage.agent'),
+      tool('Tasks.update'),
     ]), { minRun: 1 });
     // tasks · agent-array · tasks
     expect(grouped).toHaveLength(3);
@@ -182,11 +182,11 @@ describe('task-card grouping', () => {
     // The exact shape that produced duplicate cards + a stuck spinner: a task
     // marked done in a later card while an earlier snapshot card kept spinning.
     const grouped = groupForActivity(groupAgentTools([
-      tool('task_create'), tool('task_create'), tool('task_create'),
-      tool('ws_create_file'),
-      tool('task_update'),
-      tool('ws_create_file'),
-      tool('task_update'),
+      tool('Tasks.create'), tool('Tasks.create'), tool('Tasks.create'),
+      tool('Write.create'),
+      tool('Tasks.update'),
+      tool('Write.create'),
+      tool('Tasks.update'),
     ]), { minRun: 1 });
     const taskEntries = grouped.filter(isTasksEntry);
     expect(taskEntries).toHaveLength(1);                 // one card, not one per run
@@ -224,8 +224,8 @@ describe('streaming/committed grouping parity', () => {
   });
 
   it('a single streamed tool stays an Activity row after commit', () => {
-    const live = groupForActivity(groupAgentTools([tool('ws_read_file')]), { minRun: ACTIVITY_MIN_RUN });
-    const committed = groupForActivity(groupAgentTools([tool('ws_read_file')]), { minRun: ACTIVITY_MIN_RUN });
+    const live = groupForActivity(groupAgentTools([tool('Read')]), { minRun: ACTIVITY_MIN_RUN });
+    const committed = groupForActivity(groupAgentTools([tool('Read')]), { minRun: ACTIVITY_MIN_RUN });
     expect(isActivityEntry(live[0])).toBe(isActivityEntry(committed[0]));
     expect(isActivityEntry(live[0])).toBe(true);
   });
@@ -252,11 +252,11 @@ describe('streaming/committed grouping parity', () => {
 
   it('the live and the committed rows of the same rounds make the same groups', async () => {
     const frames = [
-      ...call('tu_edit', 'ws_edit_file', 0),
-      ...call('tu_tsc', 'ws_run_command', 0),
-      ...call('tu_ruff', 'ws_run_command', 1, true),
-      ...call('tu_r1', 'ws_read_file', 2),
-      ...call('tu_r2', 'ws_read_file', 2),
+      ...call('tu_edit', 'Edit', 0),
+      ...call('tu_tsc', 'Bash', 0),
+      ...call('tu_ruff', 'Bash', 1, true),
+      ...call('tu_r1', 'Read', 2),
+      ...call('tu_r2', 'Read', 2),
     ];
     const signal = new AbortController().signal;
     await readSSEStream(sseResponse(frames), 'sess-parity-live', signal, SETTINGS);
@@ -272,27 +272,27 @@ describe('streaming/committed grouping parity', () => {
 /* ── Icon coverage ───────────────────────────────────────────────────
  * A tool with no entry in TOOL_ICON renders as the generic wrench, which
  * reads as an anonymous step. The web tools carry two spellings: this app's
- * web_search / web_fetch and the CamelCase of recorded transcripts. One representative per family the catalog
+ * WebSearch / WebFetch and the CamelCase of recorded transcripts. One representative per family the catalog
  * actually emits: a sample, not a frozen catalog, so adding tools never
  * breaks this but dropping a whole family does. */
 describe('tool icon coverage', () => {
   const REPRESENTATIVES = [
-    'terminal_run', 'terminal_send', 'terminal_close',
-    'git_add_commit', 'git_diff', 'git_push', 'git_stash', 'git_branch_list',
-    'github_api', 'github_actions', 'ci_status', 'verify_change',
-    'memory_write', 'memory_delete', 'rules_write',
-    'preview_navigate', 'preview_click', 'preview_logs', 'preview_screenshot',
-    'cron_run', 'cron_update',
-    'task_get', 'task_status', 'task_output', 'task_cancel',
-    'lsp_diagnostics', 'lsp_hover', 'lsp_references',
-    'skill_invoke', 'skill_list', 'workflow_run', 'workflow_status',
-    'create_docx', 'create_xlsx', 'create_pptx', 'create_chart', 'create_plan',
-    'create_artifact', 'save_file', 'analyze_document', 'summarize_transcript',
-    'spawn_agent', 'send_message', 'notify_user', 'list_agents',
-    'aws_cli', 'config_set', 'list_mcp_resources', 'sleep',
-    'session_search', 'list_sessions', 'notebook_edit', 'run_tool_script',
-    'ws_create_worktree', 'ws_diff_worktree', 'workspace_graph_query',
-    'web_search', 'web_fetch',
+    'Terminal.run', 'Terminal.send', 'Terminal.close',
+    'Git.commit', 'Git.push',
+    'GitHub.api_read', 'ActionsSetup', 'CI.status', 'VerifyChange',
+    'Memory.write', 'Memory.delete', 'Remember',
+    'Browser.navigate', 'Browser.click', 'Preview.logs', 'Browser.screenshot',
+    'Cron.run', 'Cron.update',
+    'Tasks.get', 'Job.status', 'Job.output', 'Job.stop',
+    'Diagnostics',
+    'Skill.run', 'Skill.list', 'Workflow.run', 'Workflow.status',
+    'Visual.chart', 'Plan',
+    'Artifact.create', 'SaveFile', 'AnalyzeDocument', 'SummarizeTranscript',
+    'Agent', 'SendMessage.agent', 'Notify', 'ListAgents',
+    'AwsCli', 'Config.set', 'McpResources.list', 'Sleep',
+    'SessionSearch', 'ListSessions', 'NotebookEdit', 'ToolScript',
+    'Worktree.create', 'Worktree.diff', 'GraphQuery',
+    'WebSearch', 'WebFetch',
   ];
 
   it('never renders a tool the app emits as the anonymous wrench', () => {
@@ -307,15 +307,15 @@ describe('tool icon coverage', () => {
 });
 
 describe('web tool icons', () => {
-  it('gives a web_search step the magnifier and a web_fetch step the globe', () => {
+  it('gives a WebSearch step the magnifier and a WebFetch step the globe', () => {
     const fallback = iconFor('a_tool_no_map_knows');
-    expect(iconFor('web_search')).toBe(iconFor('ws_grep'));
-    expect(iconFor('web_fetch')).not.toBe(fallback);
+    expect(iconFor('WebSearch')).toBe(iconFor('Grep'));
+    expect(iconFor('WebFetch')).not.toBe(fallback);
   });
 
   it('keeps the CamelCase spellings resolving to the same icon', () => {
-    expect(iconFor('WebSearch')).toBe(iconFor('web_search'));
-    expect(iconFor('WebFetch')).toBe(iconFor('web_fetch'));
+    expect(iconFor('WebSearch')).toBe(iconFor('WebSearch'));
+    expect(iconFor('WebFetch')).toBe(iconFor('WebFetch'));
   });
 });
 
@@ -326,9 +326,9 @@ describe('web tool icons', () => {
  * measured, never ones counted from a cut preview. */
 describe('group label', () => {
   const read = (path: string, lines: number | null = null, status: ToolUseEvent['status'] = 'complete') =>
-    tool('ws_read_file', { input: { path }, status, meta: meta({ lines }) });
+    tool('Read', { input: { path }, status, meta: meta({ lines }) });
   const run = (command: string, opts: Partial<ToolUseEvent> = {}) =>
-    tool('ws_run_command', { input: { command }, exitCode: 0, ...opts });
+    tool('Bash', { input: { command }, exitCode: 0, ...opts });
 
   it('reads only: a count of files, the basenames as the tail, the summed line total', () => {
     const tools = [
@@ -365,8 +365,8 @@ describe('group label', () => {
 
   it('mixed edit, create and commands: one phrase per verb and one summed diff pill', () => {
     const tools = [
-      tool('ws_edit_file', { input: { path: 'src/components/chat/ActivityRow.tsx' }, meta: meta({ added: 48, removed: 12 }) }),
-      tool('ws_create_file', { input: { path: 'src/components/chat/ActivityRow.test.ts' }, meta: meta({ added: 31, removed: 0 }) }),
+      tool('Edit', { input: { path: 'src/components/chat/ActivityRow.tsx' }, meta: meta({ added: 48, removed: 12 }) }),
+      tool('Write.create', { input: { path: 'src/components/chat/ActivityRow.test.ts' }, meta: meta({ added: 31, removed: 0 }) }),
       run('npx tsc --noEmit'),
       run('npm test -- ActivityRow', { result: ' Test Files  3 passed (3)\n      Tests  424 passed (424)\n' }),
     ];
@@ -381,7 +381,7 @@ describe('group label', () => {
 
   it('a search and a read name the scope and the file, and a single search counts its matches', () => {
     const tools = [
-      tool('ws_grep', {
+      tool('Grep', {
         input: { pattern: 'ws_auto_applied', path: 'server/' },
         result: 'a.py:1: x\nb.py:2: y\nc.py:3: z\nd.py:4: w\n',
       }),
@@ -426,7 +426,7 @@ describe('group label', () => {
   });
 
   it('error: a failed file call names the verb and the file', () => {
-    const g = describeGroup([tool('ws_edit_file', { input: { path: 'src/types/chat.ts' }, status: 'error' })]);
+    const g = describeGroup([tool('Edit', { input: { path: 'src/types/chat.ts' }, status: 'error' })]);
     expect(g.label).toBe('Edit chat.ts failed');
   });
 
@@ -437,7 +437,7 @@ describe('group label', () => {
     const entries = groupForActivity(groupAgentTools([
       read('a.ts'),
       run('rm -rf build', { status: 'error', exitCode: undefined, result: 'Blocked by hook' }),
-      tool('hook_blocked', { input: { tool_name: 'ws_run_command', reason: 'rm is not allowed' }, status: 'error' }),
+      tool('hook_blocked', { input: { tool_name: 'Bash', reason: 'rm is not allowed' }, status: 'error' }),
     ]));
     expect(entries).toHaveLength(1);
     const group = entries[0];
@@ -457,7 +457,7 @@ describe('group label', () => {
     const tools = [
       read('src/types/chat.ts'),
       read('src/types/schemas/chat.schema.ts'),
-      tool('ws_read_file', { input: { path: 'src/hooks/chatStream/deliveries.ts' }, status: 'stopped', result: '[Stopped by user]' }),
+      tool('Read', { input: { path: 'src/hooks/chatStream/deliveries.ts' }, status: 'stopped', result: '[Stopped by user]' }),
     ];
     const g = describeGroup(tools);
     expect(g.state).toBe('stopped');
@@ -467,15 +467,15 @@ describe('group label', () => {
   });
 
   it('a call the server refused reads "not run" with its reason, never "Stopped by you"', () => {
-    const error = "Tool 'preview_list' has missing or blank arguments; expected a JSON object. No tools from this round were run.";
-    const g = describeGroup([tool('preview_list', { status: 'stopped', result: error })]);
+    const error = "Tool 'Preview.list' has missing or blank arguments; expected a JSON object. No tools from this round were run.";
+    const g = describeGroup([tool('Preview.list', { status: 'stopped', result: error })]);
     expect(g.state).toBe('stopped');
     expect(g.label).toBe('Not run');
-    expect(g.tail).toBe("Tool 'preview_list' has missing or blank arguments; expected a JSON object.");
+    expect(g.tail).toBe("Tool 'Preview.list' has missing or blank arguments; expected a JSON object.");
   });
 
   it('a call left unrun with no reason reads "not run" and keeps its items', () => {
-    const g = describeGroup([read('a.ts'), tool('ws_read_file', { input: { path: 'b.ts' }, status: 'stopped', result: 'Not run' })]);
+    const g = describeGroup([read('a.ts'), tool('Read', { input: { path: 'b.ts' }, status: 'stopped', result: 'Not run' })]);
     expect(g.label).toBe('Read a.ts, not run');
     expect(g.tail).not.toContain('Stopped by you');
   });
@@ -513,7 +513,7 @@ describe('group label', () => {
   });
 
   it('a call without a subject gets the verb alone, never a placeholder', () => {
-    const g = describeGroup([tool('ws_edit_file')]);
+    const g = describeGroup([tool('Edit')]);
     expect(g.label).toBe('Edited');
     expect(g.tail).toBe('');
     expect(`${g.label} ${g.tail}`).not.toContain('(no path)');
@@ -521,29 +521,29 @@ describe('group label', () => {
 
   it('names git and memory calls by what they did, and anything else by its name', () => {
     const g = describeGroup([
-      tool('git_status'),
-      tool('git_add_commit', { input: { message: 'Fix the row' } }),
-      tool('memory_write', { input: { name: 'release notes style' } }),
-      tool('lsp_diagnostics'),
+      tool('Bash', { input: { command: 'git status' } }),
+      tool('Git.commit', { input: { message: 'Fix the row' } }),
+      tool('Memory.write', { input: { name: 'release notes style' } }),
+      tool('Diagnostics'),
     ]);
-    expect(g.label).toBe('Ran git status, committed, remembered release notes style, ran lsp diagnostics');
+    expect(g.label).toBe('Ran git status, committed, remembered release notes style, ran diagnostics');
     const memory = describeGroup([
-      tool('memory_read', { input: { filename: 'user_role.md' } }),
-      tool('memory_delete', { input: { filename: 'old_note.md' } }),
+      tool('Memory.read', { input: { filename: 'user_role.md' } }),
+      tool('Memory.delete', { input: { filename: 'old_note.md' } }),
     ]);
     expect(memory.label).toBe('Recalled user_role.md, forgot old_note.md');
   });
 
-  it('says a rules_write saved a rule, in the file its target names', () => {
-    const one = tool('rules_write', { input: { target: 'global_rules', content: 'Never use em dashes.' } });
+  it('says a Remember saved a rule, in the file its target names', () => {
+    const one = tool('Remember', { input: { target: 'global_rules', content: 'Never use em dashes.' } });
     expect(describeGroup([one]).label).toBe('Saved global rules');
     expect(callVerb(one)).toBe('Saved');
     const two = describeGroup([
       one,
-      tool('rules_write', { input: { target: 'project_whisper_md', content: 'Build with npm.' } }),
+      tool('Remember', { input: { target: 'project_whisper_md', content: 'Build with npm.' } }),
     ]);
     expect(two.label).toBe('Saved 2 rules');
-    expect(iconFor('rules_write')).toBe(iconFor('skill_list'));
+    expect(iconFor('Remember')).toBe(iconFor('Skill.list'));
   });
 
   it('never writes an em dash', () => {

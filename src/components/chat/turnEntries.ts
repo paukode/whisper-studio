@@ -7,15 +7,15 @@ import { CARD_TOOLS } from './activityLabel';
  * /ci, /ci autofix) or the CI card's Autofix button appends them on their own
  * and marks them standalone; rows saved before that mark existed carry none,
  * and without a boundary they would join the bubble of whatever turn came
- * last. The model's own workflow_run, ci_watch and ci_autofix calls return
+ * last. The model's own Workflow.run, CI.watch and CI.autofix calls return
  * the same cards as side effects in the middle of its turn (sseEventCards
  * commits each one as a row of its own), and those belong to that turn.
  */
 const CARD_PRODUCERS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
-  ['workflow_preview', new Set(['workflow_run', 'ci_autofix'])],
-  ['workflow_started', new Set(['workflow_run'])],
-  ['ci_started', new Set(['ci_watch'])],
-  ['ci_diagnosis', new Set(['ci_autofix'])],
+  ['workflow_preview', new Set(['Workflow.run', 'CI.autofix'])],
+  ['workflow_started', new Set(['Workflow.run'])],
+  ['ci_started', new Set(['CI.watch'])],
+  ['ci_diagnosis', new Set(['CI.autofix'])],
 ]);
 
 /** One assistant turn on screen: a maximal run of consecutive assistant rows.

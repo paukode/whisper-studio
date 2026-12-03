@@ -3,7 +3,7 @@ import { useEffect, useCallback, useRef } from 'react';
 export interface ToastProps {
   id: string;
   type: 'success' | 'error' | 'warning' | 'info';
-  /** Optional bold header line (notify_user title). */
+  /** Optional bold header line (Notify title). */
   title?: string;
   message: string;
   duration?: number;

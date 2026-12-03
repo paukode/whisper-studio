@@ -311,7 +311,7 @@ export const HooksPanel: React.FC = () => {
                 <input
                   className="settings-input"
                   id="hookMatcher"
-                  placeholder="* or ws_write_file|ws_edit_file"
+                  placeholder="* or Write.replace|Edit"
                   value={form.matcher}
                   onChange={(e) => setForm((p) => ({ ...p, matcher: e.target.value }))}
                 />

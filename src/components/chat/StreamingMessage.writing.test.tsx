@@ -20,7 +20,7 @@ describe('StreamingMessage writing headline', () => {
     useSessionStore.setState({ currentSessionId: sid });
     const chat = getChatStore(sid);
     chat.getState().startTurn('streaming');
-    chat.getState().addStreamToolUse({ toolId: 'tu_w', toolName: 'ws_write_file', input: {}, status: 'running', ...tool });
+    chat.getState().addStreamToolUse({ toolId: 'tu_w', toolName: 'Write.replace', input: {}, status: 'running', ...tool });
     const view = render(<StreamingMessage content="" isStreaming />);
     return {
       chat,
@@ -61,8 +61,8 @@ describe('StreamingMessage writing headline', () => {
   });
 
   it('names a call that makes no file by its tool', () => {
-    const { headline } = show({ toolName: 'office_script', progressChars: 8192, argsStreaming: true });
-    expect(headline()).toContain('Preparing office script…');
+    const { headline } = show({ toolName: 'ToolScript', progressChars: 8192, argsStreaming: true });
+    expect(headline()).toContain('Preparing tool script…');
   });
 
   it('goes back to Thinking when the whole call arrived', () => {

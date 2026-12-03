@@ -14,7 +14,7 @@ const chip = (container: HTMLElement) => container.querySelector('.activity-chip
 
 const running = (startedAt?: number): ToolUseEvent => ({
   toolId: 'tu_run',
-  toolName: 'ws_run_command',
+  toolName: 'Bash',
   input: { command: 'venv/bin/python -m pytest tests/' },
   status: 'running',
   ...(startedAt !== undefined ? { startedAt } : {}),

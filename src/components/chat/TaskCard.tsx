@@ -58,25 +58,25 @@ function deriveTasks(tools: ToolUseEvent[]): SessionTask[] {
     const resultTask = parsed?.task as Record<string, unknown> | undefined;
 
     switch (t.toolName) {
-      case 'task_create':
+      case 'Tasks.create':
         if (resultTask) upsert(resultTask, String(parsed?.task_id ?? ''));
         else upsert({ subject: input.subject, status: 'pending' });
         break;
-      case 'task_update':
+      case 'Tasks.update':
         if (resultTask) upsert(resultTask);
         else if (input.task_id) upsert({ id: input.task_id, status: input.status });
         break;
-      case 'task_get':
+      case 'Tasks.get':
         if (resultTask) upsert(resultTask);
         break;
-      case 'task_list': {
+      case 'Tasks.list': {
         const list = parsed?.tasks;
         if (Array.isArray(list)) {
           for (const task of list) upsert(task as Record<string, unknown>);
         }
         break;
       }
-      case 'task_stop':
+      case 'Tasks.remove':
         if (input.task_id) map.delete(String(input.task_id));
         break;
     }
@@ -85,9 +85,9 @@ function deriveTasks(tools: ToolUseEvent[]): SessionTask[] {
   return [...map.values()].filter((t) => t.status !== 'deleted');
 }
 
-/** True for any task tracker tool call (task_create/update/get/list/stop). */
+/** True for any task tracker tool call (a job of Tasks). */
 function isTaskTool(t: ToolUseEvent): boolean {
-  return typeof t.toolName === 'string' && t.toolName.startsWith('task_');
+  return typeof t.toolName === 'string' && t.toolName.startsWith('Tasks.');
 }
 
 /** Change-detection key for a task list: completed/total plus whether anything

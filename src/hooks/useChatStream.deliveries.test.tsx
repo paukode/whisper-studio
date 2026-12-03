@@ -127,8 +127,8 @@ describe('deliveries frames in a turn', () => {
   it('land with their sentence when the frame comes just before it', async () => {
     chatStreamOf([
       { text: 'Writing it now.' },
-      { skill: 'ws_write_file' },
-      { skill_result: 'ws_write_file', output: 'Wrote report.html' },
+      { skill: 'Write.replace' },
+      { skill_result: 'Write.replace', output: 'Wrote report.html' },
       { deliveries: { items: [REPORT] } },
       { text: 'Saved report.html to Downloads.' },
     ]);
@@ -199,7 +199,7 @@ describe('deliveries frames in an approval continuation', () => {
   const approval: PendingApproval = {
     cardId: 'card-1',
     toolUseId: 'tu_push',
-    action: 'git_push',
+    action: 'Git.push',
     category: 'cli',
     preview: 'command',
     summary: 'Push main to origin',
@@ -216,7 +216,7 @@ describe('deliveries frames in an approval continuation', () => {
       {
         approval_request: {
           tool_use_id: 'tu_tag',
-          action: 'git_push',
+          action: 'Git.push',
           category: 'cli',
           preview: 'command',
           summary: 'Push tag v1.0',

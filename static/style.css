@@ -1653,7 +1653,7 @@ input.segment-speaker {
 .agent-step.stopped { border-color: var(--border); box-shadow: none; }
 
 /* Agent activity card: groups consecutive agent-orchestration tool calls
- * (spawn_agent / send_message×N / team_create / team_results) into a
+ * (Agent / SendMessage.agent×N / Team.create / team_results) into a
  * single bordered block so a multi-step agent run doesn't flood the chat
  * with one chip per step. Heavier than an activity row, since it
  * represents a unit of delegated work, not just one call. */
@@ -1981,7 +1981,7 @@ input.segment-speaker {
 
 /* ─── Session message card ────────────────────────────────────────────────
  * Inline rendering for a ChatMessage with role='session_message': a text
- * message another chat session sent this one via send_session_message.
+ * message another chat session sent this one via SendMessage.session.
  * Reuses the same accent-bordered "background-delivered card" language as
  * cron-event-fired, so cross-session messages read as part of the same
  * family of background-originated cards. */
@@ -6000,7 +6000,7 @@ button.ws-git-status-badge:hover {
 .agent-pane-report { padding: 8px 12px; border-top: 1px solid var(--border); }
 .agent-pane-report > summary { font-size: var(--fs-caption); color: var(--text-muted); cursor: pointer; margin-bottom: 6px; }
 
-/* notify_user title header inside a toast */
+/* Notify title header inside a toast */
 .whisper-toast__title {
     display: block;
     font-weight: 650;
@@ -6009,7 +6009,7 @@ button.ws-git-status-badge:hover {
 
 /* ============================================================
  * Notifications bell, header dropdown over the durable
- * notify_user log (/api/notifications). Same elevated-panel
+ * Notify log (/api/notifications). Same elevated-panel
  * look as the background-tasks panel.
  * ============================================================ */
 .notif-bell-wrap { position: relative; }

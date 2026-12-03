@@ -1,5 +1,5 @@
 /** An inline visual rendered in chat: a hand-authored SVG diagram
- *  (create_visual) or a Vega-Lite chart spec (create_chart). Persisted with
+ *  (Visual.diagram) or a Vega-Lite chart spec (Visual.chart). Persisted with
  *  the message, so the picture is still there on session resume. */
 export interface VizArtifact {
   kind: 'svg' | 'chart';
@@ -78,7 +78,7 @@ export interface CronEventPayload {
  *  visible_chat_history() relabels it as a user turn instead of dropping it,
  *  naming the sender inline, rather than passing 'session_message' through
  *  as a literal (invalid) API role. Emitted by
- *  server/agent_tools/cross_session.py via send_session_message. */
+ *  server/agent_tools/cross_session.py via SendMessage.session. */
 export interface SessionMessagePayload {
   from_session_id: string;
   from_title: string;
@@ -161,7 +161,7 @@ export interface ChatMessage {
   traces?: SkillTrace[];
   /** Live + final per-team progress, keyed by team_id. Populated by
    *  team_progress SSE events; consumed by the agent rows (AgentRows.tsx)
-   *  rendered alongside the team_create / spawn_agent tool_use row. */
+   *  rendered alongside the Team.create / Agent tool_use row. */
   teamReports?: Record<string, TeamReportData>;
   _thinkingMs?: number;
   _thinkingText?: string;
@@ -191,7 +191,7 @@ export interface ChatMessage {
   /** Interactive user question from ask_user tool.
    *
    * Single-question rounds populate `userQuestion`. When the assistant emits
-   * MULTIPLE ask_user_question tool calls in one streaming round, we collapse
+   * MULTIPLE AskUser tool calls in one streaming round, we collapse
    * them into `userQuestions` (a list) on a single message. The card renders
    * a single question as clean answer chips (picking one submits immediately)
    * and 2+ questions stacked into one form with a single submit. Both fields
@@ -229,7 +229,7 @@ export interface ChatMessage {
    *  that turn on exactly these, whatever the window-wide picker shows by
    *  the time the user answers. */
   turnSettings?: TurnModelSettings;
-  /** Diagrams and charts from create_visual / create_chart. A list: one
+  /** Diagrams and charts from Visual.diagram / Visual.chart. A list: one
    *  turn can emit several (e.g. three layout options to choose between). */
   visuals?: VizArtifact[];
   /** What the server verified this message's text delivered, merged from
@@ -241,13 +241,13 @@ export interface ChatMessage {
    *  for a visual and `shot-<tool index>` for a preview screenshot. A missing
    *  key is the natural size. UI-only: the prompt never reads it. */
   mediaSizes?: Record<string, MediaSize>;
-  /** Inline artifact from the create_artifact tool */
+  /** Inline artifact from the Artifact.create tool */
   programArtifact?: {
     title: string;
     html: string;
     description: string;
   };
-  /** Summary + link card for a plan saved via the create_plan tool. The full
+  /** Summary + link card for a plan saved via the Plan tool. The full
    *  markdown lives in data/plans/ and opens in the dock's plan panel. */
   plan?: {
     id: string;
@@ -289,7 +289,7 @@ export interface ToolUseEvent {
    *  model still writes this call. The headline of the live reply names it
    *  ("Writing report.html… 48 KB"). */
   argsStreaming?: boolean;
-  /** Populated only for preview_screenshot results — base64 JPEG the model
+  /** Populated only for Browser.screenshot results: base64 JPEG the model
    *  also received as an image content block, so the human sees exactly
    *  what the model saw. */
   previewImage?: { media_type: string; data: string };
@@ -331,7 +331,7 @@ export interface SkillTrace {
   /** See ToolUseEvent.meta. */
   meta?: ToolMeta;
   /** Set once this trace has received its skill_result. Lets repeated
-   *  same-named tool calls (e.g. three task_create) each claim their own
+   *  same-named tool calls (e.g. three Tasks.create) each claim their own
    *  result instead of all matching the first trace by name. */
   resolved?: boolean;
   /** See ToolUseEvent.previewImage. */
@@ -354,7 +354,7 @@ export interface TeamProgressEvent {
   agent_name?: string | null;
   agent_type?: string;
   team_id?: string | null;
-  /** Set on every event of a spawn_agent child so the card can badge the
+  /** Set on every event of a Agent child so the card can badge the
    *  row as a spawned child of another agent. */
   parent_agent_id?: string | null;
   phase:
@@ -469,7 +469,7 @@ export interface TeamAgentReport {
   /** See utils/agentOutcome: a limit stop is 'stopped', its stop_reason names the limit. */
   status: 'pending' | 'running' | 'completed' | 'failed' | 'stopped';
   model?: string | null;
-  /** Set when this row is a spawn_agent child of another agent. */
+  /** Set when this row is a Agent child of another agent. */
   parent_agent_id?: string | null;
   turns_used?: number;
   /** Why the run ended, when the backend named it (turn_limit, deadline, cost_cap, refused_calls, cancelled). */
@@ -570,7 +570,7 @@ export interface SSEEventData {
     added?: number | null;
     removed?: number | null;
   };
-  /** Present only alongside a preview_screenshot skill_result. */
+  /** Present only alongside a Browser.screenshot skill_result. */
   preview_image?: { media_type: string; data: string };
 
   // Approvals (new generic shape)
@@ -612,7 +612,7 @@ export interface SSEEventData {
   skill_progress?: { name: string; chars: number; tool_use_id?: string; input?: Record<string, string> };
   viz_artifact?: Record<string, unknown>;
   plan_generated?: Record<string, unknown>;
-  notify_user?: Record<string, unknown>;
+  notify?: Record<string, unknown>;
   team_results?: Record<string, unknown>;
   /** Live per-agent progress emitted by server/agents/event_bus.py.
    *  Dispatched by useChatStream into the owning message's `teamReports`
@@ -625,7 +625,7 @@ export interface SSEEventData {
    *  already in chat_history for replay on session resume. */
   cron_event?: CronEventPayload;
   /** Cross-session message emitted by server/agent_tools/cross_session.py's
-   *  send_session_message, delivered via the same emit_session_event path as
+   *  SendMessage.session, delivered via the same emit_session_event path as
    *  cron_event. Dispatched as a fresh ChatMessage with role='session_message'. */
   session_message?: SessionMessagePayload;
 

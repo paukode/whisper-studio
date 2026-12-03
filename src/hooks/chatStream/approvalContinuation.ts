@@ -69,7 +69,7 @@ export async function sendApprovalContinuation(
 
   const target = approvalTarget(approval);
   // Nouns stay action-neutral: this text is what the MODEL reasons from, and
-  // the approval registry covers far more than writes: git_push, terminal_run,
+  // the approval registry covers far more than writes: Git.push, Terminal.run,
   // GitHub API writes, workspace connects. Calling every one of them a
   // "filesystem operation" (or a "change") misdescribed the tool it is
   // answering. The action name is already in the string; the verb carries the
@@ -98,7 +98,7 @@ export async function sendApprovalContinuation(
     content = `[User approved but the operation was NOT executed] ${approval.action}: ${target}. Treat this action as not performed.`;
   }
 
-  // ws_edit_file sets this flag when the old_string matched only after quote
+  // Edit sets this flag when the old_string matched only after quote
   // normalization. Tell the model its match was inexact so it doesn't assume
   // byte-for-byte file state on the next edit. The flag rides only on edit
   // payloads, so this appends nothing for writes/commands/etc.
@@ -209,7 +209,7 @@ export async function sendApprovalContinuation(
         traces: result.skillTraces.length > 0 ? result.skillTraces : undefined,
         toolUse: contToolUse.length > 0 ? contToolUse : undefined,
         teamReports: contTeamReports,
-        // The continuation can also yield a create_artifact artifact; pin it
+        // The continuation can also yield a Artifact.create artifact; pin it
         // to this message so the artifact card and the model's text live
         // together in one card and tool chips render only once.
         programArtifact: result.pendingArtifact ?? undefined,

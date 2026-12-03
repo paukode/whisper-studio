@@ -14,7 +14,7 @@ const glyph = (children: React.ReactNode) => (
 const CHECK = glyph(<polyline points="20 6 9 17 4 12" />);
 
 /** Each kind drawn the way the Activity row draws the tool that delivers it:
- *  a push with git_push's arrow, a schedule with cron's clock, a removal with
+ *  a push with Git.push's arrow, a schedule with cron's clock, a removal with
  *  the delete cross. A Map, so a kind named like an Object property can never
  *  resolve to one. */
 const KIND_GLYPHS = new Map<string, React.ReactNode>([

@@ -5,7 +5,7 @@ import { marked } from 'marked';
  * The ONLY path that should produce HTML strings consumed by React's
  * raw-HTML escape hatch in this app. Every existing render site was
  * piping `marked.parse(...)` directly into that prop with no
- * sanitization, which let prompt-injected web pages (via web_fetch)
+ * sanitization, which let prompt-injected web pages (via WebFetch)
  * fire `<img onerror>` and similar payloads inside the SPA's
  * same-origin context, where every local API route is in reach.
  *

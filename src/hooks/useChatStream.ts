@@ -51,7 +51,7 @@ export interface SendOptions {
    *  payload carries a synthetic anchor sentence the user never typed. */
   displayText?: string;
   hideUserMessage?: boolean;
-  /** Either a single tool_result (single ask_user_question / approval) or
+  /** Either a single tool_result (single AskUser / approval) or
    *  an array (multi-question batch submit from a tabbed card). The backend
    *  accepts both shapes via /api/chat. */
   approvedToolResult?:

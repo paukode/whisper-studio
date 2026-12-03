@@ -108,7 +108,7 @@ export function ContextReportPanel({ report }: { report: ContextReport }) {
             ~{totals.cached_tokens_est} cached (once per session) · ~{uncached} uncached
             (every round) · tools: {tools.advertised} advertised ~
             {tools.advertised_tokens_est}t, {tools.deferred} deferred ~
-            {tools.deferred_tokens_est}t behind tool_search
+            {tools.deferred_tokens_est}t behind ToolSearch
           </span>
         </div>
         {sections.map((s) => (

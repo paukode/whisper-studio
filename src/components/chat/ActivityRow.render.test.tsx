@@ -25,13 +25,13 @@ const call = (toolName: string, opts: Partial<ToolUseEvent> = {}): ToolUseEvent 
   ...opts,
 });
 
-const edit = call('ws_edit_file', {
+const edit = call('Edit', {
   toolId: 'tu_edit',
   input: { path: 'src/components/chat/ActivityRow.tsx' },
   result: 'Applied 1 edit',
   meta: meta({ added: 48, removed: 12 }),
 });
-const read = call('ws_read_file', {
+const read = call('Read', {
   toolId: 'tu_read',
   input: { path: '/repo/server/tool_executor.py' },
   result: '700  async def _apply_ws_result(call, result):',
@@ -88,10 +88,10 @@ describe('ActivityRow', () => {
     expect(container.querySelector('.activity-call-raw')).toBeNull();
   });
 
-  it('links no bare filename into the workspace: save_file and analyze_document name files that live elsewhere', () => {
-    const saved = call('save_file', { toolId: 'tu_save', input: { filename: 'report.pdf', content: 'x' } });
-    const asked = call('analyze_document', { toolId: 'tu_doc', input: { filename: 'brief.docx', question: 'Summary?' } });
-    const home = call('save_file', { toolId: 'tu_home', input: { filename: 'r.pdf', destination_path: '~/Downloads/notes.pdf' } });
+  it('links no bare filename into the workspace: SaveFile and AnalyzeDocument name files that live elsewhere', () => {
+    const saved = call('SaveFile', { toolId: 'tu_save', input: { filename: 'report.pdf', content: 'x' } });
+    const asked = call('AnalyzeDocument', { toolId: 'tu_doc', input: { filename: 'brief.docx', question: 'Summary?' } });
+    const home = call('SaveFile', { toolId: 'tu_home', input: { filename: 'r.pdf', destination_path: '~/Downloads/notes.pdf' } });
     const { container } = render(<ActivityRow tools={[saved, asked, home]} />);
     fireEvent.click(summary(container));
     expect(screen.queryByTitle('Open in the editor')).toBeNull();
@@ -99,8 +99,8 @@ describe('ActivityRow', () => {
     expect(subjects).toEqual(['report.pdf', 'brief.docx', '~/Downloads/notes.pdf']);
   });
 
-  it('links a save_file to its absolute destination', () => {
-    const saved = call('save_file', { input: { filename: 'r.pdf', destination_path: '/Users/me/Downloads/report.pdf' } });
+  it('links a SaveFile to its absolute destination', () => {
+    const saved = call('SaveFile', { input: { filename: 'r.pdf', destination_path: '/Users/me/Downloads/report.pdf' } });
     const { container } = render(<ActivityRow tools={[saved]} />);
     fireEvent.click(summary(container));
     fireEvent.click(screen.getByTitle('Open in the editor'));
@@ -110,13 +110,13 @@ describe('ActivityRow', () => {
   it('names a refusal card on its own detail line inside a mixed group', () => {
     const tools = [
       read,
-      call('ws_run_command', { toolId: 'tu_rm', input: { command: 'rm -rf build' }, status: 'error', result: 'Blocked by hook' }),
-      call('hook_blocked', { toolId: 'tu_hook', input: { tool_name: 'ws_run_command', reason: 'rm is not allowed' }, status: 'error' }),
+      call('Bash', { toolId: 'tu_rm', input: { command: 'rm -rf build' }, status: 'error', result: 'Blocked by hook' }),
+      call('hook_blocked', { toolId: 'tu_hook', input: { tool_name: 'Bash', reason: 'rm is not allowed' }, status: 'error' }),
     ];
     const { container } = render(<ActivityRow tools={tools} />);
     expect(container.querySelector('.activity-label')?.textContent).toBe('Blocked by hook');
     const lines = [...container.querySelectorAll('.activity-call-subject')].map((el) => el.textContent);
-    expect(lines[2]).toBe('Blocked by hook: ws_run_command: rm is not allowed');
+    expect(lines[2]).toBe('Blocked by hook: Bash: rm is not allowed');
   });
 
   it('asks for the diff of one edit from its pill', () => {
@@ -167,7 +167,7 @@ describe('ActivityRow', () => {
   });
 
   it('starts a screenshot group collapsed and shows the picture once it is opened', () => {
-    const shot = call('preview_screenshot', {
+    const shot = call('Browser.screenshot', {
       input: {},
       result: "Screenshot of preview session 'site' (1280x800)",
       previewImage: { media_type: 'image/jpeg', data: '/9j/4AAQ' },
@@ -180,7 +180,7 @@ describe('ActivityRow', () => {
   });
 
   it('opens an error group with its failed output in view, red only on the marks', () => {
-    const failed = call('ws_run_command', {
+    const failed = call('Bash', {
       input: { command: 'venv/bin/ruff check .' },
       status: 'error',
       exitCode: 1,
@@ -196,7 +196,7 @@ describe('ActivityRow', () => {
 
   it('counts the seconds of a running group on the client clock, and drops the chip when it completes', () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
-    const running = call('ws_run_command', { input: { command: 'venv/bin/python -m pytest tests/' }, status: 'running' });
+    const running = call('Bash', { input: { command: 'venv/bin/python -m pytest tests/' }, status: 'running' });
     const { container, rerender } = render(<ActivityRow tools={[running]} />);
     expect(screen.getByRole('img', { name: 'Running' })).toBeInTheDocument();
     expect(container.querySelector('.activity-chip.live')?.textContent).toBe('0 s');
@@ -211,7 +211,7 @@ describe('ActivityRow', () => {
   });
 
   it('draws its chrome with stroke icons, never emoji or text glyphs', () => {
-    const stopped = call('ws_grep', { toolId: 'tu_grep', input: { pattern: 'TODO' }, status: 'stopped', result: '[Stopped by user]' });
+    const stopped = call('Grep', { toolId: 'tu_grep', input: { pattern: 'TODO' }, status: 'stopped', result: '[Stopped by user]' });
     const { container } = render(<ActivityRow tools={[edit, read, stopped]} />);
     fireEvent.click(summary(container));
     fireEvent.click(screen.getByRole('button', { name: 'Expand all' }));

@@ -5,7 +5,7 @@ import type { ChatMessage as ChatMessageType } from '@/types/chat';
 
 /**
  * Regression for the "Something went wrong" chat crash: a model asked
- * ask_user_question with `options` missing (not an array), which threw
+ * AskUser with `options` missing (not an array), which threw
  * `options.some is not a function` inside withBrowseOption and took down the
  * whole conversation via the error boundary. The card must render regardless.
  */

@@ -234,7 +234,7 @@ async function runApprovedAction(approval: PendingApproval): Promise<ApprovalOut
       key: 'approval-apply-error',
     });
   } else {
-    // An action may have connected a new workspace (e.g. git_clone with
+    // An action may have connected a new workspace (e.g. Git.clone with
     // open=true). Switch the active workspace so the panel opens; the backend
     // already updated its config, this brings the UI in line.
     if (outcome.ws_folder_opened) {

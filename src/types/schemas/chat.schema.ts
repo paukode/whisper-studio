@@ -222,7 +222,7 @@ export const SSEEventDataSchema = z.object({
     source: z.string(),
     tool_use_id: z.string().optional(),
   }).optional(),
-  notify_user: z.record(z.string(), z.unknown()).optional(),
+  notify: z.record(z.string(), z.unknown()).optional(),
   team_results: z.record(z.string(), z.unknown()).optional(),
   team_progress: TeamProgressEventSchema.optional(),
   /** Cron card emitted by server/cron_scheduler.py when a cron is
@@ -241,7 +241,7 @@ export const SSEEventDataSchema = z.object({
     timestamp: z.string(),
   }).passthrough().optional(),
   /** Cross-session message emitted by
-   *  server/agent_tools/cross_session.py:send_session_message.
+   *  server/agent_tools/cross_session.py:SendMessage.session.
    *  Dispatched as a fresh ChatMessage with role='session_message'. */
   session_message: z.object({
     from_session_id: z.string(),

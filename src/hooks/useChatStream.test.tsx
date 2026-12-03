@@ -427,8 +427,8 @@ describe('useChatStream', () => {
     chatStreamOf([
       { text: 'Proposing the workflow now.' },
       { workflow_preview: { script: 'export const meta = {}', name: 'repair-v2' } },
-      { skill: 'cron_create' },
-      { skill_result: 'cron_create', output: 'Scheduled every 10 min' },
+      { skill: 'Cron.create' },
+      { skill_result: 'Cron.create', output: 'Scheduled every 10 min' },
     ]);
 
     const { result } = renderHook(() => useChatStream());
@@ -439,7 +439,7 @@ describe('useChatStream', () => {
     const messages = getActiveChatStore().getState().messages;
     expect(messages[1].content).toBe('Proposing the workflow now.');
     expect(messages[2].toolUse?.[0].toolName).toBe('workflow_preview');
-    expect(messages[3].toolUse?.[0].toolName).toBe('cron_create');
+    expect(messages[3].toolUse?.[0].toolName).toBe('Cron.create');
     expect(messages.some((m) => /No text response|without text/.test(m.content))).toBe(false);
   });
 
@@ -451,8 +451,8 @@ describe('useChatStream', () => {
     chatStreamOf([
       { text: 'Building the page now.' },
       { workflow_started: { run_id: 'wf_1', name: 'nightly' } },
-      { skill: 'create_artifact', tool_use_id: 'tu_art' },
-      { skill_result: 'create_artifact', output: 'Artifact created', tool_use_id: 'tu_art', is_error: false, exit_code: null },
+      { skill: 'Artifact.create', tool_use_id: 'tu_art' },
+      { skill_result: 'Artifact.create', output: 'Artifact created', tool_use_id: 'tu_art', is_error: false, exit_code: null },
       { program_artifact: { title: 'Page', html: '<p>hi</p>', description: '' } },
     ]);
 
@@ -468,17 +468,17 @@ describe('useChatStream', () => {
     expect(withArtifact[0].traces).toBeUndefined();
     const chips = messages.flatMap((m) => m.toolUse ?? []).filter((t) => t.toolId === 'tu_art');
     expect(chips).toHaveLength(1);
-    expect(chips[0]).toMatchObject({ toolName: 'create_artifact', status: 'complete', result: 'Artifact created' });
+    expect(chips[0]).toMatchObject({ toolName: 'Artifact.create', status: 'complete', result: 'Artifact created' });
   });
 
   it('parallel same-named reads keep their own rows and verdicts in the final commit', async () => {
     chatStreamOf([
-      { skill: 'ws_read_file', tool_use_id: 'tu_1' },
-      { skill: 'ws_read_file', tool_use_id: 'tu_2' },
-      { skill_input: 'ws_read_file', input: { path: 'b.ts' }, tool_use_id: 'tu_2' },
-      { skill_input: 'ws_read_file', input: { path: 'a.ts' }, tool_use_id: 'tu_1' },
-      { skill_result: 'ws_read_file', output: 'B', tool_use_id: 'tu_2', is_error: false, exit_code: null },
-      { skill_result: 'ws_read_file', output: 'No such file: a.ts', tool_use_id: 'tu_1', is_error: true, exit_code: null },
+      { skill: 'Read', tool_use_id: 'tu_1' },
+      { skill: 'Read', tool_use_id: 'tu_2' },
+      { skill_input: 'Read', input: { path: 'b.ts' }, tool_use_id: 'tu_2' },
+      { skill_input: 'Read', input: { path: 'a.ts' }, tool_use_id: 'tu_1' },
+      { skill_result: 'Read', output: 'B', tool_use_id: 'tu_2', is_error: false, exit_code: null },
+      { skill_result: 'Read', output: 'No such file: a.ts', tool_use_id: 'tu_1', is_error: true, exit_code: null },
       { text: 'Read what exists.' },
     ]);
 
@@ -502,7 +502,7 @@ describe('useChatStream', () => {
       {
         approval_request: {
           tool_use_id: 'tu_run',
-          action: 'terminal_run',
+          action: 'Terminal.run',
           category: 'cli',
           preview: 'command',
           summary: 'npm run build',

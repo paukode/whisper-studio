@@ -271,7 +271,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
   const allIndexPaths = useMemo(() => indexes.map((i) => i.path), [indexes]);
   // When a workspace is connected, deprioritize the index: default to an empty
   // selection so the model answers from the workspace and only searches the
-  // index on demand (workspace_semantic_search stays available). With no
+  // index on demand (SemanticSearch stays available). With no
   // workspace, keep the RAG default of searching every index. `?? default` so
   // an explicit deselect-all is still honored.
   const defaultIndexSel = useMemo(() => (wsConnected ? [] : allIndexPaths), [wsConnected, allIndexPaths]);

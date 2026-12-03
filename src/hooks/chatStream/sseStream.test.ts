@@ -151,7 +151,7 @@ describe('readSSEStream', () => {
       {
         ws_workspace_prompt: {
           reason: 'no_workspace',
-          tool_name: 'ws_write_file',
+          tool_name: 'Write.replace',
           suggested: '/Users/me/Documents',
           recent: [],
           tool_use_id: 'tu_abc123',
@@ -195,7 +195,7 @@ describe('readSSEStream', () => {
     // discussion and its Approve button ended up above everything the model
     // said about it — off-screen until the user scrolled back up.
     const res = sseResponse([
-      { skill: 'workflow_run' },
+      { skill: 'Workflow.run' },
       { text: "I'll set up a repair workflow. " },
       { text: 'It runs in six phases.' },
       {
@@ -219,7 +219,7 @@ describe('readSSEStream', () => {
     );
     // …carrying the traces from that stretch, so they aren't lost when the
     // streaming bubble is cleared.
-    expect(messages[0].toolUse?.map((t) => t.toolName)).toEqual(['workflow_run']);
+    expect(messages[0].toolUse?.map((t) => t.toolName)).toEqual(['Workflow.run']);
     // 2. then the card.
     expect(messages[1].toolUse?.[0].toolName).toBe('workflow_preview');
     // 3. text streamed after the card stays with the caller, which commits it
@@ -300,7 +300,7 @@ describe('readSSEStream', () => {
     // sat on "Waiting for the model…" through the entire tool-running phase.
     const res = sseResponse([
       { status: 'connecting' },
-      { skill: 'web_search', input: {} },
+      { skill: 'WebSearch', input: {} },
     ]);
 
     await readSSEStream(res, 'sess-skill-status', new AbortController().signal, SETTINGS);
@@ -318,7 +318,7 @@ describe('sendApprovalContinuation', () => {
   const approval: PendingApproval = {
     cardId: 'card-1',
     toolUseId: 'tu_branch',
-    action: 'git_create_branch',
+    action: 'create_branch',
     category: 'cli',
     preview: 'command',
     summary: 'Create branch docs/x from main',
@@ -338,15 +338,15 @@ describe('sendApprovalContinuation', () => {
     vi.spyOn(useSessionStore.getState(), 'debouncedSave').mockImplementation(() => {});
     getChatStore(sid).getState().setMessages([
       { role: 'user', content: 'go', timestamp: 't0' },
-      { role: 'assistant', content: '', timestamp: 't1', toolUse: [{ toolId: 'tu_1', toolName: 'ws_write_file', input: { path: 'a.py' }, result: 'Wrote a.py', status: 'complete', round: 0 }] },
+      { role: 'assistant', content: '', timestamp: 't1', toolUse: [{ toolId: 'tu_1', toolName: 'Write.replace', input: { path: 'a.py' }, result: 'Wrote a.py', status: 'complete', round: 0 }] },
     ]);
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(sseResponse([
       { text: 'Now b.py.' },
-      { skill: 'ws_write_file', input: {}, tool_use_id: 'tu_2', round: 0 },
-      { skill_input: 'ws_write_file', input: { path: 'b.py' }, tool_use_id: 'tu_2' },
+      { skill: 'Write.replace', input: {}, tool_use_id: 'tu_2', round: 0 },
+      { skill_input: 'Write.replace', input: { path: 'b.py' }, tool_use_id: 'tu_2' },
       {
         approval_request: {
-          tool_use_id: 'tu_2', action: 'ws_write_file', category: 'write', preview: 'diff',
+          tool_use_id: 'tu_2', action: 'Write.replace', category: 'write', preview: 'diff',
           summary: 'Write b.py', payload: { path: 'b.py', content: 'y' },
         },
       },
@@ -464,7 +464,7 @@ describe('sendApprovalContinuation', () => {
       approved_tool_result: { content: string };
     };
     const content = body.approved_tool_result.content;
-    expect(content).toContain('git_create_branch');
+    expect(content).toContain('create_branch');
     expect(content).toContain('The action succeeded');
     expect(content).toContain('Switched to a new branch');
     expect(content).not.toContain('filesystem');
@@ -540,7 +540,7 @@ describe('readSSEStream approval_request', () => {
       {
         approval_request: {
           tool_use_id: 'tu_1',
-          action: 'terminal_run',
+          action: 'Terminal.run',
           category: 'cli',
           preview: 'command',
           summary: 'npm test',
@@ -567,7 +567,7 @@ describe('readSSEStream approval_request', () => {
       {
         approval_request: {
           tool_use_id: 'tu_rm',
-          action: 'terminal_run',
+          action: 'Terminal.run',
           category: 'cli',
           preview: 'command',
           summary: 'rm -rf build',
@@ -588,7 +588,7 @@ describe('readSSEStream approval_request', () => {
     const request = (id: string, always_asks?: boolean) => ({
       approval_request: {
         tool_use_id: id,
-        action: 'terminal_run',
+        action: 'Terminal.run',
         category: 'cli',
         preview: 'command',
         summary: id,
@@ -627,28 +627,28 @@ describe('readSSEStream skill_progress', () => {
       },
     });
     const res = sseResponse([
-      { skill: 'create_artifact', input: {} },
-      { skill_progress: { name: 'create_artifact', chars: 8192 } },
-      { skill_progress: { name: 'create_artifact', chars: 16384 } },
+      { skill: 'Artifact.create', input: {} },
+      { skill_progress: { name: 'Artifact.create', chars: 8192 } },
+      { skill_progress: { name: 'Artifact.create', chars: 16384 } },
     ]);
 
     await readSSEStream(res, sid, new AbortController().signal, SETTINGS);
 
     const progress = seen.filter((s) => 'progressChars' in s.updates);
     expect(progress.map((s) => s.updates.progressChars)).toEqual([8192, 16384]);
-    expect(progress.every((s) => s.name === 'create_artifact')).toBe(true);
+    expect(progress.every((s) => s.name === 'Artifact.create')).toBe(true);
   });
 
   it('names the file on the live row while the model still writes it', async () => {
     const sid = 'sess-progress-named';
     const res = sseResponse([
-      { skill: 'ws_write_file', input: {}, tool_use_id: 'tu_w' },
-      { skill_progress: { name: 'ws_write_file', chars: 8192, tool_use_id: 'tu_w', input: { path: 'site/index.html' } } },
+      { skill: 'Write.replace', input: {}, tool_use_id: 'tu_w' },
+      { skill_progress: { name: 'Write.replace', chars: 8192, tool_use_id: 'tu_w', input: { path: 'site/index.html' } } },
     ]);
 
     await readSSEStream(res, sid, new AbortController().signal, SETTINGS);
 
-    const row = getChatStore(sid).getState().currentStreamToolUse.find((t) => t.toolName === 'ws_write_file');
+    const row = getChatStore(sid).getState().currentStreamToolUse.find((t) => t.toolName === 'Write.replace');
     expect(row?.input).toEqual({ path: 'site/index.html' });
     expect(row?.argsStreaming).toBe(true);
     expect(row?.progressChars).toBe(8192);
@@ -657,20 +657,20 @@ describe('readSSEStream skill_progress', () => {
   it('ends the writing state when the whole arguments arrive', async () => {
     const sid = 'sess-progress-done';
     const res = sseResponse([
-      { skill: 'ws_write_file', input: {}, tool_use_id: 'tu_w' },
-      { skill_progress: { name: 'ws_write_file', chars: 8192, tool_use_id: 'tu_w', input: { path: 'site/index.html' } } },
-      { skill_input: 'ws_write_file', input: { path: 'site/index.html', content: 'x' }, tool_use_id: 'tu_w' },
+      { skill: 'Write.replace', input: {}, tool_use_id: 'tu_w' },
+      { skill_progress: { name: 'Write.replace', chars: 8192, tool_use_id: 'tu_w', input: { path: 'site/index.html' } } },
+      { skill_input: 'Write.replace', input: { path: 'site/index.html', content: 'x' }, tool_use_id: 'tu_w' },
     ]);
 
     await readSSEStream(res, sid, new AbortController().signal, SETTINGS);
 
-    const row = getChatStore(sid).getState().currentStreamToolUse.find((t) => t.toolName === 'ws_write_file');
+    const row = getChatStore(sid).getState().currentStreamToolUse.find((t) => t.toolName === 'Write.replace');
     expect(row?.argsStreaming).toBe(false);
     expect(row?.input).toEqual({ path: 'site/index.html', content: 'x' });
   });
 });
 
-/** Where the ask_user_question frames of a stream land. */
+/** Where the AskUser frames of a stream land. */
 describe('readSSEStream question grouping', () => {
   const question = (id: string, text: string) => ({
     user_question: { question: text, options: ['a', 'b'], tool_use_id: id },
@@ -767,17 +767,17 @@ describe('readSSEStream tool frames', () => {
     const sid = 'sess-pair-live';
     // Both calls start before either returns, and the second returns first.
     await readSSEStream(sseResponse([
-      { skill: 'ws_read_file', input: {}, tool_use_id: 'tu_1' },
-      { skill: 'ws_read_file', input: {}, tool_use_id: 'tu_2' },
-      { skill_input: 'ws_read_file', input: { path: 'b.ts' }, tool_use_id: 'tu_2' },
-      { skill_input: 'ws_read_file', input: { path: 'a.ts' }, tool_use_id: 'tu_1' },
-      { skill_result: 'ws_read_file', output: 'B', tool_use_id: 'tu_2', is_error: false, exit_code: null },
-      { skill_result: 'ws_read_file', output: 'A', tool_use_id: 'tu_1', is_error: false, exit_code: null },
+      { skill: 'Read', input: {}, tool_use_id: 'tu_1' },
+      { skill: 'Read', input: {}, tool_use_id: 'tu_2' },
+      { skill_input: 'Read', input: { path: 'b.ts' }, tool_use_id: 'tu_2' },
+      { skill_input: 'Read', input: { path: 'a.ts' }, tool_use_id: 'tu_1' },
+      { skill_result: 'Read', output: 'B', tool_use_id: 'tu_2', is_error: false, exit_code: null },
+      { skill_result: 'Read', output: 'A', tool_use_id: 'tu_1', is_error: false, exit_code: null },
     ]), sid, signal(), SETTINGS);
 
     expect(live(sid)).toMatchObject([
-      { toolId: 'tu_1', toolName: 'ws_read_file', input: { path: 'a.ts' }, result: 'A', status: 'complete' },
-      { toolId: 'tu_2', toolName: 'ws_read_file', input: { path: 'b.ts' }, result: 'B', status: 'complete' },
+      { toolId: 'tu_1', toolName: 'Read', input: { path: 'a.ts' }, result: 'A', status: 'complete' },
+      { toolId: 'tu_2', toolName: 'Read', input: { path: 'b.ts' }, result: 'B', status: 'complete' },
     ]);
   });
 
@@ -786,10 +786,10 @@ describe('readSSEStream tool frames', () => {
   // tool that ran. Only the skill frame, sent before the arguments exist,
   // still names the dispatcher.
   it.each([
-    ['ws_edit_file', { path: 'src/app.ts', old_string: 'a', new_string: 'b' }, 'tu_1'],
-    ['ws_write_file', { path: 'notes/plan.md', content: 'x' }, 'tu_1'],
+    ['Edit', { path: 'src/app.ts', old_string: 'a', new_string: 'b' }, 'tu_1'],
+    ['Write.replace', { path: 'notes/plan.md', content: 'x' }, 'tu_1'],
     ['git_commit', { message: 'Add the plan' }, 'tu_1'],
-    ['ws_write_file', { path: 'notes/plan.md', content: 'x' }, undefined],
+    ['Write.replace', { path: 'notes/plan.md', content: 'x' }, undefined],
   ])('a dispatched %s gives the row and the refreshes of a direct call', async (name, input, id) => {
     const tag = id ? { tool_use_id: id } : {};
     const run = async (sid: string, first: string) => {
@@ -817,7 +817,7 @@ describe('readSSEStream tool frames', () => {
     };
 
     const direct = await run('sess-direct', name);
-    const sent = await run('sess-dispatched', 'use_tool');
+    const sent = await run('sess-dispatched', 'UseTool');
 
     expect(sent).toEqual(direct);
     expect(direct.liveRows).toMatchObject([{ toolName: name, input, result: 'done', status: 'complete' }]);
@@ -827,24 +827,24 @@ describe('readSSEStream tool frames', () => {
   it('the committed rows keep that pairing, the ids and the verdicts', async () => {
     const sid = 'sess-pair-commit';
     await readSSEStream(sseResponse([
-      { skill: 'ws_read_file', tool_use_id: 'tu_1' },
-      { skill: 'ws_read_file', tool_use_id: 'tu_2' },
-      { skill_result: 'ws_read_file', output: 'B', tool_use_id: 'tu_2', is_error: false, exit_code: null },
-      { skill_result: 'ws_read_file', output: 'A', tool_use_id: 'tu_1', is_error: false, exit_code: null },
+      { skill: 'Read', tool_use_id: 'tu_1' },
+      { skill: 'Read', tool_use_id: 'tu_2' },
+      { skill_result: 'Read', output: 'B', tool_use_id: 'tu_2', is_error: false, exit_code: null },
+      { skill_result: 'Read', output: 'A', tool_use_id: 'tu_1', is_error: false, exit_code: null },
       card,
     ]), sid, signal(), SETTINGS);
 
     expect(committed(sid)[0].toolUse).toMatchObject([
-      { toolId: 'tu_1', toolName: 'ws_read_file', result: 'A', status: 'complete', isError: false, exitCode: null },
-      { toolId: 'tu_2', toolName: 'ws_read_file', result: 'B', status: 'complete', isError: false, exitCode: null },
+      { toolId: 'tu_1', toolName: 'Read', result: 'A', status: 'complete', isError: false, exitCode: null },
+      { toolId: 'tu_2', toolName: 'Read', result: 'B', status: 'complete', isError: false, exitCode: null },
     ]);
   });
 
   it('a result the server flagged is an error row with its exit code, live and once committed', async () => {
     const frames = [
-      { skill: 'ws_run_command', tool_use_id: 'tu_run' },
+      { skill: 'Bash', tool_use_id: 'tu_run' },
       {
-        skill_result: 'ws_run_command',
+        skill_result: 'Bash',
         output: 'npm test\n2 failed\n(exit code 1)',
         tool_use_id: 'tu_run',
         is_error: true,
@@ -872,9 +872,9 @@ describe('readSSEStream tool frames', () => {
     // read as a failure by a regex on this side. The server's is_error decides.
     const sid = 'sess-verdict';
     await readSSEStream(sseResponse([
-      { skill: 'ws_grep', tool_use_id: 'tu_g' },
+      { skill: 'Grep', tool_use_id: 'tu_g' },
       {
-        skill_result: 'ws_grep',
+        skill_result: 'Grep',
         output: 'Error handling notes:\nsrc/a.ts:12: throw new Error(...)',
         tool_use_id: 'tu_g',
         is_error: false,
@@ -891,9 +891,9 @@ describe('readSSEStream tool frames', () => {
   // to read a number out of a preview that may be cut short.
   it('the meta of a result rides on the live row and on the committed row', async () => {
     const frames = [
-      { skill: 'ws_write_file', tool_use_id: 'tu_m' },
+      { skill: 'Write.replace', tool_use_id: 'tu_m' },
       {
-        skill_result: 'ws_write_file',
+        skill_result: 'Write.replace',
         output: 'Wrote a.py (240 bytes).',
         tool_use_id: 'tu_m',
         is_error: false,
@@ -927,12 +927,12 @@ describe('readSSEStream tool frames', () => {
 
   it('the round a skill frame names rides on the live row and on the committed row', async () => {
     const frames = [
-      { skill: 'ws_read_file', tool_use_id: 'tu_r0', round: 0 },
-      { skill_result: 'ws_read_file', output: 'A', tool_use_id: 'tu_r0', is_error: false, exit_code: null },
-      { skill: 'ws_grep', tool_use_id: 'tu_r1', round: 1 },
-      { skill_result: 'ws_grep', output: 'a.ts:1: x', tool_use_id: 'tu_r1', is_error: false, exit_code: null },
+      { skill: 'Read', tool_use_id: 'tu_r0', round: 0 },
+      { skill_result: 'Read', output: 'A', tool_use_id: 'tu_r0', is_error: false, exit_code: null },
+      { skill: 'Grep', tool_use_id: 'tu_r1', round: 1 },
+      { skill_result: 'Grep', output: 'a.ts:1: x', tool_use_id: 'tu_r1', is_error: false, exit_code: null },
       // A frame that names no round: the row has none.
-      { skill: 'ws_read_file', tool_use_id: 'tu_old' },
+      { skill: 'Read', tool_use_id: 'tu_old' },
     ];
     const result = await readSSEStream(sseResponse(frames), 'sess-round-live', signal(), SETTINGS);
     expect(live('sess-round-live').map((t) => t.round)).toEqual([0, 1, undefined]);
@@ -949,7 +949,7 @@ describe('readSSEStream tool frames', () => {
   it('a stream that resumes a turn counts its rounds on from the rows of that turn', async () => {
     const sid = 'sess-round-base';
     const at = (round?: number) => ({
-      toolId: `tu_${round ?? 'none'}`, toolName: 'ws_read_file', input: {}, status: 'complete' as const,
+      toolId: `tu_${round ?? 'none'}`, toolName: 'Read', input: {}, status: 'complete' as const,
       ...(round === undefined ? {} : { round }),
     });
     const earlier: ChatMessage = { role: 'assistant', content: 'done', timestamp: 't0', toolUse: [at(7)] };
@@ -963,8 +963,8 @@ describe('readSSEStream tool frames', () => {
 
     getChatStore(sid).getState().setMessages([asked, paused]);
     const result = await readSSEStream(sseResponse([
-      { skill: 'ws_grep', tool_use_id: 'tu_g', round: 0 },
-      { skill: 'ws_read_file', tool_use_id: 'tu_r', round: 1 },
+      { skill: 'Grep', tool_use_id: 'tu_g', round: 0 },
+      { skill: 'Read', tool_use_id: 'tu_r', round: 1 },
     ]), sid, signal(), SETTINGS);
     expect(live(sid).map((t) => t.round)).toEqual([3, 4]);
     expect(result.skillTraces.map((t) => t.round)).toEqual([3, 4]);
@@ -973,8 +973,8 @@ describe('readSSEStream tool frames', () => {
   it('a result frame without a meta leaves the row without one', async () => {
     const sid = 'sess-meta-none';
     await readSSEStream(sseResponse([
-      { skill: 'ws_grep', tool_use_id: 'tu_n' },
-      { skill_result: 'ws_grep', output: 'a.ts:1: x', tool_use_id: 'tu_n', is_error: false, exit_code: null },
+      { skill: 'Grep', tool_use_id: 'tu_n' },
+      { skill_result: 'Grep', output: 'a.ts:1: x', tool_use_id: 'tu_n', is_error: false, exit_code: null },
       card,
     ]), sid, signal(), SETTINGS);
     expect(committed(sid)[0].toolUse?.[0]).not.toHaveProperty('meta');
@@ -986,18 +986,18 @@ describe('readSSEStream tool frames', () => {
     // each result to the first call of that name still waiting for one.
     const sid = 'sess-pair-name';
     await readSSEStream(sseResponse([
-      { skill: 'task_create' },
-      { skill_input: 'task_create', input: { title: 'first' } },
-      { skill: 'task_create' },
-      { skill_input: 'task_create', input: { title: 'second' } },
-      { skill_result: 'task_create', output: 'created 1' },
-      { skill_result: 'task_create', output: 'created 2' },
+      { skill: 'Tasks.create' },
+      { skill_input: 'Tasks.create', input: { title: 'first' } },
+      { skill: 'Tasks.create' },
+      { skill_input: 'Tasks.create', input: { title: 'second' } },
+      { skill_result: 'Tasks.create', output: 'created 1' },
+      { skill_result: 'Tasks.create', output: 'created 2' },
       card,
     ]), sid, signal(), SETTINGS);
 
     expect(committed(sid)[0].toolUse).toMatchObject([
-      { toolId: 'task_create', input: { title: 'first' }, result: 'created 1', status: 'complete' },
-      { toolId: 'task_create', input: { title: 'second' }, result: 'created 2', status: 'complete' },
+      { toolId: 'Tasks.create', input: { title: 'first' }, result: 'created 1', status: 'complete' },
+      { toolId: 'Tasks.create', input: { title: 'second' }, result: 'created 2', status: 'complete' },
     ]);
   });
 
@@ -1014,8 +1014,8 @@ describe('readSSEStream tool frames', () => {
     });
 
     await readSSEStream(sseResponse([
-      { skill: 'create_artifact', input: {}, tool_use_id: 'tu_art' },
-      { skill_progress: { name: 'create_artifact', chars: 8192, tool_use_id: 'tu_art' } },
+      { skill: 'Artifact.create', input: {}, tool_use_id: 'tu_art' },
+      { skill_progress: { name: 'Artifact.create', chars: 8192, tool_use_id: 'tu_art' } },
     ]), sid, signal(), SETTINGS);
 
     expect(keys).toEqual(['tu_art']);
@@ -1025,12 +1025,12 @@ describe('readSSEStream tool frames', () => {
   it('an approval pause marks the call the request names, not the last running row', async () => {
     const sid = 'sess-pause-id';
     await readSSEStream(sseResponse([
-      { skill: 'ws_write_file', tool_use_id: 'tu_a' },
-      { skill: 'ws_read_file', tool_use_id: 'tu_b' },
+      { skill: 'Write.replace', tool_use_id: 'tu_a' },
+      { skill: 'Read', tool_use_id: 'tu_b' },
       {
         approval_request: {
           tool_use_id: 'tu_a',
-          action: 'ws_write_file',
+          action: 'Write.replace',
           category: 'write',
           preview: 'diff',
           summary: 'Write a.ts',
@@ -1050,13 +1050,13 @@ describe('readSSEStream tool frames', () => {
     // pause used to find the first trace by name and replace its output.
     const sid = 'sess-pause-resolved';
     await readSSEStream(sseResponse([
-      { skill: 'ws_write_file' },
-      { skill_result: 'ws_write_file', output: 'wrote a.ts' },
-      { skill: 'ws_write_file' },
+      { skill: 'Write.replace' },
+      { skill_result: 'Write.replace', output: 'wrote a.ts' },
+      { skill: 'Write.replace' },
       {
         approval_request: {
           tool_use_id: 'tu_second',
-          action: 'ws_write_file',
+          action: 'Write.replace',
           category: 'write',
           preview: 'diff',
           summary: 'Write b.ts',
@@ -1067,8 +1067,8 @@ describe('readSSEStream tool frames', () => {
     ]), sid, signal(), SETTINGS);
 
     expect(committed(sid)[0].toolUse).toMatchObject([
-      { toolName: 'ws_write_file', result: 'wrote a.ts', status: 'complete' },
-      { toolName: 'ws_write_file', result: 'Awaiting approval: Write b.ts', status: 'complete' },
+      { toolName: 'Write.replace', result: 'wrote a.ts', status: 'complete' },
+      { toolName: 'Write.replace', result: 'Awaiting approval: Write b.ts', status: 'complete' },
     ]);
   });
 
@@ -1077,11 +1077,11 @@ describe('readSSEStream tool frames', () => {
     // "Wrote a.py" with a check for a write that never ran.
     const sid = 'sess-not-run';
     await readSSEStream(sseResponse([
-      { skill: 'ws_write_file', tool_use_id: 'tu_a', round: 0 },
-      { skill: 'ws_write_file', tool_use_id: 'tu_b', round: 0 },
+      { skill: 'Write.replace', tool_use_id: 'tu_a', round: 0 },
+      { skill: 'Write.replace', tool_use_id: 'tu_b', round: 0 },
       {
         approval_request: {
-          tool_use_id: 'tu_a', action: 'ws_write_file', category: 'write', preview: 'diff',
+          tool_use_id: 'tu_a', action: 'Write.replace', category: 'write', preview: 'diff',
           summary: 'Write a.py', payload: { path: 'a.py' },
         },
       },
@@ -1094,11 +1094,11 @@ describe('readSSEStream tool frames', () => {
   });
 
   it('a call an error frame left unrun keeps the error as its result', async () => {
-    const error = "Tool 'preview_list' has missing or blank arguments; expected a JSON object. No tools from this round were run.";
+    const error = "Tool 'Preview.list' has missing or blank arguments; expected a JSON object. No tools from this round were run.";
     const r = await readSSEStream(sseResponse([
-      { skill: 'ws_read_file', tool_use_id: 'tu_ok', round: 0 },
-      { skill_result: 'ws_read_file', tool_use_id: 'tu_ok', output: 'contents' },
-      { skill: 'preview_list', tool_use_id: 'tu_pl', round: 1 },
+      { skill: 'Read', tool_use_id: 'tu_ok', round: 0 },
+      { skill_result: 'Read', tool_use_id: 'tu_ok', output: 'contents' },
+      { skill: 'Preview.list', tool_use_id: 'tu_pl', round: 1 },
       { error },
     ]), 'sess-refused', signal(), SETTINGS);
 
@@ -1113,11 +1113,11 @@ describe('readSSEStream tool frames', () => {
     const sid = 'sess-late-result';
     const save = vi.spyOn(useSessionStore.getState(), 'debouncedSave').mockImplementation(() => {});
     await readSSEStream(sseResponse([
-      { skill: 'ws_run_command', tool_use_id: 'tu_rm', round: 0 },
-      { skill_input: 'ws_run_command', input: { command: 'rm -rf build' }, tool_use_id: 'tu_rm' },
-      { hook_blocked: { tool_name: 'ws_run_command', reason: 'no rm' } },
+      { skill: 'Bash', tool_use_id: 'tu_rm', round: 0 },
+      { skill_input: 'Bash', input: { command: 'rm -rf build' }, tool_use_id: 'tu_rm' },
+      { hook_blocked: { tool_name: 'Bash', reason: 'no rm' } },
       {
-        skill_result: 'ws_run_command', output: '[Hook denied] no rm', tool_use_id: 'tu_rm',
+        skill_result: 'Bash', output: '[Hook denied] no rm', tool_use_id: 'tu_rm',
         is_error: true, exit_code: null,
       },
     ]), sid, signal(), SETTINGS);

@@ -36,7 +36,7 @@ export function stripMarkdownTitle(raw: string | null | undefined): string {
 /**
  * A multi-line Markdown task as one plain line for a card header or tail:
  * each line loses its Markdown markers and fenced-code fence lines are
- * dropped, so "## Goal\n- use ws_glob" reads "Goal use ws_glob".
+ * dropped, so "## Goal\n- use Glob" reads "Goal use Glob".
  */
 export function plainTaskPreview(raw: string | null | undefined): string {
   if (!raw) return raw ?? '';

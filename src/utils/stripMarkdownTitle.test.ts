@@ -43,8 +43,8 @@ describe('stripMarkdownTitle', () => {
 
 describe('plainTaskPreview', () => {
   it('reads a multi-line Markdown task as one plain line', () => {
-    const task = '## Goal\nList the files.\n- use ws_glob\n```bash\nls -la\n```';
-    expect(plainTaskPreview(task)).toBe('Goal List the files. use ws_glob ls -la');
+    const task = '## Goal\nList the files.\n- use Glob\n```bash\nls -la\n```';
+    expect(plainTaskPreview(task)).toBe('Goal List the files. use Glob ls -la');
   });
   it('keeps plain text unchanged', () => {
     expect(plainTaskPreview('grep for TODO')).toBe('grep for TODO');
