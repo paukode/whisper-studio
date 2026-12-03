@@ -159,9 +159,8 @@ async function openFileExternally(t: WsFileTarget, name: string): Promise<void> 
 }
 
 /** The hover hint saying where a click on this chat link goes, or null for a
- *  link these handlers leave to the browser. A chip that sets its own title
- *  appends it, so every routed link explains itself the same way. */
-export function chatLinkHint(href: string): string | null {
+ *  link these handlers leave to the browser. */
+function chatLinkHint(href: string): string | null {
   if (LOCALHOST_RE.test(href)) return 'Opens in the Live preview pane';
   if (href.startsWith(DOCS_PREFIX)) return 'Opens this documentation page in the side panel';
   if (!href.startsWith(PREFIX)) return null;

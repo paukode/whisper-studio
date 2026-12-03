@@ -386,22 +386,6 @@ def test_file_read_state_counts_a_read_sent_through_the_dispatcher():
     assert found and found == file_state.reads_in_messages(direct)
 
 
-def test_the_ask_first_reminder_reads_a_dispatched_build_call():
-    from server.chat.ask_first import BUILD_TOOLS, reminder_for
-
-    build = sorted(BUILD_TOOLS)[0]
-    for call in (_direct(build, {}, id="b"), _via(build, {}, id="b")):
-        messages = [
-            {"role": "user", "content": "make it"},
-            {"role": "assistant", "content": [call]},
-            {
-                "role": "user",
-                "content": [{"type": "tool_result", "tool_use_id": "b", "content": "ok"}],
-            },
-        ]
-        assert reminder_for(messages, [call])
-
-
 def test_a_continuations_cap_is_the_real_tools_cap(monkeypatch):
     from server.chat import result_store
 
@@ -438,35 +422,11 @@ def _turn(call, result="ok", ask="save the chart as a png in Downloads"):
         ("Bash", {"command": "python plot.py > ~/Downloads/chart.png"}),
     ],
 )
-def test_a_file_written_through_the_dispatcher_is_a_deliverable_like_a_direct_write(name, given):
-    from server.goals import deliverables, requested_files
-    from server.goals.call_results import turn_calls
+def test_a_call_through_the_dispatcher_renders_like_a_direct_call(name, given):
     from server.goals.tail import render_tail
 
     direct = _turn(_direct(name, given, id="w1"))
     sent = _turn(_via(name, given, id="w1"))
-
-    # A file tool is the file; a command is one only once its file exists.
-    made = requested_files.produced_a_file(direct, None)
-    assert made is (name != "Bash")
-    assert requested_files.produced_a_file(sent, None) is made
-    assert requested_files.requested_file_feedback(
-        sent, None
-    ) == requested_files.requested_file_feedback(direct, None)
-    assert deliverables.called_tools(sent) == deliverables.called_tools(direct) == [name]
-    assert deliverables.targeted_paths(sent, None) == deliverables.targeted_paths(direct, None)
-    assert deliverables.assistant_named_paths(sent, None) == deliverables.assistant_named_paths(
-        direct, None
-    )
-    (one,), (other,) = turn_calls(sent), turn_calls(direct)
-    assert (one.name, one.input, one.writes, one.acts, one.ok) == (
-        other.name,
-        other.input,
-        other.writes,
-        other.acts,
-        other.ok,
-    )
-    assert one.writes, "the call names the file it writes"
     assert render_tail(sent) == render_tail(direct)
 
 

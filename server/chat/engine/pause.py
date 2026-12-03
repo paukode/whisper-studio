@@ -11,6 +11,5 @@ frontend already treats as a resettable state (chat ⋯ menu).
 """
 
 # session_id -> {"messages": [...], "pending_tool_results": [...],
-#                "provider": "anthropic" | "openai" | "local",
-#                "asked": what the user typed (TurnContext.asked), ...}
+#                "provider": "anthropic" | "openai" | "local", ...}
 paused_sessions: dict[str, dict] = {}

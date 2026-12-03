@@ -239,16 +239,6 @@ def test_a_stopped_round_is_recorded(_quiet_turn):
     assert row["input_tokens"] == 12 and row["estimated_fields"] == "output"
 
 
-def test_a_stop_while_the_held_answer_is_sent_records_the_round(_quiet_turn):
-    # A short answer is held until its sentence ends, here at the end of the
-    # round (server/chat/claim_guard.py): the provider has reported the
-    # round's usage, and a Stop as the answer is sent records it.
-    adapter = _claude([_claude_stream()])
-    _turn(adapter, "held-stop", stop_after='"text"')
-    (row,) = session_cost_rows("held-stop")
-    assert (row["input_tokens"], row["output_tokens"]) == (12, 420)
-
-
 def test_a_round_stopped_while_its_usage_frame_is_sent_is_still_recorded(_quiet_turn):
     adapter = _claude([_claude_stream()])
     _turn(adapter, "usage-stop", stop_after='"usage"')

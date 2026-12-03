@@ -1,4 +1,4 @@
-"""Blocking waits after review: the claim check reads Job.wait, a user
+"""Blocking waits after review: a user
 message ends a wait early, a wait that is not child-agent waiting stops at
 the run's time limit, and the workflow launch wiring (Bypass workspaces,
 live counters, the session model) holds at the call site.
@@ -16,8 +16,6 @@ import time
 from types import SimpleNamespace
 
 import pytest
-
-from server.goals.call_results import report_texts, turn_calls
 
 NODE = shutil.which("node") or ""
 HARNESS_OK = os.path.exists(NODE) and os.path.exists(
@@ -49,95 +47,6 @@ def _isolate(tmp_path, monkeypatch):
     yield
     manager._live.clear()
     manager._task_ids.clear()
-
-
-def _rows(*calls):
-    """A turn's rows: each (name, input, result) is one tool_use and its
-    tool_result."""
-    rows = []
-    for n, (name, given, result) in enumerate(calls):
-        rows.append(
-            {
-                "role": "assistant",
-                "content": [{"type": "tool_use", "id": f"c{n}", "name": name, "input": given}],
-            }
-        )
-        rows.append(
-            {
-                "role": "user",
-                "content": [{"type": "tool_result", "tool_use_id": f"c{n}", "content": result}],
-            }
-        )
-    return rows
-
-
-def _started(task_id, command):
-    return (
-        "Bash",
-        {"command": command},
-        f"[Background Task Started] task_id={task_id}\nCommand: {command}",
-    )
-
-
-def _waited(*items):
-    return ("Job.wait", {"task_ids": [i["task_id"] for i in items]}, json.dumps({"items": items}))
-
-
-# The claim check reads Job.wait.
-
-
-def test_a_task_wait_settles_every_background_command_it_names():
-    rows = _rows(
-        _started("t1", "pytest tests/"),
-        _started("t2", "npm test"),
-        _waited(
-            {
-                "task_id": "t1",
-                "kind": "shell",
-                "status": "completed",
-                "exit_code": 0,
-                "finished": True,
-            },
-            {
-                "task_id": "t2",
-                "kind": "shell",
-                "status": "failed",
-                "exit_code": 1,
-                "finished": True,
-            },
-        ),
-    )
-    by_command = {c.input.get("command"): c for c in turn_calls(rows) if c.name == "Bash"}
-    assert by_command["pytest tests/"].ok and not by_command["pytest tests/"].pending
-    assert not by_command["npm test"].ok and not by_command["npm test"].pending
-
-
-def test_a_task_wait_that_timed_out_leaves_the_command_pending():
-    rows = _rows(
-        _started("t1", "pytest tests/"),
-        _waited({"task_id": "t1", "kind": "shell", "status": "running", "finished": False}),
-    )
-    (call,) = [c for c in turn_calls(rows) if c.name == "Bash"]
-    assert call.pending and not call.ok
-
-
-def test_an_agent_report_in_a_task_wait_counts_as_a_report():
-    report = "Found 3 call sites of parse_config in server/."
-    rows = _rows(
-        ("Agent", {"task": "look", "detach": True}, '{"task_id": "a1"}'),
-        _waited(
-            {
-                "task_id": "a1",
-                "kind": "agent",
-                "status": "completed",
-                "finished": True,
-                "result_tail": report,
-            },
-            {"task_id": "t9", "kind": "shell", "status": "completed", "finished": True},
-        ),
-    )
-    texts = report_texts(turn_calls(rows), rows)
-    assert any(report in t for t in texts)
 
 
 # A user message ends a wait in the chat turn.

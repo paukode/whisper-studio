@@ -457,7 +457,7 @@ describe('group label', () => {
     const tools = [
       read('src/types/chat.ts'),
       read('src/types/schemas/chat.schema.ts'),
-      tool('Read', { input: { path: 'src/hooks/chatStream/deliveries.ts' }, status: 'stopped', result: '[Stopped by user]' }),
+      tool('Read', { input: { path: 'src/hooks/chatStream/history.ts' }, status: 'stopped', result: '[Stopped by user]' }),
     ];
     const g = describeGroup(tools);
     expect(g.state).toBe('stopped');

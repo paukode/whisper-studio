@@ -26,7 +26,6 @@ import { fetchSessionTasks } from '@/api/tasks';
 import { permissionModeLabel } from '@/utils/permissionModes';
 import { useFollowBottom } from '@/hooks/useFollowBottom';
 import { clearConversation } from '@/hooks/chatStream/clearConversation';
-import type { Delivery } from '@/types/chat';
 
 /**
  * The streaming reply. The only subscriber to the streamed text, so a token
@@ -34,12 +33,9 @@ import type { Delivery } from '@/types/chat';
  * turn that has not committed a row yet gets a bubble of its own; once it
  * has, the reply is the embedded tail of the turn's bubble.
  */
-const LiveReply: React.FC<{
-  embedded?: boolean;
-  priorDeliveries?: readonly Delivery[];
-}> = ({ embedded, priorDeliveries }) => {
+const LiveReply: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
   const content = useActiveChatStore((s) => s.currentStreamContent);
-  return <StreamingMessage content={content} isStreaming embedded={embedded} priorDeliveries={priorDeliveries} />;
+  return <StreamingMessage content={content} isStreaming embedded={embedded} />;
 };
 
 /**
@@ -225,10 +221,7 @@ export const ChatPanel: React.FC = () => {
   // The live tail a streaming turn's bubble draws after its committed rows.
   // Stable, so the bubble re-renders only when its rows change, never on a
   // token: LiveReply alone redraws the stream.
-  const renderLive = useCallback(
-    (priorDeliveries: readonly Delivery[]) => <LiveReply embedded priorDeliveries={priorDeliveries} />,
-    [],
-  );
+  const renderLive = useCallback(() => <LiveReply embedded />, []);
 
   const handleClear = useCallback(() => {
     if (currentSessionId) void clearConversation(currentSessionId);

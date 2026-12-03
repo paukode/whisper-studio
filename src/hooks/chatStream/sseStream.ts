@@ -268,9 +268,8 @@ export async function readSSEStream(
       userQuestions: [...roundQuestions],
       toolUse: toolUseEntries.length > 0 ? toolUseEntries : undefined,
       // Team activity from before the questions stays with its traces on
-      // this message, and the deliveries with the prose.
+      // this message.
       teamReports: st.takeTeamReports(),
-      deliveries: st.takeDeliveries(),
       _thinkingMs: thinkingMs > 0 ? Math.round(thinkingMs) : undefined,
       _thinkingText: thinkingText || undefined,
       // The answer resumes this turn on the settings it ran on.
@@ -821,13 +820,6 @@ export async function readSSEStream(
           // the commit sites move it onto the final assistant message.
           if (parsed.team_progress) {
             store().foldTeamEvent(parsed.team_progress as TeamProgressEvent);
-          }
-
-          // ── deliveries (claims the server verified, one frame a sentence) ──
-          // Held with the live segment the same way: StreamingMessage shows
-          // the chips under the text, and the message committing it takes them.
-          if (parsed.deliveries) {
-            store().addLiveDeliveries(parsed.deliveries.items);
           }
 
           // ── team_results ──

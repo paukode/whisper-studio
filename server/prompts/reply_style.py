@@ -16,14 +16,6 @@ length, tone and format to the user's WHISPER.md and rules files
 
 There is no narration between tool calls because the chat already shows each
 call as an activity row with a fixed label (src/components/chat/ActivityRow.tsx).
-
-How the claim reader (server/goals/claims.py) reads the recap is pinned by
-tests/test_gate_work_recap.py: the text names the table's header, so the
-reader finds its change column, under which each row that names its file by
-the write result's link is a file the turn must have written (or, where the
-row's verb of removing takes an object, written or removed); a file only
-read is named in plain text, and line counts in any notation ("+18 -6", "18
-added, 6 removed") claim nothing.
 """
 
 REPLY_STYLE = (
@@ -46,8 +38,8 @@ REPLY_STYLE = (
     "result gave you, a few words on the change, the added and removed line counts). Add "
     "one line after it only when you left something undone or could not verify it. Name "
     "files you only read in "
-    "plain text, not as links. Never claim a file was written unless you saw its write "
-    "result this turn. "
+    "plain text, not as links. Say that a file was saved or changed only after the tool call that "
+    "wrote it succeeded in this turn, and give its path. "
     "The user's WHISPER.md and rules decide the length, tone and format of your replies "
     "where they speak about them, and what the user asks for in a message decides it for "
     "that reply. In plan mode, follow that mode's own rules for the reply."

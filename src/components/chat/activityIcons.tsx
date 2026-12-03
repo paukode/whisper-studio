@@ -2,7 +2,7 @@ import React from 'react';
 
 /**
  * The stroke icons of the chat's chrome: the glyph each tool is drawn with in
- * an activity row, the delivery chips, the agent card and the agent report
+ * an activity row, the agent card and the agent report
  * card, the state marks (chevrons, check, alert, stop), the thinking block's
  * marks, and the marks of the chat's cards and banners (approval, cron, CI,
  * workflow, goal, the cross-session message), the composer's command and

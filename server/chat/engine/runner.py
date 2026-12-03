@@ -86,7 +86,7 @@ def _remind(messages: list, text: str) -> None:
 
 def _send_back(messages: list, reply, feedback: str) -> None:
     """Carry the turn on past its reply: the reply, then ``feedback`` as an
-    engine row (deliverables reads the prefix as one)."""
+    engine row (turn_rows.ENGINE_PREFIXES lists the prefix)."""
     messages.append({"role": "assistant", "content": continuable_assistant(reply)})
     messages.append({"role": "user", "content": f"[completion gate] {feedback}"})
 
@@ -108,8 +108,7 @@ async def _until_user_message(events, session_id: str, watch: _MessageWatch):
     """A round's provider events, cut off when a message the user sent is
     waiting while the model has not started its answer (it is thinking, or
     still silent). The round is then answered again with the message in it,
-    instead of finishing a reply the message changes. It sits in front of the
-    claim guard, which may hold text it has already been given. Checked as
+    instead of finishing a reply the message changes. Checked as
     events arrive: a silent provider sends heartbeats, so the wait is a few
     seconds at most."""
     from server.chat.engine.midturn_inbox import has_user_message
@@ -192,15 +191,13 @@ class _TurnEnd:
 
 
 def _turn_end_frames(ctx: TurnContext, end: _TurnEnd) -> list[str]:
-    """The frames to send before [DONE]: the claim
-    guard's last text and notes, then, unless the turn paused, the close of
+    """The frames to send before [DONE]: unless the turn paused, the close of
     the chat turn's mid-turn inbox (midturn_inbox.close_and_announce)."""
-    frames = ctx.claims.finish(paused=end.paused)
     if not ctx.midturn_inbox or end.paused:
-        return frames
+        return []
     from server.chat.engine import midturn_inbox as _inbox
 
-    return frames + _inbox.close_and_announce(ctx.session_id)
+    return _inbox.close_and_announce(ctx.session_id)
 
 
 async def run_turn(ctx: TurnContext):
@@ -212,10 +209,6 @@ async def run_turn(ctx: TurnContext):
     is left behind unread and unannounced. A pause for approval does not:
     its continuation reads what was queued."""
     end = _TurnEnd()
-    if ctx.claims is None:
-        from server.chat.claim_guard import ClaimGuard
-
-        ctx.claims = ClaimGuard.for_turn(ctx)
     rounds = _run_rounds(ctx, end)
     try:
         async for chunk in rounds:
@@ -491,15 +484,10 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                     messages, tools, core_count, round_num, is_last_round
                 )
                 watch = _MessageWatch()
-                provider_events = (
+                round_events = (
                     _until_user_message(adapter_round, session_id, watch)
                     if ctx.midturn_inbox and not is_last_round
                     else adapter_round
-                )
-                round_events = ctx.claims.wrap(
-                    provider_events,
-                    messages,
-                    last_round=is_last_round,
                 )
                 errored = False
                 retry_round = False
@@ -605,7 +593,7 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                     # Close the provider stream now, so it stops generating;
                     # the round's finally records what it was billed. The
                     # next round reads the message (midturn_read).
-                    for _gen in (round_events, provider_events, adapter_round):
+                    for _gen in (round_events, adapter_round):
                         _close = getattr(_gen, "aclose", None)
                         if _close is not None:
                             await _close()
@@ -808,18 +796,6 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                     run_gate_with_progress,
                 )
 
-                # Where no gate reads the reply (agents, scheduled and headless
-                # runs, on-device chat with no goal), the claim guard sends a
-                # claim it held back to the model itself, as the gate would.
-                _claim_note = ctx.claims.take_send_back()
-                if _claim_note and not is_last_round:
-                    _send_back(messages, result_content, _claim_note)
-                    if text_streamed and ctx.policy.completion_gate:
-                        # A chat shows the next answer under this one; a
-                        # run's report is its last round's text alone.
-                        yield f"data: {ndjson_dumps({'text': chr(10) * 2})}\n\n"
-                    continue
-
                 if (
                     not _mid_pending
                     and not is_last_round
@@ -839,12 +815,6 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                             model_key=ctx.model_key,
                             workspace=ctx.ws_path,
                             final_reply=result_content,
-                            turn_started_at=ctx.claims.started_at,
-                            claim_calls=ctx.claims.ledger(),
-                            claim_receipts=ctx.earlier_deliveries,
-                            asked=ctx.asked,
-                            tools_enabled=getattr(ctx.adapter, "tools_enabled", True),
-                            plan_mode=ctx.plan_mode,
                             attempt=stop_blocks_used,
                             max_consecutive_blocks=_goal_cap,
                         )
@@ -858,10 +828,6 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                     if _gate.block:
                         stop_blocks_used += 1
                         _send_back(messages, result_content, _gate.feedback)
-                        if not _gate.frame and text_streamed:
-                            # A quiet block shows no card between the two
-                            # answers: the next one starts a paragraph.
-                            yield f"data: {ndjson_dumps({'text': chr(10) * 2})}\n\n"
                         continue
                 elif is_last_round and ctx.policy.completion_gate:
                     # No round is left for a continuation, so the gate does
@@ -924,14 +890,12 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                     round_num,
                 )
 
-                # Post-turn memory hooks (fire-and-forget background tasks),
-                # without the sentences the claim guard held back.
-                _seen_turn = ctx.claims.redact(messages)
+                # Post-turn memory hooks (fire-and-forget background tasks).
                 if ctx.memory_hooks is not None:
-                    ctx.memory_hooks(_seen_turn)
+                    ctx.memory_hooks(messages)
                 else:
                     _fire_memory_hooks(
-                        _seen_turn,
+                        messages,
                         session_id,
                         ctx.ws_path,
                         ctx.model_id,
@@ -939,8 +903,8 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                             ctx,
                             tools,
                             core_count,
-                            _seen_turn,
-                            ctx.claims.redact_content(result_content),
+                            messages,
+                            result_content,
                         ),
                     )
 
@@ -951,8 +915,8 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
 
             # ── Tool execution through the shared safety gate ────────────────
             # The phase lives in tool_rounds.py: the batch, the event relay
-            # while it runs, the gate, the paused-turn stash, the claim
-            # guard's settlement and the proactive compaction. The loop keeps
+            # while it runs, the gate, the paused-turn stash and the
+            # proactive compaction. The loop keeps
             # the exits.
             _outcome = ToolRound()
             _tool_round = run_tool_round(

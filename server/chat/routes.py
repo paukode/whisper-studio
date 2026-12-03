@@ -893,10 +893,6 @@ async def chat_endpoint(request: Request):
         from server.tasks.wake import WAKE_PROMPT
 
         question = WAKE_PROMPT
-    # What the user typed, before mentions are inlined and the transcript,
-    # attachments and grounding join it in one message: what the completion
-    # gate reads as their ask. A continuation takes it back from the pause.
-    asked = question if approved_tool_result is None else None
 
     # Same-session double-stream guard, claimed HERE — synchronously, before
     # any `await` past parsing the body, and before ANY of the turn's own
@@ -996,11 +992,10 @@ async def chat_endpoint(request: Request):
     async def _build_turn():
         # These prelude names are REASSIGNED below (condensation rewrites the
         # transcript, mention-resolution rewrites the question, fallback
-        # resolution rewrites the model, the workspace latch is taken, and a
-        # continuation takes the typed ask back from the pause): without
+        # resolution rewrites the model, and the workspace latch is taken): without
         # nonlocal each assignment would shadow the closure variable and the
         # earlier reads would raise UnboundLocalError.
-        nonlocal question, transcript, model_key, ws_latch, asked
+        nonlocal question, transcript, model_key, ws_latch
         _status("preparing")
         _setup_t0 = time.monotonic()
         # The turn's tools run under this latch: a disconnect (or a switch in
@@ -1380,7 +1375,6 @@ async def chat_endpoint(request: Request):
             approval_cards.close_answered(
                 session_id, [str(a.get("tool_use_id") or "") for a in answers]
             )
-            asked = (paused or {}).get("asked")
             _latched_turn = (paused or {}).get("latched")
             if not paused:
                 log.warning(
@@ -1389,10 +1383,6 @@ async def chat_endpoint(request: Request):
                     session_id,
                     len(answers),
                 )
-            # A question card answered, or skipped with its Skip buttons.
-            from server.chat import ask_habit
-
-            ask_habit.note_answers((paused or {}).get("messages") or messages, answers)
             messages = resume_messages(messages, answers, paused)
             if paused:
                 # An approved action's output comes back from its card, so
@@ -1559,14 +1549,6 @@ async def chat_endpoint(request: Request):
             if skipped_cards:
                 # The skipped approval cards cannot run later either.
                 approval_cards.close_answered(session_id, skipped_cards)
-                # A question card left for a new message counts as skipped.
-                from server.chat import ask_habit
-
-                ask_habit.note_cards(
-                    (superseded_pause or {}).get("messages") or messages,
-                    skipped_cards,
-                    answered=False,
-                )
                 messages = resume_with_message(messages, skipped_cards, superseded_pause)
 
         # On-device models bypass Bedrock entirely (isolated local runtime). Branch
@@ -1584,7 +1566,6 @@ async def chat_endpoint(request: Request):
             session_id=session_id,
             approved_tool_result=approved_tool_result,
             transcript=transcript,
-            asked=asked,
             whisper_md_context=whisper_md_context,
             memory_context=memory_context,
             session_memory_context=session_memory_context,
@@ -1680,7 +1661,6 @@ async def chat_endpoint(request: Request):
         # adapter, and hands it off.
         from server.chat.engine.policy import CHAT_POLICY
         from server.chat.engine.runner import TurnContext, run_turn
-        from server.goals.deliverables import verified_deliveries
 
         # Same latched, workspace-aware metadata the effort was resolved from
         # (_model_meta above) — NOT a fresh global lookup. A model defined only in
@@ -1752,8 +1732,6 @@ async def chat_endpoint(request: Request):
             heartbeat=_heartbeat,
             is_disconnected=request.is_disconnected,
             midturn_inbox=True,
-            earlier_deliveries=verified_deliveries(chat_history),
-            asked=asked,
         )
         # The tools array of the first round is the array of every round.
         from server.chat.engine.runner import _assemble_round_tools

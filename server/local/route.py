@@ -29,7 +29,6 @@ def local_chat_response(
     session_id: str,
     approved_tool_result,
     transcript: str = "",
-    asked: str | None = None,
     whisper_md_context: str,
     memory_context: str,
     session_memory_context: str,
@@ -111,7 +110,6 @@ def local_chat_response(
         from server.chat.engine.local import LocalAdapter
         from server.chat.engine.policy import LOCAL_POLICY
         from server.chat.engine.runner import TurnContext, run_turn
-        from server.goals.deliverables import verified_deliveries
         from server.local import serving
         from server.local.server_stream import _spawn_memory_hooks
         from server.utils import ndjson_dumps
@@ -172,8 +170,6 @@ def local_chat_response(
                 heartbeat=heartbeat,
                 is_disconnected=is_disconnected,
                 midturn_inbox=True,
-                earlier_deliveries=verified_deliveries(body.get("history")),
-                asked=asked,
                 # Offline invariants: no permission-explainer model, and the
                 # local-aware memory hooks (model_mode gating) instead of the
                 # generic cloud ones.

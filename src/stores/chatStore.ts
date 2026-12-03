@@ -1,7 +1,6 @@
 import { createStore } from 'zustand/vanilla';
-import type { ChatMessage, ApprovalCategory, Delivery, ToolUseEvent, PreviewKind, RiskHint, TeamProgressEvent, TeamReportData, TurnModelSettings } from '@/types/chat';
+import type { ChatMessage, ApprovalCategory, ToolUseEvent, PreviewKind, RiskHint, TeamProgressEvent, TeamReportData, TurnModelSettings } from '@/types/chat';
 import { foldTeamProgressIntoMap, foldTeamResultsInto } from '@/hooks/chatStream/teamProgress';
-import { mergeDeliveries } from '@/hooks/chatStream/deliveries';
 import { activeMs, beginWait, endAllWaits, endWait, waitKindOfTool, type WaitSpan, type WaitKind } from '@/hooks/chatStream/waitClock';
 
 /** One wait reason per tool row. An untagged frame's row carries the tool
@@ -111,14 +110,6 @@ export interface ChatState {
    *  StreamingMessage; taken (and cleared) at commit time so the report ends
    *  up on the final assistant message and persists with chat_history. */
   liveTeamReports: Record<string, TeamReportData>;
-  /** Deliveries the server verified in the text streamed since the last
-   *  commit (`deliveries` SSE frames), merged by kind + target. Rendered live
-   *  by StreamingMessage. The message that commits that text takes them
-   *  (flushStreamSegment, finishStream, or takeDeliveries for a message built
-   *  outside the store); any still here when a stream ends, or when the next
-   *  one starts, go to the last assistant message. A verified delivery never
-   *  leaves the transcript. */
-  liveDeliveries: Delivery[];
   /** Messages the user sent into the running turn that the model has not read
    *  yet. They render below the live reply. The stream's `midturn_read` frame
    *  moves each one into the transcript at the point the model read it, so
@@ -211,19 +202,11 @@ export interface ChatState {
    *  Called exactly once per commit site so the report lands on the message
    *  being committed and never leaks into a later turn. */
   takeTeamReports: () => Record<string, TeamReportData> | undefined;
-  /** Merge one `deliveries` frame's items into liveDeliveries, or, with no
-   *  stream live, straight into the last assistant message. Takes the items
-   *  unchecked: a frame that failed validation arrives raw. */
-  addLiveDeliveries: (items: unknown) => void;
-  /** Return the live deliveries (undefined when none) and clear them, for a
-   *  commit site that builds its message outside the store. */
-  takeDeliveries: () => Delivery[] | undefined;
   /** Enter a turn phase other than idle, with fresh per-turn live state.
    *  Returns the new turnSeq. */
   startTurn: (phase: Exclude<TurnPhase, 'idle'>) => number;
   /** Back to idle, adding the final message in the same render pass. The
-   *  final message takes the live deliveries; without one, the last
-   *  assistant message does. The only way out of a turn phase. `leg` is the
+   *  only way out of a turn phase. `leg` is the
    *  turnSeq the caller's startTurn returned: when a newer leg started since,
    *  only the message is added. Stop passes none: it always ends the turn. */
   finishStream: (message?: ChatMessage, leg?: number) => void;
@@ -231,8 +214,7 @@ export interface ChatState {
    *  reset the live accumulators, WITHOUT ending the turn. Used right before a
    *  standalone card (workflow approval, workspace picker, CI status) is
    *  appended mid-turn, so the card lands below the prose that introduced it
-   *  and whatever the model says next lands below the card. The segment
-   *  takes the live deliveries, which its text claimed. */
+   *  and whatever the model says next lands below the card. */
   flushStreamSegment: (message: ChatMessage) => void;
   /** Hold a message sent into the running turn until the model reads it. */
   queueMidTurnNote: (message: ChatMessage) => void;
@@ -322,29 +304,10 @@ const DEFAULT_SESSION_APPROVALS: SessionApprovals = {
  *  token-bleed bug parallel sessions exist to fix. */
 export type StoreGetter = () => ChatState;
 
-/** `message` carrying `live` as well (the same object when there are none). */
-function withDeliveries(message: ChatMessage, live: Delivery[]): ChatMessage {
-  if (live.length === 0) return message;
-  return { ...message, deliveries: mergeDeliveries(message.deliveries, live) };
-}
-
 /** The transcript followed by the held mid-turn messages (the same array
  *  when there are none). */
 function withPendingNotes(messages: ChatMessage[], pending: ChatMessage[]): ChatMessage[] {
   return pending.length === 0 ? messages : [...messages, ...pending];
-}
-
-/** The transcript with deliveries no commit took added to the last assistant
- *  message, whose text claimed them (the same array when there are none). */
-function settleDeliveries(messages: ChatMessage[], live: Delivery[]): ChatMessage[] {
-  if (live.length === 0) return messages;
-  for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i].role !== 'assistant') continue;
-    const next = messages.slice();
-    next[i] = withDeliveries(messages[i], live);
-    return next;
-  }
-  return messages;
 }
 
 /**
@@ -365,7 +328,6 @@ export const createChatStore = () => createStore<ChatState>()((set, get) => ({
   streamStatus: null,
   currentStreamToolUse: [],
   liveTeamReports: {},
-  liveDeliveries: [],
   pendingMidTurn: [],
   approvalQueue: [],
   currentApproval: null,
@@ -475,33 +437,13 @@ export const createChatStore = () => createStore<ChatState>()((set, get) => ({
     return reports;
   },
 
-  addLiveDeliveries: (items: unknown) => {
-    set((state) => {
-      const merged = mergeDeliveries(state.liveDeliveries, items);
-      // A frame read after its stream was finalized (a Stop lands between
-      // two frames of one chunk) has no live segment left to wait on.
-      return state.isStreaming
-        ? { liveDeliveries: merged }
-        : { messages: settleDeliveries(state.messages, merged), liveDeliveries: [] };
-    });
-  },
-
-  takeDeliveries: () => {
-    const live = get().liveDeliveries;
-    if (live.length === 0) return undefined;
-    set({ liveDeliveries: [] });
-    return live;
-  },
-
   startTurn: (phase: Exclude<TurnPhase, 'idle'>) => {
-    // Deliveries a stream left untaken belong to the text it committed, never
-    // to the next stream's. Messages the model never read were still sent:
-    // they follow the stream's last row.
-    const { messages, liveDeliveries, pendingMidTurn, turnSeq } = get();
+    // Messages the model never read were still sent: they follow the
+    // stream's last row.
+    const { messages, pendingMidTurn, turnSeq } = get();
     const seq = turnSeq + 1;
     set({
-      messages: withPendingNotes(settleDeliveries(messages, liveDeliveries), pendingMidTurn),
-      liveDeliveries: [],
+      messages: withPendingNotes(messages, pendingMidTurn),
       pendingMidTurn: [],
       turnPhase: phase,
       turnSeq: seq,
@@ -542,7 +484,6 @@ export const createChatStore = () => createStore<ChatState>()((set, get) => ({
       if (leg !== undefined && leg !== state.turnSeq) {
         return message ? { messages: [...state.messages, message] } : {};
       }
-      const live = state.liveDeliveries;
       return {
         turnPhase: 'idle',
         isStreaming: false,
@@ -553,12 +494,9 @@ export const createChatStore = () => createStore<ChatState>()((set, get) => ({
         currentStreamToolUse: [],
         thinkingStartTime: null,
         ...endAllWaits(state, performance.now()),
-        liveDeliveries: [],
         pendingMidTurn: [],
         messages: withPendingNotes(
-          message
-            ? [...state.messages, withDeliveries(message, live)]
-            : settleDeliveries(state.messages, live),
+          message ? [...state.messages, message] : state.messages,
           state.pendingMidTurn,
         ),
       };
@@ -574,8 +512,7 @@ export const createChatStore = () => createStore<ChatState>()((set, get) => ({
     // its live timer reads the wait since the card, not since the top of a
     // turn whose earlier thinking is already committed above.
     set((state) => ({
-      messages: [...state.messages, withDeliveries(message, state.liveDeliveries)],
-      liveDeliveries: [],
+      messages: [...state.messages, message],
       currentStreamContent: '',
       currentThinkingContent: '',
       thinkingOpen: false,
@@ -610,7 +547,6 @@ export const createChatStore = () => createStore<ChatState>()((set, get) => ({
   clearMessages: () => {
     set({
       messages: [],
-      liveDeliveries: [],
       pendingMidTurn: [],
       skippedCards: [],
       currentStreamContent: '',

@@ -11,8 +11,7 @@ import type { SSEEventData } from '@/types/chat';
  * the transcript: the generic hook label, with the reason as its detail line
  * (a card can share a group with the calls it judged). The card is built
  * along the path a live frame takes: the schema, then the event-card
- * renderer, then the turn's bubble. The server sends the model back over a
- * claimed delivery or a requested file with no card at all.
+ * renderer, then the turn's bubble.
  */
 describe('a stop_hook_block card', () => {
   const sid = 'sess-stop-hook';

@@ -113,15 +113,6 @@ class TurnContext:
     # What an agent run may execute (server.agents.tool_access.ToolScope): the
     # tool batch refuses every other name. None (every other turn): unscoped.
     tool_scope: Any = None
-    # The turn's claim guard (server/chat/claim_guard.py); run_turn makes one.
-    claims: Any = None
-    # The deliveries earlier replies of the chat verified (their chips, sent
-    # with the history): what a recap of earlier work is checked against.
-    earlier_deliveries: list = field(default_factory=list)
-    # What the user typed (the chat routes), kept apart from the transcript,
-    # attachments and mentions inlined into the same message: the gate reads
-    # it as their ask. Kept across an approval pause; None reads the message.
-    asked: str | None = None
     # The monotonic time this turn must start its last round by (its soft
     # time limit), set by run_turn at every round start; None: no limit. A
     # blocking wait that is not child-agent waiting never runs past it

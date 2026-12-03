@@ -90,8 +90,5 @@ export function buildHistoryPayload(
     // row's text (sessions.py _question_cards_prompt_view), so the model
     // knows what it asked and what the user said.
     ...(questionsPayload(m) ?? {}),
-    // What the reply's chips verified: the server checks a recap of earlier
-    // work against it, and keeps it out of the model's prompt.
-    ...(m.role === 'assistant' && m.deliveries?.length ? { deliveries: m.deliveries } : {}),
   }));
 }

@@ -845,8 +845,8 @@ def run_workspace_command(
     if meaning:
         output += f"\n(exit code {result.returncode}: {meaning})"
     elif result.returncode not in (0, None):
-        # Said for every failure, so neither the model nor the claim check
-        # (server/goals/evidence.py) reads a failed command as done.
+        # Said for every failure, so the model does not read a failed command
+        # as done.
         output += f"\n(exit code {result.returncode})"
     if result.returncode not in (0, None):
         # A read-only scope's run that failed on a write the OS refused.

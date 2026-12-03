@@ -71,8 +71,7 @@ function producedBy(card: ChatMessage, caller: ChatMessage | null): boolean {
  * every other row passed through. A turn streams as several store rows (prose
  * before a tool call is committed as its own row, and so is every card), and
  * those rows STAY separate in the store: their indices drive edit, delete,
- * regenerate, the task checkpoints and the deliveries that settle on the last
- * assistant row. Only the display joins them.
+ * regenerate and the task checkpoints. Only the display joins them.
  *
  * A standalone row (a slash command's card or intro, the Autofix button's
  * rows; ChatMessage.standalone) is an entry of its own, and the next

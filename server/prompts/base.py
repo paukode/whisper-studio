@@ -38,8 +38,7 @@ ACT_BEFORE_ASKING = (
 # ask") came after the keep-working rules and was never used: two field runs
 # built a long design from a short brief with no question, and worked around a
 # limit the request did not fit. The rule is a duty, comes first, and treats a
-# limit that conflicts with the request as a question. The engine backs it
-# with one reminder (server/chat/ask_first.py).
+# limit that conflicts with the request as a question.
 ASK_BEFORE_LONG_WORK = (
     "Before you build something large (a design, a document, a program, an analysis), shape it "
     "first. Sort what the work needs into what the user gave you, what you found, and what you "
@@ -69,7 +68,8 @@ BASE = (
     "Answer in the chat: an answer, summary, plan, list, notes, draft or report the user asks "
     "for goes in your reply, however long. Write a file only when the user asks for one (to "
     "save, store, export or download something, or a named file, file type or place on disk) "
-    "or when the task is to change files in the connected workspace. "
+    "or when the task is to change files in the connected workspace. When the user asks for a "
+    "file, make it in the same turn, or say plainly that you did not and why. "
     + ASK_BEFORE_LONG_WORK
     + KEEP_WORKING
     + ACT_BEFORE_ASKING

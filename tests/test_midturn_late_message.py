@@ -141,37 +141,6 @@ def test_quiet_turn_is_untouched():
     assert "was not answered" not in out
 
 
-def test_the_completion_gate_still_reads_the_turns_first_prompt(monkeypatch):
-    # The round that answers a late message ends the turn again and the gate
-    # runs on it. What the turn owes is still what its prompt asked for, so
-    # the pdf is asked for once instead of hiding behind the late message.
-    from server import hooks
-    from server.goals import gate
-    from server.goals.requested_files import REQUEST_MARKER
-
-    async def no_stop(*a, **k):
-        return SimpleNamespace(blocked=False, reason="")
-
-    monkeypatch.setattr(hooks, "check_stop_hooks", no_stop)
-    monkeypatch.setattr(gate, "_flag_on", lambda name, default=True: name == "requested_file_check")
-
-    sid = "late-4"
-    midturn_inbox.clear(sid)
-    adapter = LateMessageAdapter(sid, text="use the 2025 figures")
-    _drain_stream(
-        _ctx(sid, adapter, max_rounds=10, prompt="export the flow as a pdf", completion_gate=True)
-    )
-
-    # Round 1 answered the late message, the gate held the turn for the file,
-    # and round 2 is the one that was asked for it.
-    assert len(adapter.calls) == 3
-    nudge = adapter.calls[2][-1]
-    assert nudge["role"] == "user"
-    assert nudge["content"].startswith(f"[completion gate] {REQUEST_MARKER}")
-    assert "export the flow as a pdf" in nudge["content"]
-    assert midturn_inbox.has_pending(sid) is False
-
-
 def _frames(out: str) -> list[dict]:
     import json
 
