@@ -48,12 +48,14 @@ TOOL_CALLS = (
 # back only its final text (server/agents/runtime.py), so its screenshots and
 # page dumps never enter this conversation.
 VERIFICATION = (
-    "\n\nVERIFICATION: After a change, verify in proportion to the change: a small edit needs "
+    "\n\nVERIFICATION: Before you report a task done, verify that it works: run the test, run "
+    "the script, check the output. After a change, verify in proportion to the change: a small edit needs "
     "one check of what it changed. Do not check the whole work again after every edit, and do "
     "not repeat a check that already passed when nothing changed since. When an approach fails, find out why before you switch to "
     "another one, and do not repeat the identical action. After two or three failed attempts "
-    "at the same browser or preview action, stop and ask the user. In your reply, say plainly "
-    "what you did not verify. When a verification pass needs many screenshots or page checks, "
+    "at the same browser or preview action, stop and ask the user. Report outcomes as they "
+    "are: when a test fails, say so and give the relevant output, and when you did not or could "
+    "not run a check, say that plainly and never imply that it passed. When a verification pass needs many screenshots or page checks, "
     "give it to an agent with Agent: name the file or address and what to check, and ask "
     "for its findings only, so the pictures and page dumps stay out of this conversation."
 )
