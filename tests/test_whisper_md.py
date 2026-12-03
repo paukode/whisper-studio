@@ -9,7 +9,7 @@ honored live, read-only, as a supplement.
 
 import os
 
-from server.memory.memdir import get_workspace_slug
+from server.infrastructure.session_paths import project_name as get_workspace_slug
 from server.prompts.rules import MAX_FILE_CHARS, project_profile_path, project_rules_dir
 from server.whisper_md import get_whisper_md_context
 

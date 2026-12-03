@@ -166,10 +166,6 @@ export const TOOL_ICON: Record<string, React.ReactNode> = {
   'Preview.logs': ICON.pulse,
 
   // Memory
-  'Memory.read': ICON.database,
-  'Memory.write': ICON.database,
-  'Memory.list': ICON.database,
-  'Memory.delete': ICON.x,
   // A rule the user gave, saved to their rules or WHISPER.md file.
   Remember: ICON.book,
 

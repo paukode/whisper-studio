@@ -48,7 +48,6 @@ from server.infrastructure.sessions import router as sessions_router
 from server.lsp_proxy import router as lsp_proxy_router
 from server.mcp import mcp_manager
 from server.mcp_routes import router as mcp_router
-from server.memory import init_memory
 from server.memory.router import memory_router
 from server.migrations.runner import run_migrations
 from server.model_browser import router as model_browser_router
@@ -218,7 +217,6 @@ _EXECUTOR_MODULES = (
     "server.executors.preview",  # metadata-only — dispatch is in tool_router.py
     "server.search",  # Grep / Glob
     "server.index",  # SemanticSearch
-    "server.memory.executor",
     "server.rules_tools",  # Remember (the user's rules under ~/.whisper)
     "server.agent_tools.skill_tools",  # Skill.list, for tool scripts (chat uses tool_router.py)
 )
@@ -415,7 +413,6 @@ async def lifespan(app):
     _report_old_config()
     init_skills()
     init_plugins(app)
-    init_memory()
     # Start the git file watcher and point it at the connected workspace.
     # Watches .git/HEAD, .git/config, and the current branch ref — pushes
     # invalidations to the SSE subscribers so the UI updates within ~1s

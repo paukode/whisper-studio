@@ -64,26 +64,14 @@ CORE_TOOLS: frozenset[str] = frozenset(
     }
 )
 
-# Core in a chat turn only. The memory tools are in the catalog only while
-# auto_memory is on, so core exactly then: the post-turn learning review
-# replays the chat turn's tools array byte for byte
-# (server/memory/review_fork.py) and cannot load a deferred tool, so the
-# tools it saves with must be advertised. Agents, scheduled tasks and other
-# unattended runs have no review fork; there the tools stay one ToolSearch
-# away, so they do not carry their schemas on every request nor write or
-# delete memories unasked.
-CHAT_CORE_TOOLS: frozenset[str] = frozenset({"Memory"})
-
 
 def core_names(*, chat: bool = True) -> frozenset[str]:
-    """The effective core set: curated constant, the chat-only memory tools
-    and SkillManage while skill_self_improvement is on (``chat``), plus
-    config extras.
+    """The effective core set: curated constant, SkillManage while
+    skill_self_improvement is on (``chat``), plus config extras.
 
     SkillManage is in the catalog either way (its executor refuses while the
-    flag is off); in a chat turn it is core while the flag lets the chat and
-    the learning review call it, for the same replay reason as the memory
-    tools.
+    flag is off); in a chat turn it is core while the flag lets the chat call
+    it.
 
     ``progressive_tools_core_extra`` / ``progressive_tools_defer_extra`` are
     hand-edit-only operator knobs (no UI, not in the example config): lists of
@@ -96,8 +84,6 @@ def core_names(*, chat: bool = True) -> frozenset[str]:
     defer = {str(n) for n in (cfg.get("progressive_tools_defer_extra") or [])}
     if chat and is_enabled("skill_self_improvement"):
         extra.add("SkillManage")
-    if chat:
-        extra |= CHAT_CORE_TOOLS
     # ToolSearch and the dispatcher are the way to everything else; they
     # can never defer.
     defer -= {"ToolSearch", "UseTool"}

@@ -102,7 +102,6 @@ def _run(sid, adapter, max_rounds) -> str:
         loop=None,
         executor=None,
         tool_exec_model_id="",
-        memory_hooks=lambda msgs: None,
         midturn_inbox=True,
     )
 

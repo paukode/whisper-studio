@@ -59,9 +59,9 @@ def global_profile_path() -> str:
 
 
 def project_slug(ws_path: str) -> str:
-    from server.memory.memdir import get_workspace_slug
+    from server.infrastructure.session_paths import project_name
 
-    return get_workspace_slug(ws_path)
+    return project_name(ws_path)
 
 
 def project_rules_dir(ws_path: str) -> str:

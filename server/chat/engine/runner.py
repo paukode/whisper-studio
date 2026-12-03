@@ -13,8 +13,8 @@ must behave identically across Claude/GPT/local and chat/subagents/cron:
     with tool calls: every result flows the gate, the engine never reads
     tool output directly)
   - approval / ask_user pauses via the unified pause store
-  - completion gate (Stop hooks + goal evaluator), per-round cost accounting,
-    and the post-turn memory hooks
+  - completion gate (Stop hooks + goal evaluator) and per-round cost
+    accounting
 
 The SSE frame vocabulary is pinned by tests/golden_fixtures — change frames
 only with an intentional GOLDEN_RECORD refresh.
@@ -890,24 +890,6 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                     round_num,
                 )
 
-                # Post-turn memory hooks (fire-and-forget background tasks).
-                if ctx.memory_hooks is not None:
-                    ctx.memory_hooks(messages)
-                else:
-                    _fire_memory_hooks(
-                        messages,
-                        session_id,
-                        ctx.ws_path,
-                        ctx.model_id,
-                        fork=_build_review_fork(
-                            ctx,
-                            tools,
-                            core_count,
-                            messages,
-                            result_content,
-                        ),
-                    )
-
                 yield "data: [DONE]\n\n"
                 return
 
@@ -972,74 +954,3 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
 
     yield f"data: {ndjson_dumps({'text': '(Reached maximum tool rounds)'})}\n\n"
     yield "data: [DONE]\n\n"
-
-
-def _build_review_fork(ctx: TurnContext, tools, core_count, messages, final_content):
-    """The turn's own request, packaged for the post-turn learning review
-    (server/memory/review_fork.py): same adapter, same tools, the final
-    message list plus the last assistant reply. None when the provider cannot
-    be forked (on-device) or the flag is off; the extractor then uses the
-    excerpt-based agent."""
-    from server.infrastructure.feature_flags import is_enabled
-    from server.memory.review_fork import ReviewFork, supports_fork
-
-    if not is_enabled("learning_review_fork") or not supports_fork(ctx.adapter):
-        return None
-    final = [
-        b
-        for b in (final_content or [])
-        if isinstance(b, dict) and b.get("type") in ("text", "thinking")
-    ]
-    full = list(messages)
-    if final:
-        full.append({"role": "assistant", "content": final})
-    return ReviewFork(
-        adapter=ctx.adapter,
-        tools=list(tools),
-        core_count=core_count,
-        messages=full,
-        model_key=ctx.model_key,
-        model_id=ctx.model_id,
-        session_id=ctx.session_id,
-        ws_path=ctx.ws_path,
-        loop=ctx.loop,
-        executor=ctx.executor,
-        transcript=ctx.transcript,
-        attachments=ctx.current_attachments,
-    )
-
-
-def _fire_memory_hooks(messages, session_id, ws_path, model_id, fork=None) -> None:
-    """Post-turn fire-and-forget hooks: auto-memory extraction, session
-    memory, dream consolidation. Flag-gated; failures never touch the turn."""
-    from server.infrastructure.async_tasks import spawn
-    from server.infrastructure.feature_flags import is_enabled
-
-    if is_enabled("auto_memory"):
-        from server.memory.extract import maybe_extract_memory
-
-        spawn(
-            maybe_extract_memory(
-                messages=messages,
-                session_id=session_id,
-                ws_path=ws_path,
-                model_id=model_id,
-                fork=fork,
-            ),
-            name="auto-memory-extract",
-        )
-    if is_enabled("session_memory"):
-        from server.memory.session_memory import maybe_update_session_memory
-
-        spawn(
-            maybe_update_session_memory(
-                messages=messages,
-                session_id=session_id,
-                model_id=model_id,
-            ),
-            name="session-memory-update",
-        )
-    if is_enabled("dream_consolidation"):
-        from server.memory.dream import record_and_maybe_dream
-
-        spawn(record_and_maybe_dream(ws_path), name="dream-consolidation")

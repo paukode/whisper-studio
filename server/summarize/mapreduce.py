@@ -325,7 +325,7 @@ def reader_turn_tokens(
     tools: list[dict],
     messages: list,
     texts: Iterable[str] = (),
-    local_prompt_parts: tuple[str, str, str] = ("", "", ""),
+    local_prompt_parts: tuple[str, str] = ("", ""),
     ws_path: str = "",
 ) -> int:
     """What the reader's turn carries besides the transcript, in tokens at 4
@@ -334,7 +334,7 @@ def reader_turn_tokens(
 
     An on-device reader is measured the way server/local/route.py builds its
     turn: the lean local system prompt (from ``local_prompt_parts``, the
-    WHISPER.md, memory and session memory context) instead of
+    WHISPER.md and the memory context) instead of
     ``system_prompt``, and tools only when the model supports them."""
     from server.chat.compaction import estimate_message_size
     from server.chat.tool_index import estimate_tool_tokens

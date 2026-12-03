@@ -11,7 +11,7 @@ import re
 import pytest
 
 from server import tool_surface
-from server.chat.tool_partition import CHAT_CORE_TOOLS, CORE_TOOLS
+from server.chat.tool_partition import CORE_TOOLS
 from server.chat.tool_pool import assemble_definitions, assemble_full_catalog
 from server.tool_dispatch import resolve_calls, resolved_call
 from server.tool_inputs import ToolInputError, schemas_for_tools, validate_tool_input
@@ -75,7 +75,6 @@ def test_every_job_of_a_merged_tool_has_a_definition(definitions):
 def test_the_core_set_names_surface_tools(surface):
     names = {t["name"] for t in surface}
     assert CORE_TOOLS <= names
-    assert CHAT_CORE_TOOLS <= names | {"Memory"}
 
 
 def test_every_action_reaches_its_job_with_the_input_of_that_job():

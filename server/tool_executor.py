@@ -59,9 +59,10 @@ log = logging.getLogger("whisper-studio")
 _COMMAND_TOOLS = {"Bash", "Python"}
 
 # Write tools blocked in plan mode. The app's own folder is not the
-# workspace: Memory.write and Memory.delete keep running in plan mode with no
-# card (the user's rule), and Remember runs there behind an approval card
-# it raises itself (server/rules_tools.py), so neither is listed.
+# workspace: a write or a delete in a memory folder keeps running in plan
+# mode with no card (the user's rule, plan_mode_blocks), and Remember runs
+# there behind an approval card it raises itself (server/rules_tools.py), so
+# it is not listed.
 _PLAN_MODE_BLOCKED = {
     "Write.replace",
     "Write.create",
@@ -81,11 +82,25 @@ def plan_mode_blocks(tool_name: str, tool_input) -> bool:
     if tool_name not in _PLAN_MODE_BLOCKED:
         return False
     if tool_name != "Bash":
-        return True
+        return not _in_memory_folder(tool_input)
     from server.workspace.read_only import _is_read_only_command
 
     command = (tool_input or {}).get("command") if isinstance(tool_input, dict) else None
     return not (isinstance(command, str) and _is_read_only_command(command.strip()))
+
+
+def _in_memory_folder(tool_input) -> bool:
+    """Whether a file tool call names a path in a memory folder of the turn
+    (server/memory/memdir.py): the one place a file tool writes in plan
+    mode."""
+    import os
+
+    raw = (tool_input or {}).get("path") if isinstance(tool_input, dict) else None
+    if not isinstance(raw, str) or not os.path.isabs(os.path.expanduser(raw.strip())):
+        return False
+    from server.memory.memdir import in_turn_memory
+
+    return in_turn_memory(os.path.expanduser(raw.strip()))
 
 
 # Max denials before auto-blocking

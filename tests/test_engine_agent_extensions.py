@@ -80,7 +80,6 @@ def _base_ctx(**overrides) -> TurnContext:
         executor=None,
         cost_source="agent",
         tool_exec_model_id="",
-        memory_hooks=lambda msgs: None,
     )
     defaults.update(overrides)
     return TurnContext(**defaults)

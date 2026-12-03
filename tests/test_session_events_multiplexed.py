@@ -81,9 +81,6 @@ def test_frame_helper_maps_background_events_and_agent_progress():
     assert _session_event_frame({"type": "cron_event", "cronEvent": {"a": 1}}) == {
         "cron_event": {"a": 1}
     }
-    assert _session_event_frame({"type": "memory_event", "memoryEvent": {"a": 1}}) == {
-        "memory_event": {"a": 1}
-    }
     assert _session_event_frame({"type": "task_event", "taskEvent": {"a": 1}}) == {
         "task_event": {"a": 1}
     }

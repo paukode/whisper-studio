@@ -432,102 +432,6 @@ def test_a_call_through_the_dispatcher_renders_like_a_direct_call(name, given):
     assert render_tail(sent) == render_tail(direct)
 
 
-def test_the_memory_skip_check_sees_a_memory_write_sent_through_the_dispatcher():
-    from server.memory import extract
-
-    saved = "Memory file saved: role.md [scope: global]"
-    given = {"filename": "role.md", "content": "x"}
-    direct = _turn(_direct("Memory.write", given, id="m1"), saved)
-    sent = _turn(_via("Memory.write", given, id="m1"), saved)
-    read = _turn(_via("Memory.read", {"filename": "role.md"}, id="m1"), saved)
-    assert extract._has_memory_writes_in_messages(direct, 0)
-    assert extract._has_memory_writes_in_messages(sent, 0)
-    assert not extract._has_memory_writes_in_messages(read, 0)
-
-
-def test_the_review_fork_judges_the_tool_a_dispatcher_call_names(monkeypatch):
-    """The review may run only its own short list of tools. The dispatcher
-    reaches exactly that list: no more, and no less."""
-    from server.chat.engine.events import RoundResult, Usage
-    from server.memory import review_fork
-
-    allowed, refused = "Memory.write", "Bash"
-    assert allowed in review_fork.ALLOWED_TOOLS and refused not in review_fork.ALLOWED_TOOLS
-    calls = [
-        _via(allowed, {"filename": "a.md"}, id="t1"),
-        _via(refused, {"command": "rm -rf build"}, id="t2"),
-        _via("no_such_tool", {}, id="t3"),
-        _direct(allowed, {"filename": "b.md"}, id="t4"),
-    ]
-
-    class Adapter:
-        provider = "anthropic"
-        cached_in_input = False
-        requests: list = []
-
-        async def stream_round(self, messages, tools, core_count, round_num, is_last_round):
-            self.requests.append(list(messages))
-            if len(self.requests) == 1:
-                yield RoundResult(stop_reason="tool_use", content=list(calls), usage=Usage())
-            else:
-                yield RoundResult(
-                    stop_reason="end_turn",
-                    content=[{"type": "text", "text": "Nothing to save."}],
-                    usage=Usage(),
-                )
-
-    ran = []
-
-    async def route(name, given, **kw):
-        ran.append((name, {k: v for k, v in given.items() if k[:2] != "__"}))
-        return "written", []
-
-    monkeypatch.setattr("server.tool_router.route_tool", route)
-    monkeypatch.setattr("server.costs.tracker.record_turn", lambda **kw: None)
-    monkeypatch.setattr("server.costs.tracker.call_cost", lambda *a, **k: 0.0)
-
-    def tool(name, schema):
-        return {"name": name, "description": "stub", "input_schema": schema}
-
-    command = {
-        "type": "object",
-        "properties": {"command": {"type": "string"}},
-        "required": ["command"],
-        "additionalProperties": False,
-    }
-    filename = {
-        "type": "object",
-        "properties": {"filename": {"type": "string"}},
-        "required": ["filename"],
-        "additionalProperties": False,
-    }
-    adapter = Adapter()
-    fork = review_fork.ReviewFork(
-        adapter=adapter,
-        tools=[tool(allowed, filename), tool(refused, command), DISPATCH_TOOL],
-        core_count=1,
-        messages=[{"role": "user", "content": "remember I prefer tabs"}],
-        model_key="m",
-        model_id="m",
-        session_id="review-dispatch",
-        ws_path=None,
-        loop=None,
-        executor=None,
-    )
-    stats = asyncio.run(review_fork.run_review(fork, since_index=0))
-
-    assert stats["ended"] == "done"
-    assert [name for name, _ in ran] == [allowed, allowed]
-    assert [given for _, given in ran] == [{"filename": "a.md"}, {"filename": "b.md"}]
-    # The history keeps the calls as the model sent them, each with a result.
-    assistant, results = adapter.requests[1][-2:]
-    assert assistant["content"] == calls
-    by_id = {r["tool_use_id"]: r["content"] for r in results["content"]}
-    assert by_id["t1"] == by_id["t4"] == "written"
-    assert "not available during the post-turn review" in by_id["t2"]
-    assert by_id["t3"].startswith("[Refused]")
-
-
 # ── a whole turn per provider ───────────────────────────────────────────────
 
 # A deferred handler, the tool a model calls it by, and the call it sends
@@ -717,7 +621,6 @@ def test_local_turn_calls_a_tool_through_the_dispatcher(monkeypatch, seen):
         loop=None,
         executor=None,
         tool_exec_model_id="",
-        memory_hooks=lambda msgs: None,
     )
 
     async def go():

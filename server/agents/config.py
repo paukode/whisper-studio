@@ -9,11 +9,6 @@ import logging
 from dataclasses import dataclass, replace
 
 from server.executors import EXECUTOR_META
-from server.memory.prompts import (
-    CONSOLIDATION_SYSTEM_PROMPT,
-    EXTRACTION_SYSTEM_PROMPT,
-    SESSION_SUMMARY_PROMPT,
-)
 
 log = logging.getLogger("whisper-studio")
 
@@ -63,8 +58,6 @@ WRITE_TOOLS = frozenset(
         # server/tool_router.py like Config.set, so the registry never sees it.
         "PromoteAgentType",
         "Notify",
-        "Memory.write",
-        "Memory.delete",
         # Writes skill folders under ~/.whisper/skills (server/agent_tools/
         # skill_manager.py); dispatched directly in tool_router.py.
         "SkillManage",
@@ -116,34 +109,6 @@ COORDINATOR_TOOLS = frozenset(
     }
 )
 
-# Memory-agent tool pools. Extraction and consolidation both mutate the store
-# (write/merge/delete files), so they get the read+write set. The session
-# summariser only PRODUCES text that its caller writes to the session-memory
-# file, so it must stay read-only: no Memory.write/Memory.delete: or it would
-# rewrite the two-tier store unattended (agents auto-approve the write gate).
-MEMORY_RW_TOOLS = frozenset(
-    {
-        "Memory.read",
-        "Memory.write",
-        "Memory.list",
-        "Memory.delete",
-        # The learning review may also encode a corrected workflow as a skill.
-        "Skill.list",
-        "SkillManage",
-        "Read",
-        "Grep",
-        "Glob",
-    }
-)
-MEMORY_RO_TOOLS = frozenset(
-    {
-        "Memory.read",
-        "Memory.list",
-        "Read",
-        "Grep",
-        "Glob",
-    }
-)
 
 # Shared working method appended to every user-facing agent type's system
 # prompt. Two goals: structured step-by-step work, and an explicit
@@ -168,7 +133,7 @@ class AgentConfig:
         agent_type: Type identifier (general, explore, plan, verify, coordinator).
         max_turns: Model rounds before the run is stopped. None takes the round
             limit from Settings (server/infrastructure/run_limits.py), which is
-            what every type does except an internal preset with its own cap.
+            what every type does.
         deadline_seconds: Time budget for the run's own work. None takes the
             time limit from Settings; no preset sets it. Time spent waiting on
             agents it starts does not count (server/agents/tool_access.py
@@ -182,12 +147,6 @@ class AgentConfig:
             leaves this None. NOT consulted by model resolution: the model is
             always the session-selected one (run_agent's model_id_override or
             the config default) so a whole agent tree stays on one model.
-        internal: True for a preset the app runs for itself (the memory
-            agents), never a type the user or the model spawns. It keeps its
-            own small round cap instead of the Settings round limit: a
-            background job that finishes in a few rounds must not get the
-            budget of the agents people spawn. Custom and ephemeral types are
-            never internal.
         description: One line on what the type is for, shown in the
             composer's @ menu (@agent-<type>). A custom type takes it from
             the ``description`` of its file's frontmatter.
@@ -203,13 +162,12 @@ class AgentConfig:
     allowed_tools: frozenset[str] | None = None
     system_prompt: str | None = None
     model: str | None = None
-    internal: bool = False
     description: str = ""
 
 
 AGENT_TYPES: dict[str, AgentConfig] = {
     # Every type takes its round and time limits from Settings (see
-    # get_agent_config); a preset sets max_turns only when it is internal.
+    # get_agent_config): no preset sets one.
     "general": AgentConfig(
         agent_type="general",
         max_tokens=16384,
@@ -256,43 +214,6 @@ AGENT_TYPES: dict[str, AgentConfig] = {
             "VERDICT: PARTIAL, some issues (list what passed and what failed)"
         )
         + AGENT_METHOD,
-    ),
-    # The memory agents are internal: each keeps its own small round cap (a
-    # background job that finishes in a few rounds) and takes the Settings
-    # time limit like every other run nobody is watching.
-    "memory_extractor": AgentConfig(
-        agent_type="memory_extractor",
-        max_turns=5,
-        max_tokens=4096,
-        allowed_tools=MEMORY_RW_TOOLS,
-        # Single source of truth in server/memory/prompts.py.
-        system_prompt=EXTRACTION_SYSTEM_PROMPT,
-        internal=True,
-    ),
-    # Dream consolidation: reorganizes the EXISTING store (merge/update/prune),
-    # so it keeps the write set but runs under a consolidation-specific prompt
-    # instead of the extraction prompt (whose "what to save / what NOT to save"
-    # rules conflict with a reorganize-only task). The scoped, phased plan is
-    # passed as the task by server/memory/dream.py.
-    "memory_consolidator": AgentConfig(
-        agent_type="memory_consolidator",
-        max_turns=8,
-        max_tokens=4096,
-        allowed_tools=MEMORY_RW_TOOLS,
-        system_prompt=CONSOLIDATION_SYSTEM_PROMPT,
-        internal=True,
-    ),
-    # Session summariser: distils one conversation into a fixed-section markdown
-    # file. The caller writes that file from the agent's returned text, so the
-    # agent itself is READ-ONLY (no Memory.write/Memory.delete) and runs under
-    # the summary prompt, not the extraction prompt.
-    "session_summarizer": AgentConfig(
-        agent_type="session_summarizer",
-        max_turns=5,
-        max_tokens=4096,
-        allowed_tools=MEMORY_RO_TOOLS,
-        system_prompt=SESSION_SUMMARY_PROMPT,
-        internal=True,
     ),
     "coordinator": AgentConfig(
         agent_type="coordinator",
@@ -341,12 +262,12 @@ def _resolve_base_config(agent_type: str) -> AgentConfig:
 
 def spawnable_agent_types(workspace_path: str | None = None) -> list[dict]:
     """The agent types a person can name with @agent-<type>: the built-in
-    presets that are not internal, then the custom types under
+    presets, then the custom types under
     .whisper/agents/. A custom type with a preset's name replaces it, as
     _resolve_base_config resolves the name."""
     from server.agents.custom_config import load_custom_agent_types
 
-    types = {name: cfg for name, cfg in AGENT_TYPES.items() if not cfg.internal}
+    types = dict(AGENT_TYPES)
     types.update(load_custom_agent_types(workspace_path))
     return [{"name": name, "description": cfg.description} for name, cfg in types.items()]
 
@@ -370,8 +291,7 @@ def with_run_limits(config: AgentConfig) -> AgentConfig:
     """``config`` with the limits it leaves unset taken from Settings.
 
     Every type runs on the one round limit and time limit in Settings > Costs
-    > Budget (server/infrastructure/run_limits.py); an internal preset keeps
-    its own round cap. The time limit covers the run's own work: waiting on
+    > Budget (server/infrastructure/run_limits.py). The time limit covers the run's own work: waiting on
     agents it starts does not count, so a coordinator needs no larger one. An
     explicit value on a config built in code (a test, a caller's own
     AgentConfig) is kept.

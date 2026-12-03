@@ -483,7 +483,6 @@ def test_start_failure_is_reported_to_the_client(monkeypatch):
         transcript="",
         whisper_md_context="",
         memory_context="",
-        session_memory_context="",
         plan_mode=False,
         mode="default",
         ws_path=None,

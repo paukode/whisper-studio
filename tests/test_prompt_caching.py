@@ -23,20 +23,18 @@ _KW_GRID = list(
         [False, True],  # ultracode
         ["", "recalled memory"],  # memory_context
         ["", "PROJECT INSTRUCTIONS"],  # whisper_md_context
-        ["", "session summary"],  # session_memory_context
     )
 )
 
 
-@pytest.mark.parametrize("plan,ws,ultra,mem,whisper,sess", _KW_GRID)
-def test_split_is_byte_identical_to_string(plan, ws, ultra, mem, whisper, sess):
+@pytest.mark.parametrize("plan,ws,ultra,mem,whisper", _KW_GRID)
+def test_split_is_byte_identical_to_string(plan, ws, ultra, mem, whisper):
     kw = dict(
         ws_path=ws,
         session_id="s",
         plan_mode=plan,
         whisper_md_context=whisper,
         memory_context=mem,
-        session_memory_context=sess,
         ultracode=ultra,
     )
     static, dynamic = build_system_prompt_split(**kw)

@@ -12,7 +12,6 @@ import server.executors.code  # noqa: F401
 import server.executors.content  # noqa: F401
 import server.executors.terminal  # noqa: F401
 import server.executors.web  # noqa: F401
-import server.memory.executor  # noqa: F401
 import server.search  # noqa: F401
 
 # Import the registering modules exactly as server/main.py does, plus

@@ -253,7 +253,7 @@ def build_context_report(
     whisper_md = get_whisper_md_context(ws_path)
 
     kwargs = {"ws_path": ws_path, "session_id": session_id, "deferred_tool_index": ""}
-    injected = {"whisper_md": whisper_md, "memory_context": "", "session_memory_context": ""}
+    injected = {"whisper_md": whisper_md, "memory_context": ""}
     sections: list[dict] = []
     texts: dict[str, str] = {}
     for section in registry.get_sections():

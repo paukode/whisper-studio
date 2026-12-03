@@ -208,7 +208,6 @@ def _run_chat_turn(monkeypatch, tmp_path, *, completion_gate):
             loop=asyncio.get_running_loop(),
             executor=None,
             cost_source="chat",
-            memory_hooks=lambda messages: None,
             tool_exec_model_id="",
             ws_path=str(tmp_path),
             mode="bypassPermissions",

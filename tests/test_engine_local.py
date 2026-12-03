@@ -113,7 +113,6 @@ def _run_local_turn(
         loop=None,
         executor=None,
         tool_exec_model_id="",
-        memory_hooks=lambda msgs: None,
     )
 
     async def go():
@@ -338,7 +337,6 @@ def test_context_overflow_raises_prompt_too_long_and_salvages(monkeypatch):
         loop=None,
         executor=None,
         tool_exec_model_id="",
-        memory_hooks=lambda msgs: None,
     )
 
     async def go():
@@ -412,7 +410,6 @@ def test_transport_error_surfaces_and_ends(monkeypatch):
         loop=None,
         executor=None,
         tool_exec_model_id="",
-        memory_hooks=lambda msgs: None,
     )
 
     async def go():

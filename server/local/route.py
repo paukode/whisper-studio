@@ -31,7 +31,6 @@ def local_chat_response(
     transcript: str = "",
     whisper_md_context: str,
     memory_context: str,
-    session_memory_context: str,
     plan_mode: bool,
     mode: str,
     ws_path,
@@ -89,7 +88,6 @@ def local_chat_response(
     local_system = build_local_system_prompt(
         whisper_md_context,
         memory_context,
-        session_memory_context,
         tools=local_tools_on,
         ws_path=ws_path or "",
     )
@@ -111,7 +109,6 @@ def local_chat_response(
         from server.chat.engine.policy import LOCAL_POLICY
         from server.chat.engine.runner import TurnContext, run_turn
         from server.local import serving
-        from server.local.server_stream import _spawn_memory_hooks
         from server.utils import ndjson_dumps
 
         try:
@@ -176,7 +173,6 @@ def local_chat_response(
                 tool_exec_model_id="",
                 # Agents run on the model this chat runs on.
                 agent_model_id=local_model_meta(model_key).get("id"),
-                memory_hooks=lambda msgs: _spawn_memory_hooks(model_key, msgs, session_id, ws_path),
             )
             # The tools array of the first round is the array of every round
             # (the same rule as the cloud chat turn, server/chat/routes.py).

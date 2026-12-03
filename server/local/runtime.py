@@ -94,7 +94,7 @@ def is_local_model(key: str | None) -> bool:
 # All on-device model *ids* (the resolved sentinel, not the key) start with this
 # prefix. It is the single discriminator shared cloud-path code uses to stay
 # offline for local turns, centralised here so a sentinel change can't silently
-# re-enable Bedrock calls in callers like memory recall.
+# re-enable Bedrock calls in a caller.
 _LOCAL_ID_PREFIX = "local:"
 
 
@@ -319,7 +319,6 @@ def _local_workspace_note(ws_path: str) -> str:
 def build_local_system_prompt(
     whisper_md: str = "",
     memory: str = "",
-    session_memory: str = "",
     tools: bool = False,
     ws_path: str = "",
 ) -> str:
@@ -341,7 +340,7 @@ def build_local_system_prompt(
     parts = [_tools_identity() if tools else _LOCAL_SYSTEM_BASE]
     if tools and ws_path:
         parts.append(_local_workspace_note(ws_path))
-    for extra in (whisper_md, memory, session_memory):
+    for extra in (whisper_md, memory):
         if extra and extra.strip():
             parts.append(extra.strip())
     return append_rules("\n\n".join(parts))

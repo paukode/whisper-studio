@@ -58,7 +58,6 @@ def _route_event(ev: dict) -> dict | None:
     double delivery."""
     if ev.get("type") in (
         "cron_event",
-        "memory_event",
         "task_event",
         "cron_progress",
         "ci_progress",

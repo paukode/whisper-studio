@@ -402,6 +402,16 @@ def targets_app_storage(tool_input: dict) -> bool:
     return False
 
 
+def _targets_memory(tool_input: dict) -> bool:
+    """Whether the call's file target is in a memory folder of this turn."""
+    raw = tool_input.get("path")
+    if not isinstance(raw, str) or not os.path.isabs(os.path.expanduser(raw.strip())):
+        return False
+    from server.memory.memdir import in_turn_memory
+
+    return in_turn_memory(os.path.expanduser(raw.strip()))
+
+
 # Approval categories whose payload "path" (or "destination_path") names the
 # file the action writes, saves or deletes. Only these carry a file target
 # that can land on one of the app's own config files.
@@ -580,8 +590,12 @@ def resolve_static_decision(
     # data) are where these writes belong, so no mode asks for them. Checked
     # before the mode: "in any permission mode" is the user's rule. A delete
     # there is silent only in bypassPermissions; every other mode applies its
-    # normal delete rule.
-    if targets_app_storage(tool_input) and (category != "delete" or mode == MODE_BYPASS):
+    # normal delete rule, but for a fact file of a memory folder
+    # (server/memory/memdir.py): the assistant keeps that folder itself, so
+    # it removes a fact there with no card, as it writes one.
+    if targets_app_storage(tool_input) and (
+        category != "delete" or mode == MODE_BYPASS or _targets_memory(tool_input)
+    ):
         return "allow"
 
     # Bypass allows everything the floors above left, inside the workspace

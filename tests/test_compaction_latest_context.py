@@ -68,7 +68,6 @@ def test_later_failed_compaction_keeps_post_summary_context(monkeypatch, ending)
             loop=asyncio.get_running_loop(),
             executor=None,
             cost_source="chat",
-            memory_hooks=lambda messages: None,
             tool_exec_model_id="",
             tool_catalog=lambda: ([{"name": "probe", "input_schema": {"type": "object"}}], None),
         )

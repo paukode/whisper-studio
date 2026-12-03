@@ -61,7 +61,6 @@ class TurnContext:
     agent_model_id: str | None = None
     # Post-turn memory hooks override; None uses the engine's generic hooks.
     # The local path supplies its own (offline-aware model_mode gating).
-    memory_hooks: Callable[[list], None] | None = None
     # Callbacks into route-owned state (None outside interactive chat).
     heartbeat: Callable[[], None] | None = None
     is_disconnected: Callable[[], Any] | None = None  # async

@@ -175,7 +175,7 @@ async def run_agent(
     from server.agents.tool_access import read_only_scope, started_read_only
     from server.workspace.state import is_plan_mode
 
-    if not config.read_only and (started_read_only() or (is_plan_mode() and not config.internal)):
+    if not config.read_only and (started_read_only() or is_plan_mode()):
         from dataclasses import replace as _dc_replace
 
         config = _dc_replace(config, read_only=True)
@@ -873,9 +873,6 @@ async def _run_agent_loop(
         # An agent's own agents run on its model.
         agent_model_id=model_id,
         effort_label=effort_label,
-        # Agents do not run interactive chat's post-turn memory hooks (auto
-        # memory, session memory, dream consolidation).
-        memory_hooks=lambda msgs: None,
         unattended=True,
         turn_scope_id=f"agent:{agent_id}",
         tool_catalog=_tool_catalog,

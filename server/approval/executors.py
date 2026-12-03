@@ -52,6 +52,23 @@ async def _do_write(payload: dict) -> ApprovalOutcome:
     full = os.path.join(ws, path)
     if not _changeable(full, ws, payload):
         return ApprovalOutcome(ok=False, error="Invalid path")
+    # A fact file must hold no secret: memory is read into later sessions.
+    from server.memory.memdir import in_any_memory_dir
+
+    if in_any_memory_dir(full):
+        from server.memory.secret_scanner import check_and_block
+
+        clean, findings = check_and_block(content)
+        if not clean:
+            rules = ", ".join(f"{f['label']} (line {f['line']})" for f in findings)
+            return ApprovalOutcome(
+                ok=False,
+                error=(
+                    f"The file was not written: its content looks like a secret ({rules}). "
+                    "Memory holds no passwords, keys or tokens. Save the fact without the "
+                    "secret value."
+                ),
+            )
     # The file before the write: the undo copy (its exact bytes), and the
     # old side of the diff stats and the stored edit below. Empty for a
     # created file; None for a file that exists but could not be read, whose

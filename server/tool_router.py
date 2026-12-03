@@ -607,19 +607,6 @@ async def route_tool(
         )
         return output, side_effects
 
-    # --- Memory tools ---
-    from server.memory.tools import MEMORY_TOOL_NAMES
-
-    if tool_name in MEMORY_TOOL_NAMES:
-        from server.executors import EXECUTORS
-
-        _mem_fn = EXECUTORS.get(tool_name)
-        if _mem_fn:
-            output = await _submit(loop, executor, lambda ci=tool_input: _mem_fn(ci))
-        else:
-            output = f"Unknown memory tool: {tool_name}"
-        return output, side_effects
-
     # --- Default: skill/executor fallback ---
     from server.skills import execute_tool
 

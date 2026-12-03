@@ -10,7 +10,7 @@ Layers:
   3. Workspace (workspace and git instructions, project instructions,
      learning guidance, rules capture, task tracking, reply style, visuals,
      MCP note, deferred tool index)
-  4. Dynamic (plan mode, memory, session memory, git status): per request
+  4. Dynamic (plan mode, the memory instructions): per request
   5. Tool guidance (the live task list): per request
 
 The static/dynamic boundary is between layers 3 and 4: layers 1-3 are stable
@@ -341,6 +341,26 @@ _registry.register(
     )
 )
 
+
+def _build_memory_instructions(ws_path: str | None = None, **_) -> str:
+    """How the assistant uses its memory folders (server/memory/memdir.py),
+    or "" while the composer's memory switch is off. The user switches it,
+    so it is on the DYNAMIC layer like plan mode; the indexes themselves are
+    data and go with the turn state (memory_context)."""
+    from server.memory.memdir import instructions
+
+    return instructions(ws_path)
+
+
+_registry.register(
+    PromptSection(
+        name="memory_instructions",
+        layer=PromptLayer.DYNAMIC,
+        priority=10,
+        builder=_build_memory_instructions,
+    )
+)
+
 _registry.register(
     PromptSection(
         name="workspace",
@@ -473,15 +493,6 @@ _registry.register(
 
 _registry.register(
     PromptSection(
-        name="session_memory_context",
-        layer=PromptLayer.TURN_STATE,
-        priority=-10,  # Before memory_context
-        content="",
-    )
-)
-
-_registry.register(
-    PromptSection(
         name="memory_context",
         layer=PromptLayer.TURN_STATE,
         priority=-5,  # Before git_context
@@ -549,7 +560,6 @@ def _resolve_sections(
     plan_mode: bool = False,
     whisper_md_context: str = "",
     memory_context: str = "",
-    session_memory_context: str = "",
     ultracode: bool = False,
     deferred_tool_index: str = "",
     permission_mode: str = "",
@@ -560,7 +570,7 @@ def _resolve_sections(
       git workflow instructions. Session-stable, so safe to prompt-cache.
     - ``dynamic`` = layers DYNAMIC (40) and TOOL_GUIDANCE (50): instructions
       the user switches (plan mode, the ultracode directive).
-    - ``state``   = layer TURN_STATE (60): memory, session memory, git status,
+    - ``state``   = layer TURN_STATE (60): the memory indexes, git status,
       the task list. Data that changes from turn to turn. It is NOT system
       prompt text: the route puts it into the turn's user message.
 
@@ -593,11 +603,6 @@ def _resolve_sections(
     if mem_section:
         mem_section.content = memory_context or ""
         mem_section.enabled = bool(memory_context)
-
-    sess_mem_section = registry.get("session_memory_context")
-    if sess_mem_section:
-        sess_mem_section.content = session_memory_context or ""
-        sess_mem_section.enabled = bool(session_memory_context)
 
     whisper_md_section = registry.get("whisper_md")
     if whisper_md_section:
@@ -644,7 +649,6 @@ def build_system_prompt(
     plan_mode: bool = False,
     whisper_md_context: str = "",
     memory_context: str = "",
-    session_memory_context: str = "",
     ultracode: bool = False,
     deferred_tool_index: str = "",
     permission_mode: str = "",
@@ -660,7 +664,6 @@ def build_system_prompt(
         plan_mode=plan_mode,
         whisper_md_context=whisper_md_context,
         memory_context=memory_context,
-        session_memory_context=session_memory_context,
         ultracode=ultracode,
         deferred_tool_index=deferred_tool_index,
         permission_mode=permission_mode,
@@ -675,7 +678,6 @@ def build_system_prompt_split(
     plan_mode: bool = False,
     whisper_md_context: str = "",
     memory_context: str = "",
-    session_memory_context: str = "",
     ultracode: bool = False,
     deferred_tool_index: str = "",
     permission_mode: str = "",
@@ -690,7 +692,6 @@ def build_system_prompt_split(
         plan_mode=plan_mode,
         whisper_md_context=whisper_md_context,
         memory_context=memory_context,
-        session_memory_context=session_memory_context,
         ultracode=ultracode,
         deferred_tool_index=deferred_tool_index,
         permission_mode=permission_mode,
@@ -705,13 +706,12 @@ def build_turn_state(
     plan_mode: bool = False,
     whisper_md_context: str = "",
     memory_context: str = "",
-    session_memory_context: str = "",
     ultracode: bool = False,
     deferred_tool_index: str = "",
     permission_mode: str = "",
 ) -> str:
-    """The data of this turn that is not system prompt text: memory, session
-    memory, git status and the task list, or "" when there is none. Same
+    """The data of this turn that is not system prompt text: the memory
+    indexes, git status and the task list, or "" when there is none. Same
     arguments as :func:`build_system_prompt`. The route puts it into the
     turn's user message (server/chat/turn_state.py)."""
     return _resolve_sections(
@@ -720,7 +720,6 @@ def build_turn_state(
         plan_mode=plan_mode,
         whisper_md_context=whisper_md_context,
         memory_context=memory_context,
-        session_memory_context=session_memory_context,
         ultracode=ultracode,
         deferred_tool_index=deferred_tool_index,
         permission_mode=permission_mode,

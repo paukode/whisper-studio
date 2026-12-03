@@ -124,9 +124,7 @@ def build_agent_config(
 
     Resolution order for read_only: an explicit ``read_only`` always wins;
     otherwise a non-empty ``tools`` list implies "just these tools, writes
-    included if listed" (read_only=False, matching the built-in
-    memory_extractor pattern of an explicit whitelist with no read_only
-    flag); only when NEITHER is given does ``default_read_only`` apply.
+    included if listed" (read_only=False: an explicit whitelist with no read_only flag); only when NEITHER is given does ``default_read_only`` apply.
 
     SECURITY: when the resolved config is read_only, its own allowed_tools
     whitelist (if any) is intersected against the WRITE_TOOLS/registry

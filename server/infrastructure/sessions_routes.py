@@ -116,11 +116,6 @@ def _session_event_frame(ev: dict) -> dict | None:
         return {"agent_progress": ev}
     if kind == "cron_event":
         return {"cron_event": ev.get("cronEvent") or {}}
-    if kind == "memory_event":
-        # Memory recall fires pre-stream and extraction fires after the chat
-        # SSE closed, so this long-lived channel is the only path that can
-        # surface them.
-        return {"memory_event": ev.get("memoryEvent") or {}}
     if kind == "agent_report":
         # A report that landed with no live turn to carry it (a cancelled
         # team, a background or resumed agent). Nothing else forwards this:

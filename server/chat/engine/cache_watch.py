@@ -599,15 +599,6 @@ def _key(scope: Scope, model: str, source: str) -> tuple:
     return (scope.scope_id or scope.session_id, model, source)
 
 
-def _source(scope: Scope, round_num: int) -> str:
-    """The cost source of a call. The learning review replays the turn's
-    request on the turn's own adapter, with its rounds numbered from
-    REVIEW_TURN_BASE (server/memory/review_fork.py), and bills to "memory"."""
-    from server.memory.review_fork import REVIEW_TURN_BASE
-
-    return "memory" if round_num >= REVIEW_TURN_BASE else scope.source
-
-
 def _state(key: tuple, session_id: str) -> _State:
     """The key's state, most recently used last. Call with the lock held."""
     state = _states.pop(key, None) or _State(session_id=session_id)
@@ -676,14 +667,10 @@ def sent(adapter, round_num: int, build) -> None:
         scope = getattr(adapter, "cache_scope", None)
         if scope is None:
             return
-        source = _source(scope, round_num)
-        key = _key(scope, getattr(adapter, "model_key", ""), source)
+        key = _key(scope, getattr(adapter, "model_key", ""), scope.source)
         with _lock:
-            known = ()
-            for state in (_states.get(key), _states.get(_key(scope, key[1], scope.source))):
-                if state is not None and state.last is not None:
-                    if not known or len(state.last.print.items) > len(known):
-                        known = state.last.print.items
+            state = _states.get(key)
+            known = state.last.print.items if state and state.last is not None else ()
         adapter._cache_sent = (key, build(known), time.monotonic())
     except Exception:  # noqa: BLE001 - the watch never costs a turn
         log.exception("cache watch: could not fingerprint the request")
@@ -720,12 +707,6 @@ def _received(adapter, usage, round_num: int):
     with _lock:
         state = _state(key, scope.session_id)
         before = state.last
-        base = _states.get(_key(scope, key[1], scope.source))
-        if base is not None and base is not state and base.last is not None:
-            # The learning review continues the chat turn's own request, so
-            # it is compared with the turn's last call when that is newer.
-            if before is None or base.last.at > before.at:
-                before = base.last
         expected, state.expected = state.expected, ""
         state.last = call
         state.calls += 1

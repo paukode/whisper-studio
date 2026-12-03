@@ -618,8 +618,6 @@ def _delete_session_sync(session_id: str) -> None:
     """
     from server import cwd_tracker, diarization, file_state
     from server.infrastructure.config import unlatch_session
-    from server.memory import extract as memory_extract
-    from server.memory import session_memory
     from server.tasks_tracker import clear_session_tasks
     from server.workflows.launch_policy import drop_session_grants
 
@@ -677,8 +675,6 @@ def _delete_session_sync(session_id: str) -> None:
         cwd_tracker.clear_session,
         file_state.clear_session,
         unlatch_session,  # drops the latched config snapshot
-        session_memory.drop_session,  # drops the update-cadence state
-        memory_extract.drop_session,  # drops extraction cursor/throttle state
         drop_session_grants,  # drops per-session workflow approval grants
     ):
         try:

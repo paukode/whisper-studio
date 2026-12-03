@@ -1,21 +1,18 @@
 """Auxiliary (side-task) model routing.
 
-Every side call the assistant makes on the user's behalf (memory recall, the
-goal evaluator, title generation, the auto-mode classifier, the permission
-explainer, query rewriting, compaction summaries, the post-turn learning
-review, CI diagnosis) used to hard-code ``chat_models.get("haiku")`` at its
+Every side call the assistant makes on the user's behalf (the goal
+evaluator, title generation, the auto-mode classifier, the permission
+explainer, query rewriting, compaction summaries, CI diagnosis) used to hard-code ``chat_models.get("haiku")`` at its
 own call site. One config map now names the model per task::
 
     "auxiliary_models": {
-        "memory_recall": "haiku",
         "goal_evaluator": "haiku",
         "title": "haiku",
         "auto_mode_classifier": "haiku",
         "permission_explainer": "haiku",
         "query_rewrite": "haiku",
         "ci_diagnose": "haiku",
-        "compaction": "main",
-        "learning_review": "main"
+        "compaction": "main"
     }
 
 Values are ``chat_models`` keys. The special value ``"main"`` means "the
@@ -26,15 +23,14 @@ judge for cloud-model sessions only: an on-device session's goal is always
 judged by its own resident model (server/goals/local_judge.py), in every
 mode, and this map is not consulted for it. A local (on-device) key is
 accepted wherever the call goes through ``one_shot``; the Bedrock-only call
-sites (recall, classifier, explainer) fall back to their default when handed
+sites (classifier, explainer) fall back to their default when handed
 a key that is not a cloud model.
 
 Local mode: no side task reaches the cloud (server/infrastructure/cloud_guard.py).
 ``aux_model_id`` resolves no model at all, and every Bedrock-only call site
 returns before building a client when it gets None: title generation keeps the
-default title, the auto-mode classifier asks, the permission explainer and
-query rewriting return nothing, and memory recall (which also checks the mode
-itself) returns the newest memories. ``aux_one_shot`` runs an on-device key or
+default title, the auto-mode classifier asks, and the permission explainer
+and query rewriting return nothing. ``aux_one_shot`` runs an on-device key or
 raises the guard's refusal for a cloud one.
 """
 
@@ -47,7 +43,6 @@ log = logging.getLogger("whisper-studio")
 MAIN = "main"
 
 TASKS: tuple[str, ...] = (
-    "memory_recall",
     "goal_evaluator",
     "title",
     "auto_mode_classifier",
@@ -55,7 +50,6 @@ TASKS: tuple[str, ...] = (
     "query_rewrite",
     "ci_diagnose",
     "compaction",
-    "learning_review",
 )
 
 
@@ -144,7 +138,6 @@ def aux_model_id(
 
 # How a refusal names each task to the user.
 _TASK_NAMES = {
-    "memory_recall": "Memory recall",
     "goal_evaluator": "The goal evaluator",
     "title": "Title generation",
     "auto_mode_classifier": "The auto-mode classifier",
@@ -152,7 +145,6 @@ _TASK_NAMES = {
     "query_rewrite": "Query rewriting",
     "ci_diagnose": "CI failure diagnosis",
     "compaction": "Context compaction",
-    "learning_review": "The learning review",
 }
 
 
@@ -162,7 +154,6 @@ def _feature(task: str) -> str:
 
 # The cost-log source each task's calls are recorded under (server.costs.sources).
 TASK_SOURCES = {
-    "memory_recall": "memory",
     "goal_evaluator": "evaluator",
     "title": "title",
     "auto_mode_classifier": "classifier",
@@ -170,7 +161,6 @@ TASK_SOURCES = {
     "query_rewrite": "query_rewrite",
     "ci_diagnose": "ci_diagnose",
     "compaction": "compaction",
-    "learning_review": "memory",
 }
 
 

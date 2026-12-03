@@ -324,17 +324,6 @@ def test_keys_are_apart_by_scope_model_and_source():
     assert _call(agent, _request(_turn(1)), cached=0, fresh=9_000).detail is None
 
 
-def test_the_learning_review_is_compared_with_the_turn_it_replays():
-    from server.memory.review_fork import REVIEW_TURN_BASE
-
-    adapter = _bound()
-    turn = _turn(2)
-    _call(adapter, _request(turn), cached=40_000, round_num=3)
-    review = [*turn, {"role": "user", "content": "What is worth remembering?"}]
-    usage = _call(adapter, _request(review), cached=0, fresh=41_000, round_num=REVIEW_TURN_BASE)
-    assert usage.detail["cache_break"]["cause"].startswith("prompt unchanged")
-
-
 def test_tracked_keys_are_bounded():
     for i in range(cw.MAX_KEYS + 5):
         _call(_bound(f"s-{i}"), _request(_turn(1)), cached=10)

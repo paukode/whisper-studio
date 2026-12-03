@@ -330,9 +330,11 @@ def _ws_validate_path(filepath: str, ws_root: str) -> bool:
 def _ws_path_allowed(filepath: str, ws_root: str, session_id: str | None = None) -> bool:
     """Containment for the assistant's ws_* file tools and their approvals.
 
-    Two roots are reachable: the connected workspace, and the calling
+    Three places are reachable: the connected workspace, the calling
     session's own scratch folder (app-owned storage under the data root),
-    where the system prompt sends throwaway files. The model is told to put
+    where the system prompt sends throwaway files, and the memory folders of
+    the turn (server/memory/memdir.py), where the assistant keeps its facts
+    as plain files. The model is told to put
     probe scripts and intermediates there by absolute path, so the tools that
     create, read, edit and delete files must accept that path, or every probe
     stalls the turn. Without a session id no scratch folder is reachable.
@@ -343,7 +345,9 @@ def _ws_path_allowed(filepath: str, ws_root: str, session_id: str | None = None)
         return True
     if _is_system_path(filepath):
         return False
-    return in_own_scratch(filepath, session_id)
+    from server.memory.memdir import in_turn_memory
+
+    return in_own_scratch(filepath, session_id) or in_turn_memory(filepath)
 
 
 def ws_path_changeable(filepath: str, ws_root: str, session_id: str | None, bypass: bool) -> bool:

@@ -226,37 +226,23 @@ def test_the_same_call_from_a_writing_agent_does_write(monkeypatch, workspace):
 
 
 def test_whitelisted_agent_runs_its_list_and_nothing_else(monkeypatch):
-    """The field run replayed: the extractor's first call was ToolSearch,
-    which it had only read about in an index of tools it may not use."""
+    """The field run replayed: a whitelisted agent's first call was
+    ToolSearch, which it had only read about in an index of tools it may not
+    use."""
     fake = _script(
         monkeypatch,
-        ("ToolSearch", {"query": "memory write list read"}),
+        ("ToolSearch", {"query": "write list read"}),
         ("Write", {"path": "notes.md", "content": "x"}),
-        ("Skill", {}),
-        ("Memory", {"action": "list"}),
+        ("ListAgents", {}),
     )
-    _run(agent_type="memory_extractor", cost_source="memory")
+    _run(agent_type="coordinator")
 
-    assert name_of("Memory.write") in _offered(fake)
+    assert "ListAgents" in _offered(fake)
     assert "ToolSearch" not in _offered(fake)
     assert INDEX_HEADING not in _system(fake)
     assert _result(fake, 0).startswith("[Refused]") and "ToolSearch" in _result(fake, 0)
     assert _result(fake, 1).startswith("[Refused]") and "Write" in _result(fake, 1)
     assert not _result(fake, 2).startswith("[Refused]")
-    assert not _result(fake, 3).startswith("[Refused]")
-
-
-def test_session_summarizer_cannot_reach_memory_write_by_name(monkeypatch):
-    """The field case: ToolSearch to find Memory.write, then Memory.write."""
-    fake = _script(
-        monkeypatch,
-        ("ToolSearch", {"query": "select:Memory"}),
-        ("Memory", {"action": "write", "filename": "session_memory.md", "content": "x"}),
-    )
-    _run(agent_type="session_summarizer", depth=1, cost_source="memory")
-
-    assert _result(fake, 0).startswith("[Refused]") and "ToolSearch" in _result(fake, 0)
-    assert _result(fake, 1).startswith("[Refused]") and "Memory" in _result(fake, 1)
 
 
 def test_general_agent_runs_an_unloaded_tool_but_nothing_outside_its_catalog(monkeypatch):
@@ -416,13 +402,13 @@ def test_whitelisted_agent_reaches_nothing_outside_its_list_through_the_dispatch
         (
             "UseTool",
             {
-                "name": "Memory",
-                "arguments": {"action": "write", "filename": "session_memory.md", "content": "x"},
+                "name": "Write",
+                "arguments": {"path": "notes.md", "content": "x"},
             },
         ),
         ("UseTool", {"name": "Workflow", "arguments": {"action": "run", "script": "x"}}),
     )
-    _run(agent_type="session_summarizer", depth=1, cost_source="memory")
+    _run(agent_type="coordinator", depth=1)
 
     assert "UseTool" not in _offered(fake)
     assert _result(fake, 0).startswith("[Refused]")
@@ -437,7 +423,7 @@ def test_tool_search_in_an_agent_never_finds_the_workflow_tools():
     async def search(scope):
         output, _ = await route_tool(
             "ToolSearch",
-            {"query": "select:Workflow,Memory"},
+            {"query": "select:Workflow,Cron"},
             loop=asyncio.get_running_loop(),
             executor=None,
             transcript="",
@@ -450,9 +436,9 @@ def test_tool_search_in_an_agent_never_finds_the_workflow_tools():
         )
         return [m["name"] for m in json.loads(output)["matches"]]
 
-    assert asyncio.run(search(None)) == ["Workflow", "Memory"]
-    scope = ToolScope(permitted=frozenset({"Memory.list"}))
-    assert asyncio.run(search(scope)) == ["Memory"]
+    assert asyncio.run(search(None)) == ["Workflow", "Cron"]
+    scope = ToolScope(permitted=frozenset({"Cron.list"}))
+    assert asyncio.run(search(scope)) == ["Cron"]
 
 
 def test_a_merged_tool_name_in_a_tool_list_allows_each_job_that_only_reads():

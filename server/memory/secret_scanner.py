@@ -99,10 +99,6 @@ _RULES: list[tuple[str, str, re.Pattern]] = [
     (rule_id, label, re.compile(pattern)) for rule_id, label, pattern in _RULE_DEFS
 ]
 
-# The same rules for other callers (the git commit guard in
-# server/git/security.py). Each pattern has one capture group: the secret.
-RULES: tuple[tuple[str, str, re.Pattern], ...] = tuple(_RULES)
-
 
 def scan_for_secrets(content: str) -> list[dict]:
     """Scan content for secrets. Returns list of {rule, label, line} dicts.

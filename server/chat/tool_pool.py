@@ -49,8 +49,6 @@ _BUILTIN_CONCURRENT_SAFE = {
     "McpResources.read",
     "Config.get",
     "ListAgents",
-    "Memory.read",
-    "Memory.list",
     "SessionSearch",
     "Artifact.read",
     # The preview tools that only read (server/preview/router.py runs them
@@ -211,14 +209,6 @@ def assemble_definitions(*, ultracode: bool = False) -> list[dict]:
 
         builtin_tools += WORKFLOW_TOOLS
         builtin_tools += CI_TOOLS
-
-    # Memory tools (feature-flag gated)
-    from server.infrastructure.feature_flags import is_enabled as _ff_enabled
-
-    if _ff_enabled("auto_memory"):
-        from server.memory.tools import MEMORY_TOOLS
-
-        builtin_tools += MEMORY_TOOLS
 
     # The user's rules and instructions (server/rules_tools.py): always in
     # the catalog, so "remember this" works in every mode and session.

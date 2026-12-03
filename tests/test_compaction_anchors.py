@@ -79,13 +79,6 @@ def test_render_summary_extras_carries_pointer_only_with_a_session_id():
 
 
 def test_current_summary_appends_users_and_pointer_without_session_cache(monkeypatch):
-    from unittest.mock import Mock
-
-    from server.memory import session_memory
-
-    cache = Mock(side_effect=AssertionError("stale cache must not be read or written"))
-    monkeypatch.setattr(session_memory, "load_session_memory", cache)
-    monkeypatch.setattr(session_memory, "get_session_memory_path", cache)
     monkeypatch.setattr(compaction, "thresholds_for", lambda *a, **k: (100_000, 120_000))
     monkeypatch.setattr(
         "server.infrastructure.config.load_config",
@@ -109,7 +102,6 @@ def test_current_summary_appends_users_and_pointer_without_session_cache(monkeyp
     assert "user instruction number 1" in summary
     assert 'session_id="sess-9"' in summary
     assert out[1:] == msgs[4:]
-    cache.assert_not_called()
 
 
 def test_summary_model_key_follows_auxiliary_compaction_setting(monkeypatch):

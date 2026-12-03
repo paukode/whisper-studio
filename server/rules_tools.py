@@ -54,7 +54,7 @@ RULES_TOOLS: list[dict] = [
             "preferences). Rules are one imperative line each, condensed from the user's "
             "words; append adds lines and skips ones already present, replace rewrites "
             "the whole file (use it to remove or reword a rule, keeping the rest). What "
-            "you notice on your own goes to Memory (action write), not here."
+            "you notice on your own is a fact for a memory file, not a rule for here."
         ),
         "input_schema": {
             "type": "object",

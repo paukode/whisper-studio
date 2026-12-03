@@ -66,7 +66,6 @@ def _round(monkeypatch, messages, *, pending, content="ok"):
         loop=None,
         executor=None,
         tool_exec_model_id="",
-        memory_hooks=lambda msgs: None,
     )
     outcome = ToolRound()
     tool_uses = [b for b in messages[-1]["content"] if b["type"] == "tool_use"]

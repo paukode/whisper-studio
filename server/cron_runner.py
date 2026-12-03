@@ -329,9 +329,6 @@ async def _execute_cron_prompt(job_id: str) -> None:
             # Agents this run spawns inherit the same level (and the ultracode
             # directive with it, when that is what the app is configured to).
             effort_label=_effort_label,
-            # Cron never ran interactive chat's post-turn memory hooks (auto
-            # memory / session memory / dream consolidation) before either.
-            memory_hooks=lambda msgs: None,
             unattended=True,
             turn_scope_id=f"cron:{job_id}",
             tool_catalog=_tool_catalog,

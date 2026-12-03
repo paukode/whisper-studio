@@ -73,7 +73,6 @@ def _run(adapter, messages, *, session_id="compaction-failure"):
             loop=asyncio.get_running_loop(),
             executor=None,
             cost_source="chat",
-            memory_hooks=lambda history: None,
             tool_exec_model_id="",
             tool_catalog=lambda: (
                 [{"name": "probe", "input_schema": {"type": "object", "properties": {}}}],

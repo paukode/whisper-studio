@@ -57,6 +57,7 @@
   "default_chat_model": "gpt6-luna",
   "permission_mode": "default",
   "permission_explainer_enabled": true,
+  "memory": true,
   "model_mode": "cloud",
   "backends": {},
   "effort_level": "medium",
@@ -81,7 +82,6 @@
     "engine": "auto"
   },
   "feature_flags": {
-    "auto_memory": true,
     "rag_hybrid_search": true,
     "rag_query_rewrite": false,
     "rag_reranker": false

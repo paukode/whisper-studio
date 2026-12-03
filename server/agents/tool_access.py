@@ -7,8 +7,8 @@ set plus the session's activations and then filtered by the agent's config,
 and nothing checked a name before it ran. A model emits names it read
 elsewhere (the deferred-tool index, a ToolSearch result, its brief, a file
 it opened), and agents approve their own [WS_APPROVAL] gates, so a read-only
-agent could write. Field case: a session summary run offered four tools ran
-ToolSearch, Memory.list and Memory.write and saved a long-term memory file.
+agent could write. Field case: a run offered four tools ran ToolSearch,
+then tools it found there, and saved a file it was never meant to write.
 
 ENTITLED, fixed for the run: the agent's catalog (the chat catalog outside
 ultracode, plus the agent runtime tools, delegation stripped at the depth
@@ -20,8 +20,8 @@ is the entitlement, not the loading step.
 OFFERED, fixed for the run (a run is one turn, and its tools array never
 changes inside a turn: server/chat/tool_pool.fixed_for_turn): a whitelisted
 agent gets its whole list. A whitelist is short and complete by construction,
-and deferral left the memory agents without the memory tools they exist to
-use (ToolSearch is not on their list). Any other agent gets the core set,
+and deferral would leave it without the tools it exists to use (ToolSearch
+is not on its list). Any other agent gets the core set,
 the parent session's activations and its own, and the deferred index lists
 the rest. A tool it loads with ToolSearch is called in the same run through
 the dispatcher (UseTool, a core tool; GPT agents can only call tools they

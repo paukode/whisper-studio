@@ -7,8 +7,8 @@ without code changes.
 Usage:
     from server.infrastructure.feature_flags import get_flag_states, is_enabled
 
-    if is_enabled("auto_memory"):
-        # memory feature code
+    if is_enabled("goal_loop"):
+        # goal loop code
         ...
 
     # Every flag with its metadata and current state
@@ -207,27 +207,6 @@ register_flag(
 )
 
 register_flag(
-    "auto_memory",
-    description=(
-        "Two-tier auto memory with extraction and recall: global "
-        "(cross-workspace, works in plain chat) + project (workspace-scoped)"
-    ),
-    default=True,
-    category="memory",
-    local_mode_note=(
-        "Local mode recalls saved memories but records no new ones: recording runs on "
-        "a cloud model. Switch Settings > Model mode to Hybrid or Cloud to record them."
-    ),
-)
-
-register_flag(
-    "session_memory",
-    description="Per-session structured summaries injected into prompt",
-    default=True,
-    category="memory",
-)
-
-register_flag(
     "goal_loop",
     description=(
         "Goal loop + completion gate: a session goal auto-continues the turn "
@@ -246,37 +225,13 @@ register_flag(
 )
 
 register_flag(
-    "dream_consolidation",
-    description="Cross-session memory distillation after 24h and 5 sessions",
-    default=True,
-    category="memory",
-    local_mode_off=(
-        "Off in Local mode: consolidation runs on a cloud model. Switch Settings > "
-        "Model mode to Hybrid or Cloud to use it."
-    ),
-)
-
-register_flag(
-    "learning_review_fork",
-    description=(
-        "Run the post-turn memory and skill review as a fork of the live turn: same "
-        "system prompt, tools and messages plus one review message, so the request is a "
-        "warm prompt-cache read instead of a cold re-send of an excerpt. Off falls back "
-        "to the excerpt-based extraction agent"
-    ),
-    default=True,
-    category="memory",
-)
-
-register_flag(
     "skill_self_improvement",
     description=(
-        "Let the assistant create and patch its own folder skills with SkillManage, and "
-        "let the post-turn learning review update skills when the user corrected the "
-        "workflow or a durable technique emerged"
+        "Let the assistant create and patch its own folder skills with SkillManage when "
+        "the user corrected the workflow or a durable technique emerged"
     ),
     default=True,
-    category="memory",
+    category="agent",
 )
 
 register_flag(

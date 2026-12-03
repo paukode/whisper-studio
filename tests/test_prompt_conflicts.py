@@ -131,7 +131,7 @@ def test_every_fixed_section_sits_on_a_cached_layer():
     parking it on a per-request layer bills it again on every round. The
     per-request sections with fixed text are the ones a caller fills or
     switches on for one request."""
-    per_request = {"plan_mode", "memory_context", "session_memory_context"}
+    per_request = {"plan_mode", "memory_context"}
     for section in get_registry().get_sections():
         if section.builder is None and section.name not in per_request:
             assert int(section.layer) <= int(PromptLayer.WORKSPACE), section.name

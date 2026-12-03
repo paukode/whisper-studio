@@ -311,8 +311,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
   // Live permission mode for the Mode dropdown's current-state badge.
   // Falls back to 'default' to match the backend's initial value.
   const permissionMode = useSettingsStore((s) => s.config.permissionMode ?? 'default');
-  const autoMemory = useSettingsStore((s) => s.autoMemory);
-  const setAutoMemory = useSettingsStore((s) => s.setAutoMemory);
+  const memoryOn = useSettingsStore((s) => s.memoryOn);
+  const setMemoryOn = useSettingsStore((s) => s.setMemoryOn);
   const skills = useSettingsStore((s) => s.skills);
   const mcpServers = useMcpStore((s) => s.servers);
   // What the connected MCP servers offer the menus: prompts for `/`,
@@ -396,8 +396,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
     models,
     setEffortLevel,
     selectedModel,
-    autoMemory,
-    setAutoMemory,
+    memoryOn,
+    setMemoryOn,
     openSettings,
     addToast,
     sessionId,

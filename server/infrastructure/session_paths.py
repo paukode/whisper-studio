@@ -54,7 +54,6 @@ TOOL_RESULTS = "tool-results"
 REQUESTS = "requests"
 
 _SAFE = re.compile(r"[^A-Za-z0-9._-]+")
-_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyz"
 
 # (data root, session id) -> home folder. The disk is the truth; this saves
 # the lookup of a session whose home is already known.
@@ -81,20 +80,14 @@ def global_memory_dir() -> str:
 # ── projects ─────────────────────────────────────────────────────────────────
 
 
-def _hash8(text: str) -> str:
-    number = int.from_bytes(hashlib.sha256(text.encode("utf-8")).digest()[:8], "big")
-    chars = []
-    for _ in range(8):
-        number, digit = divmod(number, len(_ALPHABET))
-        chars.append(_ALPHABET[digit])
-    return "".join(chars)
-
-
 def project_name(ws_path: str) -> str:
-    """The folder name of the project of ``ws_path``."""
-    real = os.path.realpath(ws_path)
-    base = _SAFE.sub("_", os.path.basename(os.path.normpath(real))).strip("._") or "workspace"
-    return f"{base}-{_hash8(real)}"
+    """The folder name of the project of ``ws_path``: the workspace folder
+    name and the first 8 characters of a hash of its full path. The rules
+    folder of a workspace has the same name (server/prompts/rules.py)."""
+    name = os.path.basename(os.path.normpath(ws_path))
+    base = re.sub(r"[^a-zA-Z0-9._-]", "_", name).strip("_") or "default"
+    digest = hashlib.sha1(os.path.realpath(ws_path).encode("utf-8")).hexdigest()[:8]
+    return f"{base}-{digest}"
 
 
 def project_dir(ws_path: str) -> str:

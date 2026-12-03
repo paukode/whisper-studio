@@ -257,11 +257,6 @@ MERGED: tuple[Actions | Routed | Steps, ...] = (
     ),
     # The user
     Actions(
-        "Memory",
-        "The memory store: notes kept across sessions, in a global and a project tier.",
-        ("read", "write", "list", "delete"),
-    ),
-    Actions(
         "Config",
         "Whisper Studio's own settings.",
         ("get", "set"),

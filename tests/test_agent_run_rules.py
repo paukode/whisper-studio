@@ -38,7 +38,7 @@ from server.agents.tool_access import (
     started_read_only,
 )
 from server.chat.engine.policy import round_cap
-from server.chat.tool_partition import CHAT_CORE_TOOLS, core_names, partition_pool
+from server.chat.tool_partition import core_names, partition_pool
 from server.tasks import registry, shell
 from server.tool_surface import name_of
 from tests.golden_harness import FakeBedrockClient, msg_end, msg_start, text_block, tool_use_block
@@ -184,16 +184,6 @@ def test_while_the_app_is_in_plan_mode_agents_start_read_only(monkeypatch, works
     refusal = _result(fake, 0)
     assert refusal.startswith("[Refused]") and "'Write'" in refusal
     assert list(workspace.iterdir()) == []
-
-    captured = {}
-
-    async def fake_loop(**kw):
-        captured["read_only"] = kw["config"].read_only
-        raise RuntimeError("stop here")
-
-    monkeypatch.setattr("server.agents.runtime._run_agent_loop", fake_loop)
-    _run(agent_type="memory_extractor")
-    assert captured["read_only"] is False
 
 
 # ── MCP tools for read-only agents ──────────────────────────────────────────
@@ -428,59 +418,19 @@ def test_the_journal_keeps_a_refused_call_stop(tmp_path):
     assert journal_mod.load("probe-journal", "s1")["meta"]["stop_reason"] == "refused_calls"
 
 
-# ── memory tools are core in chat only ──────────────────────────────────────
+# ── a tool that is not offered can still be loaded ───────────────────────────
 
 
-def test_the_memory_tools_are_core_in_chat_turns_only():
-    assert CHAT_CORE_TOOLS <= core_names(chat=True)
-    assert CHAT_CORE_TOOLS.isdisjoint(core_names(chat=False))
-    catalog = [{"name": n} for n in sorted(CHAT_CORE_TOOLS | {"Read"})]
-    chat, _, _ = partition_pool(catalog, chat=True)
-    other, deferred, _ = partition_pool(catalog, chat=False)
-    assert CHAT_CORE_TOOLS <= {t["name"] for t in chat}
-    assert CHAT_CORE_TOOLS.isdisjoint({t["name"] for t in other})
-    assert CHAT_CORE_TOOLS <= {t["name"] for t in deferred}
-
-
-def test_scheduled_turns_defer_the_memory_tools(monkeypatch):
-    from server.chat import tool_pool
-
-    catalog = [{"name": n} for n in sorted(CHAT_CORE_TOOLS | {"Read", "ToolSearch"})]
-    monkeypatch.setattr(tool_pool, "assemble_full_catalog", lambda **kw: list(catalog))
-    monkeypatch.setattr(
-        "server.infrastructure.feature_flags.is_enabled", lambda name, *a, **k: True
-    )
-    chat, _, _ = tool_pool.assemble_partitioned_pool(session_id="s-chat")
-    other, deferred, _ = tool_pool.assemble_partitioned_pool(session_id="s-cron", chat=False)
-    assert CHAT_CORE_TOOLS <= {t["name"] for t in chat}
-    assert CHAT_CORE_TOOLS.isdisjoint({t["name"] for t in other})
-    assert CHAT_CORE_TOOLS <= {t["name"] for t in deferred}
-
-
-def test_a_headless_run_defers_the_memory_tools(monkeypatch):
-    from server.chat import tool_pool
-    from server.exec.headless import _round_catalog
-
-    catalog = [{"name": n} for n in sorted(CHAT_CORE_TOOLS | {"Read", "ToolSearch"})]
-    monkeypatch.setattr(tool_pool, "assemble_full_catalog", lambda **kw: list(catalog))
-    monkeypatch.setattr(
-        "server.infrastructure.feature_flags.is_enabled", lambda name, *a, **k: True
-    )
-    unattended = {t["name"] for t in _round_catalog("s-wake")}
-    assert CHAT_CORE_TOOLS.isdisjoint(unattended)
-    assert "Read" in unattended
-
-
-def test_an_agent_can_still_load_the_memory_tools_it_is_not_offered(monkeypatch):
+def test_an_agent_can_still_load_a_tool_it_is_not_offered(monkeypatch):
     # The agent's rules apply to the handler catalog; it is offered the
     # surface of what is left (server/tool_surface.py).
-    catalog = [{"name": "Read"}, {"name": "ToolSearch"}, {"name": "Memory.write"}]
+    catalog = [{"name": "Read"}, {"name": "ToolSearch"}, {"name": "Cron.create"}]
     monkeypatch.setattr("server.chat.tool_pool.assemble_definitions", lambda **kw: catalog)
     access = _access("general")
-    memory = name_of("Memory.write")
-    assert memory not in {t["name"] for t in access.offered()}
-    assert "Memory.write" in access.scope.permitted
-    assert memory in access.deferred_index()
+    deferred = name_of("Cron.create")
+    assert deferred not in {t["name"] for t in access.offered()}
+    assert "Cron.create" in access.scope.permitted
+    assert deferred in access.deferred_index()
 
 
 # ── the catalog is read each round ──────────────────────────────────────────

@@ -213,10 +213,6 @@ describe('call descriptions', () => {
     expect(save('out/report.pdf').path).toBeNull();
   });
 
-  it('names a memory by its file when that is all the call carries', () => {
-    expect(describeCall(tool('Memory.read', { input: { filename: 'user_role.md' } })).subject).toBe('user_role.md');
-    expect(describeCall(tool('Memory.write', { input: { filename: 'a.md', name: 'User role' } })).subject).toBe('User role');
-  });
 });
 
 describe('call outcomes', () => {

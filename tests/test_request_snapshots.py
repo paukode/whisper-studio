@@ -196,7 +196,6 @@ def test_local_snapshots_hold_the_exact_bodies_posted_including_the_retry(snap_r
         loop=None,
         executor=None,
         tool_exec_model_id="",
-        memory_hooks=lambda msgs: None,
     )
 
     async def go():

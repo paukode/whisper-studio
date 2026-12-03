@@ -1,6 +1,6 @@
 """The state of a session that changes from turn to turn, sent as a message.
 
-Memory, session memory, git status and the task list are data, not rules.
+Memory, git status and the task list are data, not rules.
 They used to be the tail of the system prompt. The system prompt is at the
 front of every request (a GPT or an on-device request carries it as one
 item), so data that changed between two turns made the provider read the

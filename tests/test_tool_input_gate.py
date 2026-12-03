@@ -177,7 +177,6 @@ def test_invalid_call_identity_ends_the_engine_with_a_visible_error(calls, uses)
             loop=asyncio.get_running_loop(),
             executor=None,
             cost_source="chat",
-            memory_hooks=lambda messages: None,
             tool_exec_model_id="",
             tool_catalog=lambda: ([{"name": "probe", "input_schema": {"type": "object"}}], None),
         )

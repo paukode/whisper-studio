@@ -319,7 +319,7 @@ describe('tool icon coverage', () => {
   const REPRESENTATIVES = [
     'Terminal.run', 'Terminal.send', 'Terminal.close',
     'ActionsSetup', 'CI.status', 'VerifyChange',
-    'Memory.write', 'Memory.delete', 'Remember',
+    'Remember',
     'Browser', 'Preview.logs', 'Preview.start',
     'Cron.run', 'Cron.update',
     'Tasks', 'Job.status', 'Job.output', 'Job.stop',
@@ -558,18 +558,12 @@ describe('group label', () => {
     expect(`${g.label} ${g.tail}`).not.toContain('(no path)');
   });
 
-  it('names memory calls by what they did, and anything else by its name', () => {
+  it('names a call by what it did, and anything else by its name', () => {
     const g = describeGroup([
       tool('Bash', { input: { command: 'git status' } }),
-      tool('Memory.write', { input: { name: 'release notes style' } }),
       tool('Diagnostics'),
     ]);
-    expect(g.label).toBe('Ran git status, remembered release notes style, ran diagnostics');
-    const memory = describeGroup([
-      tool('Memory.read', { input: { filename: 'user_role.md' } }),
-      tool('Memory.delete', { input: { filename: 'old_note.md' } }),
-    ]);
-    expect(memory.label).toBe('Recalled user_role.md, forgot old_note.md');
+    expect(g.label).toBe('Ran git status, ran diagnostics');
   });
 
   it('says a Remember saved a rule, in the file its target names', () => {

@@ -105,7 +105,6 @@ def test_stop_during_the_route_cold_start_releases_the_mark(monkeypatch):
         approved_tool_result=None,
         whisper_md_context="",
         memory_context="",
-        session_memory_context="",
         plan_mode=False,
         mode="default",
         ws_path=None,

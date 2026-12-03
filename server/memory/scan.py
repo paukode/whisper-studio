@@ -1,13 +1,12 @@
-"""Memory file scanning: discovers and parses memory topic files.
+"""Memory file scanning: finds the fact files of a memory folder.
 
-Walks the memory directory for .md files (excluding MEMORY.md),
-extracts YAML frontmatter, and builds a manifest for LLM consumption.
+Walks the folder for .md files (not MEMORY.md) and reads the header of
+each one (name, description, type).
 """
 
 import logging
 import os
 from dataclasses import dataclass
-from datetime import UTC, datetime
 
 from server.memory.memdir import ENTRYPOINT_NAME, MEMORY_TYPES
 
@@ -127,17 +126,3 @@ def scan_memory_files(memory_dir: str) -> list[MemoryFile]:
     # Sort newest first, cap at limit
     results.sort(key=lambda m: m.mtime, reverse=True)
     return results[:MAX_MEMORY_FILES]
-
-
-def build_manifest(memory_files: list[MemoryFile]) -> str:
-    """Format memory files as a compact manifest for LLM consumption."""
-    if not memory_files:
-        return "(no memory files)"
-
-    lines = []
-    for m in memory_files:
-        tag = f"[{m.type}] " if m.type else ""
-        ts = datetime.fromtimestamp(m.mtime, tz=UTC).strftime("%Y-%m-%d")
-        desc = f": {m.description}" if m.description else ""
-        lines.append(f"- {tag}{m.filename} ({ts}){desc}")
-    return "\n".join(lines)

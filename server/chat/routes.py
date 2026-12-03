@@ -1007,7 +1007,7 @@ async def chat_endpoint(request: Request):
         # ── Grounding router + parallel retrieval kickoff ─────────────────────
         # Route index-vs-LLM instantly (regex plus one index listing; no model
         # calls, no embedder), then start retrieval NOW so it runs concurrently
-        # with the rest of turn setup (condensation, memory recall, prompt
+        # with the rest of turn setup (condensation, prompt
         # build) instead of serializing in front of the provider invoke. The
         # task is awaited at the injection point below with whatever budget
         # remains. @index/@docs markers are extracted here so the router sees
@@ -1191,33 +1191,13 @@ async def chat_endpoint(request: Request):
         # The project's instructions and rules from ~/.whisper/rules/<slug>/.
         whisper_md_context = get_whisper_md_context(ws_path)
 
-        # Memory recall — select relevant memories for this query
-        memory_context = ""
-        session_memory_context = ""
+        # The memory indexes of this turn (server/memory/memdir.py): the
+        # global one, and the project one when a workspace is connected.
+        # Empty while the composer's memory switch is off.
         from server.infrastructure.feature_flags import is_enabled as _is_ff_enabled
+        from server.memory.memdir import index_context as _memory_index_context
 
-        # Both tiers when a workspace is open; global-only in plain chat.
-        if _is_ff_enabled("auto_memory"):
-            try:
-                from server.memory.extract import publish_memory_event
-                from server.memory.recall import recall_memory_context
-
-                memory_context, _recalled_n = await recall_memory_context(
-                    question, ws_path, model_id=model_id, session_id=session_id
-                )
-                if _recalled_n:
-                    # Surface on the session's long-lived event stream (the chat
-                    # SSE has not started streaming yet at this point).
-                    publish_memory_event(session_id, action="recalled", count=_recalled_n)
-            except Exception as _mem_err:
-                log.warning("Memory recall failed: %s", _mem_err)
-        if _is_ff_enabled("session_memory"):
-            try:
-                from server.memory.session_memory import get_session_memory_context
-
-                session_memory_context = get_session_memory_context(session_id)
-            except Exception as e:
-                log.debug("session memory context unavailable: %s", e)
+        memory_context = _memory_index_context(ws_path)
 
         # Prompt caching (cloud/Bedrock only): when enabled, build the system prompt
         # as a (static, dynamic) split so the static prefix can be cached alongside
@@ -1255,7 +1235,6 @@ async def chat_endpoint(request: Request):
             plan_mode=plan_mode,
             whisper_md_context=whisper_md_context,
             memory_context=memory_context,
-            session_memory_context=session_memory_context,
             ultracode=ultracode_active,
             deferred_tool_index=_deferred_index,
             permission_mode=mode,
@@ -1270,7 +1249,6 @@ async def chat_endpoint(request: Request):
             plan_mode=plan_mode,
             whisper_md_context=whisper_md_context,
             memory_context=memory_context,
-            session_memory_context=session_memory_context,
             ultracode=ultracode_active,
             deferred_tool_index=_deferred_index,
             permission_mode=mode,
@@ -1339,7 +1317,7 @@ async def chat_endpoint(request: Request):
                 tools=_advertised0,
                 messages=messages,
                 texts=[question, *attachment_texts],
-                local_prompt_parts=(whisper_md_context, memory_context, session_memory_context),
+                local_prompt_parts=(whisper_md_context, memory_context),
                 ws_path=ws_path or "",
             )
             transcript = await asyncio.get_running_loop().run_in_executor(
@@ -1568,7 +1546,6 @@ async def chat_endpoint(request: Request):
             transcript=transcript,
             whisper_md_context=whisper_md_context,
             memory_context=memory_context,
-            session_memory_context=session_memory_context,
             plan_mode=plan_mode,
             mode=mode,
             ws_path=ws_path,

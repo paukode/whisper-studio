@@ -21,22 +21,18 @@ def test_the_system_prompt_is_the_same_whatever_the_state(monkeypatch):
     plain = build_system_prompt_split(**ARGS)
     tasks = [{"id": "t1", "status": "pending", "subject": "Write the report"}]
     monkeypatch.setattr("server.tasks_tracker.get_session_tasks", lambda _sid: tasks)
-    busy = build_system_prompt_split(
-        **ARGS, memory_context="A NEW MEMORY", session_memory_context="NOTES SO FAR"
-    )
+    busy = build_system_prompt_split(**ARGS, memory_context="A NEW MEMORY")
     assert busy == plain
     assert build_system_prompt(**ARGS, memory_context="A NEW MEMORY") == "".join(plain)
-    state = build_turn_state(
-        **ARGS, memory_context="A NEW MEMORY", session_memory_context="NOTES SO FAR"
-    )
-    for text in ("A NEW MEMORY", "NOTES SO FAR", "Write the report"):
+    state = build_turn_state(**ARGS, memory_context="A NEW MEMORY")
+    for text in ("A NEW MEMORY", "Write the report"):
         assert text in state
 
 
 def test_every_state_section_is_data_and_no_rule_is_state():
     """A section on the state layer is filled per turn. A section with fixed
     text is a rule: it stays in the system prompt."""
-    filled_per_turn = {"memory_context", "session_memory_context"}
+    filled_per_turn = {"memory_context"}
     for section in get_registry().get_sections():
         if int(section.layer) >= int(PromptLayer.TURN_STATE):
             assert section.builder is not None or section.name in filled_per_turn, section.name

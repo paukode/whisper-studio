@@ -36,8 +36,8 @@ interface MemoryViewerModalProps {
  * Two-tier memory browser backed by /api/memory: Global (cross-workspace)
  * and Project (workspace-scoped) tabs, with view/edit/delete per file and
  * project -> global promotion. Distinct from MemoryEditorModal, which edits
- * the hand-written WHISPER.md; this browses the auto-memory store the
- * extraction agent maintains.
+ * the hand-written WHISPER.md; this browses the memory files the assistant
+ * keeps.
  */
 export const MemoryViewerModal: React.FC<MemoryViewerModalProps> = ({ isOpen, onClose }) => {
   const [tab, setTab] = useState<'global' | 'project'>('global');
@@ -76,8 +76,8 @@ export const MemoryViewerModal: React.FC<MemoryViewerModalProps> = ({ isOpen, on
 
   // Seed the editor per FETCH (dataUpdatedAt), not once per file: reopening
   // the modal refetches (staleTime 0) and must replace the textarea with the
-  // current on-disk body, or Save would clobber whatever the background
-  // extraction agent wrote in the meantime. During-render previous-value
+  // current on-disk body, or Save would clobber whatever the assistant
+  // wrote in the meantime. During-render previous-value
   // pattern, same as MemoryEditorModal.
   const [seededAt, setSeededAt] = useState(0);
   if (selected && fileContent !== undefined && dataUpdatedAt !== seededAt) {
@@ -190,8 +190,8 @@ export const MemoryViewerModal: React.FC<MemoryViewerModalProps> = ({ isOpen, on
         <div className="settings-body" style={{ padding: 16 }}>
           <p style={{ color: 'var(--text-muted)', fontSize: '0.85em', marginBottom: 12 }}>
             What the assistant remembers. Global persists across every chat and project;
-            Project stays with the open workspace. Files are written by the background
-            extraction agent and by explicit &quot;remember this&quot; requests.
+            Project stays with the open workspace. The assistant writes these files itself,
+            one fact for each file, when you tell it to remember something or correct it.
           </p>
 
           <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
@@ -250,7 +250,7 @@ export const MemoryViewerModal: React.FC<MemoryViewerModalProps> = ({ isOpen, on
               {fileError ? (
                 <p style={{ color: 'var(--danger)' }}>
                   Could not load {selected}. It may have just been deleted or renamed by the
-                  extraction agent. Go back and refresh the list.
+                  assistant. Go back and refresh the list.
                 </p>
               ) : seededAt === 0 ? (
                 <div aria-busy="true">

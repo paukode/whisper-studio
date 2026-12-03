@@ -32,8 +32,8 @@ export interface UseSlashCommandsOptions {
   models: ModelOption[];
   setEffortLevel: SettingsState['setEffortLevel'];
   selectedModel: string;
-  autoMemory: boolean;
-  setAutoMemory: SettingsState['setAutoMemory'];
+  memoryOn: boolean;
+  setMemoryOn: SettingsState['setMemoryOn'];
   openSettings: UIState['openSettings'];
   addToast: UIState['addToast'];
   sessionId: string | null;
@@ -62,8 +62,8 @@ export function useSlashCommands(opts: UseSlashCommandsOptions): UseSlashCommand
     models,
     setEffortLevel,
     selectedModel,
-    autoMemory,
-    setAutoMemory,
+    memoryOn,
+    setMemoryOn,
     openSettings,
     addToast,
     sessionId,
@@ -432,13 +432,13 @@ export function useSlashCommands(opts: UseSlashCommandsOptions): UseSlashCommand
       }
       case 'memory': {
         if (arg === 'on') {
-          setAutoMemory(true);
+          setMemoryOn(true);
           addToast({ type: 'success', message: 'Memory enabled', duration: 2000, persist: false });
         } else if (arg === 'off') {
-          setAutoMemory(false);
+          setMemoryOn(false);
           addToast({ type: 'success', message: 'Memory disabled', duration: 2000, persist: false });
         } else if (arg === 'status') {
-          addToast({ type: 'info', message: `Memory is ${autoMemory ? 'enabled' : 'disabled'}`, duration: 2000, persist: false });
+          addToast({ type: 'info', message: `Memory is ${memoryOn ? 'enabled' : 'disabled'}`, duration: 2000, persist: false });
         } else {
           addToast({ type: 'info', message: 'Usage: /memory on|off|status', duration: 3000, persist: false });
         }
@@ -514,7 +514,7 @@ export function useSlashCommands(opts: UseSlashCommandsOptions): UseSlashCommand
       default:
         return false;
     }
-  }, [setEffortLevel, setTheme, openSettings, addToast, selectedModel, autoMemory, setAutoMemory, sessionId, handleNativeBrowse, handlePlanToggle, chatStream, SLASH_COMMANDS, models]);
+  }, [setEffortLevel, setTheme, openSettings, addToast, selectedModel, memoryOn, setMemoryOn, sessionId, handleNativeBrowse, handlePlanToggle, chatStream, SLASH_COMMANDS, models]);
 
   return { handleSlashCommand };
 }

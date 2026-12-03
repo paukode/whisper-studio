@@ -82,13 +82,6 @@ const COMMAND_TOOLS = new Set([
 ]);
 const FETCH_TOOLS = new Set(['WebFetch']);
 
-const MEMORY_VERBS: Record<string, [verb: string, base: string]> = {
-  'Memory.write': ['remembered', 'remember'],
-  'Memory.read': ['recalled', 'recall'],
-  'Memory.list': ['recalled', 'recall'],
-  'Memory.delete': ['forgot', 'forget'],
-};
-
 /** Remember records a rule the user gave in one of four files under
  *  ~/.whisper (server/rules_tools.py), named by its target. */
 const RULE_TARGETS: Record<string, string> = {
@@ -500,13 +493,6 @@ export function describeCall(tool: ToolUseEvent): CallDesc {
   if (FETCH_TOOLS.has(name)) {
     const url = str(input.url);
     return make({ kind: 'fetch', verb: 'fetched', base: 'fetch', subject: url ? hostOf(url) : null, line: url ?? '' });
-  }
-  if (name in MEMORY_VERBS) {
-    const [verb, base] = MEMORY_VERBS[name];
-    // Memory.read and Memory.delete name their memory by its file alone.
-    const filename = str(input.filename);
-    const subject = str(input.name ?? input.key ?? input.query) ?? (filename ? basename(filename) : null);
-    return make({ kind: 'memory', verb, base, subject, line: subject ?? '', noun: 'memory', nounPlural: 'memories' });
   }
   if (name === 'Remember') {
     const target = str(input.target);

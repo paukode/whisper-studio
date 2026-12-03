@@ -1,9 +1,10 @@
 """Memory REST API: browse, edit, delete, and promote memory files.
 
-Backs the Memory viewer UI. Mounted at /api/memory in main.py.
-Same guards as the LLM tools: path-traversal check on every filename,
-secret scanning on every write, MEMORY.md is read-only (auto-generated),
-and the index is rebuilt after every mutation.
+Backs the Memory viewer UI. Mounted at /api/memory in main.py. A
+path-traversal check on every filename, a secret scan on every write, and
+after every change the index of the folder is made to agree with its fact
+files (server/memory/memdir.py sync_index). The viewer does not edit
+MEMORY.md itself.
 """
 
 import logging
@@ -12,7 +13,6 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, Request
 
-from server.memory.executor import _WRITE_LOCK, _atomic_write
 from server.memory.memdir import (
     ENTRYPOINT_NAME,
     SCOPE_GLOBAL,
@@ -22,8 +22,10 @@ from server.memory.memdir import (
     is_path_within_memory_dir,
     load_memory_index,
     normalize_memory_filename,
-    rebuild_index,
+    sync_index,
 )
+from server.memory.memdir import WRITE_LOCK as _WRITE_LOCK
+from server.memory.memdir import atomic_write as _atomic_write
 from server.memory.scan import scan_memory_files
 from server.memory.secret_scanner import check_and_block
 from server.workspace import get_workspace_path
@@ -57,7 +59,7 @@ def _safe_path(memory_dir: str, filename: str) -> str:
 def _guard_index_file(filename: str) -> None:
     if os.path.basename(os.path.normpath(filename)).lower() == ENTRYPOINT_NAME.lower():
         raise HTTPException(
-            status_code=400, detail="MEMORY.md is auto-generated and cannot be edited directly"
+            status_code=400, detail="MEMORY.md is the index: it follows the fact files"
         )
 
 
@@ -102,13 +104,13 @@ async def read_memory_file(scope: str, filename: str):
 
 
 def _rebuild_after_change(change: str, *memory_dirs: str) -> None:
-    """Rebuild each tier index after a file change that already happened.
+    """Bring each tier index in line after a file change that already happened.
     Tries every tier; a failure is a 500 whose detail says the change was
     made and which index is stale."""
     errors = []
     for memory_dir in memory_dirs:
         try:
-            rebuild_index(memory_dir)
+            sync_index(memory_dir)
         except OSError as e:
             errors.append(str(e))
     if errors:
@@ -120,15 +122,14 @@ def _rebuild_after_change(change: str, *memory_dirs: str) -> None:
 
 @memory_router.put("/file")
 async def save_memory_file(request: Request):
-    """Save raw file content (frontmatter included). Secret-scanned like every
-    other memory write; the tier index is rebuilt afterwards."""
+    """Save raw file content (the header included). Secret-scanned like every
+    other memory write; the tier index then gets a line for a new file."""
     body = await request.json()
     scope = body.get("scope", "")
     filename = body.get("filename", "")
     content = body.get("content", "")
 
-    # Same recallability guard as the LLM tool: force a .md suffix, refuse
-    # dotfiles. Runs before the index guard so a bare "memory" normalizes to
+    # Force a .md suffix and refuse dotfiles, so the file is listed. Runs before the index guard so a bare "memory" normalizes to
     # "MEMORY.md" and is still caught below.
     filename, err = normalize_memory_filename(filename)
     if err:
@@ -176,7 +177,7 @@ async def promote_memory_file(request: Request):
     """Move a file from the project tier to global (make a fact cross-project).
 
     Refuses to overwrite an existing global file with the same name; delete
-    or rename it first. Both tier indexes are rebuilt.
+    or rename it first. Both tier indexes follow.
     """
     body = await request.json()
     filename = body.get("filename", "")

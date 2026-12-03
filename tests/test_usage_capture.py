@@ -195,7 +195,6 @@ def _turn(adapter, session_id, *, stop_after=None):
             executor=adapter._executor,
             cost_source="chat",
             tool_exec_model_id="",
-            memory_hooks=lambda msgs: None,
             tool_catalog=lambda: ([], None),
         )
         gen = run_turn(ctx)

@@ -116,7 +116,7 @@ def _utc_now_iso() -> str:
 
 def _round_catalog(session_id: str) -> list[dict]:
     """This round's advertised tools: the core pool, deduplicated by name.
-    The chat-only core set (memory tools included) stays deferred, since nobody attends."""
+    The chat-only core set stays deferred, since nobody attends."""
     from server.chat.tool_pool import assemble_partitioned_pool
 
     advertised, _deferred, _core = assemble_partitioned_pool(session_id=session_id, chat=False)
@@ -388,7 +388,6 @@ async def run_headless_turn(
             tool_exec_model_id=model_id,
             # Agents this run spawns inherit the same level.
             effort_label=_effort_label,
-            memory_hooks=lambda msgs: None,
             unattended=True,
             mode="default",
             session_approvals={},

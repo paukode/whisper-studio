@@ -176,6 +176,9 @@ DEFAULTS = {
     "default_chat_model": "gpt6-luna",
     "permission_mode": "default",  # default | auto | plan | acceptEdits | bypassPermissions | dontAsk
     "permission_explainer_enabled": True,
+    # The memory switch of the composer (server/memory/memdir.py): on puts
+    # the memory instructions and the memory indexes in the prompt.
+    "memory": True,
     # Where indexing/RAG capabilities run. "cloud" (default) = all Amazon
     # Bedrock; "local" = all on-device; "hybrid" = per-capability via "backends"
     # below. Resolved in server/infrastructure/model_mode.py. Also drives which
@@ -211,7 +214,7 @@ DEFAULTS = {
     "cron_misfire_grace_sec": 3600,
     # Side-task model routing: {task: chat_models key | "main"}. Empty keeps every
     # task on its historical default (Haiku for cheap judges and selectors, the
-    # session model for compaction and the learning review). Tasks are listed in
+    # session model for compaction). Tasks are listed in
     # server/infrastructure/auxiliary.py.
     "auxiliary_models": {},
     # Per-turn tool-call caps for the loop guard, overlaying

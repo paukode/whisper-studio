@@ -140,32 +140,6 @@ def test_title_sends_nothing_when_no_cloud_model_resolves(set_mode, monkeypatch,
     assert not [r for r in caplog.records if r.levelname == "ERROR"]
 
 
-@pytest.mark.parametrize("mode", ["local", "hybrid"])
-def test_recall_ranks_on_bedrock_only_outside_local_mode(set_mode, monkeypatch, mode):
-    """A cloud-model turn in Local mode (an agent, say) still keeps the memory
-    manifest on this Mac: the newest memories, no selector call."""
-    from server.memory import recall
-
-    set_mode(mode)
-    asked: list[str] = []
-
-    async def selector(query, manifest, model_id, session_id=""):
-        asked.append(model_id)
-        return []
-
-    monkeypatch.setattr(recall, "_query_selector", selector)
-    entries = [
-        ("global", SimpleNamespace(filename=f"m{i}.md", type="", mtime=0, description=""))
-        for i in range(recall.MAX_SELECTIONS + 3)
-    ]
-    cloud_id = "global.anthropic.claude-opus-5"
-    picked = asyncio.run(recall._select_entries("q", entries, model_id=cloud_id))
-    if mode == "local":
-        assert asked == [] and picked == entries[: recall.MAX_SELECTIONS]
-    else:
-        assert asked == [cloud_id]
-
-
 def test_auto_mode_classifier_asks_without_a_cloud_model(set_mode, boto_clients):
     from server import auto_mode
     from server.infrastructure import config as cfg_mod
