@@ -36,7 +36,7 @@ def _saved_path(block: str) -> str:
 def test_a_result_within_its_cap_is_not_changed(tmp_path):
     text = "x" * result_store.cap_for("some_tool")
     assert result_store.cap_result(SID, "t1", "some_tool", text) is text
-    assert not os.path.exists(result_store.session_folder(SID))
+    assert os.listdir(result_store.session_folder(SID)) == []
 
 
 def test_a_result_over_its_cap_is_saved_whole_and_replaced_by_a_short_block():
@@ -139,18 +139,8 @@ def test_ids_from_a_request_cannot_leave_the_session_folder(tmp_path):
     text = "t" * (result_store.DEFAULT_CAP + 1)
     block = result_store.cap_result("../../outside", "../../../etc/x", "some_tool", text)
     path = os.path.realpath(_saved_path(block))
-    root = os.path.realpath(os.path.join(str(tmp_path), "tool-results"))
+    root = os.path.realpath(os.path.join(str(tmp_path), "sessions"))
     assert path.startswith(root + os.sep)
-
-
-def test_forget_deletes_the_session_folder_only():
-    text = "u" * (result_store.DEFAULT_CAP + 1)
-    kept = _saved_path(result_store.cap_result("other-session", "t14", "some_tool", text))
-    gone = _saved_path(result_store.cap_result(SID, "t14", "some_tool", text))
-    result_store.forget(SID)
-    assert not os.path.exists(gone)
-    assert os.path.exists(kept)
-    result_store.forget(SID)  # nothing left: no error
 
 
 # ── One round ───────────────────────────────────────────────────────────────

@@ -22,26 +22,35 @@ import logging
 import os
 import threading
 
-from server.infrastructure.paths import data_root
+from server.infrastructure import session_paths
 
 log = logging.getLogger("whisper-studio")
 
 _lock = threading.Lock()
 
+# The kept results of a session, in its tool-results folder.
+KEPT_FILE = "kept.jsonl"
 
-def _file(session_id: str | None) -> str | None:
+
+def _file(session_id: str | None, *, create: bool = False) -> str | None:
     """The session's file, or None when the id cannot name one (it arrives in
-    request bodies, so it must be one plain file name)."""
+    request bodies, so it must be one plain file name). A reader gets None
+    for a session that has no tool-results folder; a writer passes
+    ``create``."""
     safe = (session_id or "").strip()
     if not safe or any(c in safe for c in ("/", "\\", "\0")) or safe[0] in "._":
         return None
-    return os.path.join(data_root(), "tool_results", f"{safe}.jsonl")
+    if create:
+        folder = session_paths.tool_results_dir(safe)
+    else:
+        folder = session_paths.existing(safe, session_paths.TOOL_RESULTS)
+    return os.path.join(folder, KEPT_FILE) if folder else None
 
 
 def record(session_id: str | None, tool_use_id: str, text: str) -> None:
     """Keep ``text``, the result the model received for ``tool_use_id``."""
-    path = _file(session_id)
-    if not path or not tool_use_id:
+    path = _file(session_id, create=True) if tool_use_id else None
+    if not path:
         return
     try:
         line = json.dumps({"id": tool_use_id, "text": text}, ensure_ascii=False)
@@ -73,17 +82,3 @@ def load(session_id: str | None) -> dict[str, str]:
         return kept
     kept.pop("", None)
     return kept
-
-
-def forget(session_id: str | None) -> None:
-    """Delete the session's kept results (the session was deleted)."""
-    path = _file(session_id)
-    if not path:
-        return
-    try:
-        with _lock:
-            os.unlink(path)
-    except FileNotFoundError:
-        pass
-    except OSError as e:
-        log.warning("kept tool results of %s not deleted (%s)", session_id, e)

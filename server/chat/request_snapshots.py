@@ -8,7 +8,8 @@ was active. Without this the assembled envelope existed only in memory and the
 server log's one Turn-setup line; debugging "what did the model actually see
 on turn N" meant reproducing the turn.
 
-Layout: data_root()/request_snapshots/<session_id>/<ts>-r<round>.json.gz
+Layout: <session folder>/requests/<ts>-r<round>.json.gz
+(server/infrastructure/session_paths.py)
 Retention: files older than RETENTION_DAYS are pruned opportunistically on
 write, in the session that wrote and, at
 most once per SWEEP_INTERVAL_S, in every other session too: a session that
@@ -33,7 +34,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
-from server.infrastructure.paths import data_root
+from server.infrastructure import session_paths
 
 log = logging.getLogger("whisper-studio")
 
@@ -52,14 +53,15 @@ _SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_\-.]{1,128}$")
 _SNAPSHOT_NAME_RE = re.compile(r"^[0-9TZ.\-:]{1,64}-r\d+\.json\.gz$")
 
 
-def _root() -> str:
-    return os.path.join(data_root(), "request_snapshots")
-
-
-def _session_dir(session_id: str) -> str | None:
+def _session_dir(session_id: str, *, create: bool = False) -> str | None:
+    """The requests folder of a session
+    (server/infrastructure/session_paths.py). A reader gets None for a
+    session that has none; a writer passes ``create``."""
     if not _SESSION_ID_RE.match(session_id or ""):
         return None
-    return os.path.join(_root(), session_id)
+    if create:
+        return session_paths.requests_dir(session_id)
+    return session_paths.existing(session_id, session_paths.REQUESTS)
 
 
 def _prune(session_dir: str) -> None:
@@ -97,11 +99,7 @@ def _sweep_other_sessions() -> None:
         return
     _last_sweep = now
     cutoff = now - RETENTION_DAYS * 86400
-    try:
-        sessions = [e.path for e in os.scandir(_root()) if e.is_dir(follow_symlinks=False)]
-    except OSError:
-        return
-    for session_dir in sessions:
+    for session_dir in list(session_paths.session_folders(session_paths.REQUESTS)):
         try:
             for entry in os.scandir(session_dir):
                 if entry.is_file(follow_symlinks=False) and entry.stat().st_mtime < cutoff:
@@ -136,7 +134,7 @@ def record_request_snapshot(
     it on the default executor to keep gzip off the event loop.
     """
     try:
-        sdir = _session_dir(session_id)
+        sdir = _session_dir(session_id, create=True)
         if not sdir:
             return
         snapshot = {

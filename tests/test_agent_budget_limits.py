@@ -19,7 +19,7 @@ from tests.golden_harness import FakeBedrockClient, msg_end, msg_start, text_blo
 
 @pytest.fixture(autouse=True)
 def isolated(tmp_path, monkeypatch):
-    monkeypatch.setattr(journal_mod, "storage_root", lambda: str(tmp_path / "storage"))
+    monkeypatch.setenv("WHISPER_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setattr(registry, "STORAGE_DIR", str(tmp_path))
     monkeypatch.setattr(registry, "DB_PATH", str(tmp_path / "sessions.db"))
     monkeypatch.setattr(shell, "OUTPUT_DIR", str(tmp_path / "background_output"))

@@ -89,8 +89,12 @@ def test_a_file_over_the_token_limit_is_refused_whole_with_a_short_error(ws):
 def test_a_file_over_the_byte_limit_is_refused_before_it_is_opened(ws, monkeypatch):
     (ws / "huge.txt").write_text("x" * (executors.READ_WHOLE_MAX_BYTES + 1))
 
-    def no_open(*_a, **_k):
-        raise AssertionError("the file must not be read")
+    real_open = open
+
+    def no_open(path, *a, **k):
+        if str(path).endswith("huge.txt"):
+            raise AssertionError("the file must not be read")
+        return real_open(path, *a, **k)
 
     monkeypatch.setattr("builtins.open", no_open)
     out = _read("huge.txt")

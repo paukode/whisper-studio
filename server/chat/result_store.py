@@ -35,9 +35,7 @@ from __future__ import annotations
 import logging
 import os
 import re
-import shutil
 
-from server.infrastructure.paths import data_root
 from server.tool_dispatch import resolved_name
 
 log = logging.getLogger("whisper-studio")
@@ -77,8 +75,6 @@ SEARCH_TOOLS = frozenset(
 # What a saved result opens with: also how a result that was already saved is
 # recognized, so it is never saved a second time.
 SAVED_PREFIX = "[Output too large: "
-_FOLDER = "tool-results"
-_NO_SESSION = "_no_session"
 _SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9_.-]")
 # A command runner ends a failed run with its exit status and its one-line
 # notes on that run. They stay after the preview: the status is the result.
@@ -124,8 +120,11 @@ def _safe(name: str | None, fallback: str) -> str:
 
 
 def session_folder(session_id: str | None) -> str:
-    """Where the saved results of ``session_id`` live."""
-    return os.path.join(data_root(), _FOLDER, _safe(session_id, _NO_SESSION))
+    """Where the saved results of ``session_id`` live: the tool-results
+    folder of the session (server/infrastructure/session_paths.py)."""
+    from server.infrastructure import session_paths
+
+    return session_paths.tool_results_dir(session_id)
 
 
 def _save(session_id: str | None, tool_use_id: str, text: str) -> str:
@@ -281,10 +280,3 @@ def cap_answers(session_id: str | None, messages: list) -> None:
                 session_id, tool_use_id, names.get(tool_use_id, ""), block["content"]
             )
     cap_round(session_id, results, names)
-
-
-def forget(session_id: str | None) -> None:
-    """Delete the saved results of a session (the session was deleted)."""
-    if not (session_id or "").strip():
-        return
-    shutil.rmtree(session_folder(session_id), ignore_errors=True)

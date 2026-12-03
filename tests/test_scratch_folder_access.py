@@ -22,6 +22,7 @@ import os
 import pytest
 
 from server.approval.executors import _do_delete, _do_write
+from server.infrastructure import session_paths
 from server.workspace import executors, paths, state
 from server.workspace.paths import _ws_path_allowed, get_scratch_dir, own_scratch_dir
 
@@ -32,6 +33,7 @@ SID = "sess-1"
 def roots(tmp_path, monkeypatch):
     """A connected workspace and a scratch folder, both under tmp_path."""
     monkeypatch.setattr(paths, "DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("WHISPER_DATA_DIR", str(tmp_path / "data"))
     ws = tmp_path / "ws"
     ws.mkdir()
     for target in (state, executors):
@@ -64,7 +66,7 @@ def test_own_scratch_folder_counts_as_inside(roots, tmp_path):
 
 def test_another_sessions_scratch_folder_is_outside(roots):
     ws, scratch = roots
-    other = os.path.join(paths.scratch_root(), "other-session", "x.py")
+    other = os.path.join(session_paths.scratch_dir("other-session"), "x.py")
     assert not _ws_path_allowed(other, ws, SID)
     assert _ws_path_allowed(other, ws, "other-session")
     # Without a session no scratch folder is reachable; the workspace still is.
@@ -81,7 +83,7 @@ def test_an_id_that_names_no_plain_folder_gets_no_scratch(roots, bad):
 
 def test_staging_area_stays_out_of_reach(roots):
     """Approvals move finished files out of staging; nothing else may touch
-    it, so it is not reachable even though it lives under the scratch root."""
+    it, so it is not reachable."""
     ws, _ = roots
     assert not _ws_path_allowed(os.path.join(paths._staging_root(), "abc", "f.txt"), ws, SID)
 
@@ -171,7 +173,8 @@ def test_another_sessions_scratch_folder_is_refused_for_every_file_tool(roots):
         assert "theirs" not in out
     listed = _call(executors._exec_list_dir, {"path": other_dir})
     assert listed.startswith("Error:") and "notes.txt" not in listed
-    assert _call(executors._exec_list_dir, {"path": paths.scratch_root()}).startswith("Error:")
+    sessions_area = os.path.dirname(os.path.dirname(other_dir))
+    assert _call(executors._exec_list_dir, {"path": sessions_area}).startswith("Error:")
     with open(other) as f:
         assert f.read() == "theirs\n"
     assert not os.path.exists(other + ".new")

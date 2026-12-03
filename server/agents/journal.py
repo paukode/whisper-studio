@@ -5,7 +5,7 @@ result (gone once it leaves context), the live registry (gone on restart) and
 the task registry row (written only after a normal return, so a cancelled or
 crashed member left nothing). The journal makes the record primary:
 
-    <storage_root>/agents/<session_id>/<agent_id>/
+    <session folder>/subagents/<agent_id>/
         meta.json       the whole task, type, model, workflow run, budgets,
                         status, stop reason, usage
         events.jsonl    every progress event as it happened
@@ -23,12 +23,11 @@ from __future__ import annotations
 import json
 import logging
 import os
-import re
 from collections import Counter
 from datetime import UTC, datetime
 
 from server.agents.outcome import TASK_EVENTS, known_reason, run_status
-from server.infrastructure.paths import storage_root
+from server.infrastructure import session_paths
 
 log = logging.getLogger("whisper-studio")
 
@@ -57,31 +56,12 @@ RELAY_NOTE = (
     "confident each report is, and use Job (action output) <agent_id> for a full record."
 )
 
-_SAFE = re.compile(r"[^A-Za-z0-9._-]+")
 
-
-def agents_root() -> str:
-    return os.path.join(storage_root(), "agents")
-
-
-def _safe(part: str) -> str:
-    return _SAFE.sub("_", part or "").strip("_") or "no-session"
-
-
-def drop_session(session_id: str) -> None:
-    """Remove a session's agent journals (the events, message checkpoints and
-    reports of every agent and team it ran). Called when the session is
-    deleted, so the on-disk record does not outlive the session it belongs to.
-    Best-effort: a failure is logged, not raised."""
-    import shutil
-
-    directory = os.path.join(agents_root(), _safe(session_id))
-    if not os.path.isdir(directory):
-        return
-    try:
-        shutil.rmtree(directory)
-    except OSError as e:  # noqa: BLE001
-        log.warning("agent journal cleanup failed for session %s: %s", session_id, e)
+def session_agents_dir(session_id: str) -> str:
+    """Where the journals of a session's agents live
+    (server/infrastructure/session_paths.py). Made on first use. They go
+    with the session's folder when the session is deleted."""
+    return session_paths.subagents_dir(session_id)
 
 
 def _now() -> str:
@@ -100,17 +80,14 @@ def find_dir(agent_id: str, session_id: str | None = None) -> str | None:
     session is unknown (a resume request only carries the agent id)."""
     if not agent_id or "/" in agent_id or agent_id.startswith("."):
         return None
-    root = agents_root()
     if session_id:
-        d = os.path.join(root, _safe(session_id), agent_id)
-        return d if os.path.isdir(d) else None
-    try:
-        for sess in os.listdir(root):
-            d = os.path.join(root, sess, agent_id)
-            if os.path.isdir(d):
-                return d
-    except OSError:
-        return None
+        root = session_paths.existing(session_id, session_paths.SUBAGENTS)
+        d = os.path.join(root, agent_id) if root else ""
+        return d if d and os.path.isdir(d) else None
+    for root in session_paths.session_folders(session_paths.SUBAGENTS):
+        d = os.path.join(root, agent_id)
+        if os.path.isdir(d):
+            return d
     return None
 
 
@@ -317,8 +294,9 @@ class AgentJournal:
         when the disk is not writable; callers treat that as "no journal".
         The task is kept whole: the pane shows the part of it that differs
         from the other agents of the same workflow run."""
-        d = os.path.join(agents_root(), _safe(session_id), agent_id)
+        d = ""
         try:
+            d = os.path.join(session_agents_dir(session_id), agent_id)
             os.makedirs(d, exist_ok=True)
         except OSError as e:
             log.warning("agent journal: cannot create %s: %s", d, e)

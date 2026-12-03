@@ -95,16 +95,17 @@ def test_an_mcp_tool_needing_approval_is_refused_unattended():
 
 def test_session_delete_removes_the_agent_journals(monkeypatch, tmp_path):
     import server.agents.journal as journal
+    from server.infrastructure import session_paths
 
-    monkeypatch.setattr(journal, "storage_root", lambda: str(tmp_path))
-    sess = journal._safe("sess1")
-    run_dir = os.path.join(journal.agents_root(), sess, "agent1")
+    monkeypatch.setenv("WHISPER_DATA_DIR", str(tmp_path))
+    run_dir = os.path.join(journal.session_agents_dir("sess1"), "agent1")
     os.makedirs(run_dir)
     with open(os.path.join(run_dir, "report.md"), "w") as f:
         f.write("done")
 
-    assert os.path.isdir(os.path.join(journal.agents_root(), sess))
-    journal.drop_session("sess1")
-    assert not os.path.exists(os.path.join(journal.agents_root(), sess))
-    # A session with no journals is a no-op, not an error.
-    journal.drop_session("never-ran")
+    assert journal.find_dir("agent1") == run_dir
+    session_paths.forget("sess1")
+    assert not os.path.exists(run_dir)
+    assert journal.find_dir("agent1") is None
+    # A session with no folder is a no-op, not an error.
+    session_paths.forget("never-ran")

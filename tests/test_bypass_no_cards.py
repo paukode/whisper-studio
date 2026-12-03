@@ -155,9 +155,9 @@ def test_an_agent_of_a_bypass_session_reaches_outside_too(workspace, outside, ap
 
 
 def test_another_sessions_scratch_folder_stays_out_of_reach_in_bypass(workspace):
-    from server.workspace.paths import scratch_root
+    from server.infrastructure import session_paths
 
-    other = f"{scratch_root()}/other-session/x.txt"
+    other = f"{session_paths.scratch_dir('other-session')}/x.txt"
     out = executors._exec_write_file(
         {"path": other, "content": "x", "__session_id__": "s1", SECRET_READS_KEY: True}, [], []
     )

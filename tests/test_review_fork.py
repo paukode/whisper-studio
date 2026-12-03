@@ -292,7 +292,7 @@ def test_review_results_pass_the_intake_limits(monkeypatch, tmp_path):
     other result within the limit a chat turn gives that tool."""
     from server.chat import result_store
 
-    monkeypatch.setattr(result_store, "data_root", lambda: str(tmp_path))
+    monkeypatch.setenv("WHISPER_DATA_DIR", str(tmp_path))
     sizes = {
         "Read": review_fork.REVIEW_READ_CAP + 1,
         "Grep": review_fork.REVIEW_READ_CAP + 1,
@@ -317,7 +317,9 @@ def test_review_results_pass_the_intake_limits(monkeypatch, tmp_path):
     for saved in (grep, memory):
         assert saved.startswith(result_store.SAVED_PREFIX)
         assert len(saved) < review_fork.REVIEW_READ_CAP
-    assert (tmp_path / "tool-results" / "s1" / "c2.txt").read_text() == "x" * sizes["Grep"]
+    assert (tmp_path / "sessions" / "s1" / "tool-results" / "c2.txt").read_text() == "x" * sizes[
+        "Grep"
+    ]
     # The review's limit is below what a chat turn allows for the same tools.
     assert review_fork.REVIEW_READ_CAP < result_store.cap_for("Grep")
     assert review_fork.READ_TOOLS <= review_fork.ALLOWED_TOOLS

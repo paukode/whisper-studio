@@ -52,7 +52,7 @@ def simulated_clock(monkeypatch, tmp_path):
     _Clock.now = START
     for module in (runner_mod, runtime_mod, te):
         monkeypatch.setattr(module, "time", _FakeTime())
-    monkeypatch.setattr(journal_mod, "storage_root", lambda: str(tmp_path / "storage"))
+    monkeypatch.setenv("WHISPER_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setattr("server.costs.budget.check_budget", lambda session_id: None)
     monkeypatch.setattr("server.workspace.get_workspace_path", lambda: None)
     monkeypatch.setattr(

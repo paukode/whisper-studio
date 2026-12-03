@@ -608,7 +608,6 @@ def _delete_session_sync(session_id: str) -> None:
     function-local to avoid import cycles (same pattern as get_session).
     """
     from server import cwd_tracker, diarization, file_state
-    from server.agents import journal as agent_journal
     from server.infrastructure.config import unlatch_session
     from server.memory import extract as memory_extract
     from server.memory import session_memory
@@ -639,21 +638,15 @@ def _delete_session_sync(session_id: str) -> None:
     except Exception:
         log.warning("session delete: edit records cleanup failed for %s", session_id, exc_info=True)
 
-    # The whole tool results kept for the export go with the session.
+    # The session's own folder goes with it: its scratch files, the journals
+    # of its agents, the tool results kept for the export and for their
+    # size, and its request snapshots.
     try:
-        from server.infrastructure import tool_results
+        from server.infrastructure import session_paths
 
-        tool_results.forget(session_id)
+        session_paths.forget(session_id)
     except Exception:
-        log.warning("session delete: kept tool results cleanup failed for %s", session_id)
-
-    # So do the results saved to files for their size.
-    try:
-        from server.chat import result_store
-
-        result_store.forget(session_id)
-    except Exception:
-        log.warning("session delete: saved tool results cleanup failed for %s", session_id)
+        log.warning("session delete: folder cleanup failed for %s", session_id, exc_info=True)
 
     # Cron jobs owned by this session must not silently die: disable + flag
     # them orphaned (re-homeable) and repoint their run history to the inbox
@@ -678,7 +671,6 @@ def _delete_session_sync(session_id: str) -> None:
         session_memory.drop_session,  # drops the update-cadence state
         memory_extract.drop_session,  # drops extraction cursor/throttle state
         drop_session_grants,  # drops per-session workflow approval grants
-        agent_journal.drop_session,  # removes the session's agent journals on disk
     ):
         try:
             fn(session_id)

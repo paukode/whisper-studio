@@ -108,10 +108,9 @@ def get_scratch_dir(session_id: str) -> str:
     responsible for deleting anything it writes here once the task is done,
     this helper never cleans up on its own.
     """
-    safe_id = session_id.strip() or "default"
-    path = os.path.join(DATA_DIR, "scratch", safe_id)
-    os.makedirs(path, exist_ok=True)
-    return path
+    from server.infrastructure import session_paths
+
+    return session_paths.scratch_dir(session_id.strip() or "default")
 
 
 def own_scratch_dir(session_id: str | None) -> str | None:
@@ -139,13 +138,24 @@ def in_own_scratch(filepath: str, session_id: str | None) -> bool:
 
 
 def in_other_scratch(filepath: str, session_id: str | None) -> bool:
-    """True when ``filepath`` lies in the scratch area but outside this
-    session's own folder: another session's folder, or the staging area."""
-    real = os.path.realpath(filepath)
-    root = os.path.realpath(scratch_root())
-    if not (real == root or real.startswith(root + os.sep)):
+    """True when ``filepath`` belongs to another session: it lies in the area
+    that holds the sessions (their files and their folders, a project folder,
+    server/infrastructure/session_paths.py) and is not inside this session's
+    own folder, or it lies in the staging area. A session reads its own
+    folder (its saved tool results are there) and changes only its scratch
+    folder (in_own_scratch)."""
+    from server.infrastructure import session_paths
+
+    if is_staged_path(filepath):
+        return True
+    if not session_paths.in_session_storage(filepath):
         return False
-    return not in_own_scratch(filepath, session_id)
+    own = own_scratch_dir(session_id)
+    if own is None:
+        return True
+    real = os.path.realpath(filepath)
+    root = os.path.realpath(os.path.dirname(own))
+    return not (real == root or real.startswith(root + os.sep))
 
 
 # ── Save-flow staging ─────────────────────────────────────────────────
@@ -159,7 +169,7 @@ _STAGING_MAX_AGE_SECONDS = 24 * 3600
 
 
 def _staging_root() -> str:
-    return os.path.join(DATA_DIR, "scratch", "_staging")
+    return os.path.join(DATA_DIR, "staging")
 
 
 def stage_file_bytes(data: bytes, filename: str) -> str:
@@ -315,11 +325,6 @@ def _ws_validate_path(filepath: str, ws_root: str) -> bool:
     real = os.path.realpath(filepath)
     root = os.path.realpath(ws_root)
     return real == root or real.startswith(root + os.sep)
-
-
-def scratch_root() -> str:
-    """Parent of every per-session scratch directory (see get_scratch_dir)."""
-    return os.path.join(DATA_DIR, "scratch")
 
 
 def _ws_path_allowed(filepath: str, ws_root: str, session_id: str | None = None) -> bool:

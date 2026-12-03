@@ -256,7 +256,7 @@ def test_consolidator_run_ends_at_its_own_cap_under_a_larger_round_limit(monkeyp
     )
     _patch_common(monkeypatch, fake_stream)
     monkeypatch.setattr("server.infrastructure.run_limits.round_limit", lambda: cap + 100)
-    monkeypatch.setattr("server.agents.journal.storage_root", lambda: str(tmp_path / "storage"))
+    monkeypatch.setenv("WHISPER_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setattr("server.costs.budget.check_budget", lambda session_id: None)
 
     result = asyncio.run(
