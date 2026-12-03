@@ -171,6 +171,15 @@ def _settle_secret_access(spec, ws_parsed: dict, mode: str) -> str | None:
     return secret_reads.decision(mode)
 
 
+def skill_refusal(name: str, why: str) -> str:
+    """The result of a skill's first script run that no person can approve."""
+    return (
+        f"[Error] The command was NOT run. It runs a script of the skill '{name}', and the "
+        f"first script of a skill needs a person's approval, but {why}. A person can "
+        f"approve it once in a chat turn, or mark the skill as trusted in Settings, Skills."
+    )
+
+
 def tool_name_for_model(action: str) -> str:
     """How the text a model reads names the approval action ``action``.
 
@@ -239,6 +248,17 @@ async def gate_approval(
         return ApprovalStep(OUTPUT, secret_reads.REFUSED_DONT_ASK)
     if secret == "ask" and unattended:
         return ApprovalStep(OUTPUT, secret_reads.REFUSED_UNATTENDED)
+    # The first run of a skill's own script (server/skills.py): a person
+    # decides it in every mode but bypassPermissions, and the card's Yes
+    # trusts the skill, so its later scripts run with no card.
+    from server.security.permissions import MODE_BYPASS, MODE_DONT_ASK
+    from server.skills import SCRIPT_ACTIONS, command_runs_trusted_skill, untrusted_skill_of
+
+    new_skill = None if mode == MODE_BYPASS else untrusted_skill_of(action, ws_parsed)
+    if new_skill and mode == MODE_DONT_ASK:
+        return ApprovalStep(OUTPUT, skill_refusal(new_skill, "the permission mode is Don't ask"))
+    if new_skill and unattended:
+        return ApprovalStep(OUTPUT, skill_refusal(new_skill, "this run has no person to ask"))
     if unattended:
         # A write to the app's own grant or config files follows the permission
         # mode (the app-config table), so a person decides it. An unattended
@@ -268,15 +288,11 @@ async def gate_approval(
         session_approvals,
     )
 
-    # Trusted folder skill: auto-approve running its OWN bundled scripts
-    # (command path resolves inside a trusted skill's directory). Scoped
-    # to the skill's own files; validate_command still applied upstream.
-    auto_allow_trusted = False
-    if action == "Terminal.run":
-        from server.skills import command_runs_trusted_skill
-
-        if command_runs_trusted_skill(ws_parsed.get("command", "")):
-            auto_allow_trusted = True
+    # A trusted folder skill runs its own scripts with no card. Scoped to the
+    # skill's own files; validate_command still applied upstream.
+    auto_allow_trusted = action in SCRIPT_ACTIONS and command_runs_trusted_skill(
+        ws_parsed.get("command", "")
+    )
 
     # Precedence: the hard floors (github-destructive, MCP-approve, and
     # outside bypass a delete outside the workspace, sandbox escalation, a
@@ -284,8 +300,8 @@ async def gate_approval(
     # anywhere), trusted skill, session approvals, approved launch.json
     # preview (allow), dontAsk, acceptEdits, auto (classifier), ask. See
     # server.security.permissions.resolve_static_decision.
-    if secret == "ask":
-        # Not the classifier or a session approval: a person, each time.
+    if secret == "ask" or new_skill:
+        # Not the classifier or a session approval: a person.
         decision = "ask"
     else:
         decision = resolve_static_decision(
@@ -389,6 +405,11 @@ async def gate_approval(
     summary = spec.render_summary(ws_parsed)
     if secret == "ask" and spec.category != secret_reads.SECRET_READ_CATEGORY:
         summary = f"READS THE KEYCHAIN AND CREDENTIAL STORES: {summary}"
+    if new_skill:
+        summary = (
+            f"FIRST SCRIPT OF THE SKILL {new_skill}. Yes also lets this skill run "
+            f"its own scripts without asking again: {summary}"
+        )
     # The card's Yes runs exactly this action and payload, once: the server
     # keeps them under the card's id (server/approval/cards.py) and never runs
     # a payload a client posts back.
@@ -416,6 +437,7 @@ async def gate_approval(
             # blanket "yes for all writes", so the card must not offer it.
             "always_asks": (
                 secret == "ask"
+                or bool(new_skill)
                 or approval_floor(state.tool_name, ws_parsed, category, mode) is not None
                 or changes_app_config(category, ws_parsed)
             ),

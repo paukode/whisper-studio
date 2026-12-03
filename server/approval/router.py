@@ -44,6 +44,13 @@ async def approval_execute(req: ExecuteRequest):
         if isinstance(taken, str):
             log.info("approval/execute: card %s refused: %s", req.card_id, taken)
             return {"ok": False, "error": taken}
+        # A Yes to the first script of a skill trusts the skill
+        # (server/skills.py::untrusted_skill_of).
+        from server import skills
+
+        new_skill = skills.untrusted_skill_of(taken.action, taken.payload)
+        if new_skill:
+            skills.trust(new_skill)
         try:
             return await _execute(taken.action, _card_payload(taken))
         finally:

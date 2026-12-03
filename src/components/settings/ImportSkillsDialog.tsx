@@ -392,8 +392,8 @@ export const ImportSkillsDialog: React.FC<{
               </button>
             </div>
             <div style={{ fontSize: '13px', opacity: 0.6 }}>
-              Imported scripts run through the normal approval prompt. Mark a skill trusted
-              afterward to let it run its own scripts without prompting.
+              The first script of an imported skill asks for your approval. Your Yes lets
+              that skill run its own scripts without asking again.
             </div>
           </>
         )}

@@ -200,41 +200,68 @@ def save_skills_config(config: dict):
         raise
 
 
-def command_runs_trusted_skill(command: str) -> bool:
-    """True if ``command`` runs a file inside a *trusted* folder skill's own
-    directory (e.g. ``python3 /…/skills/agenthub/scripts/x.py`` when the
-    agenthub skill is trusted). Used to auto-approve a trusted skill running its
-    own bundled scripts, without opening a hole for arbitrary commands: the
-    match is scoped to the skill's own directory, and validate_command still
-    applies. Untrusted skills always fall through to the approval card.
+# The approval actions that run a shell command, so can run a skill's script.
+SCRIPT_ACTIONS = ("Bash", "Terminal.run")
 
-    A command TOKEN must resolve to a path inside a trusted skill's directory,
-    not merely contain the directory string somewhere (which a crafted command
-    could carry in an unrelated argument). A command that does not match falls
-    through to the normal approval card, so tightening this only ever asks more,
-    never runs more."""
+
+def skill_of_command(command: str) -> str | None:
+    """The name of the folder skill whose own directory ``command`` runs a
+    file from (``python3 /.../skills/deck/scripts/build.py``), else None.
+
+    A command TOKEN must resolve to a path inside the skill's directory, not
+    merely contain the directory string somewhere (which a crafted command
+    could carry in an unrelated argument)."""
     if not command:
-        return False
-    trusted = set(load_skills_config().get("trusted", []))
-    if not trusted:
-        return False
-    dirs = []
-    for name in trusted:
-        skill = SKILLS.get(name)
-        skill_dir = skill.get("skill_dir") if skill else None
+        return None
+    dirs = {}
+    for name, skill in SKILLS.items():
+        skill_dir = skill.get("skill_dir")
         if skill_dir:
-            dirs.append(os.path.realpath(skill_dir).rstrip(os.sep) + os.sep)
+            dirs[os.path.realpath(skill_dir).rstrip(os.sep) + os.sep] = name
     if not dirs:
-        return False
+        return None
     try:
         tokens = shlex.split(command)
     except ValueError:
-        return False
+        return None
     for token in tokens:
         real = os.path.realpath(os.path.expanduser(token))
-        if any(real.startswith(d) for d in dirs):
-            return True
-    return False
+        for skill_dir, name in dirs.items():
+            if real.startswith(skill_dir):
+                return name
+    return None
+
+
+def is_trusted(name: str) -> bool:
+    return name in load_skills_config().get("trusted", [])
+
+
+def trust(name: str) -> None:
+    """Record that a person let the skill ``name`` run its own scripts."""
+    config = load_skills_config()
+    trusted = config.get("trusted", [])
+    if name not in trusted:
+        config["trusted"] = [*trusted, name]
+        save_skills_config(config)
+
+
+def untrusted_skill_of(action: str, payload: dict) -> str | None:
+    """The skill whose script the command of ``payload`` runs, when no person
+    has trusted that skill yet, else None. The first such run asks a person in
+    every mode but bypassPermissions (server/tool_approvals.py), and the
+    card's Yes trusts the skill (server/approval/router.py)."""
+    if action not in SCRIPT_ACTIONS:
+        return None
+    name = skill_of_command(str(payload.get("command") or ""))
+    return name if name and not is_trusted(name) else None
+
+
+def command_runs_trusted_skill(command: str) -> bool:
+    """True if ``command`` runs a file inside a trusted folder skill's own
+    directory. Such a run needs no card: the match is scoped to the skill's
+    own directory, and validate_command still applies."""
+    name = skill_of_command(command)
+    return bool(name) and is_trusted(name)
 
 
 # ── The skill listing the model sees ──────────────────────────────────────────
