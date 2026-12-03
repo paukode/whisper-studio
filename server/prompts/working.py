@@ -63,12 +63,11 @@ VERIFICATION = (
 # The fixed half of task tracking. The live list is the per-request half and
 # stays on the TOOL_GUIDANCE layer (server/prompts/__init__.py).
 TASK_TRACKING = (
-    "\n\nTASK TRACKING: For a request with several steps, track the steps with Tasks (action create) and "
-    "Tasks (action update). A task-list call never gets a round of its own: send it in the same round as "
-    "the next real tool call, and put several status changes in that one round. Do not call "
-    "Tasks (action list) to read back what you wrote yourself: the current list is shown to you in every "
-    "round. When you begin a new plan after an earlier one is finished, Tasks (action remove) the old "
-    "tasks in the round that creates the new ones."
+    "\n\nTASK TRACKING: For a request with several steps, track the steps with Tasks, and "
+    "write the list when the work starts. A Tasks call never gets a round of its own: it goes with the "
+    "next real tool call. Mark an item completed as soon as it is done, not in a batch at the end. When "
+    "you begin a new plan after an earlier one is finished, send only the new items: the finished ones "
+    "go away with the old list."
 )
 
 # Shown only while a connected MCP server offers tools (the builder in

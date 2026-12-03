@@ -41,8 +41,6 @@ from server.workspace import (
 # (dispatched by server/tool_router.py or by specialized handlers).
 _BUILTIN_CONCURRENT_SAFE = {
     "Diagnostics",
-    "Tasks.list",
-    "Tasks.get",
     "Cron.list",
     "NotebookRead",
     "Skill.list",

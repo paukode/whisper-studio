@@ -6,8 +6,8 @@
 (2) server.terminal._PtySession.kill: signals shutdown and lets the reader own
     closing master_fd (no close-under-read fd-reuse race). Reader closes the fd
     once it sees the _closing flag.
-(3) server.tasks_tracker.update_task: an explicitly invalid status returns None
-    without bumping updated_at; execute_task_tool surfaces an explicit error.
+(3) server.tasks_tracker: a read error of the task list raises and caches
+    nothing.
 
 (The pyflakes fall-through that used to be fix (1) is gone with pyflakes itself:
 Python diagnostics run ruff now, see tests/test_code_tools.py.)
@@ -155,51 +155,7 @@ def test_reader_closes_fd_on_shutdown_flag():
     os.close(w)
 
 
-# ── Fix (3): update_task rejects an invalid status ───────────────────────────
-
-
-def _fresh(monkeypatch, tmp_path, session_id):
-    monkeypatch.setattr(tt, "_DB_PATH", str(tmp_path / "tasks.db"))
-    tt._task_store.pop(session_id, None)
-
-
-def test_update_task_invalid_status_returns_none_no_bump(monkeypatch, tmp_path):
-    sid = "sess-invalid-status"
-    _fresh(monkeypatch, tmp_path, sid)
-    task = tt.create_task(sid, "task X")
-    before = task["updated_at"]
-
-    result = tt.update_task(sid, task["id"], status="not-a-real-status")
-
-    assert result is None
-    stored = {t["id"]: t for t in tt._task_store[sid]}[task["id"]]
-    assert stored["updated_at"] == before  # no false updated_at bump
-    assert stored["status"] == "pending"  # status untouched
-
-
-def test_update_task_valid_status_still_works(monkeypatch, tmp_path):
-    sid = "sess-valid-status"
-    _fresh(monkeypatch, tmp_path, sid)
-    task = tt.create_task(sid, "task Y")
-
-    result = tt.update_task(sid, task["id"], status="completed")
-
-    assert result is not None
-    assert result["status"] == "completed"
-
-
-def test_execute_task_tool_reports_invalid_status(monkeypatch, tmp_path):
-    sid = "sess-exec-invalid"
-    _fresh(monkeypatch, tmp_path, sid)
-    task = tt.create_task(sid, "task Z")
-
-    out = json.loads(
-        tt.execute_task_tool("Tasks.update", {"task_id": task["id"], "status": "bogus"}, sid)
-    )
-
-    assert "error" in out
-    assert out.get("updated") is None
-    assert "bogus" in out["error"]
+# ── The task list: a read error raises ────────────────────────────────────────
 
 
 def test_a_task_db_read_error_raises_and_caches_nothing(monkeypatch):

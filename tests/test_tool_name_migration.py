@@ -12,8 +12,9 @@ m027 = importlib.import_module("server.migrations.027_one_tool_namespace")
 
 
 # Tools the app had when migration 027 was written and has no more: git and
-# gh run through Bash now. A stored call of one stays in the transcript.
-_REMOVED_SINCE = ("Git.", "GitHub.")
+# gh run through Bash now, and Tasks is one whole-list call. A stored call of
+# one stays in the transcript.
+_REMOVED_SINCE = ("Git.", "GitHub.", "Tasks.")
 
 
 def _still_a_tool(tool_id: str) -> bool:

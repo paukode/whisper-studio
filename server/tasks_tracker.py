@@ -1,15 +1,13 @@
 """
-Task tracking system for Whisper Studio.
-Allows Claude to decompose complex requests into steps and track progress.
-Tasks are session-scoped, persisted to SQLite, and cached in memory.
+The task list of a session: the steps of a multi-step request, shown to the
+user. A model writes the whole list in one Tasks call, which replaces the
+list of the session. The list is stored in SQLite and cached in memory.
 """
 
-import json
 import logging
 import os
 import sqlite3
 import time
-import uuid
 
 from fastapi import APIRouter
 
@@ -22,7 +20,8 @@ router = APIRouter(prefix="/api/tasks", tags=["tasks"])
 # In-memory cache, keyed by session_id
 _task_store: dict[str, list[dict]] = {}
 
-TASK_STATUSES = {"pending", "in_progress", "completed", "deleted"}
+TASK_STATUSES = ("pending", "in_progress", "completed")
+MAX_ITEMS = 100
 
 # Use the same DB as sessions
 _STORAGE_DIR = storage_root()
@@ -53,115 +52,83 @@ def _load_from_db(session_id: str) -> list[dict]:
     """A read error raises (and nothing is cached), never an empty list."""
     with _get_conn() as conn:
         rows = conn.execute(
-            "SELECT * FROM tasks WHERE session_id = ? ORDER BY created_at ASC", (session_id,)
+            "SELECT id, subject, status, created_at, updated_at FROM tasks "
+            "WHERE session_id = ? ORDER BY created_at ASC, rowid ASC",
+            (session_id,),
         ).fetchall()
     return [dict(r) for r in rows]
-
-
-def _save_task_to_db(task: dict, session_id: str):
-    """A write error raises, so no caller reports a task it did not save."""
-    with _get_conn() as conn:
-        conn.execute(
-            """
-            INSERT INTO tasks (id, session_id, subject, description, status, created_at, updated_at)
-            VALUES (:id, :session_id, :subject, :description, :status, :created_at, :updated_at)
-            ON CONFLICT(id, session_id) DO UPDATE SET
-                subject = excluded.subject,
-                description = excluded.description,
-                status = excluded.status,
-                updated_at = excluded.updated_at
-        """,
-            {**task, "session_id": session_id},
-        )
-        conn.commit()
-
-
-def _reconcile_in_progress(session_id: str, prefer_id: str | None = None) -> bool:
-    """Enforce the single-active invariant: at most one task may be
-    ``in_progress`` per session.
-
-    A turn interrupted mid-task (e.g. a page refresh) leaves its task frozen
-    as ``in_progress``; the next turn may start another, so the UI ends up with
-    two spinners. This demotes the extra ``in_progress`` tasks back to
-    ``pending`` and persists the change. Which task stays active:
-
-    - ``prefer_id`` if given and currently in_progress (the task the model just
-      started this turn), otherwise
-    - the most-recently-updated in_progress task, so a live turn wins over a
-      zombie left behind by an interrupted one.
-
-    Returns ``True`` if anything was demoted.
-    """
-    tasks = _task_store.get(session_id, [])
-    active = [t for t in tasks if t.get("status") == "in_progress"]
-    if len(active) <= 1:
-        return False
-    if prefer_id and any(t["id"] == prefer_id for t in active):
-        keep_id = prefer_id
-    else:
-        keep_id = max(active, key=lambda t: t.get("updated_at") or 0)["id"]
-    changed = False
-    for task in active:
-        if task["id"] != keep_id:
-            task["status"] = "pending"
-            task["updated_at"] = time.time()
-            _save_task_to_db(task, session_id)
-            changed = True
-    return changed
 
 
 def get_session_tasks(session_id: str) -> list[dict]:
     if session_id not in _task_store:
         _task_store[session_id] = _load_from_db(session_id)
-    # Self-heal: never expose more than one in_progress task. This runs on every
-    # read (live todo_update broadcast and restore on resume), so a session
-    # left with a zombie in_progress from an interrupted turn is repaired the
-    # next time its tasks are loaded.
-    _reconcile_in_progress(session_id)
-    return [t for t in _task_store[session_id] if t.get("status") != "deleted"]
+    return list(_task_store[session_id])
 
 
-def create_task(session_id: str, subject: str, description: str = "") -> dict:
-    if session_id not in _task_store:
-        _task_store[session_id] = _load_from_db(session_id)
-    task = {
-        "id": str(uuid.uuid4())[:8],
-        "subject": subject,
-        "description": description,
-        "status": "pending",
-        "created_at": time.time(),
-        "updated_at": time.time(),
-    }
-    _task_store[session_id].append(task)
-    _save_task_to_db(task, session_id)
-    return task
+class TaskListError(ValueError):
+    """A task list the tracker refuses. The message is for the model."""
 
 
-def update_task(
-    session_id: str, task_id: str, status: str = None, subject: str = None
-) -> dict | None:
-    if session_id not in _task_store:
-        _task_store[session_id] = _load_from_db(session_id)
-    for task in _task_store[session_id]:
-        if task["id"] == task_id:
-            # A status that was explicitly provided but isn't recognised is a
-            # real input error, not a silent no-op. Bail out (return None)
-            # BEFORE bumping updated_at / persisting, so the caller reports the
-            # bad input instead of a false success on an unchanged task.
-            if status is not None and status not in TASK_STATUSES:
-                return None
-            if status:
-                task["status"] = status
-            if subject:
-                task["subject"] = subject
-            task["updated_at"] = time.time()
-            _save_task_to_db(task, session_id)
-            # Starting a task demotes any other in_progress task, so the plan
-            # always has a single active step.
-            if task["status"] == "in_progress":
-                _reconcile_in_progress(session_id, prefer_id=task_id)
-            return task
-    return None
+def _checked(items) -> list[tuple[str, str]]:
+    """The (content, status) pairs of ``items``. Raises TaskListError when
+    the list is not one the tracker keeps."""
+    if not isinstance(items, list):
+        raise TaskListError("`items` must be a list of {content, status} objects.")
+    if len(items) > MAX_ITEMS:
+        raise TaskListError(f"A task list holds at most {MAX_ITEMS} items. Got {len(items)}.")
+    pairs: list[tuple[str, str]] = []
+    for number, item in enumerate(items, start=1):
+        if not isinstance(item, dict):
+            raise TaskListError(f"Item {number} must be an object with `content` and `status`.")
+        content = item.get("content")
+        status = item.get("status")
+        if not isinstance(content, str) or not content.strip():
+            raise TaskListError(f"Item {number} needs `content`: a short text.")
+        if status not in TASK_STATUSES:
+            raise TaskListError(
+                f"Item {number} has the status {status!r}. Use one of: {', '.join(TASK_STATUSES)}."
+            )
+        pairs.append((content.strip(), status))
+    active = [n for n, (_, status) in enumerate(pairs, start=1) if status == "in_progress"]
+    if len(active) > 1:
+        raise TaskListError(
+            "At most one item can be in_progress. Items "
+            f"{', '.join(str(n) for n in active)} are. The list was not changed."
+        )
+    return pairs
+
+
+def set_session_tasks(session_id: str, items) -> list[dict]:
+    """Replace the task list of ``session_id`` with ``items`` and return the
+    stored list. Raises TaskListError (and changes nothing) for a list that
+    breaks a rule; a write error raises, so no caller reports a list it did
+    not save.
+
+    An item's id is its place in the list. An item whose content did not
+    change keeps the time it was first written."""
+    pairs = _checked(items)
+    first_seen = {t["subject"]: t["created_at"] for t in get_session_tasks(session_id)}
+    now = time.time()
+    tasks = [
+        {
+            "id": str(number),
+            "subject": content,
+            "status": status,
+            "created_at": first_seen.get(content, now),
+            "updated_at": now,
+        }
+        for number, (content, status) in enumerate(pairs, start=1)
+    ]
+    with _get_conn() as conn:
+        conn.execute("DELETE FROM tasks WHERE session_id = ?", (session_id,))
+        conn.executemany(
+            "INSERT INTO tasks (id, session_id, subject, status, created_at, updated_at) "
+            "VALUES (:id, :session_id, :subject, :status, :created_at, :updated_at)",
+            [{**t, "session_id": session_id} for t in tasks],
+        )
+        conn.commit()
+    _task_store[session_id] = tasks
+    return list(tasks)
 
 
 def clear_session_tasks(session_id: str):
@@ -171,128 +138,64 @@ def clear_session_tasks(session_id: str):
         conn.commit()
 
 
-# Tools exposed to Claude
+TASKS_TOOL_NAME = "Tasks"
+
+# The tool a model sees.
 TASK_TOOLS = [
     {
-        "name": "Tasks.create",
+        "name": TASKS_TOOL_NAME,
         "description": (
-            "Create a task that tracks one step of a multi-step request, visible to the "
-            "user. Create all the steps of a plan in one round, together with the first "
-            "real tool call of the work, never in a round of their own."
+            "Write the task list the user sees for a multi-step request. One call "
+            "sends the WHOLE list and replaces the list of this session: to change "
+            "one status, send every item again with the new status. At most one item "
+            "is in_progress. Send the call in the same round as the tool call that "
+            "does the next piece of work, never in a round of its own. The current "
+            "list is shown to you in every round, so there is nothing to read back. "
+            "An empty list clears it."
         ),
         "input_schema": {
             "type": "object",
             "properties": {
-                "subject": {
-                    "type": "string",
-                    "description": "Short task title in imperative form (e.g. 'Read config file')",
-                },
-                "description": {
-                    "type": "string",
-                    "description": "Detailed description of what needs to be done",
-                },
-            },
-            "required": ["subject"],
-        },
-    },
-    {
-        "name": "Tasks.update",
-        "description": (
-            "Set a task's status: in_progress when you start it, completed when it is done. "
-            "Never send this call alone: it goes in one round with the tool call that does "
-            "the next piece of work, and several status changes go together."
-        ),
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "task_id": {"type": "string", "description": "The task ID to update"},
-                "status": {
-                    "type": "string",
-                    "description": "New status",
-                    "enum": ["pending", "in_progress", "completed"],
+                "items": {
+                    "type": "array",
+                    "description": "Every item of the list, in order.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "content": {
+                                "type": "string",
+                                "description": (
+                                    "Short step in imperative form (e.g. 'Read the config file')."
+                                ),
+                            },
+                            "status": {
+                                "type": "string",
+                                "enum": list(TASK_STATUSES),
+                            },
+                        },
+                        "required": ["content", "status"],
+                    },
                 },
             },
-            "required": ["task_id", "status"],
-        },
-    },
-    {
-        "name": "Tasks.list",
-        "description": (
-            "List the tasks of the current session. The current list is already shown to "
-            "you in every round, so do not call this to read back what you wrote."
-        ),
-        "input_schema": {
-            "type": "object",
-            "properties": {},
-            "required": [],
-        },
-    },
-    {
-        "name": "Tasks.get",
-        "description": "Get full details of a specific task by its ID.",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "task_id": {"type": "string", "description": "The task ID to retrieve"},
-            },
-            "required": ["task_id"],
-        },
-    },
-    {
-        "name": "Tasks.remove",
-        "description": (
-            "Cancel and remove a task that is no longer needed. Send it in the same round "
-            "as other tool calls, never alone."
-        ),
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "task_id": {"type": "string", "description": "The task ID to cancel"},
-            },
-            "required": ["task_id"],
+            "required": ["items"],
         },
     },
 ]
 
 
-def execute_task_tool(tool_name: str, tool_input: dict, session_id: str) -> str:
-    if tool_name == "Tasks.create":
-        task = create_task(
-            session_id, tool_input.get("subject", ""), tool_input.get("description", "")
-        )
-        return json.dumps({"created": True, "task_id": task["id"], "task": task})
-    elif tool_name == "Tasks.update":
-        status = tool_input.get("status")
-        # Reject an out-of-range status with an explicit message rather than
-        # letting update_task return None (which reads as "Task not found").
-        # Status is user-visible-facing only via Tasks.remove → "deleted"; the
-        # model is expected to send pending/in_progress/completed.
-        if status is not None and status not in TASK_STATUSES:
-            return json.dumps(
-                {"error": f"Invalid status {status!r}. Must be one of: {sorted(TASK_STATUSES)}"}
-            )
-        task = update_task(session_id, tool_input.get("task_id", ""), status)
-        if task:
-            return json.dumps({"updated": True, "task": task})
-        return json.dumps({"error": "Task not found"})
-    elif tool_name == "Tasks.list":
-        tasks = get_session_tasks(session_id)
-        return json.dumps({"tasks": tasks, "total": len(tasks)})
-    elif tool_name == "Tasks.get":
-        task_id = tool_input.get("task_id", "")
-        if session_id not in _task_store:
-            _task_store[session_id] = _load_from_db(session_id)
-        task = next((t for t in _task_store[session_id] if t["id"] == task_id), None)
-        if task:
-            return json.dumps({"task": task})
-        return json.dumps({"error": f"Task {task_id} not found"})
-    elif tool_name == "Tasks.remove":
-        task_id = tool_input.get("task_id", "")
-        task = update_task(session_id, task_id, status="deleted")
-        if task:
-            return json.dumps({"stopped": True, "task_id": task_id})
-        return json.dumps({"error": f"Task {task_id} not found"})
-    return json.dumps({"error": f"Unknown task tool: {tool_name}"})
+def execute_task_tool(tool_input: dict, session_id: str) -> str:
+    """Run one Tasks call. The text is what the model reads."""
+    try:
+        tasks = set_session_tasks(session_id, (tool_input or {}).get("items"))
+    except TaskListError as exc:
+        return f"Error: {exc}"
+    if not tasks:
+        return "Task list cleared."
+    counts = {status: sum(t["status"] == status for t in tasks) for status in TASK_STATUSES}
+    return (
+        f"Task list saved: {len(tasks)} items ({counts['completed']} completed, "
+        f"{counts['in_progress']} in progress, {counts['pending']} pending)."
+    )
 
 
 # --- API Routes ---

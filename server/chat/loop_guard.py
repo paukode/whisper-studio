@@ -68,8 +68,6 @@ REPEATABLE_TOOLS: frozenset[str] = frozenset(
         "Job.output",
         "Job.wait",
         "Workflow.wait",
-        "Tasks.list",
-        "Tasks.get",
         "Sleep",
         "receive_messages",
         "ListAgents",

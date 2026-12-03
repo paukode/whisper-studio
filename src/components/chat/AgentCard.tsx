@@ -111,13 +111,7 @@ export type ActivityEntry = { kind: 'activity'; tools: ToolUseEvent[] };
 /** Task-management tool calls collapse into a TaskCard: the inline,
  *  live-updating task list rendered in the conversation (the floating
  *  Tasks panel was retired in its favour). */
-const TASK_CARD_TOOLS: ReadonlySet<string> = new Set([
-  'Tasks.create',
-  'Tasks.update',
-  'Tasks.list',
-  'Tasks.get',
-  'Tasks.remove',
-]);
+const TASK_CARD_TOOLS: ReadonlySet<string> = new Set(['Tasks']);
 
 export type TasksEntry = { kind: 'tasks'; tools: ToolUseEvent[] };
 

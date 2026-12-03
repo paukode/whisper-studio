@@ -236,16 +236,13 @@ def _build_mcp_tools_section(**_) -> str:
 
 
 def _build_live_task_list(session_id: str = "default", **_) -> str:
-    """The session's task list with ids, or "" when it has none.
+    """The session's task list, or "" when it has none.
 
     The fixed task-tracking rule is the cached ``task_tracking`` section; only
     this list varies per request. It is here so a resumed or continued turn
-    keeps working the SAME plan instead of re-deriving it and creating
-    duplicates, and so the model never spends a round on Tasks.list: the
-    tracker is stored outside the chat transcript, so after a page refresh
-    the model would otherwise come back blind to the tasks it already
-    created. Reading the list also self-heals stray in_progress state
-    (get_session_tasks enforces a single active task).
+    keeps working the SAME plan instead of deriving it again: the list is
+    stored outside the chat transcript, so after a page refresh the model
+    would otherwise come back blind to the list it wrote.
     """
     from server.tasks_tracker import get_session_tasks
 
@@ -253,14 +250,13 @@ def _build_live_task_list(session_id: str = "default", **_) -> str:
     if not tasks:
         return ""
     rendered = "\n".join(
-        f"  - [{t.get('status', 'pending')}] {t.get('id')}: {t.get('subject', '')}" for t in tasks
+        f"  - [{t.get('status', 'pending')}] {t.get('subject', '')}" for t in tasks
     )
     return (
-        "\n\nEXISTING TASKS for this session (already created, do NOT recreate them):\n"
+        "\n\nTASK LIST of this session (the list the user sees now):\n"
         f"{rendered}\n"
-        "Continue this plan: call Tasks (action update) with the id shown above to advance a task. Only "
-        "call Tasks (action create) for new work that is not already listed, and keep exactly one task "
-        "in_progress at a time."
+        "Continue this plan. To change it, send the whole list again with Tasks, with at most "
+        "one item in_progress."
     )
 
 

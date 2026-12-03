@@ -180,12 +180,10 @@ def test_a_job_passes_its_own_schema(surface):
     from server.tool_dispatch import with_job_schemas
 
     schemas = with_job_schemas(schemas_for_tools(surface))
-    name, given = tool_surface.resolve("Tasks", {"action": "update", "task_id": "1"})
+    name, given = tool_surface.resolve("Job", {"action": "stop"})
     with pytest.raises(ToolInputError):
-        validate_tool_input(name, given, schemas)  # status is missing
-    name, given = tool_surface.resolve(
-        "Tasks", {"action": "update", "task_id": "1", "status": "completed"}
-    )
+        validate_tool_input(name, given, schemas)  # task_id is missing
+    name, given = tool_surface.resolve("Job", {"action": "stop", "task_id": "1"})
     validate_tool_input(name, given, schemas)
 
 

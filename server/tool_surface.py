@@ -209,16 +209,6 @@ MERGED: tuple[Actions | Routed, ...] = (
         ("agent", "session"),
     ),
     Actions(
-        "Tasks",
-        (
-            "The task list the user sees for a multi-step request. Create every step "
-            "of a plan in one round, together with the first real tool call of the "
-            "work. Send a status change in the same round as the tool call that does "
-            "the next piece of work, never in a round of its own."
-        ),
-        ("create", "update", "list", "get", "remove"),
-    ),
-    Actions(
         "Job",
         (
             "Background work: a shell command that kept running, a detached agent, or "

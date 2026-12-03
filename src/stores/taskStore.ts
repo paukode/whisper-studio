@@ -38,8 +38,7 @@ export function normalizeTasks(raw: unknown): SessionTask[] {
         subject: typeof o.subject === 'string' && o.subject ? o.subject : '(task)',
         status: typeof o.status === 'string' && o.status ? o.status : 'pending',
       };
-    })
-    .filter((t) => t.status !== 'deleted');
+    });
 }
 
 /** Progress summary for a task list. */

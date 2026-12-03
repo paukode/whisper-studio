@@ -106,9 +106,9 @@ describe('chatStore: updateStreamToolUse', () => {
   });
 
   it('rows from untagged frames are keyed by name: the first still running takes the update', () => {
-    store.setState({ currentStreamToolUse: [row('Tasks.create', 'Tasks.create'), row('Tasks.create', 'Tasks.create')] });
-    store.getState().updateStreamToolUse('Tasks.create', { status: 'complete', result: 'created 1' });
-    store.getState().updateStreamToolUse('Tasks.create', { status: 'complete', result: 'created 2' });
+    store.setState({ currentStreamToolUse: [row('Cron.create', 'Cron.create'), row('Cron.create', 'Cron.create')] });
+    store.getState().updateStreamToolUse('Cron.create', { status: 'complete', result: 'created 1' });
+    store.getState().updateStreamToolUse('Cron.create', { status: 'complete', result: 'created 2' });
     expect(rows().map((r) => r.result)).toEqual(['created 1', 'created 2']);
   });
 

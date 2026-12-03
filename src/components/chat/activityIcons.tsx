@@ -128,15 +128,10 @@ export const TOOL_ICON: Record<string, React.ReactNode> = {
   ToolScript: ICON.play,
 
   // Tasks
-  'Tasks.create': ICON.checkSquare,
-  'Tasks.update': ICON.refresh,
-  'Tasks.list': ICON.list,
-  'Tasks.get': ICON.list,
+  Tasks: ICON.checkSquare,
   'Job.status': ICON.pulse,
   'Job.output': ICON.fileText,
-  'Tasks.remove': ICON.x,
   'Job.stop': ICON.x,
-  TodoWrite: ICON.pencil,
 
   // Agents, teams, messaging
   Agent: ICON.users,

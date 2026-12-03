@@ -3,9 +3,9 @@
 ``Job.status`` and ``Job.output`` give the model a structured way to check
 on background work instead of reading an output file directly. ``Job.stop`` stops a running task.
 
-Named ``Job.stop`` (not ``Tasks.remove``) because ``Tasks.remove`` belongs to the
-unrelated in-conversation todo tracker (server/tasks_tracker.py); descriptions
-say "background task" explicitly to keep the two families apart for the model.
+The task list of a session is a different thing (``Tasks``,
+server/tasks_tracker.py); descriptions say "background task" explicitly to
+keep the two apart for the model.
 
 ``Job.status``/``Job.output`` are read-only so subagents keep them under the
 read_only filter; ``Job.stop`` is write-classified and therefore stripped
@@ -98,7 +98,7 @@ BACKGROUND_TASK_TOOLS: list[dict] = [
         "name": "Job.stop",
         "description": (
             "Stop a RUNNING background task (shell command, detached agent, or "
-            "workflow run — NOT a todo-list item; those use Tasks (action remove)). The "
+            "workflow run, NOT an item of the task list, which Tasks writes). The "
             "task records status 'stopped' and a task event fires in the "
             "session."
         ),

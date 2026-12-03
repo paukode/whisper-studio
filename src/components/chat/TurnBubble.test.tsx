@@ -154,11 +154,11 @@ describe('TurnBubble', () => {
     const tasks = (status: string): SessionTask[] => [{ id: '1', subject: 'Write the fold', status }];
     const created: ChatMessage = {
       role: 'assistant', content: 'Planning.', timestamp: at(1),
-      toolUse: [{ toolId: 'tu_c', toolName: 'Tasks.create', input: { subject: 'Write the fold' }, status: 'complete' }],
+      toolUse: [{ toolId: 'tu_c', toolName: 'Tasks', input: { items: [{ content: 'Write the fold', status: 'pending' }] }, status: 'complete' }],
     };
     const updated: ChatMessage = {
       role: 'assistant', content: 'Done with it.', timestamp: at(2),
-      toolUse: [{ toolId: 'tu_u', toolName: 'Tasks.update', input: { task_id: '1', status: 'completed' }, status: 'complete' }],
+      toolUse: [{ toolId: 'tu_u', toolName: 'Tasks', input: { items: [{ content: 'Write the fold', status: 'completed' }] }, status: 'complete' }],
     };
     const { container } = render(
       <TurnBubble
@@ -262,7 +262,7 @@ describe('TurnBubble', () => {
     };
     const planned: ChatMessage = {
       role: 'assistant', content: '', timestamp: at(3),
-      toolUse: [{ toolId: 'tu_c', toolName: 'Tasks.create', input: { subject: 'Write the fold' }, status: 'complete' }],
+      toolUse: [{ toolId: 'tu_c', toolName: 'Tasks', input: { items: [{ content: 'Write the fold', status: 'pending' }] }, status: 'complete' }],
     };
     const { container } = render(
       <TurnBubble rows={[looked, planned]} indices={[1, 2]} taskCheckpoints={new Map([[2, tasks]])} liveCheckpointIdx={2} />,

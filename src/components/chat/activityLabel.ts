@@ -284,12 +284,6 @@ export function summariseTool(tool: ToolUseEvent): string {
   if (name === 'Glob' || name === 'Glob' || name === 'LS' || name === 'LS') {
     return head(str(input.pattern ?? input.path) ?? '', 60);
   }
-  if (name === 'Tasks.create' || name === 'Tasks.update' || name === 'TodoWrite') {
-    const subject = str(input.subject ?? input.title);
-    const status = str(input.status);
-    if (subject) return status ? `${subject}: ${status}` : subject;
-    return status ?? '';
-  }
   if (name === 'WebFetch' || name === 'WebFetch' || name === 'WebSearch' || name === 'WebSearch') {
     return oneLine(str(input.url ?? input.query) ?? '');
   }

@@ -127,21 +127,21 @@ import { isTasksEntry } from './AgentCard';
 
 describe('task-card grouping', () => {
   it('bundles consecutive task calls into a tasks entry, even a single one', () => {
-    const grouped = groupForActivity(groupAgentTools([tool('Tasks.create')]));
+    const grouped = groupForActivity(groupAgentTools([tool('Tasks')]));
     expect(grouped).toHaveLength(1);
     expect(isTasksEntry(grouped[0])).toBe(true);
   });
 
   it('consolidates ALL task calls into one entry even when activity interleaves', () => {
     const grouped = groupForActivity(groupAgentTools([
-      tool('Tasks.create'),
-      tool('Tasks.update'),
+      tool('Tasks'),
+      tool('Tasks'),
       tool('Read'),
       tool('Grep'),
-      tool('Tasks.update'),
+      tool('Tasks'),
     ]));
     // ONE tasks entry (at the first task position, holding all 3 task calls)
-    // · activity[read+grep]. The trailing Tasks.update folds into the same card
+    // · activity[read+grep]. The trailing Tasks call folds into the same card
     // rather than spawning a second one.
     expect(grouped.filter(isTasksEntry)).toHaveLength(1);
     expect(isTasksEntry(grouped[0])).toBe(true);
@@ -151,12 +151,12 @@ describe('task-card grouping', () => {
   });
 
   it('brackets task phases around an exempt interactive card (chronological order)', () => {
-    // A Tasks.update AFTER AskUser must NOT fold up into the earlier
+    // A Tasks call AFTER AskUser must NOT fold up into the earlier
     // card: that would render it above the question. Two cards bracket it.
     const grouped = groupForActivity(groupAgentTools([
-      tool('Tasks.create'),
+      tool('Tasks'),
       tool('AskUser'),
-      tool('Tasks.update'),
+      tool('Tasks'),
     ]), { minRun: 1 });
     expect(grouped).toHaveLength(3);
     expect(isTasksEntry(grouped[0])).toBe(true);
@@ -166,10 +166,10 @@ describe('task-card grouping', () => {
 
   it('brackets task phases around an agent group (chronological order)', () => {
     const grouped = groupForActivity(groupAgentTools([
-      tool('Tasks.update'),
+      tool('Tasks'),
       tool('Agent'),
       tool('SendMessage.agent'),
-      tool('Tasks.update'),
+      tool('Tasks'),
     ]), { minRun: 1 });
     // tasks · agent-array · tasks
     expect(grouped).toHaveLength(3);
@@ -182,11 +182,11 @@ describe('task-card grouping', () => {
     // The exact shape that produced duplicate cards + a stuck spinner: a task
     // marked done in a later card while an earlier snapshot card kept spinning.
     const grouped = groupForActivity(groupAgentTools([
-      tool('Tasks.create'), tool('Tasks.create'), tool('Tasks.create'),
+      tool('Tasks'), tool('Tasks'), tool('Tasks'),
       tool('Write.create'),
-      tool('Tasks.update'),
+      tool('Tasks'),
       tool('Write.create'),
-      tool('Tasks.update'),
+      tool('Tasks'),
     ]), { minRun: 1 });
     const taskEntries = grouped.filter(isTasksEntry);
     expect(taskEntries).toHaveLength(1);                 // one card, not one per run
@@ -289,7 +289,7 @@ describe('tool icon coverage', () => {
     'Memory.write', 'Memory.delete', 'Remember',
     'Browser.navigate', 'Browser.click', 'Preview.logs', 'Browser.screenshot',
     'Cron.run', 'Cron.update',
-    'Tasks.get', 'Job.status', 'Job.output', 'Job.stop',
+    'Tasks', 'Job.status', 'Job.output', 'Job.stop',
     'Diagnostics',
     'Skill.run', 'Skill.list', 'Workflow.run', 'Workflow.status',
     'Visual.chart', 'Plan',

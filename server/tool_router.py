@@ -88,11 +88,11 @@ async def route_tool(
         return output, side_effects
 
     # --- Task tools ---
-    if tool_name in ("Tasks.create", "Tasks.update", "Tasks.list", "Tasks.get", "Tasks.remove"):
+    if tool_name == "Tasks":
         from server.tasks_tracker import execute_task_tool, get_session_tasks
 
         output = await _submit(
-            loop, executor, lambda ci=tool_input: execute_task_tool(tool_name, ci, session_id)
+            loop, executor, lambda ci=tool_input: execute_task_tool(ci, session_id)
         )
         side_effects.append({"todo_update": get_session_tasks(session_id)})
         return output, side_effects

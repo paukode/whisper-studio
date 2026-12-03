@@ -402,7 +402,7 @@ export const createChatStore = () => createStore<ChatState>()((set, get) => ({
     // same-named calls each take their own input and result. A row from an
     // untagged frame carries the tool name; those complete in order, so the
     // first running one is the call the event belongs to (updating every
-    // same-named row made three Tasks.create calls share the last result).
+    // same-named row made three Cron.create calls share the last result).
     set((state) => {
       const idx = state.currentStreamToolUse.findIndex(
         (t) => t.toolId === key && t.status === 'running',

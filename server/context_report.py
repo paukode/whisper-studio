@@ -155,7 +155,7 @@ def find_missing_tool_refs(sections: dict[str, str], catalog_names: set[str]) ->
 # the model is sent hold both sides. A field session spent most of its
 # reasoning on the first topic: the prompt demanded the complete code in the
 # reply while a skill and the working-folder rule forbade it.
-# A dot inside a word (a job id such as Tasks.update, a file name) ends no
+# A dot inside a word (a job id such as Cron.update, a file name) ends no
 # sentence.
 _SENTENCE_RE = re.compile(r"(?:[^.!?\n]|\.(?=\w))+[.!?\n]?")
 _NEGATION_RE = re.compile(
@@ -171,7 +171,7 @@ CONFLICT_TOPICS: dict[str, re.Pattern[str]] = {
         re.I,
     ),
     # A task-list call that gets a round of its own. The dot of a job id
-    # (Tasks.update) does not end the sentence.
+    # (Cron.update) does not end the sentence.
     "task_call_alone": re.compile(
         r"\btask\w*\b(?:[^.!?\n]|\.(?=\w)){0,120}?"
         r"\b(?:immediately|right away|at once|one at a time|a round of its own|alone)\b",

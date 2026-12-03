@@ -986,18 +986,18 @@ describe('readSSEStream tool frames', () => {
     // each result to the first call of that name still waiting for one.
     const sid = 'sess-pair-name';
     await readSSEStream(sseResponse([
-      { skill: 'Tasks.create' },
-      { skill_input: 'Tasks.create', input: { title: 'first' } },
-      { skill: 'Tasks.create' },
-      { skill_input: 'Tasks.create', input: { title: 'second' } },
-      { skill_result: 'Tasks.create', output: 'created 1' },
-      { skill_result: 'Tasks.create', output: 'created 2' },
+      { skill: 'Cron.create' },
+      { skill_input: 'Cron.create', input: { title: 'first' } },
+      { skill: 'Cron.create' },
+      { skill_input: 'Cron.create', input: { title: 'second' } },
+      { skill_result: 'Cron.create', output: 'created 1' },
+      { skill_result: 'Cron.create', output: 'created 2' },
       card,
     ]), sid, signal(), SETTINGS);
 
     expect(committed(sid)[0].toolUse).toMatchObject([
-      { toolId: 'Tasks.create', input: { title: 'first' }, result: 'created 1', status: 'complete' },
-      { toolId: 'Tasks.create', input: { title: 'second' }, result: 'created 2', status: 'complete' },
+      { toolId: 'Cron.create', input: { title: 'first' }, result: 'created 1', status: 'complete' },
+      { toolId: 'Cron.create', input: { title: 'second' }, result: 'created 2', status: 'complete' },
     ]);
   });
 

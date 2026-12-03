@@ -293,7 +293,7 @@ export interface SkillTrace {
   /** See ToolUseEvent.meta. */
   meta?: ToolMeta;
   /** Set once this trace has received its skill_result. Lets repeated
-   *  same-named tool calls (e.g. three Tasks.create) each claim their own
+   *  same-named tool calls (e.g. three Cron.create) each claim their own
    *  result instead of all matching the first trace by name. */
   resolved?: boolean;
   /** See ToolUseEvent.previewImage. */
