@@ -171,6 +171,11 @@ class ApprovalSpec:
     raised in (`workspace_root`), and a Yes after that workspace was
     disconnected or replaced is refused instead of acting on the new one.
 
+    `gate` marks an action made of steps that are each decided on their own
+    (a Browser call, server/preview/batch.py). The approval gate hands the
+    whole action to this coroutine in place of its own single decision, and
+    gives it the decision for one step to call.
+
     `direct` marks an action a person starts from the app's own UI with no
     card behind it (answering an MCP elicitation in Settings). Only such an
     action runs from POST /api/approval/execute without a card id; every
@@ -189,6 +194,7 @@ class ApprovalSpec:
     render_command: Callable[[dict], str] | None = None
     on_approved_by_human: Callable[[dict], None] | None = None
     workspace_bound: bool | Callable[[dict], bool] = False
+    gate: Callable[..., Awaitable] | None = None
     direct: bool = False
 
     def binds_workspace(self, payload: dict) -> bool:

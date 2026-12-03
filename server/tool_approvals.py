@@ -37,6 +37,7 @@ log = logging.getLogger("whisper-studio")
 REPLY = "reply"  # ``text`` is its answer as is: tool_result and frame, unbudgeted
 OUTPUT = "output"  # ``text`` is its output from here on: budgeted and framed
 PAUSE = "pause"  # an approval card went out: the turn pauses, no sibling runs
+ASK = "ask"  # a person must decide and no card went out (raise_card=False)
 
 
 class ApprovalStep(NamedTuple):
@@ -45,6 +46,18 @@ class ApprovalStep(NamedTuple):
     # An inline run's ApprovalOutcome.model_note: appended to the tool result
     # after the budget, never shown in the activity row.
     model_note: str = ""
+
+
+class CardFor(NamedTuple):
+    """The card of an action that is one step of a larger call
+    (server/preview/batch.py). Its Yes runs ``action`` with the step's own
+    payload plus ``extra``; ``lead`` and ``tail`` go around the step's
+    summary."""
+
+    action: str
+    extra: dict
+    lead: str = ""
+    tail: str = ""
 
 
 async def _execute_ws_approval_inline(
@@ -204,6 +217,8 @@ async def gate_approval(
     session_id: str,
     cost_session_id: str,
     unattended: bool,
+    card_for: CardFor | None = None,
+    raise_card: bool = True,
 ) -> ApprovalStep:
     """Decide what happens to ``state``, whose output is the ``[WS_APPROVAL]``
     sentinel ``tool_output``. Frames it emits (ws_auto_applied,
@@ -211,7 +226,11 @@ async def gate_approval(
     ``sse_events``; an action it runs inline adds its run time to
     ``state.duration_ms`` and leaves a write's diff stats on ``state.stats``,
     both for the skill_result meta. The keywords are
-    process_tool_results' own (server/tool_executor.py)."""
+    process_tool_results' own (server/tool_executor.py).
+
+    An action made of steps (ApprovalSpec.gate) hands each step back here.
+    For a step, ``card_for`` names the card to raise in place of the step's
+    own, and ``raise_card=False`` returns ASK where a card would go out."""
     from server.approval import registry as approval_registry
 
     ws_data = tool_output[len(APPROVAL) :]
@@ -228,6 +247,26 @@ async def gate_approval(
             REPLY,
             f"[Error] No approval registered for action {action!r}. "
             f"Refusing to run. Register an ApprovalSpec in server/approval/bootstrap.py.",
+        )
+    if spec.gate is not None:
+        import functools
+
+        return await spec.gate(
+            state,
+            ws_parsed,
+            sse_events,
+            gate_step=functools.partial(
+                gate_approval,
+                session_approvals=session_approvals,
+                config=config,
+                model_id=model_id,
+                recent_messages=recent_messages,
+                mode=mode,
+                session_id=session_id,
+                cost_session_id=cost_session_id,
+                unattended=unattended,
+            ),
+            unattended=unattended,
         )
     # A workspace-bound payload is stamped with the root it was
     # resolved against, and refused if, since the tool ran, the user
@@ -378,6 +417,9 @@ async def gate_approval(
         path = ws_parsed.get("path", ws_parsed.get("command", ""))
         return ApprovalStep(REPLY, f"[Denied by session rule] {action}: {path}, blocked by user.")
 
+    if not raise_card:
+        return ApprovalStep(ASK)
+
     # Fetch risk explanation (3s timeout inside explain_permission)
     explanation = None
     if config and model_id:
@@ -411,17 +453,22 @@ async def gate_approval(
     # The card's Yes runs exactly this action and payload, once: the server
     # keeps them under the card's id (server/approval/cards.py) and never runs
     # a payload a client posts back.
+    card_action = action
+    if card_for is not None:
+        card_action = card_for.action
+        payload = {**payload, **card_for.extra}
+        summary = f"{card_for.lead}{summary}{card_for.tail}"
     card_id = cards.issue(
-        session_id=cost_session_id, action=action, payload=payload, tool_use_id=state.tool_id
+        session_id=cost_session_id, action=card_action, payload=payload, tool_use_id=state.tool_id
     )
     event = {
         "approval_request": {
             "card_id": card_id,
             "tool_use_id": state.tool_id,
-            "action": action,
+            "action": card_action,
             # What the model calls this tool. The UI puts it in the text the
             # model reads when the person answers the card.
-            "tool": tool_name_for_model(action),
+            "tool": tool_name_for_model(card_action),
             "category": category,
             "preview": spec.preview,
             "summary": summary,

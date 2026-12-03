@@ -1001,6 +1001,24 @@ describe('readSSEStream tool frames', () => {
     ]);
   });
 
+  it('a Browser call keeps the screenshots of its steps on its row', async () => {
+    const sid = 'sess-browser-shots';
+    const input = { session_name: 'site', actions: [{ action: 'navigate', url: 'http://localhost:5173' }, { action: 'screenshot' }] };
+    const shots = [{ media_type: 'image/jpeg', data: '/9j/4AAQ', caption: 'Shot' }];
+    await readSSEStream(sseResponse([
+      { skill: 'Browser', tool_use_id: 'tu_b' },
+      { skill_input: 'Browser', input, tool_use_id: 'tu_b' },
+      { tool_step: { tool_use_id: 'tu_b', name: 'Browser.navigate', step: 1, total: 2, input: { url: 'http://localhost:5173' } } },
+      { tool_step: { tool_use_id: 'tu_b', name: 'Browser.screenshot', step: 2, total: 2 } },
+      { skill_result: 'Browser', output: 'Step 1 (navigate): ok', tool_use_id: 'tu_b', is_error: false, exit_code: null, preview_images: shots },
+      card,
+    ]), sid, signal(), SETTINGS);
+
+    expect(committed(sid)[0].toolUse).toMatchObject([
+      { toolId: 'tu_b', toolName: 'Browser', input, status: 'complete', previewImages: shots },
+    ]);
+  });
+
   it('skill_progress keys the live update by the call id when the frame carries one', async () => {
     const sid = 'sess-progress-id';
     const store = getChatStore(sid);

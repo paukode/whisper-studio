@@ -3,7 +3,7 @@ import { groupAgentTools, groupForActivity, isActivityEntry } from './AgentCard'
 import { readSSEStream } from '@/hooks/chatStream/sseStream';
 import { dropRuntime, getChatStore, useRuntimeIndex } from '@/stores/sessionRuntimes';
 import { iconFor } from './activityIcons';
-import { callVerb, describeGroup } from './activityLabel';
+import { callVerb, describeGroup, summariseTool } from './activityLabel';
 import { groupChips } from './activityChips';
 import type { ToolMeta, ToolUseEvent, TurnModelSettings } from '@/types/chat';
 
@@ -282,12 +282,45 @@ describe('a tool the app has no more', () => {
   });
 });
 
+describe('a Browser call', () => {
+  const browser = (over: Partial<ToolUseEvent> = {}): ToolUseEvent => ({
+    toolId: 'b1',
+    toolName: 'Browser',
+    input: {
+      session_name: 'site',
+      actions: [
+        { action: 'navigate', url: 'http://localhost:5173' },
+        { action: 'click', selector: '#go' },
+        { action: 'screenshot' },
+      ],
+    },
+    status: 'complete',
+    ...over,
+  });
+
+  it('names every step of the call in order', () => {
+    expect(summariseTool(browser())).toBe('navigate http://localhost:5173, click #go, screenshot');
+  });
+
+  it('names the step that runs now while the call runs', () => {
+    const running = browser({ status: 'running', step: { name: 'Browser.click', step: 2, total: 3, input: { selector: '#go' } } });
+    expect(summariseTool(running)).toBe('step 2 of 3: click #go');
+  });
+
+  it('with a screenshot step is a row of its own', () => {
+    const grouped = groupForActivity(groupAgentTools([tool('Read'), browser(), tool('Read')]), { minRun: 1 });
+    expect(grouped).toHaveLength(3);
+    const reads = browser({ input: { session_name: 'site', actions: [{ action: 'snapshot' }] } });
+    expect(groupForActivity(groupAgentTools([tool('Read'), reads]), { minRun: 1 })).toHaveLength(1);
+  });
+});
+
 describe('tool icon coverage', () => {
   const REPRESENTATIVES = [
     'Terminal.run', 'Terminal.send', 'Terminal.close',
     'ActionsSetup', 'CI.status', 'VerifyChange',
     'Memory.write', 'Memory.delete', 'Remember',
-    'Browser.navigate', 'Browser.click', 'Preview.logs', 'Browser.screenshot',
+    'Browser', 'Preview.logs', 'Preview.start',
     'Cron.run', 'Cron.update',
     'Tasks', 'Job.status', 'Job.output', 'Job.stop',
     'Diagnostics',

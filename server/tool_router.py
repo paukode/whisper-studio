@@ -81,10 +81,10 @@ async def route_tool(
     # running event loop.
     from server.preview.tools import PREVIEW_TOOL_NAMES
 
-    if tool_name in PREVIEW_TOOL_NAMES:
+    if tool_name == "Browser" or tool_name in PREVIEW_TOOL_NAMES:
         from server.preview.router import execute_preview_tool
 
-        output = await execute_preview_tool(tool_name, tool_input)
+        output = await execute_preview_tool(tool_name, tool_input, tool_scope)
         return output, side_effects
 
     # --- Task tools ---

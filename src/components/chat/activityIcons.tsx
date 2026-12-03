@@ -162,17 +162,8 @@ export const TOOL_ICON: Record<string, React.ReactNode> = {
   'Preview.start': ICON.monitor,
   'Preview.stop': ICON.x,
   'Preview.list': ICON.monitor,
-  'Browser.resize': ICON.monitor,
-  'Browser.snapshot': ICON.monitor,
-  'Browser.navigate': ICON.globe,
-  'Browser.click': ICON.pointer,
-  'Browser.fill': ICON.pointer,
-  'Browser.inspect': ICON.search,
-  'Browser.screenshot': ICON.camera,
-  'Browser.eval': ICON.code,
+  Browser: ICON.globe,
   'Preview.logs': ICON.pulse,
-  'Browser.console': ICON.pulse,
-  'Browser.network': ICON.pulse,
 
   // Memory
   'Memory.read': ICON.database,

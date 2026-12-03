@@ -77,13 +77,15 @@ def test_every_key_is_present_null_when_unknown():
 
 
 def test_the_preview_image_frame_carries_a_meta_too():
-    payload = json.dumps({"caption": "Screen", "media_type": "image/jpeg", "data": "AAAA"})
-    _results, sse_events, _p, _q = _run(
-        [_State("tu_i", "Browser.screenshot", preview_image(payload))]
-    )
+    picture = {"type": "image", "caption": "Screen", "media_type": "image/jpeg", "data": "AAAA"}
+    payload = json.dumps({"parts": [{"type": "text", "text": "Screen"}, picture]})
+    _results, sse_events, _p, _q = _run([_State("tu_i", "Browser", preview_image(payload))])
     (frame,) = _frames(sse_events, "skill_result")
     assert tuple(frame["meta"]) == META_KEYS
     assert frame["meta"]["output_chars"] == len("Screen")
+    assert frame["preview_images"] == [
+        {"media_type": "image/jpeg", "data": "AAAA", "caption": "Screen"}
+    ]
 
 
 # ── A file read counts its numbered lines ───────────────────────────────────

@@ -408,6 +408,23 @@ def register_defaults() -> None:
         ),
     )
 
+    # One Browser call is a list of steps. Each step that changes the page is
+    # decided under its own id below; this entry runs the list and is the
+    # action of the one card a call can raise (server/preview/batch.py).
+    from server.preview.batch import gate_batch, run_approved_step
+
+    register(
+        "Browser",
+        ApprovalSpec(
+            category="preview",
+            preview="text",
+            summary="Browser steps",
+            executor=run_approved_step,
+            risk_hint="medium",
+            gate=gate_batch,
+        ),
+    )
+
     register(
         "Browser.navigate",
         ApprovalSpec(

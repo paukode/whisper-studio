@@ -82,7 +82,7 @@ export function committedToolUse(t: SkillTrace): ToolUseEvent {
     input: t.input ?? {},
     result: t.output || (notRun ? NOT_RUN_RESULT : undefined),
     status: t.status === 'error' ? 'error' : notRun ? 'stopped' : 'complete',
-    previewImage: t.previewImage,
+    previewImages: t.previewImages,
     ...(t.resolved ? { isError: t.status === 'error', exitCode: t.exitCode ?? null } : {}),
     ...(t.meta ? { meta: t.meta } : {}),
     ...(t.round !== undefined ? { round: t.round } : {}),
@@ -404,6 +404,13 @@ export async function readSSEStream(
             });
           }
 
+          // ── tool_step (the step of a Browser call that starts now) ──
+          if (parsed.tool_step) {
+            const { tool_use_id: stepOf, ...step } = parsed.tool_step;
+            const trace = skillTraces.find((t) => t.id === stepOf);
+            if (trace) store().updateStreamToolUse(rowKey(trace), { step });
+          }
+
           // ── skill_result (tool complete) ──
           if (parsed.skill_result) {
             const toolName = parsed.skill_result;
@@ -416,7 +423,7 @@ export async function readSSEStream(
             const meta = toolMetaFromFrame(parsed.meta);
             store().setLastTool(toolName, toolOutput, isError);
 
-            const previewImage = parsed.preview_image;
+            const previewImages = parsed.preview_images?.length ? parsed.preview_images : undefined;
 
             // By id when the frame carries one. An untagged frame matches the
             // FIRST not-yet-resolved trace with its name: such tools complete
@@ -432,7 +439,7 @@ export async function readSSEStream(
               trace.status = isError ? 'error' : 'complete';
               trace.exitCode = exitCode;
               if (meta) trace.meta = meta;
-              if (previewImage) trace.previewImage = previewImage;
+              if (previewImages) trace.previewImages = previewImages;
             } else if (parsed.tool_use_id) {
               // A card frame the call raised (a hook's refusal, a cron row,
               // a workflow preview) arrives before its result and commits
@@ -443,7 +450,7 @@ export async function readSSEStream(
                 isError,
                 exitCode,
                 ...(meta ? { meta: () => meta } : {}),
-                ...(previewImage ? { previewImage } : {}),
+                ...(previewImages ? { previewImages } : {}),
               });
             }
 
@@ -454,7 +461,7 @@ export async function readSSEStream(
               isError,
               exitCode,
               ...(meta ? { meta } : {}),
-              ...(previewImage ? { previewImage } : {}),
+              ...(previewImages ? { previewImages } : {}),
             });
 
             // Refresh git panel after git write operations

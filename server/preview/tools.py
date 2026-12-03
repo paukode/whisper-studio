@@ -1,4 +1,9 @@
-"""Bedrock tool-definition schemas for the 14 live-preview tools.
+"""The definitions of the live-preview jobs.
+
+Preview.start, stop, list and logs are the jobs of the Preview tool. Each
+Browser definition is one step of a Browser call: a model sends a list of
+steps (server/tool_surface.py) and server/preview/batch.py checks each step
+against its definition here.
 
 Split into read-only (no approval) and approval-gated groups, see
 server/executors/preview.py for the executor registrations that back this

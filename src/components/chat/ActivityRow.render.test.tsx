@@ -167,10 +167,10 @@ describe('ActivityRow', () => {
   });
 
   it('starts a screenshot group collapsed and shows the picture once it is opened', () => {
-    const shot = call('Browser.screenshot', {
-      input: {},
+    const shot = call('Browser', {
+      input: { session_name: 'site', actions: [{ action: 'screenshot' }] },
       result: "Screenshot of preview session 'site' (1280x800)",
-      previewImage: { media_type: 'image/jpeg', data: '/9j/4AAQ' },
+      previewImages: [{ media_type: 'image/jpeg', data: '/9j/4AAQ', caption: 'Screenshot' }],
     });
     const { container } = render(<ActivityRow tools={[shot]} />);
     expect(container.querySelector('.activity-row.open')).toBeNull();

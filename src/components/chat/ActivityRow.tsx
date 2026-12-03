@@ -220,7 +220,8 @@ function CallLine({ tool, expanded, onToggle, wsPath, mediaFor }: CallLineProps)
   const verb = callVerb(tool, desc);
   const running = isRunning(tool);
   const result = tool.result ?? '';
-  const hasOutput = Boolean(result) || Boolean(tool.previewImage);
+  const shots = tool.previewImages ?? [];
+  const hasOutput = Boolean(result) || shots.length > 0;
   const status = running ? 'running' : tool.status;
   const editPath = desc.path ? resolvePath(desc.path, wsPath).absolute ?? desc.path : null;
 
@@ -239,8 +240,7 @@ function CallLine({ tool, expanded, onToggle, wsPath, mediaFor }: CallLineProps)
       : <span className={`activity-call-out${outcome.tone === 'neutral' ? '' : ` ${outcome.tone}`}`}>{outcome.text}</span>;
 
   const outputChars = tool.meta?.outputChars;
-  const shot = tool.previewImage;
-  const media = shot ? mediaFor?.(tool) : undefined;
+  const media = shots.length > 0 ? mediaFor?.(tool) : undefined;
 
   return (
     <li className={`activity-call status-${status}${tool.status === 'error' ? ' failed' : ''}`}>
@@ -269,18 +269,18 @@ function CallLine({ tool, expanded, onToggle, wsPath, mediaFor }: CallLineProps)
           <span className="activity-slot" />
         )}
       </div>
-      {expanded && shot && (
-        <div className="activity-call-shot">
+      {expanded && shots.map((shot, i) => (
+        <div className="activity-call-shot" key={i}>
           <PreviewScreenshotCard
             mediaType={shot.media_type}
             data={shot.data}
-            caption={result || undefined}
+            caption={shot.caption}
             size={media?.size}
             onResize={media?.onResize}
           />
         </div>
-      )}
-      {expanded && !shot && result && (
+      ))}
+      {expanded && result && (
         <>
           <div className="activity-call-raw-wrap">
             <pre className="activity-call-raw">{result}</pre>
@@ -326,9 +326,9 @@ export const ActivityRow: React.FC<ActivityRowProps> = ({ tools, mediaFor }) => 
   // Inside an open group, a failed call and a screenshot show their output
   // unless the user hid it.
   const [overrides, setOverrides] = useState<Map<string, boolean>>(() => new Map());
-  const expandedByDefault = (t: ToolUseEvent) => Boolean(t.previewImage) || (t.status === 'error' && Boolean(t.result));
+  const expandedByDefault = (t: ToolUseEvent) => Boolean(t.previewImages?.length) || (t.status === 'error' && Boolean(t.result));
   const isExpanded = (i: number) => overrides.get(keys[i]) ?? expandedByDefault(tools[i]);
-  const withOutput = tools.map((t, i) => (t.result || t.previewImage ? i : -1)).filter((i) => i >= 0);
+  const withOutput = tools.map((t, i) => (t.result || t.previewImages?.length ? i : -1)).filter((i) => i >= 0);
   const allExpanded = withOutput.length > 0 && withOutput.every(isExpanded);
 
   const toggleCall = (i: number) => {

@@ -231,6 +231,22 @@ export interface ToolMeta {
   removed: number | null;
 }
 
+/** One screenshot of a Browser call. */
+export interface PreviewShot {
+  media_type: string;
+  data: string;
+  caption?: string;
+}
+
+/** One step of a Browser call: its id (Browser.click), its place in the
+ *  call and its own arguments. */
+export interface ToolStep {
+  name: string;
+  step: number;
+  total: number;
+  input?: Record<string, unknown>;
+}
+
 export interface ToolUseEvent {
   /** The provider's tool_use id when the frame carried one, else the tool
    *  name: a row from an older transcript, a slash command's synthetic card,
@@ -251,10 +267,13 @@ export interface ToolUseEvent {
    *  model still writes this call. The headline of the live reply names it
    *  ("Writing report.html… 48 KB"). */
   argsStreaming?: boolean;
-  /** Populated only for Browser.screenshot results: base64 JPEG the model
-   *  also received as an image content block, so the human sees exactly
+  /** The screenshots of a Browser call, in step order: the base64 JPEGs the
+   *  model also received as image content blocks, so the human sees exactly
    *  what the model saw. */
-  previewImage?: { media_type: string; data: string };
+  previewImages?: PreviewShot[];
+  /** Live only: the step of a Browser call that runs now (the tool_step
+   *  frame). */
+  step?: ToolStep;
   /** The server's verdict on the result (skill_result.is_error): what made
    *  `status` 'error'. Absent until the result lands. */
   isError?: boolean;
@@ -296,8 +315,8 @@ export interface SkillTrace {
    *  same-named tool calls (e.g. three Cron.create) each claim their own
    *  result instead of all matching the first trace by name. */
   resolved?: boolean;
-  /** See ToolUseEvent.previewImage. */
-  previewImage?: { media_type: string; data: string };
+  /** See ToolUseEvent.previewImages. */
+  previewImages?: PreviewShot[];
   /** See ToolUseEvent.round. */
   round?: number;
   /** The call the stream paused on for an approval card: the server sends
@@ -534,8 +553,8 @@ export interface SSEEventData {
     added?: number | null;
     removed?: number | null;
   };
-  /** Present only alongside a Browser.screenshot skill_result. */
-  preview_image?: { media_type: string; data: string };
+  /** On the skill_result of a Browser call that took screenshots. */
+  preview_images?: PreviewShot[];
 
   // Approvals (new generic shape)
   approval_request?: ApprovalRequest;
@@ -571,6 +590,8 @@ export interface SSEEventData {
   user_question?: Record<string, unknown>;
   program_artifact?: Record<string, unknown>;
   skill_progress?: { name: string; chars: number; tool_use_id?: string; input?: Record<string, string> };
+  /** The step of a Browser call that starts now (server/preview/batch.py). */
+  tool_step?: ToolStep & { tool_use_id: string };
   viz_artifact?: Record<string, unknown>;
   plan_generated?: Record<string, unknown>;
   notify?: Record<string, unknown>;

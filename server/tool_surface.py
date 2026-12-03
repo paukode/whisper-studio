@@ -9,6 +9,11 @@ card, a permission rule, a stream frame, the UI and the stored history.
   reads, one writes, one asks the user), so each is defined, registered and
   approved under its own id. A model sees the jobs as ONE tool, ``Cron``, and
   names the job in an ``action`` argument.
+- ``Browser`` has several jobs and one call runs a list of them in order:
+  the model sends ``actions``, a list of steps, each with its own ``action``.
+  Each step is one job with its own id (``Browser.click``), so it is
+  defined, permitted and approved on its own. The call itself keeps the name
+  of the tool: ``steps_of`` gives the id and the input of each step.
 - ``Write``, ``Skill`` and ``Visual`` also have several jobs, but the input
   alone says which one runs, so the model sends no ``action``:
   ``Write.create`` or ``Write.replace``, ``Skill.run`` or ``Skill.list``,
@@ -52,6 +57,24 @@ class Actions:
     lead: str
     actions: tuple[str, ...]
     fixed: dict[str, dict] = field(default_factory=dict)
+
+    @property
+    def ids(self) -> tuple[str, ...]:
+        return tuple(f"{self.name}.{action}" for action in self.actions)
+
+
+@dataclass(frozen=True)
+class Steps:
+    """A tool whose call is a list of steps that run in order. A step names
+    one job of the tool in ``action``. The ``shared`` arguments are given
+    once for the whole call and go to every step. ``limit`` is the largest
+    number of steps of one call."""
+
+    name: str
+    lead: str
+    actions: tuple[str, ...]
+    shared: tuple[str, ...]
+    limit: int
 
     @property
     def ids(self) -> tuple[str, ...]:
@@ -150,7 +173,7 @@ def _visual_props(by_name: dict) -> dict:
     return props
 
 
-MERGED: tuple[Actions | Routed, ...] = (
+MERGED: tuple[Actions | Routed | Steps, ...] = (
     # Files and shell
     Routed(
         "Write",
@@ -276,9 +299,16 @@ MERGED: tuple[Actions | Routed, ...] = (
         "The dev server of a live preview session, shown in the Live pane.",
         ("start", "stop", "list", "logs"),
     ),
-    Actions(
+    Steps(
         "Browser",
-        "The page of a live preview session: drive it and read what it shows.",
+        (
+            "The page of a live preview session: drive it and read what it shows. One "
+            "call runs the steps of `actions` in order and stops at the first step "
+            "that fails; the result names that step and gives the result of each "
+            "step that ran. Send the steps you can decide now in one call (navigate, "
+            "fill, click, then snapshot or screenshot) and not one call for each. A "
+            "step that needs the user's approval ends the call there."
+        ),
         (
             "navigate",
             "click",
@@ -291,10 +321,12 @@ MERGED: tuple[Actions | Routed, ...] = (
             "network",
             "resize",
         ),
+        shared=("session_name",),
+        limit=20,
     ),
 )
 
-_BY_NAME: dict[str, Actions | Routed] = {spec.name: spec for spec in MERGED}
+_BY_NAME: dict[str, Actions | Routed | Steps] = {spec.name: spec for spec in MERGED}
 
 # Every id of every merged tool.
 MERGED_IDS: frozenset[str] = frozenset(i for spec in MERGED for i in spec.ids)
@@ -306,14 +338,17 @@ ACTION_NAMES: frozenset[str] = frozenset(a for spec in MERGED for a in spec.acti
 # ── ids -> surface ───────────────────────────────────────────────────────────
 
 
-def _actions_tool(spec: Actions, by_name: dict) -> dict:
+def _merged_arguments(spec, by_name: dict, hidden) -> tuple[list[str], dict, list[str]]:
+    """The actions of ``spec`` that ``by_name`` defines, the arguments of all
+    of them as one set of properties, and one line for each action that says
+    what it does and what it needs. ``hidden(action)`` gives the argument
+    names the model does not send for that action."""
     present = {a: f"{spec.name}.{a}" for a in spec.actions if f"{spec.name}.{a}" in by_name}
     properties: dict = {}
     texts: dict[str, dict[str, str]] = {}
     for action, tool_id in present.items():
-        hidden = spec.fixed.get(action, {})
         for key, schema in _props(by_name[tool_id]).items():
-            if key in hidden:
+            if key in hidden(action):
                 continue
             if key == "action":
                 raise ValueError(f"{tool_id} has its own `action` argument: it cannot be merged")
@@ -332,23 +367,29 @@ def _actions_tool(spec: Actions, by_name: dict) -> dict:
             properties[key]["description"] = text
     needs = []
     for action, tool_id in present.items():
-        hidden = spec.fixed.get(action, {})
         required = [
             r
             for r in ((by_name[tool_id].get("input_schema") or {}).get("required") or [])
-            if r not in hidden
+            if r not in hidden(action)
         ]
         about = _first_sentence(by_name[tool_id].get("description", ""))
         needs.append(f"{action}: {about}" + (f" Needs {', '.join(required)}." if required else ""))
+    return list(present), properties, needs
+
+
+def _actions_tool(spec: Actions, by_name: dict) -> dict:
+    present, properties, needs = _merged_arguments(
+        spec, by_name, lambda action: spec.fixed.get(action, {})
+    )
     return {
         "name": spec.name,
-        "description": f"{spec.lead} Actions. " + " ".join(f"{n}" for n in needs),
+        "description": f"{spec.lead} Actions. " + " ".join(needs),
         "input_schema": {
             "type": "object",
             "properties": {
                 "action": {
                     "type": "string",
-                    "enum": list(present),
+                    "enum": present,
                     "description": "What to do. Each action takes the arguments named for it.",
                 },
                 **properties,
@@ -358,9 +399,55 @@ def _actions_tool(spec: Actions, by_name: dict) -> dict:
     }
 
 
+def _steps_tool(spec: Steps, by_name: dict) -> dict:
+    present, properties, needs = _merged_arguments(spec, by_name, lambda action: spec.shared)
+    shared = {}
+    for tool_id in (f"{spec.name}.{a}" for a in present):
+        for key, schema in _props(by_name[tool_id]).items():
+            if key in spec.shared:
+                shared.setdefault(key, schema)
+    return {
+        "name": spec.name,
+        "description": f"{spec.lead} Actions. " + " ".join(needs),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                **shared,
+                "actions": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": spec.limit,
+                    "description": (
+                        f"The steps, in the order they run (at most {spec.limit}). One step "
+                        "is a list of one."
+                    ),
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "action": {
+                                "type": "string",
+                                "enum": present,
+                                "description": (
+                                    "What the step does. Each action takes the arguments "
+                                    "named for it."
+                                ),
+                            },
+                            **properties,
+                        },
+                        "required": ["action"],
+                    },
+                },
+            },
+            "required": [*spec.shared, "actions"],
+        },
+    }
+
+
 def _merged_tool(spec, by_name: dict) -> dict:
     if isinstance(spec, Actions):
         return _actions_tool(spec, by_name)
+    if isinstance(spec, Steps):
+        return _steps_tool(spec, by_name)
     return {
         "name": spec.name,
         "description": spec.description,
@@ -437,6 +524,9 @@ def resolve(name: str, given) -> tuple[str, dict]:
     if isinstance(spec, Routed):
         action, given = spec.route(given)
         return f"{name}.{action}", given
+    if isinstance(spec, Steps):
+        # The call is its steps: it keeps the name of the tool (steps_of).
+        return name, given
     action = given.pop("action", None)
     if not isinstance(action, str) or action not in spec.actions:
         raise ToolInputError(
@@ -444,6 +534,53 @@ def resolve(name: str, given) -> tuple[str, dict]:
             + (f" Got {action!r}." if action is not None else "")
         )
     return f"{name}.{action}", {**given, **spec.fixed.get(action, {})}
+
+
+def is_steps(name: str) -> bool:
+    """Whether a call of ``name`` is a list of steps."""
+    return isinstance(_BY_NAME.get(name), Steps)
+
+
+def steps_of(name: str, given) -> list[tuple[str, dict]]:
+    """The id and the input of each step of the call ``name(given)``, in
+    order. The shared arguments of the call are in the input of each step.
+    Raises ToolInputError when the call is not a list of steps of ``name``."""
+    spec = _BY_NAME.get(name)
+    if not isinstance(spec, Steps):
+        raise ToolInputError(f"{name} does not take a list of steps.")
+    given = given if isinstance(given, dict) else {}
+    steps = given.get("actions")
+    if not isinstance(steps, list) or not steps:
+        raise ToolInputError(
+            f"{name} needs `actions`: a list of steps, each an object with `action`."
+        )
+    if len(steps) > spec.limit:
+        raise ToolInputError(
+            f"{name} runs at most {spec.limit} steps in one call. Got {len(steps)}: "
+            "send the others in a second call."
+        )
+    shared = {k: given[k] for k in spec.shared if k in given}
+    out: list[tuple[str, dict]] = []
+    for number, step in enumerate(steps, start=1):
+        action = step.get("action") if isinstance(step, dict) else None
+        if not isinstance(action, str) or action not in spec.actions:
+            raise ToolInputError(
+                f"Step {number} of {name} needs `action`: one of {', '.join(spec.actions)}."
+                + (f" Got {action!r}." if action is not None else "")
+            )
+        own = {k: v for k, v in step.items() if k != "action" and k not in spec.shared}
+        out.append((f"{name}.{action}", {**own, **shared}))
+    return out
+
+
+def in_scope(name: str, permitted) -> bool:
+    """Whether a run that may execute the ids ``permitted`` may call
+    ``name``. A tool whose call is a list of steps is callable when one of
+    its steps is; each step is checked again where it runs."""
+    if name in permitted:
+        return True
+    spec = _BY_NAME.get(name)
+    return isinstance(spec, Steps) and any(tool_id in permitted for tool_id in spec.ids)
 
 
 def as_call(tool_id: str, given: dict) -> tuple[str, dict]:
@@ -455,6 +592,9 @@ def as_call(tool_id: str, given: dict) -> tuple[str, dict]:
     spec = _BY_NAME[name]
     if isinstance(spec, Routed):
         return name, given
+    if isinstance(spec, Steps):
+        step = {"action": action, **{k: v for k, v in given.items() if k not in spec.shared}}
+        return name, {**{k: given[k] for k in spec.shared if k in given}, "actions": [step]}
     hidden = spec.fixed.get(action, {})
     return name, {"action": action, **{k: v for k, v in given.items() if k not in hidden}}
 
@@ -467,4 +607,4 @@ def mention(tool_id: str) -> str:
     if tool_id not in MERGED_IDS:
         return tool_id
     name, action = tool_id.split(".", 1)
-    return f"{name} (action {action})" if isinstance(_BY_NAME[name], Actions) else name
+    return f"{name} (action {action})" if isinstance(_BY_NAME[name], Actions | Steps) else name

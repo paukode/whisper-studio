@@ -441,6 +441,16 @@ def list_preview_sessions(caller: str = "") -> str:
     return json.dumps(out, indent=2)
 
 
+# What a read of the page opens with when it could not read it: a Browser
+# call stops at that step (server/preview/batch.py).
+READ_FAILURES = (
+    "No such session",
+    "No page loaded yet",
+    "selector is required",
+    "Inspect failed:",
+)
+
+
 async def preview_logs_text(payload: dict) -> str:
     session = preview_manager.get(payload.get("session_name", ""))
     if not session:

@@ -73,10 +73,6 @@ const ACTIVITY_EXEMPT_TOOLS: ReadonlySet<string> = new Set([
   'AskUser',
   'Artifact.create',
   'OpenFolder',
-  // Renders an actual image (PreviewScreenshotCard): bundling it with other
-  // calls would hide the one thing the tool exists to show, so it draws as a
-  // row of its own that opens on the picture.
-  'Browser.screenshot',
   // Workflow runtime cards have their own interactive UI.
   'workflow_preview',
   'workflow_started',
@@ -84,6 +80,17 @@ const ACTIVITY_EXEMPT_TOOLS: ReadonlySet<string> = new Set([
   'ci_started',
   'ci_diagnosis',
 ]);
+
+/** A Browser call with a screenshot step renders actual images
+ *  (PreviewScreenshotCard): bundling it with other calls would hide the one
+ *  thing the step exists to show, so it draws as a row of its own that
+ *  opens on the pictures. */
+function takesScreenshot(tool: ToolUseEvent): boolean {
+  if (tool.toolName !== 'Browser') return false;
+  if (tool.previewImages?.length) return true;
+  const steps = (tool.input as { actions?: unknown } | undefined)?.actions;
+  return Array.isArray(steps) && steps.some((s) => (s as { action?: unknown } | null)?.action === 'screenshot');
+}
 
 /**
  * Second-pass grouping: walk the output of ``groupAgentTools`` and bundle
@@ -189,7 +196,7 @@ export function groupForActivity(
       taskRun.push(entry);
       continue;
     }
-    if (ACTIVITY_EXEMPT_TOOLS.has(entry.toolName)) {
+    if (ACTIVITY_EXEMPT_TOOLS.has(entry.toolName) || takesScreenshot(entry)) {
       // Exempt interactive card (question / artifact / picker): a phase
       // boundary too, so trailing task calls don't bury it.
       flushPending();

@@ -44,6 +44,11 @@ def test_a_stored_call_reads_back_as_the_id_it_was_renamed_to():
         block = {"type": "tool_use", "id": "t", "name": old, "input": dict(given)}
         assert m027.rename_in(block)
         assert "." not in block["name"]
+        if tool_surface.is_steps(block["name"]):
+            # A stored step from before the list form: it has no `actions`,
+            # so it reads back as a call of the tool and is never run again.
+            assert resolved_call(block)[0] == tool_surface.name_of(new)
+            continue
         assert tool_surface.as_call(*resolved_call(block)) == (block["name"], block["input"])
         assert resolved_call(block)[0] == new
 

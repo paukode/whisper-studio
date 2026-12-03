@@ -297,13 +297,15 @@ def test_the_dispatcher_itself_is_never_marked_concurrent_safe():
 
 def test_the_preview_tools_that_only_read_run_in_parallel_and_the_rest_do_not():
     from server.chat.tool_pool import _is_tool_concurrent_safe
-    from server.preview.router import _APPROVAL_GATED_NAMES
-    from server.preview.tools import PREVIEW_TOOL_NAMES
+    from server.preview.tools import APPROVAL_GATED_TOOLS, READ_ONLY_TOOLS
 
-    reads = PREVIEW_TOOL_NAMES - set(_APPROVAL_GATED_NAMES)
-    assert reads, "the preview tools that run with no approval card"
+    reads = {t["name"] for t in READ_ONLY_TOOLS}
+    gated = {t["name"] for t in APPROVAL_GATED_TOOLS}
+    assert reads, "the preview jobs that run with no approval card"
     assert all(_is_tool_concurrent_safe(name) for name in reads)
-    assert not any(_is_tool_concurrent_safe(name) for name in _APPROVAL_GATED_NAMES)
+    assert not any(_is_tool_concurrent_safe(name) for name in gated)
+    # A Browser call is a list of steps that run in order.
+    assert not _is_tool_concurrent_safe("Browser")
 
 
 # ── the catalog ─────────────────────────────────────────────────────────────

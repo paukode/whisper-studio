@@ -76,6 +76,9 @@ def _route_event(ev: dict) -> dict | None:
         "workflow_event",
     ):
         return None
+    if ev.get("type") == "tool_step":
+        # The step of a Browser call that runs now (server/preview/batch.py).
+        return {"tool_step": {k: v for k, v in ev.items() if k != "type"}}
     return {"team_progress": ev}
 
 
@@ -160,45 +163,61 @@ async def run_tool_round(
         ),
         context=_batch_context,
     )
+    _gate_task: asyncio.Task | None = None
+
+    async def _relay(task: asyncio.Task):
+        """The frames of the events published while ``task`` runs."""
+        while not task.done():
+            try:
+                _ev = await asyncio.wait_for(_event_queue.get(), timeout=0.05)
+            except TimeoutError:
+                continue
+            _payload = _route_event(_ev)
+            if _payload is not None:
+                yield f"data: {ndjson_dumps(_payload)}\n\n"
+        while not _event_queue.empty():
+            _payload = _route_event(_event_queue.get_nowait())
+            if _payload is not None:
+                yield f"data: {ndjson_dumps(_payload)}\n\n"
+
     try:
         try:
-            while not _batch_task.done():
-                try:
-                    _ev = await asyncio.wait_for(_event_queue.get(), timeout=0.05)
-                    _payload = _route_event(_ev)
-                    if _payload is not None:
-                        yield f"data: {ndjson_dumps(_payload)}\n\n"
-                except TimeoutError:
-                    pass
-            while not _event_queue.empty():
-                _ev = _event_queue.get_nowait()
-                _payload = _route_event(_ev)
-                if _payload is not None:
-                    yield f"data: {ndjson_dumps(_payload)}\n\n"
+            async for _frame in _relay(_batch_task):
+                yield _frame
             states = _batch_task.result()
+            # The gate runs pre-approved actions (a command, the steps of a
+            # Browser call), so what they publish is relayed live too.
+            _gate_task = asyncio.create_task(
+                process_tool_results(
+                    states,
+                    session_approvals=ctx.session_approvals,
+                    config=ctx.session_config,
+                    model_id=(
+                        ctx.model_id if ctx.tool_exec_model_id is None else ctx.tool_exec_model_id
+                    ),
+                    recent_messages=[m for m in messages if m.get("role") == "assistant"][-3:],
+                    mode=ctx.mode,
+                    # The auto-mode breaker keys on the turn scope (like the
+                    # goal store); the classifier and explainer bill to the
+                    # chat session.
+                    session_id=scope_id,
+                    cost_session_id=session_id,
+                    unattended=ctx.unattended,
+                    # Pre-approved actions run in there, under the batch's latch.
+                    workspace_latch=ctx.ws_latch,
+                ),
+            )
+            async for _frame in _relay(_gate_task):
+                yield _frame
+            (
+                tool_results,
+                sse_events,
+                has_pending_approval,
+                has_user_question,
+            ) = _gate_task.result()
         finally:
             _agent_event_bus.unsubscribe(_agent_channel, _event_queue)
 
-        (
-            tool_results,
-            sse_events,
-            has_pending_approval,
-            has_user_question,
-        ) = await process_tool_results(
-            states,
-            session_approvals=ctx.session_approvals,
-            config=ctx.session_config,
-            model_id=ctx.model_id if ctx.tool_exec_model_id is None else ctx.tool_exec_model_id,
-            recent_messages=[m for m in messages if m.get("role") == "assistant"][-3:],
-            mode=ctx.mode,
-            # The auto-mode breaker keys on the turn scope (like the goal
-            # store); the classifier and explainer bill to the chat session.
-            session_id=scope_id,
-            cost_session_id=session_id,
-            unattended=ctx.unattended,
-            # Pre-approved actions run in there, under the batch's latch.
-            workspace_latch=ctx.ws_latch,
-        )
         outcome.tool_results = tool_results
 
         for evt in sse_events:
@@ -284,3 +303,5 @@ async def run_tool_round(
         # running. A batch that finished is left alone.
         if not _batch_task.done():
             _batch_task.cancel()
+        if _gate_task is not None and not _gate_task.done():
+            _gate_task.cancel()

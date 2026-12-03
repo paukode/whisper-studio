@@ -290,7 +290,25 @@ export function summariseTool(tool: ToolUseEvent): string {
   if (name === 'Cron.create') {
     return head(str(input.name) ?? '', 50);
   }
+  if (name === 'Browser') {
+    // The step that runs now, else every step of the call in order.
+    if (tool.step && isRunning(tool)) {
+      const { step, total, name: stepName, input: stepInput } = tool.step;
+      const what = browserStep({ ...stepInput, action: stepName.split('.').pop() });
+      return total > 1 ? `step ${step} of ${total}: ${what}` : what;
+    }
+    const steps = Array.isArray(input.actions) ? input.actions : [];
+    return head(steps.map(browserStep).join(', '), 120);
+  }
   return '';
+}
+
+/** One step of a Browser call: its action and what it acts on. */
+function browserStep(step: unknown): string {
+  const s = (step ?? {}) as Record<string, unknown>;
+  const action = str(s.action) ?? 'step';
+  const target = str(s.url) ?? str(s.selector) ?? str(s.preset) ?? '';
+  return target ? `${action} ${head(target, 40)}` : action;
 }
 
 /** The preview the server sends of a longer result: its first 2000

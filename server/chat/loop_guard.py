@@ -74,7 +74,6 @@ REPEATABLE_TOOLS: frozenset[str] = frozenset(
         "CI.status",
         "Workflow.status",
         "Cron.list",
-        "Browser.screenshot",
         "Preview.logs",
         "AskUser",
     }

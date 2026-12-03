@@ -97,6 +97,20 @@ export const SSEEventDataSchema = z.object({
     tool_use_id: z.string().optional(),
     input: z.record(z.string(), z.string()).optional(),
   }).optional(),
+  /** The step of a Browser call that starts now. */
+  tool_step: z.object({
+    tool_use_id: z.string(),
+    name: z.string(),
+    step: z.number(),
+    total: z.number(),
+    input: z.record(z.string(), z.unknown()).optional(),
+  }).optional(),
+  /** skill_result of a Browser call: its screenshots, in step order. */
+  preview_images: z.array(z.object({
+    media_type: z.string(),
+    data: z.string(),
+    caption: z.string().optional(),
+  })).optional(),
 
   // Approvals — generic shape; `preview` selects the renderer.
   approval_request: z.object({

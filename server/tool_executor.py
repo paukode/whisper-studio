@@ -402,6 +402,7 @@ async def execute_tool_batch(
     # approvals, the loop guard, the batching and the result frame below all
     # see the real tool name and input, as for a direct call.
     from server.tool_dispatch import resolve_calls, schema_hint, with_job_schemas
+    from server.tool_surface import in_scope
 
     tool_uses, undispatched, dispatched = resolve_calls(tool_uses, tool_schemas)
     # From here on a call has its id (server/tool_surface.py), so a job of a
@@ -417,7 +418,7 @@ async def execute_tool_batch(
     for state in states:
         if state.tool_id in undispatched:
             continue  # refused below: it names no tool to check arguments for
-        if tool_scope is not None and state.tool_name not in tool_scope.permitted:
+        if tool_scope is not None and not in_scope(state.tool_name, tool_scope.permitted):
             continue  # the scope refusal below needs no argument processing
         try:
             validate_tool_input(state.tool_name, state.tool_use.get("input"), tool_schemas)
@@ -445,7 +446,7 @@ async def execute_tool_batch(
             return
 
         # Agent tool scope: a name outside the run's entitlement never runs.
-        if tool_scope is not None and tool_name not in tool_scope.permitted:
+        if tool_scope is not None and not in_scope(tool_name, tool_scope.permitted):
             state.status = "skipped"
             state.output = (
                 f"[Refused] {_surface_mention(tool_name)} is not one of this agent's tools, so it did "
@@ -924,20 +925,16 @@ async def _process_tool_results(
             tool_output = step.text
             model_note = step.model_note
 
-        # Preview screenshot detection: Browser.screenshot's executor returns
-        # a sentinel carrying base64 JPEG bytes + a caption. Unlike every
-        # other tool (whose content is a plain string), this ONE tool_result
-        # must be a list of Anthropic content blocks (an image block plus a
-        # sibling text block) so the model actually sees the pixels, not a
-        # wall of base64 text. Matches the shape already used for
-        # user-uploaded image attachments (server/chat/routes.py). Placed
-        # before the size cap below: a picture is never saved to a file in
-        # its place.
+        # A result with pictures: a Browser call whose steps took screenshots
+        # (server/preview/batch.py) is texts and images in step order. The
+        # tool_result is then a list of content blocks, so the model sees the
+        # pixels, the shape user-uploaded pictures have
+        # (server/chat/routes.py). The texts get the size cap together; a
+        # picture is never saved to a file in its place.
         if is_app_request(tool_output, PREVIEW_IMAGE):
-            img_data = tool_output[len(PREVIEW_IMAGE) :]
             try:
-                img_parsed = json.loads(img_data)
-            except json.JSONDecodeError as e:
+                parts = json.loads(tool_output[len(PREVIEW_IMAGE) :])["parts"]
+            except (json.JSONDecodeError, KeyError, TypeError) as e:
                 log.error("Malformed [WS_PREVIEW_IMAGE] payload: %s", e)
                 _reply(
                     state,
@@ -946,31 +943,60 @@ async def _process_tool_results(
                     sse_events,
                 )
                 continue
-            caption = img_parsed.get("caption", "Screenshot")
-            media_type = img_parsed.get("media_type", "image/jpeg")
-            data = img_parsed.get("data", "")
+            texts = [p.get("text", "") for p in parts if p.get("type") == "text"]
+            images = [
+                {
+                    "media_type": p.get("media_type", "image/jpeg"),
+                    "data": p.get("data", ""),
+                    "caption": p.get("caption", "Screenshot"),
+                }
+                for p in parts
+                if p.get("type") == "image"
+            ]
+            full_text = "\n\n".join(texts)
+            sent_text = result_store.cap_result(
+                store_session, state.tool_id, state.tool_name, full_text
+            )
+            if sent_text == full_text:
+                # In step order: each picture after the text of its step.
+                blocks = [
+                    {"type": "text", "text": p.get("text", "")}
+                    if p.get("type") == "text"
+                    else {
+                        "type": "image",
+                        "source": {
+                            "type": "base64",
+                            "media_type": p.get("media_type", "image/jpeg"),
+                            "data": p.get("data", ""),
+                        },
+                    }
+                    for p in parts
+                ]
+            else:
+                blocks = [{"type": "text", "text": sent_text}] + [
+                    {
+                        "type": "image",
+                        "source": {
+                            "type": "base64",
+                            "media_type": i["media_type"],
+                            "data": i["data"],
+                        },
+                    }
+                    for i in images
+                ]
             sse_events.append(
                 _result_frame(
                     state,
-                    caption,
-                    caption,
-                    # Frontend-only field: PreviewScreenshotCard keys off this
-                    # to render the <img>; other skill_result consumers ignore it.
-                    preview_image={"media_type": media_type, "data": data},
+                    full_text,
+                    _preview(state, sent_text, store_session),
+                    sent=sent_text,
+                    # Frontend-only field: the row shows these pictures;
+                    # other skill_result readers ignore it.
+                    preview_images=images,
                 )
             )
             tool_results.append(
-                {
-                    "type": "tool_result",
-                    "tool_use_id": state.tool_id,
-                    "content": [
-                        {
-                            "type": "image",
-                            "source": {"type": "base64", "media_type": media_type, "data": data},
-                        },
-                        {"type": "text", "text": caption},
-                    ],
-                }
+                {"type": "tool_result", "tool_use_id": state.tool_id, "content": blocks}
             )
             state.status = "yielded"
             continue

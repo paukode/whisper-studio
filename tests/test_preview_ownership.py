@@ -50,6 +50,20 @@ def _approved(tool: str, chat: str, **tool_input) -> dict:
     from server.approval import registry as approval_registry
     from server.preview.router import execute_preview_tool
 
+    if tool.startswith("Browser."):
+        # One step of a Browser call: the gate hands it to the step's own
+        # approval entry with the calling chat (server/preview/batch.py).
+        name = tool_input.pop("session_name")
+        step = {"action": tool.split(".", 1)[1], **tool_input}
+        call = {"session_name": name, "actions": [step], "session_id": "spoofed"}
+        out = _run(execute_preview_tool("Browser", {**call, "__session_id__": chat}))
+        assert out.startswith("[WS_APPROVAL]"), out
+        parsed = json.loads(out[len("[WS_APPROVAL]") :])
+        (only,) = parsed["steps"]
+        assert only["id"] == tool
+        return approval_registry.get(tool).build_payload(
+            {"action": tool, **only["input"], "session_id": parsed["session_id"]}
+        )
     out = _run(execute_preview_tool(tool, {**tool_input, "__session_id__": chat}))
     assert out.startswith("[WS_APPROVAL]"), out
     parsed = json.loads(out[len("[WS_APPROVAL]") :])
