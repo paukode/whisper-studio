@@ -133,12 +133,15 @@ def record_request_snapshot(
     Called synchronously-safe (pure CPU + one file write); the runner schedules
     it on the default executor to keep gzip off the event loop.
     """
+    # The time of the request, taken before the folder is looked up: two
+    # snapshots of one round (a retry) keep the order they were made in.
+    now = datetime.now(UTC)
     try:
         sdir = _session_dir(session_id, create=True)
         if not sdir:
             return
         snapshot = {
-            "ts": datetime.now(UTC).isoformat(),
+            "ts": now.isoformat(),
             "session_id": session_id,
             "round": round_num,
             "is_last_round": is_last_round,
@@ -175,7 +178,7 @@ def record_request_snapshot(
                 }
             raw = json.dumps(snapshot, ensure_ascii=False, default=str)
         os.makedirs(sdir, exist_ok=True)
-        ts_name = datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%f")
+        ts_name = now.strftime("%Y%m%dT%H%M%S.%f")
         path = os.path.join(sdir, f"{ts_name}-r{round_num}.json.gz")
         tmp = path + ".tmp"
         with gzip.open(tmp, "wt", encoding="utf-8") as f:
