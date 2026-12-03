@@ -33,7 +33,7 @@
       <div id="agent-recorder-diagram" class="diagram"></div>
       <figcaption>The journal is written as the run happens, not assembled at the end. Whichever way the
         run stops, the report on disk is what the parent, the card, and a later
-        <em>task_output</em> all read.</figcaption>
+        <em>Job.output</em> all read.</figcaption>
     </figure>
 
     <h2 id="the-journal">The journal directory</h2>
@@ -65,7 +65,7 @@
       write) and the run goes on: a disk that cannot be written to means the run has no journal, not
       that the run stops.</p>
 
-    <p>Because the registry row exists from the first round, <code>task_output &lt;agent_id&gt;</code>
+    <p>Because the registry row exists from the first round, <code>Job.output &lt;agent_id&gt;</code>
       tails a live agent's progress log and returns a finished one's report, regardless of how it ended
       and regardless of whether the turn that launched it is still around.</p>
 
@@ -141,17 +141,17 @@
       deterministic, built from the journal: an opening line saying plainly that the runtime assembled
       it and after how many rounds, the error if there was one, the last three things the agent wrote
       (tail-capped), a count of the tools it called, and a pointer to the full record
-      (<code>task_output &lt;agent_id&gt;</code>). It never pretends to be the agent's own conclusion.</p>
+      (<code>Job.output &lt;agent_id&gt;</code>). It never pretends to be the agent's own conclusion.</p>
     <p>A cancelled team gets a short grace period, five seconds, for its members to land their salvage
       reports before their reports are collected and delivered.</p>
 
     <h2 id="to-the-parent">Getting the report to the parent</h2>
     <p>In the ordinary case the parent turn is still running and the report comes back as the tool
-      result. A <code>team_create</code> result carries <b>each member's full report</b> (bounded at
+      result. A <code>Team.create</code> result carries <b>each member's full report</b> (bounded at
       6,000 characters), not a trailing slice of it, with the member's stop reason, its round count and
-      a <code>task_output</code> pointer per member. Ahead of them sits the relay note, which tells the
+      a <code>Job.output</code> pointer per member. Ahead of them sits the relay note, which tells the
       assistant in as many words that these reports were not shown to the user, so it must relay what
-      matters, say how confident each report is, and point at <code>task_output</code> for the full
+      matters, say how confident each report is, and point at <code>Job.output</code> for the full
       record.</p>
 
     <h3 id="no-live-turn">When no turn is waiting</h3>
@@ -206,14 +206,14 @@
 
     <h2 id="background-commands">Background commands report back</h2>
     <p>A shell command can also stop after its turn ends. A chat turn starts a background command
-      with <code>ws_run_command</code> and <code>run_in_background</code>, or the app moves a command
+      with <code>Bash</code> and <code>run_in_background</code>, or the app moves a command
       to the background after 30 seconds. When that command stops,
       <code class="path">server/tasks/wake.py</code> sends its result back to the chat:</p>
     <ol class="steps">
       <li><h4>The result becomes a row</h4><p>The app keeps a <code>task_report</code> row in the
         chat. The row holds the command, the status, the exit code, the run time, and the last lines
         of the output. The model reads the row as data in a user message, with a
-        <code>task_output</code> pointer to the full output.</p></li>
+        <code>Job.output</code> pointer to the full output.</p></li>
       <li><h4>A turn is still live</h4><p>The result goes into the mid-turn inbox. The live turn
         reads it at its next round.</p></li>
       <li><h4>No turn is live</h4><p>The server sends a <code>task_wake</code> frame. The window
@@ -225,7 +225,7 @@
     <p>Only a command that a chat turn started reports back. A command of an agent or a cron job
       does not report back. A command that you run does not report back, and work that a command
       leaves in its process group does not report back. A command that you stop with Stop or
-      <code>task_cancel</code> does not report back. A command that the 2-hour runtime limit stops
+      <code>Job.stop</code> does not report back. A command that the 2-hour runtime limit stops
       reports back, so that the model gets the cause. If no window shows the session, the row stays
       in the chat for your next message.</p>
 
@@ -233,13 +233,13 @@
     <p>Because <code>messages.json</code> is checkpointed at every round start, a finished or interrupted
       agent can be picked up where it stopped.</p>
     <dl class="spec">
-      <dt><b>Resume</b>: <code>send_message</code> to a stopped agent</dt>
-      <dd>When <code>send_message</code> targets an agent that is not running but has a journal, the
+      <dt><b>Resume</b>: <code>SendMessage.agent</code> to a stopped agent</dt>
+      <dd>When <code>SendMessage.agent</code> targets an agent that is not running but has a journal, the
         runtime resumes it instead of dropping the message into a mailbox nobody drains. The agent keeps
         its id and its record; the stored messages are replayed and the sender's text is appended as a
         follow-up user turn. The resumed run is detached (the caller's turn does not wait), and its reply
         comes back as an agent report row, which then wakes the parent like any other. The tool result
-        says so explicitly and names <code>task_output</code> for progress.</dd>
+        says so explicitly and names <code>Job.output</code> for progress.</dd>
       <dt><b>Extend</b>: more budget for a run that is still going</dt>
       <dd><code>POST /api/agents/{agent_id}/extend</code> grants a <em>running</em> agent extra rounds
         or seconds while its context is still loaded. The turn engine

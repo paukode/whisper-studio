@@ -41,7 +41,7 @@
             usage), <code class="path">events.jsonl</code> (every progress event as it happened),
             <code class="path">messages.json</code> (the message list, rewritten each round) and
             <code class="path">report.md</code>. It makes the record primary rather than something the
-            parent's context holds: journals survive a restart, <code>task_output &lt;id&gt;</code>
+            parent's context holds: journals survive a restart, <code>Job.output &lt;id&gt;</code>
             tails a live agent or returns a finished one's report, and
             <code class="path">messages.json</code> is what lets a stopped agent be resumed with its
             context intact. See <a href="arch-agent-recorder.html">The agent flight recorder</a>.</td>
@@ -161,13 +161,13 @@
             rather than asked for: "put it in Downloads" becomes
             <code class="path">~/Downloads/&lt;filename&gt;</code> (a <code>~</code> path is allowed);
             if you name no location, the file stays in the scratch folder of the session, and the reply offers to save it where you want.
-            Used by <code>save_file</code>, <code>ws_create_file</code> without a workspace, and the
+            Used by <code>SaveFile</code>, <code>Write.create</code> without a workspace, and the
             document tools. See the <b>staging area</b> entry and
             <a href="ref-tools.html#direct-save">The direct-save flow</a>.</td>
         </tr>
         <tr>
           <td>detached / worktree agent</td>
-          <td>An agent started in the background rather than inline. <code>spawn_agent</code> with
+          <td>An agent started in the background rather than inline. <code>Agent</code> with
             <code>detach: true</code> returns a <code>task_id</code> at once (read-only by default) so
             the turn is not blocked; <code>isolation: 'worktree'</code> additionally runs it inside an
             isolated git worktree so its edits never touch your current checkout. Complements the
@@ -194,7 +194,7 @@
           <td><code>DOMPurify</code></td>
           <td>The HTML sanitizer that every Markdown render passes through before it
             reaches the React DOM. It strips <code>&lt;script&gt;</code>, inline event handlers, and
-            <code>javascript:</code> URLs, so a prompt-injected page fetched by <code>web_fetch</code>
+            <code>javascript:</code> URLs, so a prompt-injected page fetched by <code>WebFetch</code>
             cannot run arbitrary JS in the SPA origin. See <a href="ref-security.html">Security model</a>.</td>
         </tr>
 <tr>
@@ -236,12 +236,12 @@
         </tr>
         <tr>
           <td>ephemeral agent type</td>
-          <td>An agent type defined inline for one <code>spawn_agent</code> call via
+          <td>An agent type defined inline for one <code>Agent</code> call via
             <code>agent_definition</code> (name, description, system prompt, optional tool whitelist)
             when no registered type fits. Nobody reviews the definition before it runs, so it defaults
             to a read-only tool pool unless <code>tools</code> or <code>read_only</code> says otherwise.
             A good one can be kept as a <b>persistent custom type</b> with
-            <code>promote_agent_type</code>, which saves it to
+            <code>PromoteAgentType</code>, which saves it to
             <code class="path">.whisper/agents/&lt;name&gt;.md</code>. See
             <a href="ref-tools.html#sub-agents">Agent tools</a>.</td>
         </tr>
@@ -370,17 +370,18 @@
             times unchanged, and a repeating cycle of calls, each with a note so the model changes
             course. It also caps the two runaway-prone tools per turn (web search and delegation,
             tunable through <code>tool_loop_caps</code>), and replaces a byte-identical large payload
-            with a stub pointing at the earlier result. Pollers such as <code>task_status</code> and
-            <code>sleep</code> are exempt from the repeat checks. Gated by the
+            with a stub pointing at the earlier result. Pollers such as <code>Job.status</code> and
+            <code>Sleep</code> are exempt from the repeat checks. Gated by the
             <code>tool_loop_guard</code> feature flag. See
             <a href="ref-settings.html#loop-caps">Settings &amp; config keys</a>.</td>
         </tr>
         <tr>
           <td><code>LSP</code></td>
-          <td>Language Server Protocol. Whisper Studio proxies python-lsp-server and
-            typescript-language-server to power the <code>lsp_diagnostics</code>, <code>lsp_hover</code>,
-            and <code>lsp_references</code> tools, giving the assistant real type information about your
-            code. See <a href="arch-git-lsp.html">Git integration &amp; LSP</a>.</td>
+          <td>Language Server Protocol. The workspace editor uses language servers. The assistant
+            uses no language server: its <code>Diagnostics</code> tool runs ruff on Python files and
+            the ESLint of the workspace on JS/TS files. To find a definition or a reference, the
+            assistant uses <code>Grep</code>. See
+            <a href="arch-git-lsp.html">Git integration &amp; LSP</a>.</td>
         </tr>
       </tbody>
     </table></div>
@@ -474,9 +475,10 @@
             writes hard-blocked, a proposal comes back), <code>acceptEdits</code> (edits auto-approve),
             <code>bypassPermissions</code> (no prompts), or <code>dontAsk</code> (reads allow, writes
             silently deny). It is the only permission setting. These ask no matter what: destructive GitHub actions, an
-            <code>rm</code>-class command that deletes outside the workspace and the app's own folders,
-            a request to escape the sandbox, and a call to an MCP server marked
-            <code>approve</code>. In <code>dontAsk</code>, a destructive GitHub action is denied
+            <code>rm</code>-class command that deletes outside the workspace and the app's own folders
+            (Bypass does not ask for it), a read of the content of a credential store, and a call to
+            an MCP server marked <code>approve</code>. In <code>dontAsk</code>, a destructive GitHub
+            action and a read of a credential store are denied
             instead. A command typed into your visible terminal asks in every mode except
             Bypass. See <a href="tut-permissions.html">Permissions &amp; approvals</a>.</td>
         </tr>
@@ -493,10 +495,9 @@
           <td>progressive tool disclosure</td>
           <td>Sending the model a <b>core</b> tool set plus any session-activated tools, with everything
             else represented only by a compact index in the cached prompt block. The model finds a
-            deferred tool with <code>tool_search</code> and calls it in the same turn with
-            <code>use_tool</code>
-            (<code class="path">server/chat/tool_partition.py</code>). This cuts roughly 60-75% of the
-            tool-schema tokens per turn. Gated by the <code>progressive_tools</code> feature flag. See
+            deferred tool with <code>ToolSearch</code> and calls it in the same turn with
+            <code>UseTool</code>
+            (<code class="path">server/chat/tool_partition.py</code>). Gated by the <code>progressive_tools</code> feature flag. See
             <a href="ref-settings.html#feature-flags">Settings &amp; config keys</a>.</td>
         </tr>
 <tr>
@@ -565,24 +566,23 @@
         </tr>
         <tr>
           <td><code>sandbox-exec</code></td>
-          <td>The macOS kernel-level sandbox (<code>sandbox-exec(5)</code>) that wraps the assistant's
-            command and code-execution paths, including the hidden <code>terminal_run</code> shell. Your
-            visible terminal is not sandboxed; a command the assistant types there is covered by the
-            visible-terminal approval floor instead. It is the security boundary the project
-            trusts last and most; a curated deny-list masks secret stores (SSH/GPG keys, cloud and git
-            credentials, browser cookies, shell history). Writes to them are denied in every mode;
-            reads are allowed only in Bypass or after a person approves the read.
-            See <a href="arch-sandbox.html">Sandbox &amp; security</a>.</td>
+          <td>The macOS sandbox program (<code>sandbox-exec(5)</code>). Only a read-only scope uses it:
+            plan mode and the read-only agents. There, a command runs with a profile that denies
+            each write except to <code class="path">/dev</code>, and denies reads of the credential
+            stores. If <code>sandbox-exec</code> is not available, the command does not run. All
+            other commands run with no OS sandbox. Their limits are the permission mode, the
+            approval cards and the command rules.
+            See <a href="arch-sandbox.html#read-only-scope">Sandbox &amp; security</a>.</td>
         </tr>
         <tr>
           <td>session content search</td>
           <td>Full-text search across every past session by what was actually said, with no model call.
             One SQLite FTS5 index mirrors each session's stored history and serves both the sidebar's
-            content search and the model's own <code>session_search</code> tool, which can quote exact
+            content search and the model's own <code>SessionSearch</code> tool, which can quote exact
             messages and read around them. It is what makes compaction recoverable: the request-side
             history gets summarized, the persisted history does not, so a summarized-away message can
             be pulled back verbatim, and every compaction summary carries a pointer saying so. Gated by
-            the <code>session_search</code> feature flag. See
+            the <code>SessionSearch</code> feature flag. See
             <a href="tut-sessions.html">Sessions</a>.</td>
         </tr>
         <tr>
@@ -600,7 +600,7 @@
             catch-up, meeting notes, presentation builder, and translate text. Web search, Python
             execution, transcript summarization, and document analysis are native tools, not skills
             (see <a href="ref-tools.html#builtin-tools">Built-in core tools</a>). Use
-            <code>skill_invoke</code> and <code>skill_list</code> to run or list your own skills, or
+            <code>Skill.run</code> and <code>Skill.list</code> to run or list your own skills, or
             run one from the composer with <code>/skill-name</code>. See
             <a href="tut-skills.html">Skills</a>.</td>
         </tr>
@@ -634,7 +634,7 @@
         </tr>
         <tr>
           <td>staging area</td>
-          <td>The app-sandbox scratch directory (<code class="path">scratch/_staging</code>,
+          <td>The scratch directory of the app (<code class="path">scratch/_staging</code>,
             <code>stage_file_bytes</code> in <code class="path">server/workspace/paths.py</code>) where
             a direct-saved file's full content is written <em>before</em> its approval card ever
             appears. Approving runs the <code>save_to_path</code> action, which re-checks the source is
@@ -657,7 +657,7 @@
           <td>sub-agent</td>
           <td>An independent agent that does one focused subtask. The event bus coordinates the
             agents, and a team can contain agents that run at the same time. The model starts one
-            with <code>spawn_agent</code>. An <code>@agent-&lt;type&gt;</code> mention asks the model
+            with <code>Agent</code>. An <code>@agent-&lt;type&gt;</code> mention asks the model
             to start one of that type. See
             <a href="arch-agents.html">Sub-agents &amp; the event bus</a>.</td>
         </tr>
@@ -678,16 +678,16 @@
         </tr>
         <tr>
           <td>Tavily</td>
-          <td>The web-search provider behind the <code>web_search</code> tool. It is optional: without a
+          <td>The web-search provider behind the <code>WebSearch</code> tool. It is optional: without a
             <code>TAVILY_API_KEY</code>, web search is unavailable and everything else, including
-            <code>web_fetch</code>, still works. Set the key in Settings &gt; Keys and permissions &gt; API keys; a
+            <code>WebFetch</code>, still works. Set the key in Settings &gt; Keys and permissions &gt; API keys; a
             <code>TAVILY_API_KEY</code> environment variable of the server process overrides it. See <a href="tut-research.html">Web research</a> and
             <a href="https://app.tavily.com">app.tavily.com</a>.</td>
         </tr>
         <tr>
           <td>Transcript condensation</td>
           <td>The server-side step that shrinks a transcript too large for the model context before it
-            enters a chat turn, so <code>summarize_transcript</code> or the main model never silently
+            enters a chat turn, so <code>SummarizeTranscript</code> or the main model never silently
             truncates or overflows the request. See the Map-reduce condensation entry and
             <a href="arch-summarization.html">Transcript summarization &amp; condensation</a>.</td>
         </tr>
@@ -783,8 +783,8 @@
             <code>WorkflowRun</code> that enforces the concurrency semaphore, output-token budget, and resume; the
             Node-22 harness (<code class="path">harness.mjs</code>, <code class="path">guards.mjs</code>,
             <code class="path">api.mjs</code>); the <code>workflow_runs</code> table; and the
-            <code>workflow_run</code> / <code>workflow_status</code> / <code>workflow_save</code> /
-            <code>workflow_list</code> / <code>workflow_delete</code> tools, available only in ultracode mode. See
+            <code>Workflow.run</code> / <code>Workflow.status</code> / <code>Workflow.save</code> /
+            <code>Workflow.list</code> / <code>Workflow.delete</code> tools, available only in ultracode mode. See
             <a href="arch-ultracode.html">The ultracode workflow runtime</a>.</td>
         </tr>
         <tr>
@@ -795,23 +795,11 @@
             <a href="tut-workspace.html">The workspace IDE</a>.</td>
         </tr>
         <tr>
-          <td>workspace-write (sandbox mode)</td>
-          <td>The sandbox write mode that denies every write and then allows back only the command's own
-            working tree, the git directories a linked worktree needs, the session's own scratch folder,
-            and system temp. For <code>terminal_run</code>, that tree is the connected workspace,
-            also when the command starts in a different folder. It is the
-            default for <code>run_python</code> and <code>terminal_run</code>, and it is what every
-            unattended agent command gets, so the OS rather than the prompt bounds what a delegated
-            agent can touch. The other two modes are <code>read-only</code> and, behind a written
-            justification and an unconditional approval card, <code>danger-full-access</code>. See
-            <a href="ref-security.html#write-modes">Security model</a>.</td>
-        </tr>
-        <tr>
           <td>worktree</td>
           <td>An isolated Git working tree on its own branch, created so the assistant can make changes
             without touching your current checkout. Task worktrees, managed with
-            <code>ws_create_worktree</code>, <code>ws_diff_worktree</code>, and
-            <code>ws_merge_worktree</code>, live under
+            <code>Worktree.create</code>, <code>Worktree.diff</code>, and
+            <code>Worktree.merge</code>, live under
             <code class="path">&lt;repo&gt;/.worktrees/&lt;name&gt;</code> on branch
             <code>whisper/&lt;name&gt;</code>. Separately, a whole chat <b>session</b> can be pinned into
             its own worktree via the <code>enter_worktree</code> / <code>exit_worktree</code> approval

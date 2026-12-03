@@ -151,9 +151,9 @@ xcode-select --install</code></pre></div>
 
     <h2 id="optional-tavily">Optional: a Tavily key for web search</h2>
     <p>The assistant's web-search tool is powered by <a href="https://tavily.com">Tavily</a>. It is
-      entirely optional, and only <code>web_search</code> needs a provider: either a Tavily key, or
+      entirely optional, and only <code>WebSearch</code> needs a provider: either a Tavily key, or
       an enabled Amazon Bedrock AgentCore browser MCP server, which it uses when no Tavily key is set. The
-      <code>web_fetch</code> tool fetches URLs directly and works without any key, and everything
+      <code>WebFetch</code> tool fetches URLs directly and works without any key, and everything
       else (chat, transcription, documents, the workspace IDE) works normally. The free tier covers
       personal use.</p>
     <p>If you want it, sign up at <a href="https://app.tavily.com">app.tavily.com</a>, copy the key, and

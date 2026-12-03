@@ -59,7 +59,7 @@
       <div class="card"><h3>Sessions can own worktrees</h3><p><code>enter_worktree</code> /
         <code>exit_worktree</code> pin a session into its own Git worktree under
         <code class="path">.whisper/worktrees/</code> (persisted across restarts,
-        <code>server/git/worktree_session.py</code>); <code>ws_create_worktree</code> and friends run
+        <code>server/git/worktree_session.py</code>); <code>Worktree.create</code> and friends run
         task branches under <code class="path">.worktrees/</code>, and worktree-isolated subagents
         harvest clean changes back as uncommitted edits
         (<code>server/git/worktree_harvest.py</code>).</p></div>
@@ -91,7 +91,7 @@
         assistant's own previous message. Each of those roles carries a per-session row cap.</li>
       <li><b>Progressive tool disclosure.</b> With the <code>progressive_tools</code> flag on, a turn
         advertises a core set plus the tools this session has already activated; the rest are
-        discoverable via <code>tool_search</code> from a compact index
+        discoverable via <code>ToolSearch</code> from a compact index
         (<code class="path">server/chat/tool_partition.py</code>). The same partitioning applies to
         cron, subagent, and headless turns.</li>
       <li><b>Register always, refuse at execution.</b> Plan mode and workspace
@@ -125,45 +125,40 @@
       <thead><tr><th>Layer</th><th>What it does</th><th>Boundary or defence-in-depth?</th></tr></thead>
       <tbody>
         <tr><td><code>127.0.0.1</code> default bind</td><td>Closes LAN reachability</td><td><b>Boundary</b>: kernel-level</td></tr>
-        <tr><td>DOMPurify on every <code>dangerouslySetInnerHTML</code> site</td><td>Strips <code>&lt;script&gt;</code>, inline handlers, and <code>javascript:</code> URLs from any HTML reaching the React DOM</td><td><b>Boundary</b> for the chat/Markdown render path: without it a prompt-injected page fetched via <code>web_fetch</code> could run JS in the SPA origin</td></tr>
+        <tr><td>DOMPurify on every <code>dangerouslySetInnerHTML</code> site</td><td>Strips <code>&lt;script&gt;</code>, inline handlers, and <code>javascript:</code> URLs from any HTML reaching the React DOM</td><td><b>Boundary</b> for the chat/Markdown render path: without it a prompt-injected page fetched via <code>WebFetch</code> could run JS in the SPA origin</td></tr>
         <tr><td>Approval router with a server-held pause</td><td>Real consent flow for risky commands</td><td><b>Boundary</b>: the server stashes the paused turn and re-validates the payload itself; the client can't fabricate approval</td></tr>
-        <tr><td><code>validate_command</code> (regex deny-list)</td><td>Catches <code>rm -rf /</code>, <code>mkfs</code>, <code>dd of=/dev/…</code>, reads of sensitive paths</td><td><b>Defence-in-depth</b> in front of the sandbox on every command path; regex-based and bypassable alone</td></tr>
-        <tr><td><code>sandbox-exec(5)</code></td><td>macOS sandbox profile around every shell + code execution path (including the terminal PTY), in every mode except Bypass. In Bypass, commands run with no sandbox. When <code>sandbox-exec</code> cannot be used outside Bypass, the command does not run.</td><td><b>Boundary</b>: the strongest layer; even if everything above is bypassed, code runs with the secret-store deny-list applied outside Bypass (writes always; reads unless a person approved the read). In Bypass, commands run with no sandbox, so the deny-list does not apply to them.</td></tr>
-        <tr><td><code>_AWS_READONLY_GUARD</code> in <code>executors/code.py</code></td><td>Monkey-patches <code>botocore</code> to reject non-read AWS calls</td><td><b>Defence-in-depth only</b>: user code in the same process can <code>del</code> the patch; the real container is <code>sandbox-exec</code></td></tr>
+        <tr><td><code>validate_command</code> (regex deny-list)</td><td>Catches <code>rm -rf /</code>, <code>mkfs</code>, <code>dd of=/dev/…</code>, reads of sensitive paths</td><td><b>Defence-in-depth</b> on every command path, before the command starts; regex-based and bypassable alone</td></tr>
+        <tr><td><code>sandbox-exec(5)</code>, in a read-only scope only</td><td>A macOS profile for the commands of plan mode and of read-only agents. It denies each write except <code>/dev</code> and denies reads of the credential stores. When <code>sandbox-exec</code> is not available, the command does not run. All other commands run with no OS sandbox.</td><td><b>Boundary</b> for a read-only scope: the OS refuses a write that the read-only classifier did not find</td></tr>
+        <tr><td>Approval card for the content of a credential store (<code class="path">server/security/secret_reads.py</code>)</td><td>A file read or a command that shows the content of a credential store needs a card in each permission mode, Bypass included. Don't ask mode and unattended runs refuse it.</td><td><b>Boundary</b> for the reads that the command rules find; a script that builds a credential path at run time is not seen</td></tr>
+        <tr><td><code>_AWS_READONLY_GUARD</code> in <code>executors/code.py</code></td><td>Monkey-patches <code>botocore</code> to reject non-read AWS calls</td><td><b>Defence-in-depth only</b>: user code in the same process can <code>del</code> the patch</td></tr>
         <tr><td>Plugin loader (<code>enabled</code> allow-list)</td><td>Dropping a <code>.py</code> into <code>plugins/</code> does nothing until explicitly enabled</td><td><b>Boundary</b> for the drive-by-plugin vector</td></tr>
-        <tr><td>Credential environment denylist (<code class="path">server/security/sensitive_env.py</code>)</td><td>Strips GitHub tokens from sandboxed shells, and GitHub tokens plus cloud and API keys from every local MCP child process</td><td><b>Defence-in-depth</b>: exact variable names only, and the background-task shell path inherits the parent environment unscrubbed</td></tr>
+        <tr><td>Credential environment denylist (<code class="path">server/security/sensitive_env.py</code>)</td><td>Removes the GitHub tokens from the environment of each command, and the GitHub tokens plus the cloud and API keys from every local MCP child process</td><td><b>Defence-in-depth</b>: exact variable names only</td></tr>
       </tbody>
     </table>
 
-    <h3>What <code>sandbox-exec</code> actually enforces</h3>
-    <p>The sandbox is <b>allowlist-by-exception</b>, not deny-by-default: the macOS profile is
-      <code>(allow default)</code> plus <code>deny</code> rules for a curated secret-store list
-      (sourced from <code>expanded_sandbox_paths()</code> in
-      <code class="path">server/security/sensitive_paths.py</code>, consumed as
-      <code>_DENIED_PATHS</code> in <code>server/sandbox.py</code>). It denies writes
-      to SSH/GPG keys, cloud credentials, git credentials, browser cookies/keychains, shell
-      history, and password-manager stores in every mode. Reads of these credential stores depend on
-      the permission mode (<code class="path">server/security/secret_reads.py</code>): Bypass reads
-      them with no card, Don't ask refuses, and every other mode asks a person for each read.
-      Unattended runs outside Bypass are refused. <code>~/.aws</code> is also re-allowed per-call,
-      read-only, for the AWS tools. See
-      <a href="arch-sandbox.html#secret-reads">Secret reads by permission mode</a>.</p>
-    <p>A second dimension sits on top of that deny-list: how much the command may <b>write</b>. Three
-      modes exist: write anywhere, write only inside the workspace and the temp directories, or
-      write nothing. The assistant picks between them with a <code>sandbox_permissions</code>
-      parameter (<code>workspace-write</code>, the default, <code>read-only</code>, or
-      <code>danger-full-access</code>), and asking for full access raises an approval card in every
-      permission mode except Bypass. In Bypass there is no sandbox, so the app ignores the request. The secret deny rules are emitted last in the generated
-      profile, so a workspace that happens to be your home directory cannot re-expose
-      <code class="path">~/.ssh</code> through the writable-root allow-back. See
-      <a href="arch-sandbox.html#write-modes">Three write modes</a>.</p>
+    <h3>How a command runs</h3>
+    <p>A command runs as <code>/bin/sh -c</code> with your own rights and with no OS sandbox, in
+      each permission mode. The limits apply before the command starts: the permission mode, the
+      approval cards, and the command rules in
+      <code class="path">server/security/command_validator.py</code>. See
+      <a href="arch-sandbox.html#the-sandbox">How a command runs</a>.</p>
+    <p>A command can list a credential folder, and a program such as <code>git</code> or
+      <code>aws</code> can use its own credentials. A file read or a command that shows the
+      content of a credential store needs an approval card in each permission mode
+      (<code class="path">server/security/secret_reads.py</code>). Don't ask mode refuses the
+      read, and an unattended run refuses it too. The list of credential stores is in
+      <code class="path">server/security/sensitive_paths.py</code>. See
+      <a href="arch-sandbox.html#secret-reads">Reads of a credential store</a>.</p>
+    <p>Only a read-only scope (plan mode, or a read-only agent) uses a <code>sandbox-exec</code>
+      profile. The profile is <code>(allow default)</code>, a deny rule for each write except
+      <code>/dev</code>, and a deny rule for reads of each credential store. See
+      <a href="arch-sandbox.html#read-only-scope">The read-only scope keeps a profile</a>.</p>
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg></span>
-      <div class="callout__body"><p><b>Accepted residual.</b> Because the default is <em>allow</em>,
-        the sandbox does not restrict network access (sandboxed <code>git</code>/<code>npm</code>/<code>pip</code>/<code>aws</code>/build
-        commands need it) and does not block reads of secret files that are not on the deny-list.
-        This is the boundary to trust
-        last and most: everything above it is layered defence.</p></div>
+      <div class="callout__body"><p><b>Accepted residual.</b> Outside a read-only scope, no OS
+        layer contains a command: it can write where you can write. The network is open, because
+        <code>git</code>, <code>npm</code>, <code>pip</code> and <code>aws</code> need it. A
+        secret file that is not on the list of credential stores gets no card.</p></div>
     </div>
 
     <h3>Workspace path containment</h3>

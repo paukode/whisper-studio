@@ -80,7 +80,7 @@
         <p>Ruff examines each Python file that the assistant writes. If the project configures ruff,
           ruff also fixes and formats the file. If the project sets up Prettier or ESLint, they
           format and fix each JS or TS file that the assistant writes. The assistant gets the
-          result and continues. The chat shows only the write. <code>lsp_diagnostics</code> runs ruff or the ESLint
+          result and continues. The chat shows only the write. <code>Diagnostics</code> runs ruff or the ESLint
           of the project. The language servers of the editor add completion, hover, and inline
           diagnostics. <b>Settings &gt; Tools and automation &gt; Code tools</b> shows which tools
           operate.</p>
@@ -132,8 +132,8 @@ with WorkspacePanel.tsx</code></pre></div>
     <p>In the file tree, "Add File to Chat" on a file and "Add Folder to Chat" on a folder add the
       same chip.</p>
     <p>This method gives the answer the current content of the file. If you do not know the path,
-      ask the assistant to find the file. The assistant then uses <code>ws_grep</code> (ripgrep) and
-      <code>ws_glob</code>.</p>
+      ask the assistant to find the file. The assistant then uses <code>Grep</code> (ripgrep) and
+      <code>Glob</code>.</p>
 
     <h2 id="workspace-tools">The tools of the assistant</h2>
     <p>When a workspace is connected, the assistant uses these tools. Read tools run without a
@@ -141,48 +141,44 @@ with WorkspacePanel.tsx</code></pre></div>
     <div class="table-wrap"><table>
       <thead><tr><th>Tool</th><th>What it does</th><th>Type</th></tr></thead>
       <tbody>
-        <tr><td><code>ws_read_file</code></td><td>Reads a file from the connected codebase.</td><td>read</td></tr>
-        <tr><td><code>ws_grep</code></td><td>Finds text in files with a regex (ripgrep), globs, and context lines.</td><td>read</td></tr>
-        <tr><td><code>ws_glob</code></td><td>Finds files with a glob pattern.</td><td>read</td></tr>
-        <tr><td><code>ws_list_directory</code></td><td>Lists files and folders.</td><td>read</td></tr>
-        <tr><td><code>ws_edit_file</code></td><td>Edits a file. It replaces one specified string.</td><td>write</td></tr>
-        <tr><td><code>ws_write_file</code></td><td>Writes a full file that exists. The write is atomic.</td><td>write</td></tr>
-        <tr><td><code>ws_create_file</code></td><td>Makes a new file. Without a connected workspace, it uses the <a href="tut-save-files.html">direct save flow</a>.</td><td>write</td></tr>
-        <tr><td><code>ws_delete_file</code></td><td>Deletes a file.</td><td>write</td></tr>
-        <tr><td><code>ws_run_command</code></td><td>Runs a shell command in the workspace. A long command moves to the background.</td><td>command</td></tr>
-        <tr><td><code>terminal_run</code></td><td>Runs one command without a workspace, or a command that is not for the project.</td><td>command</td></tr>
-        <tr><td><code>terminal_send</code></td><td>Sends input to a persistent terminal: a REPL, a database shell, or an installer that asks a question.</td><td>command</td></tr>
-        <tr><td><code>terminal_close</code></td><td>Closes the persistent terminal and stops its process tree.</td><td>command</td></tr>
-        <tr><td><code>run_tool_script</code></td><td>Runs a short JavaScript program that calls read-only tools in a loop and returns one value.</td><td>read</td></tr>
-        <tr><td><code>git_*</code></td><td>Git: status, diff, log, blame, commit, branch, merge, push, and PR.</td><td>read or write</td></tr>
-        <tr><td><code>lsp_*</code></td><td>Diagnostics, hover, and references from the language servers.</td><td>read</td></tr>
+        <tr><td><code>Read</code></td><td>Reads a file from the connected codebase.</td><td>read</td></tr>
+        <tr><td><code>Grep</code></td><td>Finds text in files with a regex (ripgrep), globs, and context lines.</td><td>read</td></tr>
+        <tr><td><code>Glob</code></td><td>Finds files with a glob pattern.</td><td>read</td></tr>
+        <tr><td><code>LS</code></td><td>Lists files and folders.</td><td>read</td></tr>
+        <tr><td><code>Edit</code></td><td>Edits a file. It replaces one specified string.</td><td>write</td></tr>
+        <tr><td><code>Write</code></td><td>Writes a whole file. For a file that exists, it replaces the content (the ID <code>Write.replace</code>). For a new path, it makes the file (the ID <code>Write.create</code>). For a location outside the workspace, it uses the <a href="tut-save-files.html">direct save flow</a>.</td><td>write</td></tr>
+        <tr><td><code>DeleteFile</code></td><td>Deletes a file.</td><td>write</td></tr>
+        <tr><td><code>Bash</code></td><td>Runs a shell command in the workspace. A long command moves to the background.</td><td>command</td></tr>
+        <tr><td><code>Terminal</code></td><td>One tool with an <code>action</code> argument. <code>run</code> (the ID <code>Terminal.run</code>) types one command into your visible terminal. <code>send</code> (<code>Terminal.send</code>) sends input to a persistent terminal: a REPL, a database shell, or an installer that asks a question. <code>close</code> (<code>Terminal.close</code>) closes the persistent terminal and stops its process tree.</td><td>command</td></tr>
+        <tr><td><code>ToolScript</code></td><td>Runs a short JavaScript program that calls read-only tools in a loop and returns one value.</td><td>read</td></tr>
+        <tr><td><code>Git</code></td><td>One tool with an <code>action</code> argument: <code>commit</code>, <code>push</code>, <code>pull</code>, <code>push_pr</code>, and <code>clone</code>. For all other git work (status, diff, log, blame, branch, merge, stash, fetch), the assistant runs <code>git</code> with <code>Bash</code>.</td><td>write</td></tr>
+        <tr><td><code>Diagnostics</code></td><td>Runs ruff on a Python file, or the ESLint of the workspace on a JS or TS file, and returns the errors and warnings.</td><td>read</td></tr>
       </tbody>
     </table></div>
-    <p>The worktree tools <code>ws_create_worktree</code>, <code>ws_diff_worktree</code>, and
-      <code>ws_merge_worktree</code> keep a change on its own task branch. Your checkout does not
+    <p>The worktree tools <code>Worktree.create</code>, <code>Worktree.diff</code>, and
+      <code>Worktree.merge</code> keep a change on its own task branch. Your checkout does not
       change until you merge the branch. A subagent can also get its own worktree. See
       <a href="tut-worktrees.html">the worktrees tutorial</a>. For the full list of tools, see
       <a href="ref-tools.html">Agent tools</a> and <a href="arch-tools.html">tool dispatch</a>.</p>
 
     <h2 id="running-commands">Commands</h2>
-    <p>The assistant uses <code>ws_run_command</code> to run your tests, a linter, a build, or a
+    <p>The assistant uses <code>Bash</code> to run your tests, a linter, a build, or a
       short script. Two behaviors are important:</p>
     <ul>
       <li><b>Long commands go to the background.</b> If a command does not complete quickly, the
         app moves it to the background. The turn continues, and the assistant reads the output
         later.</li>
-      <li><b>The sandbox contains each command.</b> Each shell command runs in
-        <code>sandbox-exec</code>, the macOS kernel policy for the file system and the network. If
-        the sandbox is not available, the app does not run the command (see
+      <li><b>A command runs with no OS sandbox.</b> The permission mode, the approval cards and
+        the command rules are the limits. A command that reads the content of a credential store
+        shows a card in each mode. Only plan mode and the read-only agents run a command in
+        <code>sandbox-exec</code> (see
         <a href="arch-sandbox.html">Sandbox &amp; security</a>).</li>
     </ul>
-    <p>Without a workspace, or for a command that is not for the project, the assistant uses
-      <code>terminal_run</code>. By default, the command runs in a hidden temporary shell. The OS
-      lets this shell write only in the working folder and the temporary folder. The time limit is
+    <p>If you ask to see a command, the assistant uses <code>Terminal</code> with the action
+      <code>run</code>. It types the command into your open terminal. The time limit is
       30 s, and the assistant can increase it to 300 s.</p>
-    <p>The app refuses commands that wait for input, for example <code>vim</code>, <code>less</code>,
-      <code>top</code>, and <code>watch</code>. If you ask to see a command, the assistant can type
-      it into your open terminal.</p>
+    <p>The app refuses commands that wait for input, for example <code>vim</code> and
+      <code>less</code>.</p>
     <p>These rules apply to a command in your visible terminal:</p>
     <ul>
       <li>The app first clears any text that is half typed on the terminal line.</li>
@@ -193,11 +189,9 @@ with WorkspacePanel.tsx</code></pre></div>
         that a script started, the app does not type into it. The command runs in a new terminal tab.</li>
       <li>If the assistant's own command runs past its time limit, it continues in the terminal. The
         app refuses more visible commands until it stops. To stop it, press Ctrl-C in that tab. The
-        assistant can also send Ctrl-C with <code>terminal_send</code>.</li>
+        assistant can also send Ctrl-C with <code>Terminal.send</code>.</li>
     </ul>
-    <p>A write outside the working folder needs a second run with a short
-      reason. That run always asks you, also when you approved other commands in the session.</p>
-    <p>For an interactive program, the assistant uses <code>terminal_send</code>. Examples are a
+    <p>For an interactive program, the assistant uses <code>Terminal.send</code>. Examples are a
       <code>python3</code> REPL, a database shell, and an installer that asks yes or no. The tool
       opens one persistent terminal for the chat. The terminal keeps its variables, working folder,
       and history between calls. The tool returns when the program is ready for more input, and it
@@ -208,13 +202,13 @@ with WorkspacePanel.tsx</code></pre></div>
       <li>The time limit for the read ended.</li>
       <li>The shell stopped.</li>
     </ul>
-    <p><code>terminal_close</code> stops the terminal and its process tree. The next
-      <code>terminal_send</code> opens a new terminal.</p>
+    <p><code>Terminal.close</code> stops the terminal and its process tree. The next
+      <code>Terminal.send</code> opens a new terminal.</p>
     <p>A job that reads many files does not need one round for each file.</p>
-    <p><code>run_tool_script</code>
+    <p><code>ToolScript</code>
       runs a short JavaScript program. The program calls read-only tools in a loop, for example
-      <code>ws_read_file</code>, <code>ws_glob</code>, <code>ws_grep</code>, and
-      <code>web_fetch</code>. The program returns one value. The intermediate results stay in the
+      <code>Read</code>, <code>Glob</code>, <code>Grep</code>, and
+      <code>WebFetch</code>. The program returns one value. The intermediate results stay in the
       program variables and do not go into the conversation. This decreases the number of tokens.
       MCP tools with a read-only mark also run in the script.</p>
     <p>You can also use the terminal pane yourself. It is a real PTY, so a REPL, a watch process,
@@ -233,9 +227,9 @@ with WorkspacePanel.tsx</code></pre></div>
       <tbody>
         <tr><td>Asks first (<code>default</code>)</td><td>Reads run without a question. Each write and each command asks first.</td></tr>
         <tr><td>Auto (<code>auto</code>)</td><td>A classifier approves each write and command, or asks you.</td></tr>
-        <tr><td>Plan (<code>plan</code>)</td><td>Read-only. The assistant reads and gives a plan. It does not write or run commands.</td></tr>
+        <tr><td>Plan (<code>plan</code>)</td><td>Read-only. The assistant reads and gives a plan. It does not write. It runs only read-only commands.</td></tr>
         <tr><td>Accept edits (<code>acceptEdits</code>)</td><td>File writes run without a question. Deletes and commands ask.</td></tr>
-        <tr><td>Bypass (<code>bypassPermissions</code>)</td><td>No questions, in the workspace and outside it. Only a destructive GitHub action and a tool of an MCP server that you marked for approval ask.</td></tr>
+        <tr><td>Bypass (<code>bypassPermissions</code>)</td><td>No questions, in the workspace and outside it. Only a destructive GitHub action, a read of the content of a credential store, and a tool of an MCP server that you marked for approval ask.</td></tr>
         <tr><td>"Don't ask" (<code>dontAsk</code>)</td><td>Only read-only tools run. The app refuses writes and does not ask.</td></tr>
       </tbody>
     </table></div>
@@ -251,8 +245,8 @@ with WorkspacePanel.tsx</code></pre></div>
       did not approve.</p>
     <div class="callout callout--warn">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></span>
-      <div class="callout__body"><p><b>Hard guards stay on in all modes.</b> Each shell command runs
-        in the macOS sandbox. The app blocks some destructive commands in all modes, for example
+      <div class="callout__body"><p><b>Hard guards stay on in all modes.</b> A read of the
+        content of a credential store shows a card in each mode. The app blocks some destructive commands in all modes, for example
         <code>rm -rf /</code> and <code>mkfs</code>. Bypass removes the questions, in the workspace and outside it. For the exact limits, see <a href="tut-permissions.html">Permissions
         &amp; approvals</a> and <a href="arch-sandbox.html">Sandbox &amp; security</a>.</p></div>
     </div>
@@ -261,14 +255,14 @@ with WorkspacePanel.tsx</code></pre></div>
     <p>After a change, you can see it in two places. The Monaco tab of the file shows the new
       content, or the file opens as a diff. The <b>Git Changes panel</b> below the tree also shows the
       change. From the panel, you can open a diff and edit more. Then ask the assistant to commit and
-      push, or to open a pull request, with the <code>git_*</code> tools.</p>
+      push, or to open a pull request, with the <code>Git</code> tool.</p>
     <ol class="steps">
       <li><h4>Examine the diff</h4><p>Open the changed file from the Git Changes panel. The change is
         not committed yet.</p></li>
       <li><h4>Change the result if necessary</h4><p>Edit the file in Monaco, or ask the assistant for
         a new change. An automatic refresh does not overwrite your unsaved edits.</p></li>
       <li><h4>Commit and push</h4><p>Ask the assistant to stage and commit with
-        <code>git_add_commit</code>. Then ask it to push or to open a PR. Each of these actions can
+        <code>Git.commit</code>. Then ask it to push or to open a PR. Each of these actions can
         show an approval card for the commit message and the push.</p></li>
     </ol>
 

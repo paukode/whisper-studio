@@ -38,14 +38,14 @@
 
     <h2 id="skills">The transcript summarizers</h2>
     <p>One built-in tool and two bundled skills turn a transcript into a written summary. None of them
-      run anything destructive: the assistant simply writes the summary. <code>summarize_transcript</code>
+      run anything destructive: the assistant simply writes the summary. <code>SummarizeTranscript</code>
       and <code>catch_up</code> use the live or recorded session transcript only, which the server
       supplies automatically. <code>meeting_notes</code> also accepts pasted notes, and uses the session
       transcript when you paste none.</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Summarizer</th><th>What it does</th></tr></thead>
       <tbody>
-        <tr><td><code>summarize_transcript</code> <span class="badge badge--muted">built-in tool</span></td><td>Summarises the session transcript in one of four fixed styles: <code>action_items</code>, <code>meeting_notes</code>, <code>key_points</code>, or <code>brief</code>. Takes no text input.</td></tr>
+        <tr><td><code>SummarizeTranscript</code> <span class="badge badge--muted">built-in tool</span></td><td>Summarises the session transcript in one of four fixed styles: <code>action_items</code>, <code>meeting_notes</code>, <code>key_points</code>, or <code>brief</code>. Takes no text input.</td></tr>
         <tr><td><code>meeting_notes</code> <span class="badge badge--muted">skill</span></td><td>A fuller, polished write-up: overview, decisions, an owner / action / deadline table, discussion points, blockers, and next steps. Also condenses a huge pasted notes argument the same way.</td></tr>
         <tr><td><code>catch_up</code> <span class="badge badge--muted">skill</span></td><td>A plain-language recap for someone who joined late, plus suggested follow-up and clarifying questions.</td></tr>
       </tbody>

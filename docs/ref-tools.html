@@ -22,27 +22,41 @@
     <p class="lead">With <b>progressive tool disclosure</b> (feature flag
       <code>progressive_tools</code>, default on) the app advertises only a core set to the model.
       Each other tool is one line in a deferred
-      index. The model finds it with <code>tool_search</code>. A Claude model then calls it by its
-      name. A GPT model or an on-device model calls it with <code>use_tool</code>. The tool list
+      index. The model finds it with <code>ToolSearch</code>. A Claude model then calls it by its
+      name. A GPT model or an on-device model calls it with <code>UseTool</code>. The tool list
       stays the same for the full session. The same partition applies uniformly
       to interactive chat, sub-agents, cron runs, and headless turns. Tools that write your files, run commands, or
       change git or GitHub state pause for your approval before they take effect; read-only tools run
-      without prompting. A default install carries a catalogue of about 120 tools, plus whatever your
+      without prompting. A default install has 56 tools, plus the tools that your
       enabled skills, plugins, and MCP servers add.</p>
 
+    <h2 id="tool-names">Tool names</h2>
+    <p>One namespace names a tool in each place: a model request, an approval card, a permission
+      check, an activity label, a stream frame and the stored history. The scheme is in
+      <code class="path">server/tool_surface.py</code>.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Kind of tool</th><th>What the model calls</th><th>The id of a call</th></tr></thead>
+      <tbody>
+        <tr><td>A tool with one job</td><td>The tool, by its PascalCase name: <code>Read</code>, <code>Bash</code>, <code>AskUser</code>.</td><td>The name of the tool: <code>Read</code>.</td></tr>
+        <tr><td>A tool with several jobs</td><td>One tool with an <code>action</code> argument: <code>Cron</code> with <code>action: "create"</code>.</td><td><code>Tool.action</code>: <code>Cron.create</code>, <code>Job.stop</code>, <code>Git.push</code>, <code>Browser.click</code>.</td></tr>
+        <tr><td><code>Write</code>, <code>Skill</code>, <code>Visual</code></td><td>One tool with no <code>action</code> argument. The input decides the job.</td><td><code>Write.create</code> or <code>Write.replace</code>, <code>Skill.run</code> or <code>Skill.list</code>, <code>Visual.diagram</code> or <code>Visual.chart</code>.</td></tr>
+      </tbody>
+    </table></div>
+    <p>The jobs of one tool differ in what they do: one reads, one writes, one asks you. Thus each
+      job is defined and approved under its own id. The tables on this page have one row for each
+      id, because the approval can be different for each id. With the ultracode tools included, the
+      58 tools have 111 ids.</p>
+
     <h2 id="how-tools-work">How tools reach the model</h2>
-    <p>Tool definitions are part of the input the model reads before your message. Advertising the
-      full catalogue (about 120 tool schemas) would cost roughly <b>15-25K tokens</b> of JSON per
-      turn, so with <b>progressive tool disclosure</b> (<code>progressive_tools</code>, default on)
-      only the core schemas are sent, while every deferred tool costs a single
-      index line in the cached system block (<code>build_deferred_index</code>) rather than a full
-      schema. That cuts roughly <b>60-75%</b> of tool-schema tokens per turn. Sub-agents, cron runs,
-      and headless turns go through the same partition as interactive chat (sub-agents additionally
-      filter the pool by agent type). For cloud models the schemas bill as input tokens (a cost
-      concern, not a speed one); local models run through the same unified engine and get the same
-      partition, where fewer schema tokens also speed the on-device prefill. A tool-capable local
-      model gets the same tools, a 32K context floor, a per-turn CTX slider in the composer, and, for
-      a model that can think, a Thinking level in the composer (Off to Max, default Medium).</p>
+    <p>Tool definitions are part of the input that the model reads before your message. With
+      <b>progressive tool disclosure</b> (<code>progressive_tools</code>, default on), the app sends
+      only the schemas of the core tools. Each deferred tool is one index line in the cached system
+      block (<code>build_deferred_index</code>), not a full schema. Sub-agents, cron runs, and
+      headless turns use the same partition as interactive chat (sub-agents also filter the pool by
+      agent type). On-device models run through the same engine and get the same partition. A
+      tool-capable on-device model gets the same tools, a 32K context floor, a per-turn CTX slider
+      in the composer, and, for a model that can think, a Thinking level in the composer (Off to
+      Max, default Medium).</p>
     <p>Dispatch itself is a pure name-to-function mapping. Each executor is registered with safety
       metadata (<code>read_only</code>, <code>concurrent_safe</code>) that
       the tool loop uses to decide what can run in parallel and what must pause for consent. Defaults
@@ -50,25 +64,26 @@
       <a href="arch-tools.html">Tool dispatch &amp; executors</a> for the mechanics.</p>
     <p>The catalogue is also <b>byte-stable</b> across per-turn state, so the prompt-prefix cache
       keeps hitting: plan mode and connecting or disconnecting a workspace do not
-      add or remove schemas. Restrictions are enforced when a tool is called. In plan mode six write tools are refused when called (<code>ws_write_file</code>,
-      <code>ws_create_file</code>, <code>ws_edit_file</code>, <code>ws_delete_file</code>,
-      <code>ws_run_command</code>, <code>ws_merge_worktree</code>), with a note telling the model to
-      design the plan and call <code>create_plan</code> instead. On a grounded turn, the injected
+      add or remove schemas. Restrictions are enforced when a tool is called. Plan mode refuses <code>Write</code>,
+      <code>Edit</code>, <code>DeleteFile</code> and <code>Worktree.merge</code>. It also refuses a
+      <code>Bash</code> command that the read-only classifier does not accept. The refusal tells the
+      model to design the plan and call <code>Plan</code>. On a grounded turn, the injected
       grounding block tells the model to answer from the retrieved passages rather than re-crawl
       files. Workspace, worktree, git, GitHub, and document tools stay advertised with or without a
       connected workspace: register always, refuse at execution. With no workspace connected, the
-      file tools, the document tools and <code>ws_run_command</code> work in the scratch folder of
+      file tools and <code>Bash</code> work in the scratch folder of
       the session. The other tools answer "no workspace connected" or "not a git repo".</p>
 
     <div class="callout callout--tip">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1h6c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2Z"/><path d="M9 18h6M10 22h4"/></svg></span>
       <div class="callout__body"><p>Throughout the tables, a <span class="badge">★ Core</span> badge marks
         a tool in the progressive-disclosure <b>core set</b> (<code>CORE_TOOLS</code> in
-        <code class="path">server/chat/tool_partition.py</code>, plus <code>skill_manage</code> while
-        <code>skill_self_improvement</code> is on): always advertised, never deferred.
+        <code class="path">server/chat/tool_partition.py</code>, plus <code>SkillManage</code> while
+        <code>skill_self_improvement</code> is on): always advertised, never deferred. The core set
+        contains tools, so each id of a core tool has the badge.
         Unbadged tools appear only as one-line entries in the deferred index. After
-        <code>tool_search</code> finds one, a Claude model calls it by its name, and a GPT model or
-        an on-device model calls it with <code>use_tool</code>.</p></div>
+        <code>ToolSearch</code> finds one, a Claude model calls it by its name, and a GPT model or
+        an on-device model calls it with <code>UseTool</code>.</p></div>
     </div>
 
     <h2 id="approval-legend">Approval at a glance</h2>
@@ -97,13 +112,12 @@
     <p id="agent-refusals">One more rule applies only to <b>unattended</b> runs. A sub-agent approves
       its own cards, because nobody is watching them, so the highest-blast-radius executors refuse
       outright when the call carries the agent stamp (<code>refuse_if_agent</code> in
-      <code class="path">server/approval/spec.py</code>): GitHub mutations through <code>github</code>
-      and <code>github_api_write</code>, granting access to a new folder (<code>ws_open_folder</code>),
-      scheduling, changing or running a cron job, any <code>config_set</code> write, a read of a
-      credential store outside <code>bypassPermissions</code>, an MCP tool call that its approval tier
-      sends to a card, answering an MCP elicitation, a write to the app's own config and grant files,
-      a <code>sandbox_permissions: "danger-full-access"</code> request, and any <code>rm</code>-class
-      delete run through <code>ws_run_command</code> or <code>terminal_run</code>. The refusal tells the agent to ask the
+      <code class="path">server/approval/spec.py</code>): GitHub mutations through <code>GitHub.run</code>
+      and <code>GitHub.api_write</code>, granting access to a new folder (<code>OpenFolder</code>),
+      scheduling, changing or running a cron job, any <code>Config.set</code> write, a worktree
+      merge, a read of the content of a credential store, an MCP tool call that its approval tier
+      sends to a card, answering an MCP elicitation, a write to the app's own config and grant files, and any <code>rm</code>-class
+      delete run through <code>Bash</code> or <code>Terminal.run</code>. The refusal tells the agent to ask the
       top-level session, where you can approve it yourself.</p>
 
     <h2 id="workspace-files">Workspace &amp; files</h2>
@@ -113,32 +127,30 @@
     <div class="table-wrap"><table>
       <thead><tr><th>Tool</th><th>What it does</th><th>Approval</th></tr></thead>
       <tbody>
-        <tr><td><code>ws_read_file</code> <span class="badge">★ Core</span></td><td>Read a file from the connected codebase, with line numbers, or any other readable file on this Mac by absolute path. Reads the whole file by default, or one part with <code>offset</code> and <code>limit</code>. A file of more than 25,000 tokens or 256 KB needs a range. A second read of an unchanged file returns one sentence while the first result is in the conversation. Reads never ask, except a read of a <a href="ref-security.html#headlines">credential store</a>, which follows the mode.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>ws_grep</code> <span class="badge">★ Core</span></td><td>Search file contents with a regex, powered by ripgrep.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>ws_glob</code> <span class="badge">★ Core</span></td><td>Find files by glob pattern, sorted by modification time (most recent first).</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>ws_list_directory</code> <span class="badge">★ Core</span></td><td>List files and directories in a workspace directory, or in any other readable folder on this Mac by absolute path.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>workspace_semantic_search</code> <span class="badge">★ Core</span></td><td>Semantic search over the indexed workspace by meaning, not keywords. See <a href="arch-index.html">Index / GraphRAG</a>.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>workspace_graph_query</code></td><td>Look up typed relationships about a specific entity (person, organization, project) in the indexed knowledge graph, with a confidence and source citation for each fact. Prefer it over semantic search for direct relationship questions. Needs the workspace indexed with typed relations. See <a href="arch-index.html">Index / GraphRAG</a>.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>ws_edit_file</code> <span class="badge">★ Core</span></td><td>Edit an existing file by replacing a specific string. The result is one line: the path and the number of replacements.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>ws_write_file</code> <span class="badge">★ Core</span></td><td>Replace the full content of an existing file. Use it only for a complete rewrite. The result is one line with the path.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>ws_create_file</code> <span class="badge">★ Core</span></td><td>Create a new file. With a workspace connected the path is workspace-relative; without one it follows the direct-save flow below (a <code>destination_path</code> resolved from your words, or the scratch folder of the session when you name no location).</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>save_file</code></td><td>Save a file directly to your disk in one call, plain text or base64 binary, only when you ask for one (save, store, export or download it, or a named file, file type or place on disk); anything else you ask for is answered in the chat. Uses the direct-save flow below; <code>ws_create_file</code> remains the tool for files that belong in the connected workspace.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>ws_delete_file</code></td><td>Delete a file.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>ws_run_command</code> <span class="badge">★ Core</span></td><td>Run a shell command. It starts in the workspace folder, and a <code>cd</code> carries over to later calls. A command the read-only classifier accepts runs with no card under the read-only sandbox; any other command follows the permission mode. Always sandboxed.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>ws_open_folder</code></td><td>Connect a specific folder as the workspace. The card appears the first time you reach into a folder you have not granted before; the grant is remembered afterwards, for that folder and everything beneath it, and approving it also connects the folder.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>ws_create_worktree</code></td><td>Create an isolated task worktree for multi-file changes, under <code class="path">&lt;repo&gt;/.worktrees/&lt;name&gt;</code> on branch <code>whisper/&lt;name&gt;</code>.</td><td><span class="badge badge--muted">no prompt</span></td></tr>
-        <tr><td><code>ws_diff_worktree</code></td><td>Show the diff between the worktree branch and the main branch.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>ws_merge_worktree</code></td><td>Merge a worktree branch back into the current branch (<code>git merge --no-ff</code>). The card names the worktree branch and the target branch. Bypass merges with no card, Don't ask and unattended runs refuse, and it is one of the six tools plan mode refuses.</td><td><span class="badge">approval</span></td></tr>
+        <tr><td><code>Read</code> <span class="badge">★ Core</span></td><td>Read a file from the connected codebase, with line numbers, or any other readable file on this Mac by absolute path. Reads the whole file by default, or one part with <code>offset</code> and <code>limit</code>. A file of more than 25,000 tokens or 256 KB needs a range. A second read of an unchanged file returns one sentence while the first result is in the conversation. Reads never ask, except a read of a <a href="arch-sandbox.html#secret-reads">credential store</a>, which shows an approval card in each permission mode.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Grep</code> <span class="badge">★ Core</span></td><td>Search file contents with a regex, powered by ripgrep.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Glob</code> <span class="badge">★ Core</span></td><td>Find files by glob pattern, sorted by modification time (most recent first).</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>LS</code> <span class="badge">★ Core</span></td><td>List files and directories in a workspace directory, or in any other readable folder on this Mac by absolute path.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>SemanticSearch</code></td><td>Semantic search over the indexed workspace by meaning, not keywords. See <a href="arch-index.html">Index / GraphRAG</a>.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>GraphQuery</code></td><td>Look up typed relationships about a specific entity (person, organization, project) in the indexed knowledge graph, with a confidence and source citation for each fact. Prefer it over semantic search for direct relationship questions. Needs the workspace indexed with typed relations. See <a href="arch-index.html">Index / GraphRAG</a>.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Edit</code> <span class="badge">★ Core</span></td><td>Edit an existing file by replacing a specific string. The result is one line: the path and the number of replacements.</td><td><span class="badge">approval</span></td></tr>
+        <tr><td><code>Write</code> <span class="badge">★ Core</span></td><td>Write a whole file. The input decides the job. When the path is an existing file, the call is <code>Write.replace</code> and replaces the full content. In all other cases the call is <code>Write.create</code> and makes a new file. With a workspace connected, the path is relative to the workspace. Without one, the file goes to the scratch folder of the session. A <code>destination_path</code> from your own words puts the file outside the workspace (see the direct-save flow below). The result is one line with the path.</td><td><span class="badge">approval</span></td></tr>
+        <tr><td><code>SaveFile</code></td><td>Save a file directly to your disk in one call, plain text or base64 binary, only when you ask for one (save, store, export or download it, or a named file, file type or place on disk); anything else you ask for is answered in the chat. Uses the direct-save flow below. <code>Write</code> is the tool for files that belong in the connected workspace.</td><td><span class="badge">approval</span></td></tr>
+        <tr><td><code>DeleteFile</code></td><td>Delete a file.</td><td><span class="badge">approval</span></td></tr>
+        <tr><td><code>Bash</code> <span class="badge">★ Core</span></td><td>Run a shell command. It starts in the workspace folder, and a <code>cd</code> carries over to later calls. A command that the read-only classifier accepts runs with no card. Each other command follows the permission mode. A command runs with no OS sandbox, except in a read-only scope (see <a href="arch-sandbox.html">Sandbox &amp; security</a>). The <code>git</code> commands that have no <code>Git</code> action (status, diff, log, branch, switch, merge, stash, fetch) run through this tool.</td><td><span class="badge">approval</span></td></tr>
+        <tr><td><code>OpenFolder</code></td><td>Connect a specific folder as the workspace. The card appears the first time you reach into a folder you have not granted before; the grant is remembered afterwards, for that folder and everything beneath it, and approving it also connects the folder.</td><td><span class="badge">approval</span></td></tr>
+        <tr><td><code>Worktree.create</code></td><td>Create an isolated task worktree for multi-file changes, under <code class="path">&lt;repo&gt;/.worktrees/&lt;name&gt;</code> on branch <code>whisper/&lt;name&gt;</code>.</td><td><span class="badge badge--muted">no prompt</span></td></tr>
+        <tr><td><code>Worktree.diff</code></td><td>Show the diff between the worktree branch and the main branch.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Worktree.merge</code></td><td>Merge a worktree branch back into the current branch (<code>git merge --no-ff</code>). The card names the worktree branch and the target branch. Bypass merges with no card. Don't ask mode, unattended runs and plan mode refuse it.</td><td><span class="badge">approval</span></td></tr>
       </tbody>
     </table></div>
 
     <h3 id="direct-save">The direct-save flow</h3>
-    <p><code>save_file</code>, <code>ws_create_file</code> (without a workspace), and the
-      <a href="#documents">document tools</a> never ask where to save. The destination is resolved
+    <p><code>SaveFile</code> and <code>Write</code> (for a file outside the workspace) never ask where to save. The destination is resolved
       from your own words: "put it in Downloads" becomes
       <code class="path">~/Downloads/&lt;filename&gt;</code> (a <code>~</code> path is allowed), and if
       you named no location the file stays in the scratch folder of the session. The reply links the file, and the assistant offers to open it or to save it where you want.
-      The content is built and <b>staged</b> inside the app sandbox
+      For a destination that you named, the content is built and <b>staged</b> in the staging folder of the app
       (<code class="path">server/workspace/paths.py</code>, <code>stage_file_bytes</code>) before the
       approval card appears, so the card shows the exact final path; approving <b>moves</b> the staged
       file there (the <code>save_to_path</code> action, its own <code>save</code> approval category).
@@ -146,7 +158,7 @@
       app.</p>
 
     <h3 id="session-worktrees">Agent worktrees</h3>
-    <p>Separate from the <code>ws_*_worktree</code> task worktrees above, a sub-agent spawned with
+    <p>Separate from the task worktrees of the <code>Worktree</code> tool above, a sub-agent spawned with
       <code>isolation: 'worktree'</code> gets its own worktree at
       <code class="path">&lt;repo&gt;/.whisper/worktrees/agent-&lt;id&gt;</code> on branch
       <code>worktree-agent-&lt;id&gt;</code> (<code class="path">server/git/worktree_session.py</code>).
@@ -156,87 +168,48 @@
 
     <div class="callout callout--warn">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg></span>
-      <div class="callout__body"><p>Shell commands run through the OS sandbox and the server-side approval
-        router, not a client-asserted flag. Even in a permissive mode, denied commands and blocked
-        paths are refused. See <a href="arch-sandbox.html">Sandbox &amp; security</a>.</p></div>
+      <div class="callout__body"><p>The server decides the approval of a shell command, not a flag from the
+        client. A command runs with no OS sandbox. The permission mode, the approval cards and the
+        command rules are the limits, and the command rules also apply in Bypass. See <a href="arch-sandbox.html">Sandbox &amp; security</a>.</p></div>
     </div>
 
     <h2 id="documents">Documents</h2>
-    <p>Four tools that produce real Office and PDF files (genuine OOXML via python-docx,
-      python-pptx, and openpyxl; PDF via reportlab). They are always in the
-      catalogue, with or without a connected workspace. With an absolute path that the user named, they follow the staged
-      <a href="#direct-save">direct-save flow</a>. With no workspace connected and no named path,
-      they make the file in the scratch folder of the session. With a workspace
-      connected they instead go through the plain <code>create_document</code> approval, same trust
-      tier as an ordinary workspace write, no staging. Every output uses the app's standard layout from
-      <code class="path">server/documents/standards.py</code>, and the extension is appended if the
-      filename lacks it. See <a href="tut-documents.html">the documents tutorial</a>.</p>
+    <p>The app has no tool that writes one Office or PDF format. The model makes a Word, Excel,
+      PowerPoint or PDF file with the <code>Python</code> tool, and your docx, xlsx, pptx and pdf
+      skills tell it how. The interpreter of <code>Python</code> has python-docx, python-pptx and
+      openpyxl installed. One read-only tool gives the structure of an existing file. See
+      <a href="tut-documents.html">the documents tutorial</a>.</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Tool</th><th>What it does</th><th>Approval</th></tr></thead>
       <tbody>
-        <tr><td><code>create_docx</code></td><td>Create a Word document from HTML content. Standard layout: A4 page, 1-inch margins, Calibri 11pt body with 16/13/12pt headings.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>create_pptx</code></td><td>Create a PowerPoint deck, one slide per entry with a title and bulleted body. Standard layout: 16:9 widescreen.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>create_xlsx</code></td><td>Create an Excel workbook, one worksheet per entry. Standard layout: bold frozen header row and fitted column widths.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>create_pdf</code></td><td>Create a simple PDF: an optional title plus plain-text paragraphs. Standard layout: A4 page, 11pt body.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>office_script</code></td><td>Build or edit a .docx/.xlsx/.pptx by running real python-docx / python-pptx / openpyxl code. The escape hatch from the fixed schemas above: cell shading, merges, shapes, images, charts, number formats, and editing files that already exist.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>inspect_document</code></td><td>Read-only structural map of an existing .docx/.xlsx/.pptx: table indices and dimensions, sheet ranges and merged cells, slide shape inventories. Reported in the coordinates the editing libraries use.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>InspectDocument</code></td><td>Read-only structural map of an existing .docx/.xlsx/.pptx: table indices and dimensions, sheet ranges and merged cells, slide shape inventories. Reported in the coordinates the editing libraries use.</td><td><span class="badge badge--muted">read</span></td></tr>
       </tbody>
     </table></div>
 
-    <p>The four <code>create_*</code> tools take a fixed schema, which is also their ceiling. They
-      cannot express merged cells, custom borders, set column widths, shapes, images, or charts, and
-      they only ever create a new file. <code>create_docx</code> reaches furthest (its HTML
-      vocabulary covers headings, nested lists, tables, text color, and per-cell background shading),
-      while <code>create_pptx</code> is title-plus-bullets and <code>create_xlsx</code> is
-      rows of values. Anything past those belongs in <code>office_script</code>, and so does every
-      edit of a document that already exists.</p>
-    <p><code>office_script</code> carries model-written Python rather than data, so it follows
-      <code>run_python</code>'s contract instead of the build-then-approve shape above: the approval
-      card shows the code, and it runs only after the click, sandboxed, in a throwaway directory
-      (<code class="path">server/documents/script.py</code>). The script reads
-      <code>INPUT_PATH</code>, a <em>copy</em> of the source, so your own file is never
-      touched, and writes <code>OUTPUT_PATH</code>; only then does the approval handler
-      re-resolve the destination and place the result. A script cannot choose where its output lands,
-      and a script that fails writes nothing anywhere. It sits in its own <code>office-script</code>
-      approval category, so approving document writes never silently authorizes running code, and
-      approving shell commands never silently authorizes writing documents.</p>
-
     <h2 id="git">Git &amp; GitHub</h2>
-    <p>A full git surface, from status and history to branching, stashing, and opening a pull request,
-      plus a GitHub plane backed by the authenticated <code>gh</code> CLI.
-      The read side (status, diff, log) runs freely; anything that mutates history or the remote asks
-      first. See <a href="arch-git-lsp.html">Git integration &amp; LSP</a>.</p>
+    <p>The <code>Git</code> tool has the git steps that show an approval card or do a secret scan:
+      commit, push, pull, push_pr and clone. All other git work (status, diff, log, branch, switch,
+      merge, stash, fetch) is a <code>git</code> command through <code>Bash</code>, with the rules
+      for commands. The <code>GitHub</code> tool uses the authenticated <code>gh</code> CLI.
+      See <a href="arch-git-lsp.html">Git integration &amp; LSP</a>.</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Tool</th><th>What it does</th><th>Approval</th></tr></thead>
       <tbody>
-        <tr><td><code>git_status</code> <span class="badge">★ Core</span></td><td>Show the working tree status: staged, unstaged, and untracked files.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>git_diff</code> <span class="badge">★ Core</span></td><td>Show file diffs. Compares the working tree to HEAD by default.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>git_log</code></td><td>Show commit history: SHA, author, date, and message.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>git_show</code></td><td>Show details of a commit, tag, or other git object.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>git_blame</code></td><td>Line-by-line last-modified annotation for a file.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>git_branch_list</code></td><td>List branches, with the current branch indicated.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>git_stash_list</code></td><td>List all stash entries with their index and description.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>git_fetch</code></td><td>Refresh the remote-tracking branches from a remote (or every remote) and prune the ones deleted upstream. Working files are untouched, so it runs freely. Use it before comparing against origin or checking whether a branch is behind. It runs outside the command sandbox with your own git credentials, which a shell <code>git fetch</code> in the sandbox does not have.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>git_add_commit</code></td><td>Stage files and create a git commit.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>git_create_branch</code></td><td>Create a new branch and switch to it.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>git_delete_branch</code></td><td>Delete a local branch.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>git_checkout</code></td><td>Switch to an existing branch or ref.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>git_merge</code></td><td>Merge a branch into the current branch.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>git_stash</code></td><td>Stash or restore working directory changes.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>git_push</code></td><td>Push commits to the remote repository.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>git_pull</code></td><td>Pull a branch from its remote into the working tree, fast-forward only unless <code>rebase</code> is set. If the branch has diverged the pull is refused and says so (with the suggestion to rebase or to merge <code>origin/&lt;branch&gt;</code>) rather than creating a merge commit. Like <code>git_fetch</code>, it uses your own git credentials.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>git_push_pr</code></td><td>Push the current branch and open a GitHub pull request.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>git_clone</code></td><td>Clone a remote repository and, by default, open it as the workspace.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>github</code></td><td>Run a GitHub CLI (<code>gh</code>) subcommand through the server's authenticated <code>gh</code>: pr, issue, run, checks, release, repo, workflow, label, gist, project, and search. Reads run immediately; mutations show the exact command for approval.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>github_api</code></td><td>Read any GitHub REST or GraphQL resource (GET/HEAD only); <code>{owner}/{repo}</code> resolve to the connected workspace repo. Credential and secret endpoints are blocked.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>github_api_write</code></td><td>Mutate a GitHub resource via the raw REST/GraphQL API when no <code>gh</code> verb fits. Shows the request for approval, then verifies the result by re-reading the resource.</td><td><span class="badge">approval</span></td></tr>
+        <tr><td><code>Git.commit</code></td><td>Stage files and create a git commit.</td><td><span class="badge">approval</span></td></tr>
+        <tr><td><code>Git.push</code></td><td>Push commits to the remote repository.</td><td><span class="badge">approval</span></td></tr>
+        <tr><td><code>Git.pull</code></td><td>Pull a branch from its remote into the working tree, fast-forward only unless <code>rebase</code> is set. If the branch diverged, the pull is refused and the result says so. It makes no merge commit.</td><td><span class="badge">approval</span></td></tr>
+        <tr><td><code>Git.push_pr</code></td><td>Push the current branch and open a GitHub pull request.</td><td><span class="badge">approval</span></td></tr>
+        <tr><td><code>Git.clone</code></td><td>Clone a remote repository and, by default, open it as the workspace.</td><td><span class="badge">approval</span></td></tr>
+        <tr><td><code>GitHub.run</code></td><td>Run a GitHub CLI (<code>gh</code>) subcommand through the server's authenticated <code>gh</code>: pr, issue, run, checks, release, repo, workflow, label, gist, project, and search. Reads run immediately; mutations show the exact command for approval.</td><td><span class="badge">approval</span></td></tr>
+        <tr><td><code>GitHub.api_read</code></td><td>Read any GitHub REST or GraphQL resource (GET/HEAD only); <code>{owner}/{repo}</code> resolve to the connected workspace repo. Credential and secret endpoints are blocked.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>GitHub.api_write</code></td><td>Mutate a GitHub resource via the raw REST/GraphQL API when no <code>gh</code> verb fits. Shows the request for approval, then verifies the result by re-reading the resource.</td><td><span class="badge">approval</span></td></tr>
       </tbody>
     </table></div>
     <div class="callout callout--warn">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg></span>
-      <div class="callout__body"><p>Every git and GitHub tool stays in the catalogue whatever is connected;
+      <div class="callout__body"><p>The <code>Git</code> and <code>GitHub</code> tools stay in the catalogue whatever is connected;
         the executor is what refuses, with "No workspace connected" or "Workspace is not a git
-        repository". The one exception by design is <code>git_clone</code>, which works from a fresh
+        repository". The one exception by design is <code>Git.clone</code>, which works from a fresh
         state because it creates the workspace. Destructive
         GitHub mutations (repo or ref deletion, PR merge, archive or rename, raw API DELETE) carry the
         <code>github-destructive</code> approval category and <b>always ask</b>: no permission mode,
@@ -245,22 +218,21 @@
         (<code class="path">server/security/permissions.py</code>).</p></div>
     </div>
 
-    <h2 id="code-intelligence">Code intelligence (LSP)</h2>
-    <p>A thin proxy over the language server for the files you have open. All three are read-only.</p>
+    <h2 id="code-intelligence">Code diagnostics</h2>
+    <p>One read-only tool gives the lint results of a file. To find the definition or the usages of
+      a symbol, the model uses <code>Grep</code>.</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Tool</th><th>What it does</th><th>Approval</th></tr></thead>
       <tbody>
-        <tr><td><code>lsp_diagnostics</code></td><td>Errors and warnings for a file: ruff for Python (the project's ruff config applies), the workspace's own ESLint for JS/TS.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>lsp_hover</code></td><td>Type annotations and documentation for a symbol at a position.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>lsp_references</code></td><td>Find all usages of a symbol at a specific location.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Diagnostics</code></td><td>Errors and warnings for a file: ruff for Python (the project's ruff config applies), the workspace's own ESLint for JS/TS.</td><td><span class="badge badge--muted">read</span></td></tr>
       </tbody>
     </table></div>
 
     <h2 id="web">Web</h2>
-    <p>Two read-only tools for reaching the live internet. <code>web_search</code> is backed by
+    <p>Two read-only tools for reaching the live internet. <code>WebSearch</code> is backed by
       Tavily and needs an API key, set in Settings or as <code>TAVILY_API_KEY</code>; without one it
       explains the fallbacks instead of returning nothing, so an empty-looking answer means setup, not
-      a dead search. <code>web_fetch</code> fetches the URL directly (an SSRF guard allows only globally
+      a dead search. <code>WebFetch</code> fetches the URL directly (an SSRF guard allows only globally
       routable addresses, so localhost, private networks and cloud metadata are refused), does not run JavaScript, and works without any
       key. See
       <a href="tut-research.html">Web research</a> for how to prompt for cited answers, and
@@ -268,13 +240,13 @@
     <div class="table-wrap"><table>
       <thead><tr><th>Tool</th><th>What it does</th><th>Approval</th></tr></thead>
       <tbody>
-        <tr><td><code>web_search</code></td><td>Search the web for current, up-to-date information (recent events, prices, releases).</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>web_fetch</code></td><td>Fetch and read the readable text content of a web page given its URL.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>WebSearch</code></td><td>Search the web for current, up-to-date information (recent events, prices, releases).</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>WebFetch</code></td><td>Fetch and read the readable text content of a web page given its URL.</td><td><span class="badge badge--muted">read</span></td></tr>
       </tbody>
     </table></div>
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM2 12h20M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20Z"/></svg></span>
-      <div class="callout__body"><p>A page fetched by <code>web_fetch</code> is untrusted content. Its Markdown
+      <div class="callout__body"><p>A page fetched by <code>WebFetch</code> is untrusted content. Its Markdown
         is sanitized through DOMPurify before it reaches the DOM, so a prompt-injected page cannot run
         arbitrary JavaScript in the app origin.</p></div>
     </div>
@@ -283,7 +255,7 @@
     <p>The user's own rules and instructions live under <code class="path">~/.whisper</code> (see
       <a href="tut-memory.html#whisper-md">Memory &amp; WHISPER.md</a>). One tool writes them; it is
       always in the catalogue and core in every run, so "remember this" never waits behind
-      <code>tool_search</code>. It runs with no card, except in plan mode, where it shows the change as
+      <code>ToolSearch</code>. It runs with no card, except in plan mode, where it shows the change as
       a diff and asks. In general, writes under <code class="path">~/.whisper</code> need no card, but
       the app's own config and grant files there (<code class="path">config.user.json</code>,
       <code class="path">permissions.json</code>, <code class="path">mcp_servers.json</code>,
@@ -292,31 +264,31 @@
     <div class="table-wrap"><table>
       <thead><tr><th>Tool</th><th>What it does</th><th>Approval</th></tr></thead>
       <tbody>
-        <tr><td><code>rules_write</code> <span class="badge">★ Core</span></td><td>Append one or more rule lines, or rewrite a file, in one of four targets: <code>project_rules</code> (default while a workspace is connected), <code>global_rules</code> (always, everywhere, no workspace), <code>project_whisper_md</code> and <code>global_whisper_md</code> (facts, not rules). Lines already present are skipped.</td><td><span class="badge badge--muted">no prompt</span> (asks in plan mode)</td></tr>
+        <tr><td><code>Remember</code> <span class="badge">★ Core</span></td><td>Append one or more rule lines, or rewrite a file, in one of four targets: <code>project_rules</code> (default while a workspace is connected), <code>global_rules</code> (always, everywhere, no workspace), <code>project_whisper_md</code> and <code>global_whisper_md</code> (facts, not rules). Lines already present are skipped.</td><td><span class="badge badge--muted">no prompt</span> (asks in plan mode)</td></tr>
       </tbody>
     </table></div>
 
     <h2 id="memory">Memory</h2>
     <p>Read and write the workspace memory store, which the assistant injects into the system prompt on
-      later turns. These four are in the catalogue only while the <code>auto_memory</code> feature
-      flag is on (its default). They are core in chat turns, so the post-turn learning
-      review can call them, and deferred behind <code>tool_search</code> in agent, cron and headless
+      later turns. The <code>Memory</code> tool has four actions. It is in the catalogue only while the <code>auto_memory</code> feature
+      flag is on (its default). It is core in chat turns, so the post-turn learning
+      review can call them, and deferred behind <code>ToolSearch</code> in agent, cron and headless
       runs. See <a href="arch-memory.html">Memory system</a> and
       <a href="tut-memory.html">Memory &amp; WHISPER.md</a>.</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Tool</th><th>What it does</th><th>Approval</th></tr></thead>
       <tbody>
-        <tr><td><code>memory_read</code> <span class="badge">★ Core in chat</span></td><td>Read a memory file from the workspace memory store.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>memory_write</code> <span class="badge">★ Core in chat</span></td><td>Write a memory file, creating or overwriting it. Writes route by scope: portable facts about you go to the global tier, repo-specific ones to the project tier.</td><td><span class="badge badge--muted">no prompt</span></td></tr>
-        <tr><td><code>memory_list</code> <span class="badge">★ Core in chat</span></td><td>List all memory files with their type and metadata.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>memory_delete</code> <span class="badge">★ Core in chat</span></td><td>Delete a memory file from the store. Without a scope it searches the project tier first, then the global one.</td><td><span class="badge badge--muted">no prompt</span></td></tr>
+        <tr><td><code>Memory.read</code> <span class="badge">★ Core in chat</span></td><td>Read a memory file from the workspace memory store.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Memory.write</code> <span class="badge">★ Core in chat</span></td><td>Write a memory file, creating or overwriting it. Writes route by scope: portable facts about you go to the global tier, repo-specific ones to the project tier.</td><td><span class="badge badge--muted">no prompt</span></td></tr>
+        <tr><td><code>Memory.list</code> <span class="badge">★ Core in chat</span></td><td>List all memory files with their type and metadata.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Memory.delete</code> <span class="badge">★ Core in chat</span></td><td>Delete a memory file from the store. Without a scope it searches the project tier first, then the global one.</td><td><span class="badge badge--muted">no prompt</span></td></tr>
       </tbody>
     </table></div>
 
     <h2 id="tasks-scheduling">Tasks &amp; scheduling</h2>
-    <p>Three related families. The <em>todo tracker</em> (<code>task_*</code>) tracks the steps of a
+    <p>Three related families. The <em>todo tracker</em> (the <code>Tasks</code> tool) tracks the steps of a
       multi-step workflow within a single turn or session; the <em>background-task registry</em>
-      (<code>task_status</code>/<code>task_output</code>/<code>task_cancel</code>) checks and stops
+      (the <code>Job</code> tool) checks and stops
       detached shell commands, agents, and workflow/CI runs; <em>cron</em> jobs schedule prompts to
       run later, whose output streams back into the chat that created them. See
       <a href="arch-cron.html">Cron / scheduled tasks</a> and <a href="tut-cron.html">the cron
@@ -324,26 +296,26 @@
     <div class="table-wrap"><table>
       <thead><tr><th>Tool</th><th>What it does</th><th>Approval</th></tr></thead>
       <tbody>
-        <tr><td><code>task_create</code> <span class="badge">★ Core</span></td><td>Create a task to track a step in a multi-step workflow.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>task_update</code> <span class="badge">★ Core</span></td><td>Update a task's status (in_progress, completed).</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>task_list</code> <span class="badge">★ Core</span></td><td>List all tasks in the session to review progress.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>task_get</code> <span class="badge">★ Core</span></td><td>Get full details of a specific task by its ID.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>task_stop</code> <span class="badge">★ Core</span></td><td>Cancel and remove a task that is no longer needed.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>task_status</code> <span class="badge">★ Core</span></td><td>Check background tasks (shell commands, detached agents, or workflow/CI runs, not the todo list). No id lists them; with an id, full status.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>task_output</code> <span class="badge">★ Core</span></td><td>Read a background task's output tail: shell output, or an agent's journaled progress. An agent's registry row and its on-disk journal share one id, so <code>task_output &lt;agent id&gt;</code> reads that run's events even after it finished or the app restarted. Defaults to the last 200 lines; an output over the size limit goes to a file, and the result gives the path and a preview.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>task_wait</code> <span class="badge">★ Core</span></td><td>Wait until background tasks finish, then return their status and result. Mode <code>all</code> (the default) waits for every task. Mode <code>any</code> returns when the first task finishes. One call waits for 600 seconds by default and 1800 seconds at most, then returns <code>timed_out: true</code>. Use it instead of <code>sleep</code> and repeated <code>task_status</code> calls. When an agent waits only on agents or workflows, the time does not count against its time limit. When it waits on a shell command, the time counts, and the wait stops at the time limit. When you send a message during the wait, the wait stops and returns <code>interrupted: "user_message"</code>.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>task_cancel</code></td><td>Stop a running background task. Mutating, and distinct from the todo tracker's <code>task_stop</code>. It can only touch this session's own tasks.</td><td><span class="badge badge--muted">no prompt</span></td></tr>
-        <tr><td><code>cron_create</code></td><td>Schedule a recurring or one-time task that runs a prompt on a schedule (wall-clock times included, for example daily at 9am). Follows the permission mode (category <code>cron</code>); an unattended run cannot schedule a job.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>cron_list</code></td><td>List all scheduled cron jobs with their schedules and next run.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>cron_delete</code></td><td>Delete a scheduled cron job by name.</td><td><span class="badge badge--muted">no prompt</span></td></tr>
+        <tr><td><code>Tasks.create</code> <span class="badge">★ Core</span></td><td>Create a task to track a step in a multi-step workflow.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Tasks.update</code> <span class="badge">★ Core</span></td><td>Update a task's status (in_progress, completed).</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Tasks.list</code> <span class="badge">★ Core</span></td><td>List all tasks in the session to review progress.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Tasks.get</code> <span class="badge">★ Core</span></td><td>Get full details of a specific task by its ID.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Tasks.remove</code> <span class="badge">★ Core</span></td><td>Cancel and remove a task that is no longer needed.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Job.status</code> <span class="badge">★ Core</span></td><td>Check background tasks (shell commands, detached agents, or workflow/CI runs, not the todo list). No id lists them; with an id, full status.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Job.output</code> <span class="badge">★ Core</span></td><td>Read a background task's output tail: shell output, or an agent's journaled progress. An agent's registry row and its on-disk journal share one id, so <code>Job.output &lt;agent id&gt;</code> reads that run's events even after it finished or the app restarted. Defaults to the last 200 lines; an output over the size limit goes to a file, and the result gives the path and a preview.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Job.wait</code> <span class="badge">★ Core</span></td><td>Wait until background tasks finish, then return their status and result. Mode <code>all</code> (the default) waits for every task. Mode <code>any</code> returns when the first task finishes. One call waits for 600 seconds by default and 1800 seconds at most, then returns <code>timed_out: true</code>. Use it instead of <code>Sleep</code> and repeated <code>Job.status</code> calls. When an agent waits only on agents or workflows, the time does not count against its time limit. When it waits on a shell command, the time counts, and the wait stops at the time limit. When you send a message during the wait, the wait stops and returns <code>interrupted: "user_message"</code>.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Job.stop</code> <span class="badge">★ Core</span></td><td>Stop a running background task. Mutating, and distinct from the todo tracker's <code>Tasks.remove</code>. It can only touch this session's own tasks.</td><td><span class="badge badge--muted">no prompt</span></td></tr>
+        <tr><td><code>Cron.create</code></td><td>Schedule a recurring or one-time task that runs a prompt on a schedule (wall-clock times included, for example daily at 9am). Follows the permission mode (category <code>cron</code>); an unattended run cannot schedule a job.</td><td><span class="badge">approval</span></td></tr>
+        <tr><td><code>Cron.list</code></td><td>List all scheduled cron jobs with their schedules and next run.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Cron.delete</code></td><td>Delete a scheduled cron job by name.</td><td><span class="badge badge--muted">no prompt</span></td></tr>
       </tbody>
     </table></div>
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8v4l3 2"/><circle cx="12" cy="12" r="9"/></svg></span>
-      <div class="callout__body"><p>The scheduler also exposes <code>cron_update</code> (edit a job's prompt,
-        schedule, or enabled state) and <code>cron_run</code> (run a job once, off its schedule). Like
-        <code>cron_create</code>, both follow the permission mode (category <code>cron</code>), and an
-        unattended run cannot do them. Only <code>cron_delete</code> changes the job store with no
+      <div class="callout__body"><p>The <code>Cron</code> tool also has the actions <code>update</code> (id <code>Cron.update</code>: edit the prompt,
+        the schedule, or the enabled state of a job) and <code>run</code> (id <code>Cron.run</code>: run a job once, off its schedule). Like
+        <code>Cron.create</code>, both follow the permission mode (category <code>cron</code>), and an
+        unattended run cannot do them. Only <code>Cron.delete</code> changes the job store with no
         card.</p></div>
     </div>
 
@@ -361,31 +333,31 @@
     <div class="table-wrap"><table>
       <thead><tr><th>Tool</th><th>What it does</th><th>Approval</th></tr></thead>
       <tbody>
-        <tr><td><code>spawn_agent</code> <span class="badge">★ Core</span></td><td>Spawn one independent agent to handle a subtask. Options: <code>agent_type</code> (built-in or custom), <code>agent_definition</code> (define an ephemeral type inline), <code>model</code> (a <code>chat_models</code> key; the default is the session's model), <code>context</code> (background for the agent), <code>detach</code>, and <code>isolation</code>.</td><td><span class="badge badge--muted">no prompt</span></td></tr>
-        <tr><td><code>promote_agent_type</code></td><td>Save an ephemeral agent type used earlier this session as a persistent custom type at <code class="path">.whisper/agents/&lt;name&gt;.md</code> (project scope) or user-wide.</td><td><span class="badge badge--muted">no prompt</span></td></tr>
-        <tr><td><code>list_agents</code></td><td>List active agents in the session with their IDs, types, and status.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>send_message</code></td><td>Send a message to another agent by ID, or broadcast to all agents in the session. If the target is no longer running but still has an on-disk record, the message <b>resumes</b> it instead: the agent keeps its id and its stored context, the run is detached from the current turn, and its reply arrives as an agent report card in the chat.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>list_sessions</code></td><td>List your other chat sessions (separate conversations, not agents) with IDs and titles.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>send_session_message</code></td><td>Send a short text message to another chat session found via <code>list_sessions</code>; never history or files, just the text.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>session_search</code></td><td>Search your past chat sessions by full text and read the actual stored messages back, including turns this session compacted away. It makes no model call. Four shapes, inferred from the arguments: no arguments browses recent sessions, a <code>query</code> finds matching sessions (FTS5 syntax: plain words are ANDed, plus quoted phrases, OR, NOT, and <code>prefix*</code>) and returns the messages around the top hit, <code>session_id</code> with <code>around_index</code> scrolls a window around one message, and <code>session_id</code> alone reads that session (head and tail when it is long).</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>team_create</code> <span class="badge">★ Core</span></td><td>Create a named team of parallel agents for a complex, multi-part task. Every member runs in parallel and the team report card carries each one's full report.</td><td><span class="badge badge--muted">no prompt</span></td></tr>
-        <tr><td><code>team_delete</code></td><td>Disband a team and clean up its resources.</td><td><span class="badge badge--muted">no prompt</span></td></tr>
+        <tr><td><code>Agent</code> <span class="badge">★ Core</span></td><td>Spawn one independent agent to handle a subtask. Options: <code>agent_type</code> (built-in or custom), <code>agent_definition</code> (define an ephemeral type inline), <code>model</code> (a <code>chat_models</code> key; the default is the session's model), <code>context</code> (background for the agent), <code>detach</code>, and <code>isolation</code>.</td><td><span class="badge badge--muted">no prompt</span></td></tr>
+        <tr><td><code>PromoteAgentType</code></td><td>Save an ephemeral agent type used earlier this session as a persistent custom type at <code class="path">.whisper/agents/&lt;name&gt;.md</code> (project scope) or user-wide.</td><td><span class="badge badge--muted">no prompt</span></td></tr>
+        <tr><td><code>ListAgents</code></td><td>List active agents in the session with their IDs, types, and status.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>SendMessage.agent</code></td><td>Send a message to another agent by ID, or broadcast to all agents in the session. If the target is no longer running but still has an on-disk record, the message <b>resumes</b> it instead: the agent keeps its id and its stored context, the run is detached from the current turn, and its reply arrives as an agent report card in the chat.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>ListSessions</code></td><td>List your other chat sessions (separate conversations, not agents) with IDs and titles.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>SendMessage.session</code></td><td>Send a short text message to another chat session found via <code>ListSessions</code>; never history or files, just the text.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>SessionSearch</code></td><td>Search your past chat sessions by full text and read the actual stored messages back, including turns this session compacted away. It makes no model call. Four shapes, inferred from the arguments: no arguments browses recent sessions, a <code>query</code> finds matching sessions (FTS5 syntax: plain words are ANDed, plus quoted phrases, OR, NOT, and <code>prefix*</code>) and returns the messages around the top hit, <code>session_id</code> with <code>around_index</code> scrolls a window around one message, and <code>session_id</code> alone reads that session (head and tail when it is long).</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Team.create</code></td><td>Create a named team of parallel agents for a complex, multi-part task. Every member runs in parallel and the team report card carries each one's full report.</td><td><span class="badge badge--muted">no prompt</span></td></tr>
+        <tr><td><code>Team.delete</code></td><td>Disband a team and clean up its resources.</td><td><span class="badge badge--muted">no prompt</span></td></tr>
       </tbody>
     </table></div>
-    <p>Each brief you write for <code>spawn_agent</code> or a <code>team_create</code> member must be
+    <p>Each brief you write for <code>Agent</code> or a <code>Team.create</code> member must be
       self-contained: the agent sees none of the parent conversation, so restate the objective, scope,
       constraints, and expected output. A spawned agent runs on the session-selected model, never an
       agent-type default, unless the call names a <code>model</code>. A key that is unknown, or an
       on-device model that cannot call tools, runs the agent on the session model, and the tool result
       carries a <code>model_warning</code> that says so.</p>
-    <p>Three <code>spawn_agent</code> options deserve detail. <code>agent_definition</code> defines a
+    <p>Three <code>Agent</code> options deserve detail. <code>agent_definition</code> defines a
       new type inline (name, description, system prompt, optional tool whitelist) when no registered
       type fits; it goes through the same write-tool safety filtering as any other type, and when
       neither <code>tools</code> nor <code>read_only</code> is given it defaults to a <b>read-only</b>
       tool pool, since nobody reviews the definition before it runs. A good ephemeral type can then be
-      kept with <code>promote_agent_type</code>. <code>detach: true</code> returns a
+      kept with <code>PromoteAgentType</code>. <code>detach: true</code> returns a
       <code>task_id</code> immediately instead of blocking the turn. Do not poll it: its completion
-      wakes the chat, and <code>task_wait</code> blocks until it finishes. Detached agents run read-only unless
+      wakes the chat, and <code>Job.wait</code> blocks until it finishes. Detached agents run read-only unless
       isolated. <code>isolation: 'worktree'</code> gives the agent its own git worktree so parallel
       agents can write without colliding; when it completes, clean changes are applied
       <b>uncommitted</b> back to the originating branch's working tree and the worktree is removed
@@ -399,13 +371,13 @@
     <div class="table-wrap"><table>
       <thead><tr><th>Tool</th><th>What it does</th><th>Approval</th></tr></thead>
       <tbody>
-        <tr><td><code>skill_list</code> <span class="badge">★ Core</span></td><td>List all available Whisper skills with names and descriptions.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>skill_invoke</code> <span class="badge">★ Core</span></td><td>Invoke a named skill as a tool call, passing an input.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>skill_manage</code> <span class="badge">★ Core in chat</span></td><td>Core in chat turns while <code>skill_self_improvement</code> is on. Create and maintain the assistant's own skills, its procedural memory for how you want a class of task done. Actions: <code>view</code> (the SKILL.md text and file list), <code>create</code>, <code>patch</code> (replace one unique piece of text), <code>append</code>, <code>write_file</code> and <code>remove_file</code> for a support file under <code class="path">references/</code>, <code class="path">scripts/</code>, <code class="path">templates/</code> or <code class="path">assets/</code>, and <code>delete</code>, which only works on skills it created.</td><td><span class="badge badge--muted">no prompt</span></td></tr>
-        <tr><td><code>notebook_read</code></td><td>Read a Jupyter notebook (.ipynb) and return all cells with their type and output.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>notebook_edit</code></td><td>Edit a cell in a Jupyter notebook.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>list_mcp_resources</code></td><td>List available resources from all connected MCP servers.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>read_mcp_resource</code></td><td>Read the content of a specific MCP resource by server name and URI.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Skill.list</code> <span class="badge">★ Core</span></td><td>List all available Whisper skills with names and descriptions.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Skill.run</code> <span class="badge">★ Core</span></td><td>Invoke a named skill as a tool call, passing an input.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>SkillManage</code> <span class="badge">★ Core in chat</span></td><td>Core in chat turns while <code>skill_self_improvement</code> is on. Create and maintain the assistant's own skills, its procedural memory for how you want a class of task done. Actions: <code>view</code> (the SKILL.md text and file list), <code>create</code>, <code>patch</code> (replace one unique piece of text), <code>append</code>, <code>write_file</code> and <code>remove_file</code> for a support file under <code class="path">references/</code>, <code class="path">scripts/</code>, <code class="path">templates/</code> or <code class="path">assets/</code>, and <code>delete</code>, which only works on skills it created.</td><td><span class="badge badge--muted">no prompt</span></td></tr>
+        <tr><td><code>NotebookRead</code></td><td>Read a Jupyter notebook (.ipynb) and return all cells with their type and output.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>NotebookEdit</code></td><td>Edit a cell in a Jupyter notebook.</td><td><span class="badge">approval</span></td></tr>
+        <tr><td><code>McpResources.list</code></td><td>List available resources from all connected MCP servers.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>McpResources.read</code></td><td>Read the content of a specific MCP resource by server name and URI.</td><td><span class="badge badge--muted">read</span></td></tr>
       </tbody>
     </table></div>
     <p>One registry owns them (<code class="path">server/mcp.py</code>): its <code>reconcile()</code>
@@ -431,47 +403,47 @@
     <h2 id="builtin-tools">Built-in execution and content tools</h2>
     <p>These ship as native tools, schemas in code next to their executors
       (<code class="path">server/executors/tools.py</code> and <code class="path">server/prompt_tools/</code>),
-      and are never listed or editable in the Skills panel. They are always in the catalogue but not in
-      the core set, so each one is deferred, and the model finds it with <code>tool_search</code>:</p>
+      and are never listed or editable in the Skills panel. They are always in the catalogue. <code>Python</code> is in the core set. Each other tool here is
+      deferred, and the model finds it with <code>ToolSearch</code>:</p>
     <ul>
-      <li><b>Command, code, and cloud execution</b> - <code>terminal_run</code>, <code>run_python</code>,
-        <code>aws_cli</code>, and <code>aws_boto3</code>. These run commands, Python, or AWS calls; all
-        of them pause for approval except <code>aws_boto3</code>, which is restricted to read-only API
+      <li><b>Command, code, and cloud execution</b> - <code>Terminal.run</code>, <code>Python</code>,
+        <code>AwsCli</code>, and <code>AwsRead</code>. These run commands, Python, or AWS calls; all
+        of them pause for approval except <code>AwsRead</code>, which is restricted to read-only API
         calls (methods whose names start with list, get, describe, head, query, search, lookup,
         batch_get, scan, or select).</li>
-      <li><b>The interactive terminal</b> - <code>terminal_send</code> and <code>terminal_close</code>.
-        <code>terminal_send</code> types into a persistent terminal this chat keeps between calls
+      <li><b>The interactive terminal</b> - <code>Terminal.send</code> and <code>Terminal.close</code>.
+        <code>Terminal.send</code> types into a persistent terminal this chat keeps between calls
         (variables, working directory, and shell history survive), which is how the assistant drives a
-        REPL, a database shell, or an installer that asks a question, where <code>terminal_run</code>'s
+        REPL, a database shell, or an installer that asks a question, where <code>Terminal.run</code>'s
         one-shot model does not fit. It returns as soon as the program wants more input and says why it
         stopped waiting: the program is reading input, output went quiet, the read budget ran out
         (default 10 seconds, maximum 300), or the shell exited. To stop or resume the program, it
         sends Ctrl-C (<code>\x03</code>), Ctrl-D (<code>\x04</code>), or Ctrl-Q (<code>\x11</code>)
         with no other text. With <code>target='visible'</code>, it sends only Ctrl-C to your visible
         terminal. It does this only while the assistant's own visible command runs past its time
-        limit. It never sends a key to a program that you started. A subagent cannot use it. <code>terminal_close</code> ends that
+        limit. It never sends a key to a program that you started. A subagent cannot use it. <code>Terminal.close</code> ends that
         session and kills its process tree. Both ask for approval on every call, and the first command
         line is validated.</li>
-      <li><b>Batched reads</b> - <code>run_tool_script</code> runs a short JavaScript program that calls
-        read-only tools (<code>await tools.ws_read_file(...)</code>, <code>ws_grep</code>,
-        <code>web_fetch</code>, and the like) and returns one final value, so a task that needs many
+      <li><b>Batched reads</b> - <code>ToolScript</code> runs a short JavaScript program that calls
+        read-only tools (<code>await tools.Read(...)</code>, <code>Grep</code>,
+        <code>WebFetch</code>, and the like) and returns one final value, so a task that needs many
         reads costs one round trip instead of one per call, and the intermediate results never enter the
         conversation. An MCP tool can run in the script when its server or
         <code>mcp_servers.json</code> marks it read-only. A write, run, or approval-requiring tool
         inside the script throws. The script is
         approved once, not per inner call.</li>
-      <li><b>Web</b> - <code>web_search</code> and <code>web_fetch</code>, listed in the
+      <li><b>Web</b> - <code>WebSearch</code> and <code>WebFetch</code>, listed in the
         <a href="#web">Web</a> section above. Read-only.</li>
-      <li><b>Content</b> - <code>analyze_document</code> (attached files) and
-        <code>summarize_transcript</code> (the live session transcript).</li>
-      <li><b>Prompt tools</b> - <code>verify_change</code>, <code>create_program</code>, and
-        <code>github_actions</code>. Their result is an instruction script the model then carries out with
-        the other tools (e.g. <code>verify_change</code> ends in a deterministic
+      <li><b>Content</b> - <code>AnalyzeDocument</code> (attached files) and
+        <code>SummarizeTranscript</code> (the live session transcript).</li>
+      <li><b>Prompt tools</b> - <code>VerifyChange</code>, <code>Artifact.build</code>, and
+        <code>ActionsSetup</code>. Their result is an instruction script the model then carries out with
+        the other tools (e.g. <code>VerifyChange</code> ends in a deterministic
         <code>VERIFY PASS</code>/<code>VERIFY FAIL</code> line).</li>
     </ul>
 
     <h2 id="skill-tools">Skill-backed tools</h2>
-    <p>Beyond <code>skill_invoke</code>, every skill installed in your skills folder
+    <p>Beyond <code>Skill.run</code>, every skill installed in your skills folder
       (<code class="path">~/.whisper/skills</code> in the Mac app, <code class="path">skills/</code> at
       the repo root from source) is
       <em>also</em> advertised to the model as its own top-level tool, named after the skill (dashes become
@@ -484,86 +456,86 @@
       <div class="callout__body"><p>Because this set is driven by the installed skills rather than hardcoded,
         the exact list depends on what is in your skills folder, and so does the total tool count.
         Adding or removing a skill adds or removes its tool, disabling one in the Skills panel hides it,
-        and the assistant can add one itself with <code>skill_manage</code>.</p></div>
+        and the assistant can add one itself with <code>SkillManage</code>.</p></div>
     </div>
 
     <h2 id="config-interaction">Config &amp; interaction</h2>
     <p>Tools for reading and writing settings, talking back to you, and rendering rich output. See
       <a href="ref-settings.html">Settings &amp; config keys</a> for the keys
-      <code>config_set</code> accepts.</p>
+      <code>Config.set</code> accepts.</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Tool</th><th>What it does</th><th>Approval</th></tr></thead>
       <tbody>
-        <tr><td><code>config_get</code></td><td>Read one or more Whisper Studio config values (empty = list all, with secrets masked).</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>config_set</code></td><td>Write config values to <code class="path">config.user.json</code>. Only known keys are accepted (for example <code>bedrock_region</code> or <code>default_chat_model</code>). Unknown keys are ignored and reported back under "ignored". Every write follows the permission mode (category <code>config</code>), and an unattended run cannot change config.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>ask_user_question</code> <span class="badge">★ Core</span></td><td>Ask you a question and pause the turn for the answer. The card has two or more choices, or no choices when you only type an answer. The card always has a text field for your own answer. Each question has a <b>Skip</b> button. If you skip a question, the assistant decides and tells you its choice. After you answer, the card shows each question in order with your answer, or with "Skipped". The app refuses a call with one choice or with an "Other" choice, and the model asks again.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>notify_user</code> <span class="badge">★ Core</span></td><td>Send a proactive, formatted message card (task done, a blocker, a finding).</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>create_artifact</code></td><td>Render a self-contained artifact as an inline card in chat (live preview plus download).</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>read_artifact</code></td><td>Read back the current HTML of an artifact made earlier in this session, the latest one or one named by title. A small artifact comes back whole; a large one returns an outline plus its first lines, and <code>start_line</code>/<code>end_line</code> read any region. The assistant is told to read before changing, rather than rebuilding from memory.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>edit_artifact</code></td><td>Change an existing artifact in place with targeted text replacements instead of regenerating the whole page. Each edit swaps one unique <code>old_text</code> for <code>new_text</code> (or every occurrence with <code>replace_all</code>), all edits apply together or not at all, and the updated card replaces the previous one where it already sits in the conversation. The title and description can be changed in the same call.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>create_visual</code> <span class="badge">★ Core</span></td><td>Render an inline SVG diagram card in chat (sanitized, exportable as SVG/PNG). Submissions run through a coordinate lint plus a geometry check (content outside the viewBox, boxes overlapping); a diagram that fails geometry gets exactly one repair round before it renders regardless.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>create_chart</code> <span class="badge">★ Core</span></td><td>Render an inline data chart card from a Vega-Lite v6 spec.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>create_plan</code></td><td>Save a detailed plan as a document that opens in the side pane; the chat sees only a one-line summary. Used when you ask for a plan or the assistant is in plan mode.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>tool_search</code> <span class="badge">★ Core</span></td><td>Search the full tool catalogue, deferred tools included. Each match returns its name, its description and its input schema (maximum 5 full schemas for each call, then names only). A Claude model calls a match by its name. A GPT model or an on-device model calls a match with <code>use_tool</code>. Never deferred.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>use_tool</code> <span class="badge">★ Core</span></td><td>The dispatcher: call a tool that is not in the tool list, with its name and its arguments. The call runs as the named tool, with the same checks, the same approval and the same result as a direct call. The tools array thus stays the same for the full turn, which keeps the prompt cache. Never deferred.</td><td><span class="badge badge--muted">as the named tool</span></td></tr>
-        <tr><td><code>sleep</code> <span class="badge">★ Core</span></td><td>Wait for a number of seconds, at most 30 per call. Use it for a retry delay, not for background work: <code>task_wait</code> and <code>workflow_wait</code> do that in one call. From the third <code>sleep</code> in a turn, the result points at the wait tools. The eleventh <code>sleep</code> in a turn is refused.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Config.get</code></td><td>Read one or more Whisper Studio config values (empty = list all, with secrets masked).</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Config.set</code></td><td>Write config values to <code class="path">config.user.json</code>. Only known keys are accepted (for example <code>bedrock_region</code> or <code>default_chat_model</code>). Unknown keys are ignored and reported back under "ignored". Every write follows the permission mode (category <code>config</code>), and an unattended run cannot change config.</td><td><span class="badge">approval</span></td></tr>
+        <tr><td><code>AskUser</code> <span class="badge">★ Core</span></td><td>Ask you a question and pause the turn for the answer. The card has two or more choices, or no choices when you only type an answer. The card always has a text field for your own answer. Each question has a <b>Skip</b> button. If you skip a question, the assistant decides and tells you its choice. After you answer, the card shows each question in order with your answer, or with "Skipped". The app refuses a call with one choice or with an "Other" choice, and the model asks again.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Notify</code></td><td>Send a proactive, formatted message card (task done, a blocker, a finding).</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Artifact.create</code></td><td>Render a self-contained artifact as an inline card in chat (live preview plus download).</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Artifact.read</code></td><td>Read back the current HTML of an artifact made earlier in this session, the latest one or one named by title. A small artifact comes back whole; a large one returns an outline plus its first lines, and <code>start_line</code>/<code>end_line</code> read any region. The assistant is told to read before changing, rather than rebuilding from memory.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Artifact.edit</code></td><td>Change an existing artifact in place with targeted text replacements instead of regenerating the whole page. Each edit swaps one unique <code>old_text</code> for <code>new_text</code> (or every occurrence with <code>replace_all</code>), all edits apply together or not at all, and the updated card replaces the previous one where it already sits in the conversation. The title and description can be changed in the same call.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Visual.diagram</code> <span class="badge">★ Core</span></td><td>Render an inline SVG diagram card in chat (sanitized, exportable as SVG/PNG). Submissions run through a coordinate lint plus a geometry check (content outside the viewBox, boxes overlapping); a diagram that fails geometry gets exactly one repair round before it renders regardless.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Visual.chart</code> <span class="badge">★ Core</span></td><td>Render an inline data chart card from a Vega-Lite v6 spec.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Plan</code></td><td>Save a detailed plan as a document that opens in the side pane; the chat sees only a one-line summary. Used when you ask for a plan or the assistant is in plan mode.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>ToolSearch</code> <span class="badge">★ Core</span></td><td>Search the full tool catalogue, deferred tools included. Each match returns its name, its description and its input schema (maximum 5 full schemas for each call, then names only). A Claude model calls a match by its name. A GPT model or an on-device model calls a match with <code>UseTool</code>. Never deferred.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>UseTool</code> <span class="badge">★ Core</span></td><td>The dispatcher: call a tool that is not in the tool list, with its name and its arguments. The call runs as the named tool, with the same checks, the same approval and the same result as a direct call. The tools array thus stays the same for the full turn, which keeps the prompt cache. Never deferred.</td><td><span class="badge badge--muted">as the named tool</span></td></tr>
+        <tr><td><code>Sleep</code></td><td>Wait for a number of seconds, at most 30 per call. Use it for a retry delay, not for background work: <code>Job.wait</code> and <code>Workflow.wait</code> do that in one call. From the third <code>Sleep</code> in a turn, the result points at the wait actions. The eleventh <code>Sleep</code> in a turn is refused.</td><td><span class="badge badge--muted">read</span></td></tr>
       </tbody>
     </table></div>
 
     <h2 id="preview">Live preview &amp; browser</h2>
-    <p>A dev-server-plus-headless-browser session for building and checking web UIs. The 14 preview
-      tools are always in the catalogue: <code>setup.sh</code> installs Playwright and Chromium, and
-      the Mac app includes them. If the browser is missing, each preview tool returns the repair step
+    <p>A dev-server-plus-headless-browser session for building and checking web UIs. Two tools
+      are always in the catalogue, <code>Preview</code> (the dev server, 4 actions) and <code>Browser</code> (the page, 10 actions): <code>setup.sh</code> installs Playwright and Chromium, and
+      the Mac app includes them. If the browser is missing, each action returns the repair step
       (run <code>setup.sh</code> again, or install the app again). The read-only
-      tools (logs, snapshots, inspection) run freely; anything that starts a server or drives the page
+      actions (logs, snapshots, inspection) run freely; anything that starts a server or drives the page
       follows the permission mode, except that a named <code class="path">.whisper/launch.json</code>
-      config whose command you approved once starts without asking (see <code>preview_start</code>
-      below). <code>preview_eval</code> runs arbitrary page JavaScript, so it follows the permission
-      mode like the other tools that drive the page. See <a href="arch-preview.html">Live preview &amp; browser</a>.</p>
+      config whose command you approved once starts without asking (see <code>Preview.start</code>
+      below). <code>Browser.eval</code> runs arbitrary page JavaScript, so it follows the permission
+      mode like the other actions that drive the page. See <a href="arch-preview.html">Live preview &amp; browser</a>.</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Tool</th><th>What it does</th><th>Approval</th></tr></thead>
       <tbody>
-        <tr><td><code>preview_start</code></td><td>Start a dev server for a preview session, by name or with an ad-hoc command. A name from <code class="path">.whisper/launch.json</code> follows the mode until you approve its command once (a new or changed command needs that again), then starts without asking in any permission mode; an ad-hoc command follows the mode every time. The session belongs to the chat that started it; a name another chat's preview holds is refused, naming that chat.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>preview_stop</code></td><td>Stop a preview session's dev server and close its browser. Only the chat that started a preview can stop it (the Settings kill switch can stop any).</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>preview_navigate</code></td><td>Navigate the preview browser to an http:// or https:// URL.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>preview_list</code></td><td>List running preview sessions: this chat's with full status (<code>this_chat</code>), other chats' as metadata only (<code>other_chats</code>), which can be inspected but not stopped or driven.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>preview_logs</code></td><td>Read the dev server's stdout and stderr for a session.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>preview_console_logs</code></td><td>Read the browser console output for a session.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>preview_network</code></td><td>Read network requests made by the page (method, URL, status).</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>preview_snapshot</code></td><td>Get the accessibility tree of the current page as text.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>preview_screenshot</code></td><td>Capture a downscaled, compressed screenshot of the current page.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>preview_inspect</code></td><td>Inspect one element by CSS selector: computed styles, box, and text.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>preview_click</code></td><td>Click an element on the current page by CSS selector.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>preview_fill</code></td><td>Fill an input or textarea on the current page by CSS selector.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>preview_resize</code></td><td>Resize the browser viewport for responsive or dark-mode testing.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>preview_eval</code></td><td>Execute JavaScript in the page context. For debugging and inspection only.</td><td><span class="badge">approval</span></td></tr>
+        <tr><td><code>Preview.start</code></td><td>Start a dev server for a preview session, by name or with an ad-hoc command. A name from <code class="path">.whisper/launch.json</code> follows the mode until you approve its command once (a new or changed command needs that again), then starts without asking in any permission mode; an ad-hoc command follows the mode every time. The session belongs to the chat that started it; a name another chat's preview holds is refused, naming that chat.</td><td><span class="badge">approval</span></td></tr>
+        <tr><td><code>Preview.stop</code></td><td>Stop a preview session's dev server and close its browser. Only the chat that started a preview can stop it (the Settings kill switch can stop any).</td><td><span class="badge">approval</span></td></tr>
+        <tr><td><code>Browser.navigate</code></td><td>Navigate the preview browser to an http:// or https:// URL.</td><td><span class="badge">approval</span></td></tr>
+        <tr><td><code>Preview.list</code></td><td>List running preview sessions: this chat's with full status (<code>this_chat</code>), other chats' as metadata only (<code>other_chats</code>), which can be inspected but not stopped or driven.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Preview.logs</code></td><td>Read the dev server's stdout and stderr for a session.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Browser.console</code></td><td>Read the browser console output for a session.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Browser.network</code></td><td>Read network requests made by the page (method, URL, status).</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Browser.snapshot</code></td><td>Get the accessibility tree of the current page as text.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Browser.screenshot</code></td><td>Capture a downscaled, compressed screenshot of the current page.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Browser.inspect</code></td><td>Inspect one element by CSS selector: computed styles, box, and text.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Browser.click</code></td><td>Click an element on the current page by CSS selector.</td><td><span class="badge">approval</span></td></tr>
+        <tr><td><code>Browser.fill</code></td><td>Fill an input or textarea on the current page by CSS selector.</td><td><span class="badge">approval</span></td></tr>
+        <tr><td><code>Browser.resize</code></td><td>Resize the browser viewport for responsive or dark-mode testing.</td><td><span class="badge">approval</span></td></tr>
+        <tr><td><code>Browser.eval</code></td><td>Execute JavaScript in the page context. For debugging and inspection only.</td><td><span class="badge">approval</span></td></tr>
       </tbody>
     </table></div>
 
     <h2 id="workflows-ci">Workflows &amp; CI (ultracode)</h2>
     <p>In ultracode mode the assistant gains a deterministic workflow runtime and a CI watch/autofix
-      surface. These tools sit outside the ~120-tool catalogue every other mode sees: they are added
-      only when ultracode is active (<code>assemble_full_catalog(ultracode=True)</code>), which is why
-      the count above does not include them. When present they are all in the core set, never deferred
-      behind <code>tool_search</code>.
-      A new, untrusted script from <code>workflow_run</code> follows the <code>workflow</code> category
+      surface. The <code>Workflow</code> and <code>CI</code> tools are not in the catalogue of the other modes: the app adds them
+      only when ultracode is active (<code>assemble_full_catalog(ultracode=True)</code>). The
+      count of 56 tools above does not include them. <code>Workflow</code> is then in the core set.
+      <code>CI</code> is deferred behind <code>ToolSearch</code>.
+      A new, untrusted script from <code>Workflow.run</code> follows the <code>workflow</code> category
       mode: a preview card, a launch with no card (<code>bypassPermissions</code>, or <code>auto</code>
       within its token budget), or a refusal (<code>dontAsk</code>). A script approved this session or
-      a trusted saved workflow launches directly. <code>ci_autofix</code> always returns the preview
+      a trusted saved workflow launches directly. <code>CI.autofix</code> always returns the preview
       card, and its fix workflow runs only after you approve it. See
       <a href="arch-ultracode.html">Ultracode workflow runtime</a>.</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Tool</th><th>What it does</th><th>Approval</th></tr></thead>
       <tbody>
-        <tr><td><code>workflow_run</code> <span class="badge">★ Core</span></td><td>Launch a deterministic multi-agent workflow from a JS orchestration script (or a saved workflow by name). A new script follows the permission mode (card, launch, or refusal). A trusted saved workflow launches directly. Runs detached from the turn.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>workflow_status</code> <span class="badge">★ Core</span></td><td>Get a run's status, phase/agent journal tail, and spend. Omit the run id to list this session's runs.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>workflow_wait</code> <span class="badge">★ Core</span></td><td>Wait until workflow runs end, then return their status, spend, result, and the agents that stopped at a limit. Mode <code>all</code> (the default) or <code>any</code>. One call waits for 600 seconds by default and 1800 seconds at most. The time in a wait does not count against an agent's time limit. In a cron or headless run, the wait stops at the run's time limit. When you send a message during the wait, the wait stops and returns <code>interrupted: "user_message"</code>.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>workflow_save</code> <span class="badge">★ Core</span></td><td>Save a named, reusable workflow script. Saving itself asks nothing: a script you already approved this session is saved trusted, and any other is saved untrusted, so the first run by name shows the preview card and approving it trusts the workflow durably.</td><td><span class="badge badge--muted">no prompt</span></td></tr>
-        <tr><td><code>workflow_list</code> <span class="badge">★ Core</span></td><td>List saved workflows and this session's recent runs.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>workflow_delete</code></td><td>Delete a saved workflow from the library; past runs are kept. It is the only removal surface, since workflows have no Settings panel.</td><td><span class="badge badge--muted">no prompt</span></td></tr>
-        <tr><td><code>ci_watch</code> <span class="badge">★ Core</span></td><td>Watch a branch's latest GitHub Actions run to its conclusion, detached from the turn; a live card updates as jobs finish. Defaults to the current branch.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>ci_status</code> <span class="badge">★ Core</span></td><td>Get the latest CI run and any failed jobs for a branch. One-shot, no watching.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>ci_autofix</code> <span class="badge">★ Core</span></td><td>Diagnose a branch's failing CI and propose a fix as an approvable workflow that applies minimal fixes then runs the verification gate. Shown for approval before it edits anything.</td><td><span class="badge">approval</span></td></tr>
+        <tr><td><code>Workflow.run</code> <span class="badge">★ Core</span></td><td>Launch a deterministic multi-agent workflow from a JS orchestration script (or a saved workflow by name). A new script follows the permission mode (card, launch, or refusal). A trusted saved workflow launches directly. Runs detached from the turn.</td><td><span class="badge">approval</span></td></tr>
+        <tr><td><code>Workflow.status</code> <span class="badge">★ Core</span></td><td>Get a run's status, phase/agent journal tail, and spend. Omit the run id to list this session's runs.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Workflow.wait</code> <span class="badge">★ Core</span></td><td>Wait until workflow runs end, then return their status, spend, result, and the agents that stopped at a limit. Mode <code>all</code> (the default) or <code>any</code>. One call waits for 600 seconds by default and 1800 seconds at most. The time in a wait does not count against an agent's time limit. In a cron or headless run, the wait stops at the run's time limit. When you send a message during the wait, the wait stops and returns <code>interrupted: "user_message"</code>.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Workflow.save</code> <span class="badge">★ Core</span></td><td>Save a named, reusable workflow script. Saving itself asks nothing: a script you already approved this session is saved trusted, and any other is saved untrusted, so the first run by name shows the preview card and approving it trusts the workflow durably.</td><td><span class="badge badge--muted">no prompt</span></td></tr>
+        <tr><td><code>Workflow.list</code> <span class="badge">★ Core</span></td><td>List saved workflows and this session's recent runs.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Workflow.delete</code> <span class="badge">★ Core</span></td><td>Delete a saved workflow from the library; past runs are kept. It is the only removal surface, since workflows have no Settings panel.</td><td><span class="badge badge--muted">no prompt</span></td></tr>
+        <tr><td><code>CI.watch</code></td><td>Watch a branch's latest GitHub Actions run to its conclusion, detached from the turn; a live card updates as jobs finish. Defaults to the current branch.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>CI.status</code></td><td>Get the latest CI run and any failed jobs for a branch. One-shot, no watching.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>CI.autofix</code></td><td>Diagnose a branch's failing CI and propose a fix as an approvable workflow that applies minimal fixes then runs the verification gate. Shown for approval before it edits anything.</td><td><span class="badge">approval</span></td></tr>
       </tbody>
     </table></div>
     <div class="callout">
@@ -576,17 +548,18 @@
     <h2 id="key-files">Where these live</h2>
     <div class="spec">
       <dt><code class="path">server/chat/tool_pool.py</code> / <code class="path">server/chat/tool_partition.py</code></dt><dd>Catalogue assembly (<code>assemble_full_catalog</code>) and the core/deferred partition (<code>CORE_TOOLS</code>, <code>partition_pool</code>).</dd>
+      <dt><code class="path">server/tool_surface.py</code></dt><dd>The tool names: the tools with an <code>action</code> argument, the tools whose input decides the job, and the id of each call.</dd>
       <dt><code class="path">server/agent_tools/</code></dt><dd>Config, skills, MCP, tool-search, session search, skill maintenance, and the agent and team tool schemas.</dd>
-      <dt><code class="path">server/artifacts.py</code></dt><dd>The artifact store behind <code>create_artifact</code>, <code>read_artifact</code>, and <code>edit_artifact</code>.</dd>
+      <dt><code class="path">server/artifacts.py</code></dt><dd>The artifact store behind <code>Artifact.create</code>, <code>Artifact.read</code>, and <code>Artifact.edit</code>.</dd>
       <dt><code class="path">server/approval/</code></dt><dd>The approval registry (<code class="path">bootstrap.py</code> registers one spec per action: its category, preview shape, and the executor that runs after you click Yes) and <code>refuse_if_agent</code> in <code class="path">spec.py</code>.</dd>
-      <dt><code class="path">server/infrastructure/session_search.py</code></dt><dd>The SQLite FTS5 index behind <code>session_search</code> and the sidebar's content search.</dd>
-      <dt><code class="path">server/workspace/tools.py</code></dt><dd>The <code>ws_*</code> workspace and file tools, plus <code>save_file</code>.</dd>
-      <dt><code class="path">server/documents/tools.py</code></dt><dd>The <code>create_docx</code> / <code>create_pptx</code> / <code>create_xlsx</code> / <code>create_pdf</code> document tools, plus <code>office_script</code> and <code>inspect_document</code>.</dd>
-      <dt><code class="path">server/git/tools.py</code></dt><dd>The <code>git_*</code> tool schemas.</dd>
-      <dt><code class="path">server/git/gh_tools.py</code></dt><dd>The <code>github</code>, <code>github_api</code>, and <code>github_api_write</code> tools.</dd>
+      <dt><code class="path">server/infrastructure/session_fts.py</code></dt><dd>The SQLite FTS5 index behind <code>SessionSearch</code> and the sidebar's content search.</dd>
+      <dt><code class="path">server/workspace/tools.py</code></dt><dd>The workspace and file tools (<code>Read</code>, <code>Write</code>, <code>Edit</code>, <code>Bash</code> and the others), plus <code>SaveFile</code>.</dd>
+      <dt><code class="path">server/documents/tools.py</code></dt><dd>The <code>InspectDocument</code> tool.</dd>
+      <dt><code class="path">server/git/tools.py</code></dt><dd>The definitions of the <code>Git</code> actions.</dd>
+      <dt><code class="path">server/git/gh_tools.py</code></dt><dd>The definitions of the <code>GitHub</code> actions: <code>GitHub.run</code>, <code>GitHub.api_read</code>, and <code>GitHub.api_write</code>.</dd>
       <dt><code class="path">server/executors/tools.py</code></dt><dd><code>CORE_EXECUTOR_TOOLS</code>: command, code, AWS, web, and content tools shipped as native built-ins.</dd>
-      <dt><code class="path">server/memory/tools.py</code></dt><dd>The <code>memory_*</code> tools.</dd>
-      <dt><code class="path">server/preview/tools.py</code></dt><dd>The <code>preview_*</code> dev-server and browser tools.</dd>
+      <dt><code class="path">server/memory/tools.py</code></dt><dd>The definitions of the <code>Memory</code> actions.</dd>
+      <dt><code class="path">server/preview/tools.py</code></dt><dd>The definitions of the <code>Preview</code> (dev server) and <code>Browser</code> (page) actions.</dd>
       <dt><code class="path">server/executors/__init__.py</code></dt><dd>The executor registry and per-tool safety metadata (<code>read_only</code>, <code>concurrent_safe</code>).</dd>
     </div>
 

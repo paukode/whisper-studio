@@ -51,7 +51,7 @@
       <tbody>
         <tr><td>Session memory</td><td>One conversation</td><td>Background summarizer</td><td><code>&lt;session-memory&gt;</code></td></tr>
         <tr><td>Persistent memory</td><td>Global (every chat) plus per-workspace</td><td>The post-turn learning review, or the model itself</td><td><code>&lt;memory-context&gt;</code></td></tr>
-        <tr><td>WHISPER.md and rules</td><td><code class="path">~/.whisper</code>, hand-authored or added on "remember this"</td><td>You (via the app, an editor, or the <code>rules_write</code> tool)</td><td>Inline instructions blocks</td></tr>
+        <tr><td>WHISPER.md and rules</td><td><code class="path">~/.whisper</code>, hand-authored or added on "remember this"</td><td>You (via the app, an editor, or the <code>Remember</code> tool)</td><td>Inline instructions blocks</td></tr>
       </tbody>
     </table></div>
 
@@ -166,7 +166,7 @@
       <li><b>Throttle.</b> The review runs only every <code>DEFAULT_EXTRACT_INTERVAL</code> (3) turns.
         The counter is persisted, so a short session keeps accruing toward the cadence across restarts.</li>
       <li><b>Mutual exclusion.</b> If the model saved or deleted a memory itself after the cursor
-        (a <code>memory_write</code> or <code>memory_delete</code> call that succeeded), the cursor
+        (a <code>Memory.write</code> or <code>Memory.delete</code> call that succeeded), the cursor
         advances and no review runs. A call that was refused or that failed does not count.</li>
       <li><b>In-flight.</b> Only one review runs per session at a time. If a review comes due while
         one runs, it waits. A later one replaces it, so at most one review waits, and it reads the
@@ -187,17 +187,17 @@
       prompt-cache read, and the reviewer sees the whole conversation rather than a lossy excerpt.</p>
     <p>The fork is deliberately boxed in:</p>
     <ul>
-      <li>Only <code>ALLOWED_TOOLS</code> may run: the four memory tools, <code>skill_list</code> and
-        <code>skill_manage</code>, and the read-only workspace reads (<code>ws_read_file</code>,
-        <code>ws_grep</code>, <code>ws_glob</code>). Anything else the model calls gets a refusal
+      <li>Only <code>ALLOWED_TOOLS</code> may run: the four actions of <code>Memory</code>, <code>Skill.list</code> and
+        <code>SkillManage</code>, and the read-only workspace reads (<code>Read</code>,
+        <code>Grep</code>, <code>Glob</code>). Anything else the model calls gets a refusal
         <code>tool_result</code>.</li>
       <li>It can call only what the turn advertised: it replays the same tools array and refuses
-        <code>tool_search</code>. That is why the four memory tools sit in the progressive-disclosure
-        core set, and <code>skill_manage</code> does while <code>skill_self_improvement</code> is on
+        <code>ToolSearch</code>. That is why the <code>Memory</code> tool is in the progressive-disclosure
+        core set, and <code>SkillManage</code> is in it while <code>skill_self_improvement</code> is on
         (see <a href="arch-tools.html#progressive-disclosure">Progressive tool disclosure</a>).</li>
       <li>At most <code>MAX_ROUNDS</code> (5) rounds.</li>
       <li>The review message carries the list of the existing memory files (scope, name, type and
-        description, sorted by name), so the review does not use a round on <code>memory_list</code>.</li>
+        description, sorted by name), so the review does not use a round on <code>Memory.list</code>.</li>
       <li>The request is the turn's own: the fork sets no effort, output limit or tool choice, and it
         never changes the tools array.</li>
       <li>Each tool result goes through the same size limits as a chat turn
@@ -222,7 +222,7 @@
 
     <h4>Memories and skills</h4>
     <p>The review writes two kinds of thing. Durable facts go to memory. A repeatable procedure the
-      user corrected or walked through goes to a <b>skill</b> via <code>skill_manage</code>, in a
+      user corrected or walked through goes to a <b>skill</b> via <code>SkillManage</code>, in a
       fixed preference order: patch a skill used this turn, else patch an existing skill that covers
       the class of task, else add a <code class="path">references/</code> file under one, and only
       create a new class-level skill when nothing fits. That half is gated by the
@@ -271,12 +271,12 @@
       the cached static prefix, and appended to the on-device and scheduled-run prompts through
       <code>append_rules()</code>. The global loader caches on the (path, mtime) set it read, and
       the project loader reads its files on every request, so in both cases an edit applies on the
-      next request. The <code>rules_write</code> tool
+      next request. The <code>Remember</code> tool
       (<code class="path">server/rules_tools.py</code>) appends or rewrites these files when the user
-      says "remember this". The routing is in the <code>rules_write</code> tool description
+      says "remember this". The routing is in the <code>Remember</code> tool description
       (project rules by default, global rules on "always" or with no workspace, facts to the matching
       <code>WHISPER.md</code>); the <code>rules_capture</code> prompt section only tells the model to
-      use <code>rules_write</code> for a rule and to name the file it wrote.</p>
+      use <code>Remember</code> for a rule and to name the file it wrote.</p>
     <p><code>AGENTS.md</code>, the instructions filename other coding tools maintain, is honored live
       from the workspace root as a read-only supplement rather than imported once and left to go
       stale. It is loaded alongside the project <code>WHISPER.md</code> under an explicit precedence
@@ -319,10 +319,10 @@
     <div class="table-wrap"><table>
       <thead><tr><th>Tool</th><th>What it does</th></tr></thead>
       <tbody>
-        <tr><td><code>memory_read</code></td><td>Read a memory file by relative filename (optional <code>scope</code>).</td></tr>
-        <tr><td><code>memory_write</code></td><td>Create or overwrite a topic file (frontmatter is added automatically) and rebuild the index (optional <code>scope</code>).</td></tr>
-        <tr><td><code>memory_list</code></td><td>List every memory file across both tiers with type, description, and modification date.</td></tr>
-        <tr><td><code>memory_delete</code></td><td>Delete a memory file (optional <code>scope</code>).</td></tr>
+        <tr><td><code>Memory.read</code></td><td>Read a memory file by relative filename (optional <code>scope</code>).</td></tr>
+        <tr><td><code>Memory.write</code></td><td>Create or overwrite a topic file (frontmatter is added automatically) and rebuild the index (optional <code>scope</code>).</td></tr>
+        <tr><td><code>Memory.list</code></td><td>List every memory file across both tiers with type, description, and modification date.</td></tr>
+        <tr><td><code>Memory.delete</code></td><td>Delete a memory file (optional <code>scope</code>).</td></tr>
       </tbody>
     </table></div>
     <p>Every write, from these tools or the extraction agent, is first screened for secrets by
@@ -389,7 +389,7 @@
       <dt><code class="path">server/memory/scan.py</code></dt><dd>Finds the topic files of a tier and parses their frontmatter into the manifest.</dd>
       <dt><code class="path">server/memory/secret_scanner.py</code></dt><dd>Blocks a memory write that contains a credential.</dd>
       <dt><code class="path">server/whisper_md.py</code></dt><dd>Loads the connected project's <code>WHISPER.md</code> and rule files from <code class="path">~/.whisper/rules/&lt;slug&gt;/</code>, plus the repo's <code>AGENTS.md</code> supplement. (The CRUD router is declared in <code class="path">server/skills.py</code>; its handlers live in <code class="path">server/skills_routes.py</code>.)</dd>
-      <dt><code class="path">server/prompts/rules.py</code>, <code class="path">server/rules_tools.py</code></dt><dd>The global layer (profile and global rules) and the <code>rules_write</code> tool.</dd>
+      <dt><code class="path">server/prompts/rules.py</code>, <code class="path">server/rules_tools.py</code></dt><dd>The global layer (profile and global rules) and the <code>Remember</code> tool.</dd>
     </div>
 
     <div class="callout callout--tip">

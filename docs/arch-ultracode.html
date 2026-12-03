@@ -80,7 +80,7 @@ const results = await pipeline(
 )
 return { confirmed: results.flat().filter(f =&gt; f.verdict?.isReal) }</code></pre>
 
-    <p>The body has a small, fixed set of hooks. Everything else is ordinary JavaScript built-ins: there is no <code>fs</code>, <code>require</code>, <code>process</code> or <code>fetch</code>, so reading the repo means going through <code>tools.ws_read_file</code> and friends.</p>
+    <p>The body has a small, fixed set of hooks. Everything else is ordinary JavaScript built-ins: there is no <code>fs</code>, <code>require</code>, <code>process</code> or <code>fetch</code>, so a script reads the repo through the tools, for example <code>tools.Read</code>.</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Hook</th><th>What it does</th></tr></thead>
       <tbody>
@@ -89,7 +89,7 @@ return { confirmed: results.flat().filter(f =&gt; f.verdict?.isReal) }</code></p
         <tr><td><code>parallel(thunks)</code></td><td>Run tasks concurrently and await them all - a barrier. A thrown thunk becomes <code>null</code> and the error is logged (filter before use). <code>AgentCapError</code>, <code>BudgetExceededError</code> and a cancel reject the whole call, so the script can catch them. Use only when you truly need every result together.</td></tr>
         <tr><td><code>phase(title)</code></td><td>Name the stretch of work the run is in. The card shows the current phase name; it does not nest agents under it, and a title absent from <code>meta.phases</code> logs a warning.</td></tr>
         <tr><td><code>log(...parts)</code></td><td>Append a line to the run's journal (<code>console.log</code> and <code>console.error</code> are aliases). It is a record for you to read afterwards, not something the card renders.</td></tr>
-        <tr><td><code>tool(name, args?)</code> · <code>tools.&lt;name&gt;(args)</code></td><td>Call a <b>read-only</b> tool directly, with no model in the loop, and get its output string. <code>tools</code> is a proxy, so <code>tools.ws_grep({ pattern })</code> and <code>tool('ws_grep', { pattern })</code> are the same call. Write tools are refused, and unknown names fail closed. MCP tools that are marked read-only are allowed too. <code>agent()</code> and <code>tool()</code> calls share one counter, and <code>tool()</code> is refused after 500 calls of either kind in a run.</td></tr>
+        <tr><td><code>tool(name, args?)</code> · <code>tools.&lt;name&gt;(args)</code></td><td>Call a <b>read-only</b> tool directly, with no model in the loop, and get its output string. <code>tools</code> is a proxy, so <code>tools.Grep({ pattern })</code> and <code>tool('Grep', { pattern })</code> are the same call. A tool with several jobs takes the <code>action</code> argument, for example <code>tools.Job({ action: 'status' })</code>. Write tools are refused, and unknown names fail closed. MCP tools that are marked read-only are allowed too. <code>agent()</code> and <code>tool()</code> calls share one counter, and <code>tool()</code> is refused after 500 calls of either kind in a run.</td></tr>
         <tr><td><code>workflow(name, args?)</code></td><td>Run another saved workflow inline as a sub-step (one level of nesting; shares the parent's caps and budget). The called workflow must be saved and approved (from its preview card once, or earlier in this session); if not, <code>workflow()</code> returns <code>status: 'failed'</code>.</td></tr>
         <tr><td><code>budget</code></td><td><code>{ total, spent(), remaining() }</code> - the run's output-token budget. <code>spent()</code>/<code>remaining()</code> are async (a live RPC read of the token ledger), for dynamic loops (<code>while (await budget.remaining() &gt; 50_000) …</code>).</td></tr>
         <tr><td><code>args</code></td><td>The JSON value passed into the run, verbatim - the way a saved workflow is parameterized.</td></tr>
@@ -184,7 +184,7 @@ return { confirmed: results.flat().filter(f =&gt; f.verdict?.isReal) }</code></p
       <code>{ text, output, usage, status, agent_id, stop_reason, stopped_early, model_warning }</code>.
       <code>run_agent</code> keeps <code>status: 'completed'</code> for an agent that a limit stopped, so
       the adapter reads <code>stopped_early</code> and reports <code>'incomplete'</code>. The journal
-      records the <code>stop_reason</code>, <code>workflow_status</code> lists the incomplete agents, and
+      records the <code>stop_reason</code>, <code>Workflow.status</code> lists the incomplete agents, and
       the run's result text counts them. Because it rides the
       <a href="arch-backends.html">provider-agnostic runtime</a>, a workflow launched from a GPT-on-Bedrock
       session spawns GPT subagents, and one launched from a Claude session spawns Claude subagents -
@@ -194,7 +194,7 @@ return { confirmed: results.flat().filter(f =&gt; f.verdict?.isReal) }</code></p
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1h6c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2Z"/></svg></span>
       <div class="callout__body"><p>Workflow subagents can reach every session-connected tool - the same
         <a href="arch-tools.html">tool router and executors</a> the chat pipeline uses - so a workflow agent
-        can read files, run the built-in verify_change tool, search the index, or drive the browser, exactly like a
+        can read files, run the built-in VerifyChange tool, search the index, or drive the browser, exactly like a
         hand-spawned <a href="arch-agents.html">sub-agent</a>.</p></div>
     </div>
 
@@ -218,30 +218,30 @@ return { confirmed: results.flat().filter(f =&gt; f.verdict?.isReal) }</code></p
       resume runs them again. Same script and same args means a 100% cache hit.</p>
     <h3 id="waiting">Waiting without polling</h3>
     <p>The model does not poll a run. It ends the turn or does other work, and the run's completion
-      wakes the chat. To block in the same turn, it calls <code>workflow_wait</code> (or
-      <code>task_wait</code> for detached agents). One call waits until the runs end or a timeout
+      wakes the chat. To block in the same turn, it calls <code>Workflow.wait</code> (or
+      <code>Job.wait</code> for detached agents). One call waits until the runs end or a timeout
       passes (600 seconds by default, 1800 at most). The server reads the stores once a second inside
       that call, so the model spends no rounds while it waits. Both tools are in
       <code>WAITS_ON_AGENTS</code>, so a wait on agents or workflows does not count against an
-      agent's time limit. A <code>task_wait</code> on a shell command is the agent's own work: that
+      agent's time limit. A <code>Job.wait</code> on a shell command is the agent's own work: that
       time counts (<code>waits_on_agents</code> in <code class="path">server/tasks/wait.py</code>).
       A wait that counts, and every wait in a cron or headless run (no <code>ToolScope</code>), stops
       at the run's soft time limit (<code>WaitBounds.deadline</code>). In the chat turn, a message
       from the user stops the wait at once with <code>interrupted: "user_message"</code>, so the
       next round reads it. The loop
-      guard caps <code>sleep</code> at 10 calls a turn, and from the third call it points at the wait
+      guard caps <code>Sleep</code> at 10 calls a turn, and from the third call it points at the wait
       tools.</p>
-    <p>While a run is live, <code>workflow_status</code> reads the counters (agents, tokens, cost) from
+    <p>While a run is live, <code>Workflow.status</code> reads the counters (agents, tokens, cost) from
       the running ledger. The table row holds them only from the run's end. A tool script may call
-      <code>workflow_status</code>, <code>workflow_list</code>, <code>task_status</code>,
-      <code>task_output</code>, and <code>session_search</code>: the executor registry marks them
+      <code>Workflow.status</code>, <code>Workflow.list</code>, <code>Job.status</code>,
+      <code>Job.output</code>, and <code>SessionSearch</code>: the executor registry marks them
       read-only.</p>
     <h3 id="limits">Budget floor and workspace</h3>
-    <p><code>workflow_run</code> refuses a <code>budget_tokens</code> below 100,000 output tokens with a
+    <p><code>Workflow.run</code> refuses a <code>budget_tokens</code> below 100,000 output tokens with a
       message, and the run does not start. A smaller budget ran out part way through a run. In the
       Bypass permission mode, a run may be pinned to any existing folder with
       <code>workspace_path</code>, also a folder outside the connected workspace. In the other modes,
-      open the folder with <code>ws_open_folder</code> first. Its card follows the mode.</p>
+      open the folder with <code>OpenFolder</code> first. Its card follows the mode.</p>
     <h3 id="deliverables">Deliverable verification</h3>
     <p>A script that produces files lists their paths in its return value under <code>deliverables</code> (strings, or
       <code>{path}</code> objects; relative paths resolve against the run's workspace), and
@@ -290,10 +290,10 @@ return { confirmed: results.flat().filter(f =&gt; f.verdict?.isReal) }</code></p
 
     <h2 id="ci-autofix">CI watch and PR autofix: ultracode applied</h2>
     <p>The clearest use of the runtime is the CI loop in <code class="path">server/ci/</code>. After you push,
-      <code>ci_watch</code> follows a branch's GitHub Actions run to its conclusion as a detached
-      <a href="arch-agents.html">background task</a>. When it fails, <code>ci_autofix</code> reads the failing
+      <code>CI.watch</code> follows a branch's GitHub Actions run to its conclusion as a detached
+      <a href="arch-agents.html">background task</a>. When it fails, <code>CI.autofix</code> reads the failing
       logs, diagnoses each failure into structured findings, and <b>generates a workflow script</b> that
-      applies the minimal fixes and then runs the <code>verify_change</code> tool. That generated script is
+      applies the minimal fixes and then runs the <code>VerifyChange</code> tool. That generated script is
       handed to you through the very same <code>workflow_preview</code> card - so nothing is edited or pushed
       until you approve it, and once approved it runs under the runtime's budget, journal, and run card.
       Untrusted CI-log text is embedded as double-encoded JSON and clearly delimited as data in the fix
@@ -312,7 +312,7 @@ return { confirmed: results.flat().filter(f =&gt; f.verdict?.isReal) }</code></p
       <dt><a href="arch-agents.html">Provider-agnostic agents</a></dt><dd>Every <code>agent()</code> is a <code>run_agent</code> call, so workflows inherit Claude/GPT parity, usage accounting, effort, structured output, and worktree isolation.</dd>
       <dt><a href="arch-agents.html">The task registry</a></dt><dd>A CI watch is a row in the unified background-task registry, so it appears in the header's task list. A workflow run is mirrored into that same registry as a <code>workflow</code>-kind row, on top of its own <code>workflow_runs</code> row and <code>WorkflowRunCard</code>, so it shows up in the header's Background tasks list too, and its result is injected into the next turn (<code class="path">server/agents/completion_inject.py</code>).</dd>
       <dt><a href="arch-tools.html">Tool disclosure and hooks</a></dt><dd>The workflow and CI tools surface only in the ultracode tier; workflow subagents still pass through the same Pre/PostToolUse hooks and tool executors.</dd>
-      <dt>The built-in verify_change tool</dt><dd>Generated fix workflows end by running the repo's verification gate, which emits a deterministic <code>VERIFY PASS</code> / <code>VERIFY FAIL</code> line - the same tool the goal completion gate keys on.</dd>
+      <dt>The built-in VerifyChange tool</dt><dd>Generated fix workflows end by running the repo's verification gate, which emits a deterministic <code>VERIFY PASS</code> / <code>VERIFY FAIL</code> line - the same tool the goal completion gate keys on.</dd>
     </div>
 
     <h2 id="key-files">Key files</h2>
@@ -321,7 +321,7 @@ return { confirmed: results.flat().filter(f =&gt; f.verdict?.isReal) }</code></p
       <dt><code class="path">server/workflows/runtime.py</code></dt><dd><code>WorkflowRun</code>: the JSON-RPC server, the semaphore, the agent cap, the output-token budget, and the ledger.</dd>
       <dt><code class="path">server/workflows/rpc.py</code> · <code class="path">agent_adapter.py</code></dt><dd>ndjson JSON-RPC framing; the <code>agent()</code>-to-<code>run_agent</code> seam.</dd>
       <dt><code class="path">server/workflows/manager.py</code> · <code class="path">journal.py</code> · <code class="path">store.py</code></dt><dd>Lifecycle + the <code>workflow_runs</code> row; the resumable journal; saved-workflow trust.</dd>
-      <dt><code class="path">server/workflows/tools.py</code> · <code class="path">routes.py</code></dt><dd><code>workflow_run</code>, <code>workflow_status</code>, <code>workflow_save</code>, <code>workflow_list</code>, <code>workflow_delete</code>; <code>/api/workflows</code> launch (which is also where approving trusts), status, stop, and the per-run SSE stream.</dd>
+      <dt><code class="path">server/workflows/tools.py</code> · <code class="path">routes.py</code></dt><dd><code>Workflow.run</code>, <code>Workflow.status</code>, <code>Workflow.save</code>, <code>Workflow.list</code>, <code>Workflow.delete</code>; <code>/api/workflows</code> launch (which is also where approving trusts), status, stop, and the per-run SSE stream.</dd>
       <dt><code class="path">server/workflows/launch_policy.py</code></dt><dd>The permission-mode gate for new-script launches: launch, ask, or decline.</dd>
       <dt><code class="path">server/prompts/ultracode.py</code></dt><dd>The script-authoring directive injected in the ultracode tier.</dd>
       <dt><code class="path">server/ci/</code></dt><dd>The CI watch + autofix loop that generates and runs workflows.</dd>

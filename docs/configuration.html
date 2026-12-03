@@ -113,8 +113,8 @@
       until you install one from <b>Settings &rarr; Models &rarr; Discover</b>. To chat on Bedrock,
       switch <b>Settings &rarr; Model mode</b> to Hybrid or Cloud.</p>
     <p>A fresh install has no <code>tavily_api_key</code>. Without a key,
-      <code>web_search</code> uses an Amazon Bedrock AgentCore browser MCP server if you have
-      enabled one; <code>web_fetch</code> and everything else (chat, transcription, and the
+      <code>WebSearch</code> uses an Amazon Bedrock AgentCore browser MCP server if you have
+      enabled one; <code>WebFetch</code> and everything else (chat, transcription, and the
       workspace tools) work with no further setup.</p>
     <div class="callout callout--tip">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1h6c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2Z"/></svg></span>
@@ -205,7 +205,7 @@ source ~/.zshrc</code></pre></div>
     <div class="table-wrap"><table>
       <thead><tr><th>Field</th><th>Values</th><th>What it does</th></tr></thead>
       <tbody>
-        <tr><td>Tavily API Key (for web search)</td><td>a key, or blank</td><td>Enables <code>web_search</code>. Only needed if you did not set the <code>TAVILY_API_KEY</code> env var; the env var wins if both are present. The field shows a masked hint once saved, never the key.</td></tr>
+        <tr><td>Tavily API Key (for web search)</td><td>a key, or blank</td><td>Enables <code>WebSearch</code>. Only needed if you did not set the <code>TAVILY_API_KEY</code> env var; the env var wins if both are present. The field shows a masked hint once saved, never the key.</td></tr>
         <tr><td>Transcription Model</td><td>Whisper Large v3 · Parakeet (live)</td><td>The same selector as the transcript header, applied live (<code>transcription_backend</code>; Parakeet is the default).</td></tr>
         <tr><td>Translation Model</td><td>Off · Canary · Apple</td><td>Adds a translation line under speech in another language (<code>translate_mode</code>). Canary covers its 25 European languages with English always on one side; Apple translates between any two of its languages on-device, and exists only in the Mac app on macOS 15 or later.</td></tr>
         <tr><td>Translate To</td><td>a language</td><td>Shown only when translation is on (<code>translate_target</code>).</td></tr>

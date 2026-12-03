@@ -121,7 +121,7 @@
       <div class="callout__body"><p>The model does not get the full schema of each MCP tool on
         each turn. The tools of an enabled server show in a short index of names and one-line
         descriptions. The app sends the full schema only after the model loads the tool with
-        <code>tool_search</code>. Thus, many enabled tools add only a small number of tokens to each
+        <code>ToolSearch</code>. Thus, many enabled tools add only a small number of tokens to each
         turn. Refer to <a href="ref-tools.html">Agent tools</a>.</p></div>
     </div>
 
@@ -167,13 +167,14 @@
       declines the request immediately.</p>
 
     <h3 id="mcp-resources">MCP resources</h3>
-    <p>MCP servers can also give <b>resources</b>, for example documents or records. Two built-in
-      tools let the assistant use them:</p>
+    <p>MCP servers can also give <b>resources</b>, for example documents or records. The built-in
+      <code>McpResources</code> tool lets the assistant use them. The tool has an
+      <code>action</code> argument, and each action has its own ID:</p>
     <div class="table-wrap"><table>
-      <thead><tr><th>Tool</th><th>Function</th></tr></thead>
+      <thead><tr><th>Action ID</th><th>Function</th></tr></thead>
       <tbody>
-        <tr><td><code>list_mcp_resources</code></td><td>Lists the resources of the connected MCP servers.</td></tr>
-        <tr><td><code>read_mcp_resource</code></td><td>Reads one resource into the conversation.</td></tr>
+        <tr><td><code>McpResources.list</code></td><td>Lists the resources of the connected MCP servers.</td></tr>
+        <tr><td><code>McpResources.read</code></td><td>Reads one resource into the conversation.</td></tr>
       </tbody>
     </table></div>
     <p>You do not call these tools. Ask a question that uses the data, for example "what tables
@@ -276,8 +277,8 @@ def register(app, executor_registry):
     <p>The bundled <code class="path">plugins/security_checks.py</code> is an example. It is
       disabled by default, the same as each other plugin. To use it, enable it in "Settings". When
       it is enabled, it
-      examines <code>ws_write_file</code>, <code>ws_edit_file</code>, and
-      <code>ws_create_file</code>. It finds dangerous patterns in the new content, for example an
+      examines the calls of <code>Write</code> (the IDs <code>Write.create</code> and
+      <code>Write.replace</code>) and <code>Edit</code>. It finds dangerous patterns in the new content, for example an
       <code>eval(</code> call, an <code>os.system(</code> call, or a secret in the code. Then it
       blocks the write and gives a summary of the findings.</p>
 

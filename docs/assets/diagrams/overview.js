@@ -39,18 +39,18 @@ WSDiagram.mount("overview-diagram", {
 
     { id: "trouter", group: "tools", col: 4, row: 0, label: "tool_router", sub: "dispatch", desc: "Pure dispatch: maps each tool call to its executor." },
     { id: "texec", group: "tools", col: 4, row: 1, label: "tool_executor", sub: "SSE + result shaping", desc: "Runs the batch (read-safe tools in parallel, writes serialized), applies permissions, hooks and the loop guard, emits side-effect events, and shapes results." },
-    { id: "agents", group: "agents", col: 4, row: 2, label: "agent runtime", sub: "spawn · teams", desc: "spawn_agent and team_create run parallel sub-agents, each with its own tool loop." },
+    { id: "agents", group: "agents", col: 4, row: 2, label: "agent runtime", sub: "spawn · teams", desc: "Agent and Team.create run parallel sub-agents, each with its own tool loop." },
     { id: "ebus", group: "agents", col: 4, row: 3, label: "event bus", sub: "per-session pub/sub", desc: "Fans sub-agent and team activity out to the browser over SSE." },
 
     { id: "ex_web", group: "tools", col: 5, row: 0, label: "web", sub: "search · fetch", desc: "Web search and fetch executors; reach Tavily when a key is configured." },
-    { id: "ex_code", group: "tools", col: 5, row: 1, label: "code", sub: "run_python", desc: "Runs Python for calculation and parsing, validated and sandboxed." },
-    { id: "ex_term", group: "tools", col: 5, row: 2, label: "terminal", sub: "PTY run", desc: "The hidden terminal_run path: a real PTY, validated then sandboxed." },
-    { id: "ex_git", group: "tools", col: 5, row: 3, label: "git", sub: "status · diff · commit", desc: "Git operations against the workspace repo." },
+    { id: "ex_code", group: "tools", col: 5, row: 1, label: "code", sub: "Python", desc: "Runs a Python script for calculation, parsing, and Office or PDF files. The script runs with no OS sandbox outside a read-only scope." },
+    { id: "ex_term", group: "tools", col: 5, row: 2, label: "terminal", sub: "PTY run", desc: "The hidden Terminal.run path: a real PTY. The command rules examine the command before it runs." },
+    { id: "ex_git", group: "tools", col: 5, row: 3, label: "git", sub: "commit · push · pull", desc: "The Git tool: commit, push, pull, push_pr and clone on the workspace repo. All other git commands go through Bash." },
     { id: "ex_mem", group: "tools", col: 5, row: 4, label: "memory", sub: "recall · write", desc: "Reads and writes the cross-session memory store. content, search, and other executors sit alongside these." },
 
-    { id: "validator", group: "security", col: 6, row: 0, label: "command validator", sub: "deny-list", desc: "Deny-list in front of the sandbox: catches rm -rf /, mkfs, sensitive reads, hidden command substitution and in-place edits. A command that deletes outside the workspace and the app's own folders always raises an approval card; a delete inside them follows the permission mode." },
+    { id: "validator", group: "security", col: 6, row: 0, label: "command validator", sub: "deny-list", desc: "The command rules, applied before a command starts: they find rm -rf /, mkfs, sensitive reads, hidden command substitution and in-place edits. A command that deletes outside the workspace and the app's own folders always raises an approval card; a delete inside them follows the permission mode." },
     { id: "apprReg", group: "security", col: 6, row: 1, label: "approval registry", sub: "action to executor", desc: "Maps each approval action name to its ApprovalSpec and executor. The executor re-validates the payload at execute time, since the endpoint could in principle be POSTed directly." },
-    { id: "sandbox", group: "security", col: 6, row: 2, label: "sandbox", sub: "sandbox-exec", desc: "The macOS jail around every shell and code path, with a secret-store deny-list and three write modes (anywhere, workspace only, nothing). It fails closed: when sandbox-exec cannot be used, the command does not run. The boundary trusted last and most." },
+    { id: "sandbox", group: "security", col: 6, row: 2, label: "command start", sub: "sandbox.py", desc: "server/sandbox.py starts each command as /bin/sh -c with your own rights and with no OS sandbox. Only a read-only scope (plan mode, a read-only agent) adds a sandbox-exec profile that denies each write. That scope fails closed: when sandbox-exec is not available, the command does not run." },
 
     { id: "whisper", group: "local", col: 6, row: 3, label: "On-device ASR", sub: "2 engines + Canary translate", desc: "Whisper or Parakeet transcribes on-device, with optional live translation (Canary, or Apple Translation in the Mac app). Audio bytes never leave the machine." },
     { id: "diarize", group: "local", col: 6, row: 4, label: "Speaker encoder", sub: "ReDimNet2 / ECAPA", desc: "Speaker embeddings and clustering on-device (server/diarization/embedder.py). speaker_embedder picks the encoder: ReDimNet2 by default, ECAPA when selected. Named voices are remembered across sessions only when speaker_voiceprints is on (off by default)." },
@@ -93,7 +93,7 @@ WSDiagram.mount("overview-diagram", {
     { from: "agents", to: "ebus" },
     { from: "ebus", to: "sse", label: "events" },
     { from: "apprR", to: "apprReg" },
-    { from: "apprReg", to: "sandbox", label: "re-validated" },
+    { from: "apprReg", to: "sandbox", label: "approved" },
     { from: "ex_code", to: "validator" },
     { from: "ex_term", to: "validator" },
     { from: "validator", to: "sandbox" },

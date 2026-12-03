@@ -84,14 +84,14 @@ npm run build                       # production build</code></pre></div>
 │   ├── local/              on-device model runtime (llama-server and MLX)
 │   ├── model_browser/      Discover: local-model catalog + memory-fit grading
 │   ├── openai_bedrock/     GPT-on-Bedrock provider
-│   ├── documents/          create_docx/pptx/xlsx/pdf + layout standards
+│   ├── documents/          InspectDocument: the structure of an Office file
 │   ├── workflows/          ultracode runtime + Node vm harness
 │   ├── hooks/              blocking Pre/Post/Stop hooks
 │   ├── exec/               headless turn entrypoint
 │   ├── onboarding/         import a Claude Code / Codex CLI project
 │   ├── prompts/            system prompt sections and their layers
 │   ├── skills.py           skill loader (skills_routes.py serves it over HTTP)
-│   ├── infrastructure/     config, sessions store, session_search, auxiliary models, oneshot
+│   ├── infrastructure/     config, sessions store, session_fts, auxiliary models, oneshot
 │   └── migrations/         numbered SQLite schema migrations
 ├── src/                    Frontend (TypeScript + React 19)
 │   ├── components/         UI grouped by feature
@@ -236,9 +236,9 @@ npm run build                       # production build</code></pre></div>
         <tr><td>Search</td><td>ripgrep</td></tr>
         <tr><td>Protocols</td><td>HTTP/JSON, Server-Sent Events, WebSocket, MCP (stdio and streamable HTTP)</td></tr>
         <tr><td>LSP</td><td>python-lsp-server, typescript-language-server</td></tr>
-        <tr><td>Sandbox</td><td><code>sandbox-exec(5)</code>. A command that needs the sandbox does not run when it is missing.</td></tr>
+        <tr><td>Sandbox</td><td><code>sandbox-exec(5)</code>, for the commands of a read-only scope only (plan mode, read-only agents). If it is missing, such a command does not run. All other commands run with no OS sandbox.</td></tr>
         <tr><td>Sanitization</td><td>DOMPurify 3</td></tr>
-        <tr><td>Document generation</td><td>python-docx (HTML → docx), python-pptx, openpyxl, reportlab (<code class="path">server/documents/</code>)</td></tr>
+        <tr><td>Document generation</td><td>python-docx, python-pptx and openpyxl, which the model uses through the <code>Python</code> tool</td></tr>
         <tr><td>Spreadsheets (viewer)</td><td>ExcelJS 4.4.0</td></tr>
       </tbody>
     </table></div>

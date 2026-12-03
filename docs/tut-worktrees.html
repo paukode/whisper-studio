@@ -40,11 +40,11 @@
     <div class="table-wrap"><table>
       <thead><tr><th></th><th>Task branches</th><th>Subagent isolation</th><th>Terminal worktrees</th></tr></thead>
       <tbody>
-        <tr><td>Control</td><td><code>ws_create_worktree</code>, <code>ws_diff_worktree</code>, <code>ws_merge_worktree</code></td><td><code>spawn_agent</code> with <code>isolation: 'worktree'</code></td><td>The <b>Worktrees</b> menu of the terminal panel</td></tr>
+        <tr><td>Control</td><td><code>Worktree.create</code>, <code>Worktree.diff</code>, <code>Worktree.merge</code></td><td><code>Agent</code> with <code>isolation: 'worktree'</code></td><td>The <b>Worktrees</b> menu of the terminal panel</td></tr>
         <tr><td>Location</td><td><code class="path">&lt;repo&gt;/.worktrees/&lt;name&gt;</code></td><td><code class="path">&lt;repo&gt;/.whisper/worktrees/agent-&lt;id&gt;</code></td><td><code class="path">../&lt;repo&gt;-&lt;branch&gt;</code>, next to the main checkout</td></tr>
         <tr><td>Branch</td><td><code>whisper/&lt;name&gt;</code></td><td><code>worktree-agent-&lt;id&gt;</code></td><td>A branch that you name, new or existing</td></tr>
         <tr><td>Who makes it</td><td>The assistant, during a conversation, to keep a change with many files out of your working tree until the merge</td><td>The agent runtime, automatically, for each agent with <code>isolation: 'worktree'</code></td><td>You</td></tr>
-        <tr><td>How the work comes back</td><td><code>ws_merge_worktree</code>, a <code>--no-ff</code> merge commit</td><td>An automatic <b>harvest</b> after a clean finish</td><td>You merge the branch with git</td></tr>
+        <tr><td>How the work comes back</td><td><code>Worktree.merge</code>, a <code>--no-ff</code> merge commit</td><td>An automatic <b>harvest</b> after a clean finish</td><td>You merge the branch with git</td></tr>
       </tbody>
     </table></div>
 
@@ -54,13 +54,13 @@
     <div class="table-wrap"><table>
       <thead><tr><th>Tool</th><th>What it does</th></tr></thead>
       <tbody>
-        <tr><td><code>ws_create_worktree</code></td><td>Makes a worktree at <code class="path">.worktrees/&lt;name&gt;</code> on a new branch <code>whisper/&lt;name&gt;</code> from <code>HEAD</code>. If you do not give a name, the tool makes one. The tool validates the name before it uses it as a path or a branch. The connected workspace can also be a linked worktree.</td></tr>
-        <tr><td><code>ws_diff_worktree</code></td><td>Runs <code>git diff HEAD...&lt;branch&gt;</code> in your main checkout. It shows the <em>committed</em> changes on the worktree branch since the branch point. It does not show changes that are not committed. Then the tool returns <code>(no changes in worktree)</code>.</td></tr>
-        <tr><td><code>ws_merge_worktree</code></td><td>Merges the worktree branch into your current branch with <code>--no-ff</code>, and makes a merge commit. If there is a conflict, the tool reports the failure and leaves git in the conflict state. It does not abort the merge and does not remove the worktree.</td></tr>
+        <tr><td><code>Worktree.create</code></td><td>Makes a worktree at <code class="path">.worktrees/&lt;name&gt;</code> on a new branch <code>whisper/&lt;name&gt;</code> from <code>HEAD</code>. If you do not give a name, the tool makes one. The tool validates the name before it uses it as a path or a branch. The connected workspace can also be a linked worktree.</td></tr>
+        <tr><td><code>Worktree.diff</code></td><td>Runs <code>git diff HEAD...&lt;branch&gt;</code> in your main checkout. It shows the <em>committed</em> changes on the worktree branch since the branch point. It does not show changes that are not committed. Then the tool returns <code>(no changes in worktree)</code>.</td></tr>
+        <tr><td><code>Worktree.merge</code></td><td>Merges the worktree branch into your current branch with <code>--no-ff</code>, and makes a merge commit. If there is a conflict, the tool reports the failure and leaves git in the conflict state. It does not abort the merge and does not remove the worktree.</td></tr>
       </tbody>
     </table></div>
     <p>Your open files do not change during the worktree work. The assistant reads and writes in
-      <code class="path">.worktrees/&lt;name&gt;</code>. Only <code>ws_merge_worktree</code> changes
+      <code class="path">.worktrees/&lt;name&gt;</code>. Only <code>Worktree.merge</code> changes
       your current branch.</p>
 
     <div class="callout callout--warn">
@@ -76,7 +76,7 @@
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg></span>
       <div class="callout__body"><p>The three tools keep a list of their worktrees in memory. A
         workspace change, a disconnect, or a server restart clears the list. The folder and the branch
-        stay on the disk. But <code>ws_diff_worktree</code> and <code>ws_merge_worktree</code> then
+        stay on the disk. But <code>Worktree.diff</code> and <code>Worktree.merge</code> then
         return <code>Worktree '&lt;name&gt;' not found</code>, and you must complete the work with git.
         For work that must survive a restart, use the worktree isolation of a subagent.</p></div>
     </div>
@@ -89,7 +89,7 @@
         the runtime makes <code class="path">.whisper/worktrees/agent-&lt;agent_id&gt;</code> on branch
         <code>worktree-agent-&lt;agent_id&gt;</code>. A full checkout can take some seconds on a large
         repository. Thus a separate worker does this step, and the event loop does not stop.</p></li>
-      <li><h4>The agent gets write access</h4><p>A detached <code>spawn_agent</code> is read-only by
+      <li><h4>The agent gets write access</h4><p>A detached <code>Agent</code> is read-only by
         default, because it has no isolation. With <code>isolation: 'worktree'</code>, the agent can
         write, because all its changes go into its own worktree. If the app cannot make the worktree,
         the agent runs <b>read-only</b> for that run. Examples are a workspace that is not a git
@@ -195,7 +195,7 @@
 
     <h2 id="key-files">Where it all lives</h2>
     <div class="spec">
-      <dt><code class="path">server/workspace/executors.py</code></dt><dd><code>ws_create_worktree</code>, <code>ws_diff_worktree</code>, and <code>ws_merge_worktree</code>: the task-branch tools.</dd>
+      <dt><code class="path">server/workspace/executors.py</code></dt><dd><code>Worktree.create</code>, <code>Worktree.diff</code>, and <code>Worktree.merge</code>: the task-branch tools.</dd>
       <dt><code class="path">server/git/worktree_session.py</code></dt><dd>Name validation, the record of agent worktrees, and its JSON file.</dd>
       <dt><code class="path">server/agents/runtime.py</code></dt><dd>Makes the worktree of an isolated agent, or runs the agent read-only if it cannot.</dd>
       <dt><code class="path">server/cwd_tracker.py</code></dt><dd>Keeps the working folder of each session and each agent. The agent runtime registers the worktree of an agent here, so the tools of the agent run in its worktree.</dd>

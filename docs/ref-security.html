@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Security model - Whisper Studio Docs</title>
-  <meta name="description" content="A reference summary of Whisper Studio's security model: localhost binding, Markdown sanitization, the server-held approval pause, the OS sandbox and its write modes, the credential scrub, TLS trust, what leaves the machine, and the accepted residual risks.">
+  <meta name="description" content="A reference summary of Whisper Studio's security model: localhost binding, Markdown sanitization, the server-held approval pause, the command rules, the read-only profile, the credential scrub, TLS trust, what leaves the machine, and the accepted residual risks.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23c4841d'/%3E%3Cg stroke='white' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M7 16h1'/%3E%3Cpath d='M12 11v10'/%3E%3Cpath d='M16 7v18'/%3E%3Cpath d='M20 11v10'/%3E%3Cpath d='M24 16h1'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="stylesheet" href="assets/theme.css">
   <link rel="stylesheet" href="assets/site.css">
@@ -38,7 +38,7 @@
       <li><b>Every Markdown render is sanitized.</b> All <code>marked</code> output passes through
         DOMPurify before it reaches the React DOM, at every
         <code>dangerouslySetInnerHTML</code> site. A prompt-injected page fetched by
-        <code>web_fetch</code> cannot fire arbitrary JS in the SPA origin.</li>
+        <code>WebFetch</code> cannot fire arbitrary JS in the SPA origin.</li>
       <li><b>Model-authored HTML runs sandboxed, never same-origin.</b> HTML from a code-block
         preview or open, or a program artifact, renders only inside an <code>iframe</code> with
         <code>sandbox="allow-scripts"</code> and no <code>allow-same-origin</code> (an opaque origin).
@@ -52,15 +52,14 @@
         <code>POST /api/approval/execute</code> (<code class="path">server/approval/router.py</code>),
         which runs only a registered action, and only through that action's own executor. The
         executor validates the payload again itself (the command validator, the staging containment,
-        the destination). Three things stop a forged post: the localhost bind, the Origin/Host guard
-        (for browsers), and the sandbox rule that denies a confined command the app's own API port.
-        A local process outside the sandbox can still post an approval.</li>
+        the destination). An action runs only from a card that the server showed: the server keeps
+        the action and the payload under the id of the card, and it does not run a payload that a
+        client posts. The localhost bind and the Origin/Host guard (for browsers) stop a post from
+        a web page. A local process that runs as your user can still post an answer to a card.</li>
       <li><b>Direct-save files are contained to a staging root until you approve.</b>
-        <code>save_file</code>, and <code>ws_create_file</code> and the document tools when there is
-        no connected workspace, build their content and write it into an app-sandbox staging directory
-        <em>before</em> the approval card ever appears. (With a workspace connected, <code>ws_create_file</code>
-        and the document tools go through the plain <code>create</code>/<code>create_document</code>
-        approval instead - no staging.) Approving a staged save runs <code>_do_save_to_path</code>,
+        <code>SaveFile</code>, and <code>Write</code> with a destination outside the workspace,
+        build their content and write it into a staging folder of the app
+        <em>before</em> the approval card shows. Approving a staged save runs <code>_do_save_to_path</code>,
         which re-validates that the source is inside the staging root
         (<code class="path">is_staged_path</code>, <code class="path">server/workspace/paths.py</code>)
         before moving it - so even a forged approval payload sent directly to
@@ -73,11 +72,10 @@
         override, bypass mode, trusted skill, or blanket session approval can skip it
         (<code class="path">server/security/permissions.py</code>). In Don't ask, a destructive GitHub
         action is denied instead, because that mode never shows a card.</li>
-      <li><b>Three more floors ask in every mode except Bypass.</b> Any <code>rm</code>-class
+      <li><b>Two more floors ask in every mode except Bypass.</b> Any <code>rm</code>-class
         command that deletes outside the connected workspace and the app's own folder, or whose
         operands the command line cannot resolve
-        (<code class="path">server/security/delete_scope.py</code>); any tool call asking to escape
-        the sandbox with <code>sandbox_permissions: "danger-full-access"</code>; and a command typed
+        (<code class="path">server/security/delete_scope.py</code>); and a command typed
         into your visible terminal. Outside Bypass no category override, trusted skill, rule, or
         blanket session approval can skip them, and an unattended agent cannot run a delete. A
         delete that stays inside the workspace follows the mode like any other command. The
@@ -86,40 +84,36 @@
         reads the operand of each delete, so every spelling (flag order, quotes,
         <code>find -delete</code>, <code>~</code>, a <code>cd</code> before it) of a delete of a
         protected folder is refused: <code>/</code>, a folder directly below it, and the home folder
-        or a folder above it (<code class="path">server/security/protected_roots.py</code>). The ws_*
+        or a folder above it (<code class="path">server/security/protected_roots.py</code>). The
         file tools refuse the same folders in every mode.</li>
       <li><b>Bypass has no workspace boundary.</b> Since 2026-11-02 <code>bypassPermissions</code>
         works like Claude Code's bypass: it shows no card, inside the workspace or outside it. A save
         to a path outside it, a new workspace folder outside it, a delete outside it, and a
-        ws_* file write, edit, or delete at any path run with no card. The subagents and workflow
+        file write, edit, or delete at any path run with no card. The subagents and workflow
         scripts of a Bypass session delete without a card too, and Undo puts back a Bypass write
         outside the workspace. The scratch
         folders of other sessions, the kernel pseudo-filesystems, and the credential stores stay out
-        of reach of the ws_* file tools. In the other modes a change outside the
+        of reach of the file tools. In the other modes a change outside the
         workspace asks, unless a session "yes to all" covers it, or the path is
         under <code class="path">~/.whisper</code>. Reading never asks anywhere, apart from the
         credential stores below.</li>
-      <li><b>Reads of credential stores follow the mode.</b> The credential stores are the deny-list
-        in <code class="path">server/security/sensitive_paths.py</code> (the login Keychain,
-        <code class="path">~/.ssh</code>, <code class="path">~/.aws</code>, git credentials, browser
-        profiles, shell histories, password managers, and more). In <code>bypassPermissions</code>,
-        every read tool and every command reads them with no card. In <code>dontAsk</code>, a read is
-        refused. In every other mode, a person approves each read, every time: the Auto classifier
-        never decides it, and a remembered "yes to all" for commands never covers it. A command asks
-        with the tool input <code>secret_access: true</code>. Unattended runs (subagents, cron jobs)
-        outside bypass are refused. Writes to the stores are denied in every mode
-        (<code class="path">server/security/secret_reads.py</code>).</li>
-      <li><b>Unattended agents write only inside their own tree.</b> A shell command or Python script
-        run by an agent, with no human reading each call, gets a sandbox profile that denies all
-        writes and allows them back only under the command's working tree, the git directories a
-        linked worktree needs, the session's own scratch folder (with its npm, pip and uv caches),
-        system temp, and, for <code>aws_cli</code> and <code>run_python</code>, the AWS CLI caches in
-        <code class="path">~/.aws</code>. Even inside those folders it cannot write the app's own
-        config and grant files, and it cannot connect to the app's own API port. The escape hatch,
-        <code>sandbox_permissions: "danger-full-access"</code>, requires a written justification,
-        shows an approval card in every mode except Bypass, and is <em>refused outright</em> from an
-        unattended agent, so there is no path where a delegated agent self-approves unconfined
-        writes. In Bypass, commands run with no sandbox, so the app ignores the request.</li>
+      <li><b>The content of a credential store needs a card in every mode.</b> The credential
+        stores are the list in <code class="path">server/security/sensitive_paths.py</code> (the
+        login Keychain, <code class="path">~/.ssh</code>, <code class="path">~/.aws</code>, git
+        credentials, browser profiles, shell histories, and more). A command can list a credential
+        folder, and a program such as <code>git</code>, <code>ssh</code> or <code>aws</code> can use
+        its own credentials, with no card. A file read or a command that shows the content of a
+        store needs an approval card in every permission mode, Bypass included. The Auto classifier
+        does not decide it, and a "yes to all" answer for commands does not include it. In
+        <code>dontAsk</code> the read is refused. An unattended run (a subagent, a cron job) is
+        refused, because no person can answer the card
+        (<code class="path">server/security/secret_reads.py</code>). See
+        <a href="arch-sandbox.html#secret-reads">Reads of a credential store</a>.</li>
+      <li><b>A read-only scope cannot write.</b> In plan mode and in a read-only agent (for example
+        an Explore agent), a command runs under a <code>sandbox-exec</code> profile that denies
+        every write except <code class="path">/dev</code> and denies reads of the credential
+        stores. If <code>sandbox-exec</code> is not available, the command does not run. See
+        <a href="arch-sandbox.html#read-only-scope">The read-only scope keeps a profile</a>.</li>
       <li><b>MCP child processes do not inherit the main credential variables.</b> A local (stdio)
         MCP server is spawned with <code>AWS_ACCESS_KEY_ID</code>, <code>AWS_SECRET_ACCESS_KEY</code>,
         <code>AWS_SESSION_TOKEN</code>, <code>ANTHROPIC_API_KEY</code>, <code>OPENAI_API_KEY</code>,
@@ -135,29 +129,28 @@
         (<code class="path">server/approval/markers.py</code>). Text from outside the app that starts
         with a marker stays text, in all permission modes and in an unattended run. An example is the
         result of an MCP tool. The Auto mode classifier does not examine that text.</li>
-      <li><b>Pulling from a remote asks first.</b> <code>git_fetch</code> is read-only and touches no
-        working files, so it runs freely. <code>git_pull</code> changes the working tree, so it goes
+      <li><b>Pulling from a remote asks first.</b> <code>Git.pull</code> changes the working tree, so it goes
         through the approval card, is fast-forward only unless you asked for a rebase, and explains
-        the situation rather than guessing when the branch has diverged. Both run with your own git
-        credentials.</li>
+        the situation rather than guessing when the branch has diverged. It runs with your own git
+        credentials. Other git steps (for example <code>git fetch</code> or <code>git merge</code>)
+        are commands in <code>Bash</code>, and the rules for commands apply to them.</li>
       <li><b>Auto mode has a built-in circuit breaker.</b> The <code>auto</code> classifier judges one
         tool call in isolation and can drift over a long turn, so a per-session tracker trips the
         effective mode back to asking after 3 consecutive denials or 5 in the last 10 calls, with an
         explicit one-click resume. No setup needed beyond selecting <code>auto</code> mode itself. See
         <a href="ref-settings.html#auto-mode-breaker">the circuit breaker</a>.</li>
-      <li><b><code>aws_cli</code> runs one program, with no shell.</b> The executor divides the
+      <li><b><code>AwsCli</code> runs one program, with no shell.</b> The executor divides the
         command into words with the rules of sh for quotation marks. It blocks a shell operator outside
         quotation marks: <code>;</code>, <code>&amp;&amp;</code>, <code>||</code>, <code>|</code>,
         <code>&amp;</code>, a redirection, or a subshell. Then it puts each word in quotation marks, and the
         shell runs only <code>aws</code> and expands nothing. The executor expands a <code>~</code> at the
-        start of a word. The OS sandbox lets the command write only in the workspace, the session
-        scratch folder, the temporary folders, and the AWS CLI caches in
-        <code class="path">~/.aws</code>. With no workspace, the command cannot write in the home
-        folder.</li>
-      <li><b>Shell and Python execution is sandboxed.</b> Every subprocess on the code-execution paths
-        is wrapped in <code>sandbox-exec(5)</code>, including the hidden <code>terminal_run</code> PTY.
-        If <code>sandbox-exec</code> cannot be used, the command is refused with an error and nothing
-        runs (<code class="path">server/sandbox.py</code>).</li>
+        start of a word.</li>
+      <li><b>Commands run with no OS sandbox.</b> A shell command or a Python script runs as
+        <code>/bin/sh -c</code> with your own rights, in every permission mode
+        (<code class="path">server/sandbox.py</code>). The limits are the permission mode, the
+        approval cards, and the command rules in
+        <code class="path">server/security/command_validator.py</code>. Only a read-only scope
+        uses a <code>sandbox-exec</code> profile.</li>
       <li><b>Plugins are opt-in.</b> Dropping a <code>.py</code> into <code class="path">plugins/</code>
         does nothing until you explicitly enable it. This closes the drive-by
         plugin-via-download vector.</li>
@@ -178,13 +171,12 @@
         scrubbed; and a new, untrusted script launches only as the permission mode allows (a
         phase-preview card, a launch with no card, or a refusal), while a trusted saved
         workflow launches directly. Real side effects
-        flow through <code>agent()</code> into <code>run_agent</code> tools, which stay permission-gated
-        and sandboxed. See <a href="arch-ultracode.html">The ultracode workflow runtime</a>.</li>
+        flow through <code>agent()</code> into <code>run_agent</code> tools, which stay permission-gated. See <a href="arch-ultracode.html">The ultracode workflow runtime</a>.</li>
       <li><b>The Tavily key reads from the environment first.</b> <code>TAVILY_API_KEY</code> in the
         server's environment overrides the <code>tavily_api_key</code> config value, so the key need
         never be on disk. It applies to a server started from that shell, after a restart. The Mac app
         does not read shell exports, so there you set the key in Settings &gt; Keys and permissions &gt;
-        API keys. It enables the <code>web_search</code> tool only; <code>web_fetch</code> needs no
+        API keys. It enables the <code>WebSearch</code> tool only; <code>WebFetch</code> needs no
         key.</li>
       <li><b>TLS verifies against your system trust store as well as the bundled one.</b> At boot the
         server installs <code>truststore</code>, which makes <code>ssl</code> consult the macOS
@@ -219,8 +211,8 @@
         <tr>
           <td>Your search query</td>
           <td>The Tavily API</td>
-          <td>Only on a <code>web_search</code> call, and only when a Tavily key is set.
-            <code>web_fetch</code> instead requests the page you named, directly.</td>
+          <td>Only on a <code>WebSearch</code> call, and only when a Tavily key is set.
+            <code>WebFetch</code> instead requests the page you named, directly.</td>
         </tr>
         <tr>
           <td>Text of the files you index, and your index searches</td>
@@ -231,7 +223,7 @@
         <tr>
           <td>The page address you named</td>
           <td>That web site</td>
-          <td>On a <code>web_fetch</code> call, or when the preview browser loads a page.</td>
+          <td>On a <code>WebFetch</code> call, or when the preview browser loads a page.</td>
         </tr>
         <tr>
           <td>The tool calls and arguments for that server</td>
@@ -253,8 +245,8 @@
           <td>Whatever the command itself sends</td>
           <td>Wherever it goes: package registries for <code>npm</code> or <code>pip</code>, your git
             remote, the GitHub API through <code>gh</code></td>
-          <td>When a tool call you approved runs such a command. The sandbox leaves the network
-            open.</td>
+          <td>When a tool call runs such a command. No layer limits the network of a
+            command.</td>
         </tr>
         <tr>
           <td>An update check: one GET request with a fixed User-Agent and no user data (no version, no
@@ -269,10 +261,10 @@
 
     <div class="callout callout--tip">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1h6c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2Z"/></svg></span>
-      <div class="callout__body"><p>The system deliberately treats the OS sandbox as the <em>real</em>
-        boundary. The validator and the AWS read-only guard above it are defence-in-depth: they catch
-        the easy cases without being relied upon to contain a determined attacker. When you reason about
-        what is truly enforced, trust the sandbox last and most.</p></div>
+      <div class="callout__body"><p>A command runs with no OS sandbox and with your own rights. The
+        controls are the permission mode and the approval cards. The command rules and the AWS
+        read-only guard are defence-in-depth: they find the usual cases, but they do not contain an
+        attacker. Only a read-only scope (plan mode, a read-only agent) has an OS profile.</p></div>
     </div>
 
     <h2 id="boundary-vs-did">Boundary versus defence-in-depth</h2>
@@ -294,33 +286,34 @@
           <td>Strips <code>&lt;script&gt;</code>, inline event handlers, and <code>javascript:</code>
             URLs from any HTML reaching the React DOM.</td>
           <td><b>Boundary</b> for the chat / Markdown render path. Without it, a prompt-injected page
-            rendered through <code>web_fetch</code> could fire arbitrary JS in the SPA origin.</td>
+            rendered through <code>WebFetch</code> could fire arbitrary JS in the SPA origin.</td>
         </tr>
         <tr>
           <td>Approval router with a server-held pause</td>
-          <td>A real consent flow for risky commands. A posted approval runs only a registered action,
-            through its own executor, which validates the payload again.</td>
-          <td><b>Boundary</b> against a web page and a confined command: the Origin/Host guard refuses
-            the first, and the sandbox denies the second the API port. A local process outside the
-            sandbox can post an approval, so this is not a boundary against your own user account.</td>
+          <td>A real consent flow for risky commands. A posted answer runs only the action and the
+            payload that the server stored for that card, through the executor of the action, which
+            validates the payload again.</td>
+          <td><b>Boundary</b> against a web page: the Origin/Host guard refuses it. A local process
+            that runs as your user can post an answer, so this is not a boundary against your own
+            user account.</td>
         </tr>
         <tr>
           <td><code>is_staged_path</code> containment on <code>_do_save_to_path</code></td>
-          <td>Re-checks that a save approval's source file is inside the app-sandbox staging root
+          <td>Re-checks that a save approval's source file is inside the staging root of the app
             before moving it to the user's destination.</td>
           <td><b>Boundary</b> - closes the gap a forged <code>POST /api/approval/execute</code> payload
             could otherwise exploit to exfiltrate an arbitrary readable file.</td>
         </tr>
         <tr>
-          <td>The four unconditional floors</td>
+          <td>The approval floors</td>
           <td><code>github-destructive</code> (repo/ref deletion, PR merge, archive/rename, raw API
-            DELETE), any <code>rm</code>-class command reaching outside the workspace and the
-            app's own folder, any
-            <code>sandbox_permissions: "danger-full-access"</code> request, and any call to an MCP server
-            or tool set to <code>approval_mode: "approve"</code>. The visible-terminal floor adds a fifth
-            outside <code>bypassPermissions</code>.</td>
-          <td><b>Boundary</b> - unconditional; no mode, override, bypass setting, trusted skill or
-            session approval can skip any of the four.</td>
+            DELETE) and any call to an MCP server or tool set to
+            <code>approval_mode: "approve"</code>, in every mode. Outside
+            <code>bypassPermissions</code>, also any <code>rm</code>-class command that goes outside
+            the workspace and the app's own folder, and a command typed into your visible
+            terminal. A read of the content of a credential store asks in every mode.</td>
+          <td><b>Boundary</b> - no override, trusted skill or session approval can skip a floor
+            that applies.</td>
         </tr>
         <tr>
           <td>Credential scrub on MCP children
@@ -345,7 +338,7 @@
           <td><code>truststore</code> at boot
             (<code class="path">server/infrastructure/tls.py</code>)</td>
           <td>Makes TLS verification consult the macOS keychain in addition to the bundled certifi CA
-            list, for urllib (<code>web_fetch</code>), requests (Tavily) and httpx (the OpenAI SDK).</td>
+            list, for urllib (<code>WebFetch</code>), requests (Tavily) and httpx (the OpenAI SDK).</td>
           <td><b>Boundary</b>, and a widening of trust rather than a loosening of verification: a
             certificate must still chain to a root you trust. If it cannot install, the server does not
             start.</td>
@@ -361,29 +354,20 @@
           <td><code>_validate_command</code> (regex deny-list)</td>
           <td>Catches <code>rm -rf /</code>, <code>mkfs</code>, <code>dd of=/dev/...</code>, reads of
             sensitive paths, and similar.</td>
-          <td><b>Defence-in-depth</b> on every command path (<code>ws_run_command</code>,
-            <code>terminal_run</code>, <code>aws_cli</code>, the approval executor). Regex-based and bypassable alone, so it sits in
-            front of the sandbox, not in place of it.</td>
+          <td><b>Defence-in-depth</b> on every command path (<code>Bash</code>,
+            <code>Terminal.run</code>, <code>AwsCli</code>, the approval executor). It reads the text of the command, so a
+            command can hide its purpose from it. No OS layer is behind it outside a read-only
+            scope.</td>
         </tr>
         <tr>
-          <td><code>validate_command</code> + <code>run_sandboxed</code> on <code>aws_cli</code> /
-            <code>run_python</code> / <code>terminal_run</code></td>
-          <td>Approved CLI / Python / terminal commands are validated, then executed under the OS
-            sandbox (with <code class="path">~/.aws</code> re-allowed, read-only, so AWS auth still
-            works, and writable only in its caches).</td>
-          <td>The <b>boundary</b> is the sandbox; validation is the layer in front.</td>
-        </tr>
-        <tr>
-          <td><code>sandbox.run_sandboxed</code> via <code>sandbox-exec(5)</code></td>
-          <td>A macOS sandbox profile wraps every shell and code-execution path, including the
-            hidden <code>terminal_run</code> PTY, in one of three write modes (see
-            <a href="#write-modes">Write modes</a>). If <code>sandbox-exec</code> cannot be used, the
-            command is refused.</td>
-          <td><b>Boundary</b> - the strongest layer outside Bypass. Even if everything above is
-            bypassed, code runs with the secret-store deny-list applied (writes always; reads unless
-            a person approved the read), and in workspace-write or read-only mode with the write deny
-            applied too. In Bypass, commands run with no sandbox, so this layer does not apply. A
-            read-only scope (plan mode or a read-only agent) keeps the sandbox in Bypass.</td>
+          <td>The read-only profile (<code>sandbox-exec(5)</code>,
+            <code class="path">server/sandbox.py</code>)</td>
+          <td>In a read-only scope (plan mode or a read-only agent), a command runs under a profile
+            that denies every write except <code class="path">/dev</code> and denies reads of the
+            credential stores. If <code>sandbox-exec</code> cannot be used, the command is
+            refused. See <a href="#write-modes">The read-only profile</a>.</td>
+          <td><b>Boundary</b> for a read-only scope only: the OS refuses a write that the read-only
+            classifier did not find. A command outside a read-only scope has no profile.</td>
         </tr>
         <tr>
           <td>Workflow-launch mode gate
@@ -397,7 +381,7 @@
           <td><code>_AWS_READONLY_GUARD</code> in <code class="path">server/executors/code.py</code></td>
           <td>Monkey-patches <code>botocore</code> to reject non-read AWS calls.</td>
           <td><b>Defence-in-depth only</b> - user code in the same process can <code>del</code> the
-            patch. The boundary that actually contains code is <code>sandbox-exec</code>.</td>
+            patch. No layer contains that code outside a read-only scope.</td>
         </tr>
         <tr>
           <td>Workflow vm harness
@@ -408,7 +392,7 @@
           <td><b>Defence-in-depth, not a certified boundary.</b> Its anchor is the
             permission mode gate for each new script plus absent globals, a scrubbed env,
             and the no-code-from-strings flag; it is not <code>sandbox-exec</code>. Real side effects go through <code>agent()</code> tools, which
-            stay permission-gated and sandboxed.</td>
+            stay permission-gated.</td>
         </tr>
         <tr>
           <td>Project-hook trust store
@@ -431,90 +415,61 @@
       </tbody>
     </table></div>
 
-    <h2 id="sandbox-enforces">What the sandbox actually enforces</h2>
-    <p>Two independent things: a <b>path deny-list</b> whose write denial is always on, and a
-      <b>write mode</b> that decides how much of the filesystem is writable at all.</p>
+    <h2 id="sandbox-enforces">What limits a command</h2>
+    <p>A command runs as <code>/bin/sh -c</code> with no OS sandbox and with your own rights. Three
+      things limit it before it starts: the permission mode, the approval cards, and the command
+      rules. Two modules give the data for the credential rules.</p>
     <dl class="spec">
-      <dt><code class="path">server/security/sensitive_paths.py</code> - the shared deny-list</dt>
-      <dd>Denial of a curated secret-store list: SSH and GPG keys, cloud credentials for
-        AWS, Google Cloud, Azure, Docker and Kubernetes
-        (<code class="path">~/.aws</code> is denied for generic commands but re-allowed per-call, read-only,
-        for the AWS tools), git credentials and <code class="path">.netrc</code>, npm and PyPI tokens, and,
-        for the sandbox only, browser cookies and keychains, shell history and password-manager stores.
-        One module feeds both consumers, as expanded paths for the OS sandbox profile and as regexes
-        for the command validator, so the two layers cannot drift on the shared core. Writes are
-        denied in every mode. Reads are denied unless the mode is <code>bypassPermissions</code> or a
-        person approved the read (see <a href="#headlines">the headlines</a>). For a run that may read
-        secrets, the command validator skips its sensitive-path check, and the sandbox keeps only the
-        write deny.</dd>
-      <dt><code class="path">server/sandbox.py</code> - <code>_SANDBOX_ENV_DENYLIST</code></dt>
-      <dd>Strips <code>GH_TOKEN</code>, <code>GITHUB_TOKEN</code>, and <code>GH_ENTERPRISE_TOKEN</code>
-        from the environment handed to every sandboxed child, so a GitHub token your shell happens to
-        export cannot leak into a sandboxed command's environment. The GitHub tools authenticate from
-        <code class="path">~/.config/gh/hosts.yml</code>, which is itself sandbox-denied, so nothing
-        sandboxed legitimately needs them. The cloud keys deliberately keep passing, because sandboxed
-        code authenticates to Bedrock with them. MCP children get the
+      <dt><code class="path">server/security/sensitive_paths.py</code> - the list of credential stores</dt>
+      <dd>SSH and GPG keys, cloud credentials for AWS, Snowflake, Google Cloud, Azure, Docker and
+        Kubernetes, git credentials and <code class="path">.netrc</code>, npm and PyPI tokens,
+        browser profiles and Keychains, shell history, and shell startup files. One module gives
+        the list to three readers: the command rules (as patterns), the file tools, and the
+        read-only profile (as paths). A command can list a credential folder, and a program can use
+        its own credentials. A file read or a command that shows the content of a store needs an
+        approval card in every permission mode (see <a href="#headlines">the headlines</a>). For a
+        command with an approved read, the command rules do not apply the check of credential
+        paths.</dd>
+      <dt><code class="path">server/sandbox.py</code> - <code>command_env</code></dt>
+      <dd>Removes <code>GH_TOKEN</code>, <code>GITHUB_TOKEN</code>, and <code>GH_ENTERPRISE_TOKEN</code>
+        from the environment of every command, so a command cannot send a GitHub token that the
+        app's process holds to a different host. <code>git</code> and <code>gh</code> read your own
+        credential helper or Keychain entry. The cloud keys stay in the environment. MCP children get the
         <a href="#headlines">wider scrub</a> instead.</dd>
     </dl>
 
-    <h3 id="write-modes">Write modes</h3>
-    <p>The deny-list above is the floor. On top of it, every sandboxed run picks one of three write
-      modes, and which one it gets depends on who asked:</p>
+    <h3 id="write-modes">The read-only profile</h3>
+    <p>A read-only scope is plan mode, or a read-only agent (for example an Explore agent or a
+      memory agent). Only in this scope, a command runs under a <code>sandbox-exec</code>
+      profile:</p>
     <div class="table-wrap"><table>
-      <thead><tr><th>Mode</th><th>What is writable</th><th>Who gets it</th></tr></thead>
+      <thead><tr><th>Rule</th><th>Effect</th></tr></thead>
       <tbody>
         <tr>
-          <td><code>workspace</code> (workspace-write)</td>
-          <td>Deny all writes, then allow back the command's own working tree, the git directories a
-            linked worktree needs, the calling session's own scratch folder (which also holds the npm,
-            pip, and uv caches of the run), system temp, and any explicitly allowed credential path
-            such as the AWS CLI's own cache. For <code>terminal_run</code> and
-            <code>ws_run_command</code>, that tree is the connected workspace, also when the command
-            starts in a different folder. With no workspace, a <code>terminal_run</code> shell writes
-            only in its scratch folder and the temporary folders. The rule order is load-bearing: the secret denials come last, so a
-            workspace that contains your home directory can never re-expose
-            <code class="path">~/.ssh</code> through its own write allow.</td>
-          <td>The default for <code>run_python</code> and <code>terminal_run</code>, what every
-            agent-stamped (unattended) command gets, and what a command gets when a mode, a session
-            answer, a rule or the Auto classifier let it run with no card.</td>
+          <td><code>(allow default)</code></td>
+          <td>The command can read files and use the network.</td>
         </tr>
         <tr>
-          <td><code>readonly</code></td>
-          <td>Deny all writes, allow back only <code class="path">/dev</code> (a PTY shell must write
-            to its own slave tty, and <code class="path">/dev/null</code> is universally assumed
-            writable). The workspace and temp stay read-only too.</td>
-          <td>A caller that passed <code>sandbox_permissions: "read-only"</code>, and a
-            <code>ws_run_command</code> command that the read-only classifier lets run with no card.</td>
+          <td>Deny every write, then allow <code class="path">/dev</code></td>
+          <td>The OS refuses each write. A PTY shell writes its own tty device in
+            <code class="path">/dev</code>.</td>
         </tr>
         <tr>
-          <td><code>open</code></td>
-          <td>Writes allowed everywhere except the deny-list.</td>
-          <td>Only <code>sandbox_permissions: "danger-full-access"</code>, which needs a written
-            justification, shows an approval card in every permission mode except Bypass (where
-            commands have no sandbox and the request is ignored), and is refused
-            outright from an unattended agent. Human-approved commands on the ordinary shell path also
-            run open, because there the approval card is the control.</td>
+          <td>Deny reads of each credential store</td>
+          <td>The command cannot read the stores, unless a person approved that read. The command
+            still writes nothing.</td>
         </tr>
       </tbody>
     </table></div>
-    <p>Two more rules apply to the confined modes (<code>workspace</code> and <code>readonly</code>),
-      on top of the table:</p>
-    <ul>
-      <li>A confined command cannot connect to the app's own API port on loopback (and, in
-        <code>setup.sh --dev</code>, to the Vite port that proxies it), so it cannot post an approval
-        to escape its own confinement. A command a person approved on its card keeps full loopback
-        access.</li>
-      <li>A confined command cannot write the app's own config and grant files, even inside its tree:
-        <code class="path">config.user.json</code>, <code class="path">permissions.json</code>,
-        <code class="path">mcp_servers.json</code>, <code class="path">hooks_trust.json</code> and the
-        others, and the <code class="path">plugins/</code> and <code class="path">agents/</code>
-        folders. A file tool's write to one of them follows the permission mode
-        (<code>bypassPermissions</code> allows it, <code>dontAsk</code> refuses it, <code>auto</code>
-        asks the classifier, every other mode asks you) and is refused in an unattended run.</li>
-    </ul>
-    <p>The profile is <code>(allow default)</code> plus deny rules, so for reads it stays
-      allow-by-default: the deny-list is broad but not exhaustive, and a secret file that is not on it
-      can still be read. That shapes the accepted risks below.</p>
+    <p>The scope fails closed: when <code>sandbox-exec</code> is not available, the command does
+      not run. Outside a read-only scope there are no write modes and no profile.</p>
+    <p>The app's own grant and configuration files (for example
+      <code class="path">config.user.json</code>, <code class="path">permissions.json</code>,
+      <code class="path">mcp_servers.json</code> and <code class="path">hooks_trust.json</code>)
+      have their own table in <code class="path">server/security/permissions.py</code>. A write to
+      one of them is refused in an unattended run.</p>
+    <p>The list of credential stores is not complete. A secret file that is not on the list gets
+      no card. That shapes the accepted risks below.</p>
 
     <h2 id="residual-risks">Accepted residual risks</h2>
     <p>These are stated plainly rather than hidden. Each is a deliberate trade-off for a single-user
@@ -522,11 +477,14 @@
     <div class="callout callout--warn">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg></span>
       <div class="callout__body">
-        <p><b>The network stays open, and non-listed secret reads are possible.</b> Reads are
-          allow-default, so the sandbox does <em>not</em> restrict network access and does <em>not</em>
-          block reads of secret files that are not on the deny-list. Network is left open
-          on purpose: sandboxed <code>git</code>, <code>npm</code>, <code>pip</code>, <code>aws</code>,
-          and build commands need it.</p>
+        <p><b>A command has your rights.</b> Outside a read-only scope, no OS layer contains a
+          command. A command that the permission mode permits, or that you approve, can write where
+          you can write. The command rules read the text of the command only: a script that builds
+          a credential path at run time gets no card.</p>
+        <p><b>The network stays open, and reads of secrets that are not on the list are possible.</b>
+          No layer limits the network, because <code>git</code>, <code>npm</code>,
+          <code>pip</code> and <code>aws</code> need it. A secret file that is not on the list of
+          credential stores gets no card.</p>
         <p><b><code>HOST=0.0.0.0</code> exposes an unauthenticated API.</b> This applies only to a
           source install, since the Mac app always binds <code>127.0.0.1</code>. Enabling it puts the API on
           the LAN with no auth. The <code>Origin</code> / <code>Host</code> guard
@@ -542,13 +500,13 @@
           path component, so the realistic case is covered; a full fix (<code>O_NOFOLLOW</code> /
           fd-based writes) risks rejecting legitimate symlinked paths inside a workspace, so it is left
           as-is.</p>
-        <p><b>Local MCP servers run outside the OS sandbox.</b> A stdio MCP server is a program that
+        <p><b>Local MCP servers run with your rights.</b> A stdio MCP server is a program that
           runs with your user's file and network access. The credential scrub removes the listed
           variables from its environment, and nothing else confines it. Add only servers you
           trust.</p>
         <p><b>A local process can post an approval.</b> The approval endpoint has no secret. The
-          Origin/Host guard stops a web page and the sandbox stops a confined command, but a program
-          that already runs as your user outside the sandbox can call it.</p>
+          Origin/Host guard stops a web page, but a program that already runs as your user can
+          call it.</p>
       </div>
     </div>
 
@@ -568,21 +526,20 @@
         <h3>The AWS read-only guard</h3>
         <p><code>_AWS_READONLY_GUARD</code> stops accidental non-read AWS calls from user Python, but
           because it lives in the same process the code can remove it. Treat it as a guard rail, not a
-          fence. The thing that actually contains that code is <code>sandbox-exec</code>.</p>
+          fence. The controls for that code are the permission mode and the approval card.</p>
       </div>
     </div>
 
     <h2 id="approval-path">How an approved command runs</h2>
-    <p>An approved command is validated too. The approval flow decides two things only: whether the
-      command may run, and its write mode. When a tool needs consent the engine stashes the paused turn
+    <p>An approved command is validated too. The approval flow decides one thing only: whether the
+      command runs. When a tool needs consent the engine stashes the paused turn
       in the session-keyed pause store and streams an approval request over SSE, tagged with the tool
       call's <code>tool_use_id</code> so the resume step knows which placeholder to fill. The client
-      confirms by posting the action and payload back; the server looks up the registered
-      <code>ApprovalSpec</code> for that action, and its executor validates everything again itself
-      (the destination, the staging containment, <code>_validate_command</code> and its
-      sensitive-path check) before it runs the command under the sandbox and returns the result. A
-      command a person approved on its card runs with open writes; one that a mode, a session answer,
-      a rule, the Auto classifier or an unattended agent let through runs workspace-write confined.
+      confirms by posting the id of the card. The server takes the action and the payload that it
+      stored for that card and looks up the registered <code>ApprovalSpec</code>. The executor of
+      the action validates everything again itself (the destination, the staging containment,
+      <code>_validate_command</code> and its check of credential paths). Then it runs the command
+      with no OS sandbox and returns the result.
       See <a href="arch-approval.html">Approval &amp; permissions</a> for the full pause-and-resume
       lifecycle and the per-mode behavior of the permission modes.</p>
 
@@ -622,19 +579,19 @@
       <tbody>
         <tr><td>What does the server bind by default?</td><td><code>127.0.0.1</code>. The Mac app always does; a source install needs <code>HOST=0.0.0.0</code> for the LAN.</td></tr>
         <tr><td>What sanitizes rendered Markdown?</td><td><code>marked</code> then DOMPurify, at every render site.</td></tr>
-        <tr><td>How is command consent enforced?</td><td>A server-held pause, a registered executor that validates the payload again, and the localhost bind, Origin/Host guard and control-port deny around <code class="path">server/approval/router.py</code>.</td></tr>
-        <tr><td>Does <code>aws_cli</code> run through a shell?</td><td>No. It runs one <code>aws</code> command with each word in quotation marks, and it blocks <code>;</code>, <code>|</code>, <code>&amp;&amp;</code> and redirections.</td></tr>
-        <tr><td>What contains shell / Python execution?</td><td><code>sandbox-exec(5)</code>. If it cannot be used, the command is refused.</td></tr>
-        <tr><td>Where can an unattended agent write?</td><td>Its own working tree, the git dirs a worktree needs, the session's scratch folder, temp, and the AWS CLI caches for the AWS tools. Never the app's config files. The escape hatch is refused for agents.</td></tr>
+        <tr><td>How is command consent enforced?</td><td>A server-held pause, a registered executor that validates the payload again, and the localhost bind and Origin/Host guard around <code class="path">server/approval/router.py</code>.</td></tr>
+        <tr><td>Does <code>AwsCli</code> run through a shell?</td><td>No. It runs one <code>aws</code> command with each word in quotation marks, and it blocks <code>;</code>, <code>|</code>, <code>&amp;&amp;</code> and redirections.</td></tr>
+        <tr><td>What contains shell / Python execution?</td><td>No OS sandbox. The permission mode, the approval cards and the command rules limit a command. Only a read-only scope (plan mode, a read-only agent) uses a <code>sandbox-exec(5)</code> profile, and there the command is refused if the profile cannot be used.</td></tr>
+        <tr><td>Who can read the content of a credential store?</td><td>A file read or a command needs an approval card in every mode, Bypass included. Don't ask mode and unattended runs refuse it.</td></tr>
         <tr><td>Are plugins loaded automatically?</td><td>No. Opt-in per plugin; a dropped file does nothing until enabled.</td></tr>
         <tr><td>Where does the Tavily key come from?</td><td>The server's environment first (<code>TAVILY_API_KEY</code>, source install only), then your user config file (Settings &gt; Keys and permissions &gt; API keys).</td></tr>
         <tr><td>Does an MCP server see my AWS or GitHub credentials?</td><td>Not the listed AWS key and GitHub token variables, unless you forwarded one to that server yourself through its <code>env</code>. A Bedrock API key (<code>AWS_BEARER_TOKEN_BEDROCK</code>) and files such as <code class="path">~/.aws</code> are not hidden from it.</td></tr>
         <tr><td>What leaves the machine?</td><td>Your conversation to Bedrock, indexed text to Bedrock in cloud or hybrid mode, search queries to Tavily, pages you fetch, calls to remote MCP servers you added, Discover searches and model-weight downloads, and whatever a command you approved sends. No telemetry. See <a href="#what-leaves">What leaves the machine</a>.</td></tr>
         <tr><td>How is TLS verified?</td><td>Against the macOS keychain plus the bundled certifi CA list. A certificate still has to chain to a root you trust. If this cannot be set up, the server does not start.</td></tr>
-        <tr><td>Can a GitHub deletion, an <code>rm</code>, a full-access escalation, or an "approve"-tier MCP call ever skip the approval prompt?</td><td>No. All four are unconditional floors.</td></tr>
-        <tr><td>Does <code>git_pull</code> run on its own?</td><td>No, it asks. <code>git_fetch</code> is read-only and does not.</td></tr>
+        <tr><td>Can a GitHub deletion or an "approve"-tier MCP call skip the approval prompt?</td><td>No. Both are floors in every mode. An <code>rm</code> outside the workspace and a command in your visible terminal are floors in every mode except Bypass.</td></tr>
+        <tr><td>Does <code>Git.pull</code> run on its own?</td><td>No, it asks.</td></tr>
         <tr><td>Does an MCP tool ask before it runs?</td><td>Only when its server or tool has an <code>approval_mode</code> other than <code>auto</code>, the default. See <a href="#mcp-trust">The MCP trust surface</a>.</td></tr>
-        <tr><td>Are direct-saved files exposed before I approve them?</td><td>No. They are built and staged inside the app sandbox first; approving only moves the already-staged file.</td></tr>
+        <tr><td>Are direct-saved files exposed before I approve them?</td><td>No. They are built and staged inside a folder of the app first; approving only moves the already-staged file.</td></tr>
       </tbody>
     </table></div>
 

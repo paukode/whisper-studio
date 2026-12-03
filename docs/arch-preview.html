@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Live preview &amp; browser automation - Whisper Studio Docs</title>
-  <meta name="description" content="How Whisper Studio spawns a sandboxed dev server, drives a headless Playwright browser, captures screenshots, and streams a live view into the SPA right dock.">
+  <meta name="description" content="How Whisper Studio spawns a dev server, drives a headless Playwright browser, captures screenshots, and streams a live view into the SPA right dock.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23c4841d'/%3E%3Cg stroke='white' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M7 16h1'/%3E%3Cpath d='M12 11v10'/%3E%3Cpath d='M16 7v18'/%3E%3Cpath d='M20 11v10'/%3E%3Cpath d='M24 16h1'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="stylesheet" href="assets/theme.css">
   <link rel="stylesheet" href="assets/site.css">
@@ -17,7 +17,7 @@
     <h1>Live preview &amp; browser automation</h1>
     <p class="subtitle">The assistant can spin up your dev server, open a headless browser against it,
       click through the running app, and stream the whole thing into a dock so you watch it happen. All
-      of it is named, sandboxed, and consent-gated.</p>
+      of it is named and consent-gated.</p>
 
     <p>Live preview turns "let me build this UI" into "let me build this UI and check it renders." A
       handful of tools spawn a real dev server (<code class="path">server/preview/process.py</code>),
@@ -27,7 +27,7 @@
 
     <figure class="diagram-figure wide">
       <div id="preview-diagram" class="diagram"></div>
-      <figcaption>From <code>preview_start</code> to a live view in the dock. The browser is created
+      <figcaption>From <code>Preview.start</code> to a live view in the dock. The browser is created
         lazily on first navigation; the screencast branch is view-only.</figcaption>
     </figure>
 
@@ -48,7 +48,7 @@
       <dt><code class="path">PreviewSession</code></dt><dd>One named unit: a <code>DevServerProcess | None</code>, a <code>BrowserSession</code>, plus <code>port</code>, <code>url</code>, <code>created_at</code>, and <code>owner</code> (the starting chat's session id, empty when none was known). A session can be browser-only (no subprocess) if you point it at an already-running server.</dd>
       <dt><code class="path">start_session(name, command, cwd, port, url, env, owner)</code></dt><dd>Under an async lock: refuse a duplicate name (with <code>PreviewNotOwned</code> when another chat owns it), replace a session whose dev server has exited, spawn the dev server if a command was given, register the session under its owner, and return it. Spawning is separate from loading a page.</dd>
       <dt><code class="path">stop_session(name, caller)</code></dt><dd>Under the same lock, refuse a <code>caller</code> chat that is not the owner (<code>PreviewNotOwned</code>). An empty caller (app shutdown, <code>stop_all()</code>) can stop any preview. Then pop the session and tear it down: kill the process group first, then close the browser. The teardown runs as its own task awaited under a shield, so a caller cancelled mid-stop cannot leave a server running that nothing can reach any more. Returns whether anything was actually stopped.</dd>
-      <dt><code class="path">list_sessions()</code></dt><dd>A status snapshot per session: id, url, port, <code>process_alive</code>, <code>browser_started</code>, <code>created_at</code>, and <code>owner</code>.</dd>
+      <dt><code class="path">list_preview_sessions()</code></dt><dd>A status snapshot per session: id, url, port, <code>process_alive</code>, <code>browser_started</code>, <code>created_at</code>, and <code>owner</code>.</dd>
     </dl>
 
     <h2 id="spawning">Spawning the dev server</h2>
@@ -57,22 +57,22 @@
       output continuously in the background. <code>DevServerProcess.spawn()</code> does this in order:</p>
     <ol class="steps">
       <li><h4>Validate the command</h4><p>The raw joined argv is run through <code>validate_command()</code> from <a href="arch-sandbox.html">the security layer</a>. Validation happens on the raw argv (not a shell-quoted form) because the process is exec'd directly with no shell, so quoting would only hide sensitive paths from the scanner.</p></li>
-      <li><h4>Sandbox-wrap it</h4><p>The command is wrapped by <code>build_pty_sandbox_wrap()</code> (the same wrapping long-lived terminal sessions use), producing the real argv plus a temporary sandbox profile path.</p></li>
+      <li><h4>Get the argv</h4><p><code>wrap_pty_shell()</code> gives the argv to start (the long-lived terminal sessions use the same function). Outside a read-only scope the argv is the command as it is, with no OS sandbox. In a read-only scope the argv starts with <code>sandbox-exec</code> and a temporary profile file.</p></li>
       <li><h4>Exec under a new session</h4><p>It is launched with <code>start_new_session=True</code>, not a <code>preexec_fn</code>. A <code>preexec_fn</code> callable would fork Python, which under uvloop can deadlock and wedge the whole event loop; <code>setsid</code> in C between fork and exec avoids that while still making the child a process-group leader so it can be killed cleanly.</p></li>
-      <li><h4>Drain the output</h4><p>Two reader tasks copy stdout and stderr into bounded ring buffers, so <code>preview_logs</code> can tail them and a chatty server can never grow memory without bound.</p></li>
+      <li><h4>Drain the output</h4><p>Two reader tasks copy stdout and stderr into bounded ring buffers, so <code>Preview.logs</code> can tail them and a chatty server can never grow memory without bound.</p></li>
     </ol>
     <div class="callout callout--warn">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.2 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.2a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg></span>
       <div class="callout__body"><p><b>Bounds, not guesses.</b> The stdout/stderr ring buffer is capped at 1 MB per stream
         (older bytes are dropped in half when it overflows). Spawn itself is bounded at 30 seconds as a safety net against a
-        pathological sandbox-wrap or exec hang, so starting a server can never block a chat turn forever. A validation
+        pathological exec hang, so starting a server can never block a chat turn forever. A validation
         failure raises <code>DevServerSpawnError</code>, which is surfaced to the model as text, never a silent fallback.</p></div>
     </div>
     <p>Where does the command come from? Either a per-workspace <code class="path">.whisper/launch.json</code>
       entry resolved by name (same shape as Claude Code's own <code>launch.json</code>: a list of
       configurations, each with a <code>name</code>, <code>runtimeExecutable</code>, <code>runtimeArgs</code>,
       and optional <code>port</code>), or an ad-hoc command passed directly on the tool call. If neither is
-      present, <code>preview_start</code> returns a clear error explaining both options.</p>
+      present, <code>Preview.start</code> returns a clear error explaining both options.</p>
     <p>The two sources are approved differently. A start by name, with <code>cwd</code> omitted or
       inside the workspace, needs no approval in any permission mode once a person has approved its
       command: the first start of a new or changed command follows the mode, and a Yes on that card
@@ -85,7 +85,7 @@
       resolved command, inside <code>sh -c</code> too) still apply to a named start. See
       <a href="tut-permissions.html#preview-named-configs">Previews from launch.json</a>.</p>
     <p>What runs is what was decided. The preview router pins the resolved config into the call's
-      payload (<code>launch_config</code>) when <code>preview_start</code> is dispatched; the card
+      payload (<code>launch_config</code>) when <code>Preview.start</code> is dispatched; the card
       shows that pinned command, the executor runs it, and the exemption is withheld when
       <code class="path">launch.json</code> no longer resolves to it. The Live pane's Restart button
       sends no pin and reads the file.</p>
@@ -108,27 +108,27 @@
     <div class="table-wrap"><table>
       <thead><tr><th>Tool</th><th>Gate</th><th>What it does</th></tr></thead>
       <tbody>
-        <tr><td><code>preview_start</code></td><td><span class="badge">approval</span></td><td>Spawn a dev server for a named session (from <code>launch.json</code> or ad-hoc argv). Does not load a page yet. A named <code>launch.json</code> config follows the mode until a person approves its command once, then starts without a card in any permission mode; ad-hoc argv follows the mode.</td></tr>
-        <tr><td><code>preview_stop</code></td><td><span class="badge">approval</span></td><td>Kill the dev server and close the browser.</td></tr>
-        <tr><td><code>preview_navigate</code></td><td><span class="badge">approval</span></td><td><code>page.goto(url)</code>, http/https only. Returns the resolved URL and page title.</td></tr>
-        <tr><td><code>preview_click</code></td><td><span class="badge">approval</span></td><td>Click (or double-click) a CSS selector.</td></tr>
-        <tr><td><code>preview_fill</code></td><td><span class="badge">approval</span></td><td>Fill an input or textarea by selector.</td></tr>
-        <tr><td><code>preview_eval</code></td><td><span class="badge">approval</span></td><td>Evaluate a JS expression in the page (bounded at 15s so a blocking expression cannot wedge the turn). For debugging only.</td></tr>
-        <tr><td><code>preview_resize</code></td><td><span class="badge">approval</span></td><td>Resize the viewport (presets: mobile 375x812, tablet 768x1024, desktop 1280x800) and optionally emulate light/dark color scheme.</td></tr>
-        <tr><td><code>preview_screenshot</code></td><td><span class="badge badge--muted">read</span></td><td>Capture the page as an inline image (see below).</td></tr>
-        <tr><td><code>preview_snapshot</code></td><td><span class="badge badge--muted">read</span></td><td>The accessibility tree as text: roles, names, structure. Often more reliable than a screenshot.</td></tr>
-        <tr><td><code>preview_inspect</code></td><td><span class="badge badge--muted">read</span></td><td>One element's computed styles, bounding box, and text, by selector. Best for exact colors and sizes.</td></tr>
-        <tr><td><code>preview_console_logs</code></td><td><span class="badge badge--muted">read</span></td><td>Browser console output, optionally filtered by level.</td></tr>
-        <tr><td><code>preview_network</code></td><td><span class="badge badge--muted">read</span></td><td>Network requests (method, url, status), optionally only the failed/4xx/5xx ones.</td></tr>
-        <tr><td><code>preview_logs</code></td><td><span class="badge badge--muted">read</span></td><td>The dev server's stdout/stderr (tail bytes, choose a stream).</td></tr>
-        <tr><td><code>preview_list</code></td><td><span class="badge badge--muted">read</span></td><td>Running sessions, split in two: <code>this_chat</code> with full status, and <code>other_chats</code> as metadata only (id, url, port, <code>process_alive</code>) with a note that those can be inspected but never stopped or driven from here.</td></tr>
+        <tr><td><code>Preview.start</code></td><td><span class="badge">approval</span></td><td>Spawn a dev server for a named session (from <code>launch.json</code> or ad-hoc argv). Does not load a page yet. A named <code>launch.json</code> config follows the mode until a person approves its command once, then starts without a card in any permission mode; ad-hoc argv follows the mode.</td></tr>
+        <tr><td><code>Preview.stop</code></td><td><span class="badge">approval</span></td><td>Kill the dev server and close the browser.</td></tr>
+        <tr><td><code>Browser.navigate</code></td><td><span class="badge">approval</span></td><td><code>page.goto(url)</code>, http/https only. Returns the resolved URL and page title.</td></tr>
+        <tr><td><code>Browser.click</code></td><td><span class="badge">approval</span></td><td>Click (or double-click) a CSS selector.</td></tr>
+        <tr><td><code>Browser.fill</code></td><td><span class="badge">approval</span></td><td>Fill an input or textarea by selector.</td></tr>
+        <tr><td><code>Browser.eval</code></td><td><span class="badge">approval</span></td><td>Evaluate a JS expression in the page (bounded at 15s so a blocking expression cannot wedge the turn). For debugging only.</td></tr>
+        <tr><td><code>Browser.resize</code></td><td><span class="badge">approval</span></td><td>Resize the viewport (presets: mobile 375x812, tablet 768x1024, desktop 1280x800) and optionally emulate light/dark color scheme.</td></tr>
+        <tr><td><code>Browser.screenshot</code></td><td><span class="badge badge--muted">read</span></td><td>Capture the page as an inline image (see below).</td></tr>
+        <tr><td><code>Browser.snapshot</code></td><td><span class="badge badge--muted">read</span></td><td>The accessibility tree as text: roles, names, structure. Often more reliable than a screenshot.</td></tr>
+        <tr><td><code>Browser.inspect</code></td><td><span class="badge badge--muted">read</span></td><td>One element's computed styles, bounding box, and text, by selector. Best for exact colors and sizes.</td></tr>
+        <tr><td><code>Browser.console</code></td><td><span class="badge badge--muted">read</span></td><td>Browser console output, optionally filtered by level.</td></tr>
+        <tr><td><code>Browser.network</code></td><td><span class="badge badge--muted">read</span></td><td>Network requests (method, url, status), optionally only the failed/4xx/5xx ones.</td></tr>
+        <tr><td><code>Preview.logs</code></td><td><span class="badge badge--muted">read</span></td><td>The dev server's stdout/stderr (tail bytes, choose a stream).</td></tr>
+        <tr><td><code>Preview.list</code></td><td><span class="badge badge--muted">read</span></td><td>Running sessions, split in two: <code>this_chat</code> with full status, and <code>other_chats</code> as metadata only (id, url, port, <code>process_alive</code>) with a note that those can be inspected but never stopped or driven from here.</td></tr>
       </tbody>
     </table></div>
     <p>That is 14 tools in all: 7 approval-gated and 7 read-only. They are dispatched from an async branch
       in <code class="path">server/tool_router.py</code> rather than the usual sync executor path, because
       Playwright's async API must stay bound to the single running event loop. See
       <a href="arch-tools.html">Tool dispatch &amp; executors</a> for how that split works. The read-only
-      inspection tools are worth reaching for before a screenshot: <code>preview_inspect</code> reads
+      inspection tools are worth reaching for before a screenshot: <code>Browser.inspect</code> reads
       computed styles exactly, so it is the honest way to confirm a color or a spacing value.</p>
 
     <h2 id="screenshots">Screenshots the model can actually see</h2>
@@ -144,8 +144,8 @@
       the tool result, not base64 text.</p>
     <div class="callout callout--tip">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1h6c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2Z"/></svg></span>
-      <div class="callout__body"><p>The tool description nudges the model to prefer <code>preview_console_logs</code>,
-        <code>preview_network</code>, and <code>preview_snapshot</code> for precise checks, and to use a
+      <div class="callout__body"><p>The tool description nudges the model to prefer <code>Browser.console</code>,
+        <code>Browser.network</code>, and <code>Browser.snapshot</code> for precise checks, and to use a
         screenshot for visual judgment (does this look right?) rather than for reading exact values.</p></div>
     </div>
 
@@ -157,15 +157,15 @@
     <ol class="steps">
       <li><h4>The tools drive the page</h4><p>Everything above: spawn the dev server, navigate, read the
         console and the DOM, click and type, and capture a screenshot the model can see.</p></li>
-      <li><h4>The built-in verify_change tool decides to use them</h4><p><code class="path">server/prompt_tools/verify_change.py</code>
+      <li><h4>The built-in VerifyChange tool decides to use them</h4><p><code class="path">server/prompt_tools/verify.py</code>
         has a <code>ui_facing</code> branch. When a change touches rendered UI, the tool tells the model to
-        start (or reuse) the dev server, load the changed view, check <code>preview_console_logs</code> for
-        errors and <code>preview_snapshot</code> for the expected structure, drive the changed interaction
-        (<code>preview_click</code> / <code>preview_fill</code>) and re-read to confirm it took, take one
+        start (or reuse) the dev server, load the changed view, check <code>Browser.console</code> for
+        errors and <code>Browser.snapshot</code> for the expected structure, drive the changed interaction
+        (<code>Browser.click</code> / <code>Browser.fill</code>) and re-read to confirm it took, take one
         screenshot only when the change is to how the page looks, then emit exactly <code>VERIFY PASS</code>
         or <code>VERIFY FAIL: &lt;reason&gt;</code>.</p></li>
       <li><h4>The goal gate makes it non-optional</h4><p>The <a href="arch-goals.html">completion gate</a>'s
-        evaluator weights a <code>verify_change</code> result <em>above</em> the model's own prose claims
+        evaluator weights a <code>VerifyChange</code> result <em>above</em> the model's own prose claims
         (<code class="path">server/goals/evaluator.py</code>). So under a goal, a turn is not judged done
         until a passing verify token appears: a console error or an interaction that didn't persist yields
         <code>VERIFY FAIL</code>, the gate returns not-achieved, and the model re-drives the preview and
@@ -174,7 +174,7 @@
     <p>The net effect: give a goal like <em>"make the settings page save correctly"</em> and Whisper will
       keep spinning the live preview, clicking through the flow, and reading the console on its own until the
       page actually works, so you don't have to keep saying "check it in the browser". The same
-      <code>verify_change</code> step ends a generated <a href="arch-ultracode.html">CI-autofix workflow</a>,
+      <code>VerifyChange</code> step ends a generated <a href="arch-ultracode.html">CI-autofix workflow</a>,
       so an automated fix proves its UI before it's handed back.</p>
 
     <div class="callout callout--warn">
@@ -189,7 +189,7 @@
         If the probe fails, the tool returns the repair step: run <code>setup.sh</code> again, or, in the
         Mac app, install the app again. Then verify-change continues with the CI gate (tsc, tests, build) only. (Under <a href="arch-tools.html">progressive tool disclosure</a> the preview tools are also
         not in the core set, so they are advertised in the deferred index and activated via
-        <code>tool_search</code>.) And in a <a href="arch-ultracode.html">parallel workflow</a>, each agent
+        <code>ToolSearch</code>.) And in a <a href="arch-ultracode.html">parallel workflow</a>, each agent
         that verifies UI spins <em>its own</em> dev server on a distinct port, fine for a few, but fanning
         out many concurrent browser checks is where you'd feel resource pressure.</p></div>
     </div>
@@ -254,7 +254,7 @@
     <h2 id="lifecycle">Lifecycle and cleanup</h2>
     <p>When a session stops (with the tool, the Live pane, or app shutdown), the manager cancels the reader tasks,
       kills the dev server's process group, closes the browser context and browser, stops Playwright, and
-      unlinks the temporary sandbox profile. When the app quits, <code>PreviewManager.stop_all()</code>
+      deletes the temporary profile file, if the start made one. When the app quits, <code>PreviewManager.stop_all()</code>
       stops every session. Each dev server leads its own process group, so the stop also ends the
       processes that the server started. A force quit does not run this shutdown step. Because the context is ephemeral and the profile is temporary, nothing survives a session,
       which keeps the preview browser cleanly isolated from your real one.</p>

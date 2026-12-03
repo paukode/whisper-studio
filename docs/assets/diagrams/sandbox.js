@@ -1,28 +1,28 @@
-/* Architecture - sandbox & security: the boundary a shell command crosses */
+/* Architecture - sandbox & security: the path of a shell command */
 WSDiagram.mount("sandbox-diagram", {
-  title: "How a shell command reaches the OS sandbox",
+  title: "How a shell command runs",
   grid: { nodeW: 162, nodeH: 62, gapX: 46, gapY: 46 },
   groups: {
     server: { label: "Entry" },
-    security: { label: "Security layers" },
+    security: { label: "Limits" },
     tools: { label: "Execution" },
     external: { label: "Left open" }
   },
   nodes: [
-    { id: "cmd", group: "server", col: 0, row: 0, label: "Shell / code / terminal", sub: "shell · run_python · PTY · aws", desc: "Every path that spawns a shell or runs code eventually reaches the OS sandbox, but run_python skips the command validator entirely (only its AWS read-only guard applies)." },
-    { id: "appr", group: "security", col: 1, row: 0, label: "Approval", sub: "server-side pause", desc: "A gated action pauses the turn in paused_sessions before any validation runs; nothing executes until the client posts the action to /api/approval/execute. A real consent boundary." },
-    { id: "val", group: "security", col: 2, row: 0, label: "Command validator", sub: "regex deny-list", desc: "validate_command() re-checks the approved command - splits compound commands and rejects rm -rf /, mkfs, dd of=/dev/..., dangerous pipes, and sensitive-path reads - as a defense-in-depth re-check at execute time, not a pre-filter the user's approval was based on." },
-    { id: "sbox", group: "security", col: 3, row: 0, label: "sandbox-exec", sub: "macOS profile", desc: "The OS sandbox: a generated macOS sandbox-exec profile, applied by run_sandboxed, popen_sandboxed, or the PTY wrapper. When sandbox-exec cannot be used, nothing runs. The strongest layer, and the one to trust last and most." },
-    { id: "deny", group: "security", col: 3, row: 1, label: "Deny secret paths", sub: "_DENIED_PATHS", desc: "The sandbox is allow-default plus deny rules for a curated secret-store list: SSH/GPG keys, cloud creds, git creds, browser cookies, shell history, password stores. Outside Bypass, writes are always denied, and reads are denied unless a person approved the read (secret_access). In Bypass, commands run with no sandbox, so nothing is denied." },
-    { id: "proc", group: "tools", col: 2, row: 1, label: "Subprocess", sub: "runs", desc: "The command runs with the deny-list applied. Reads of files not on the list still succeed, since default is allow." },
-    { id: "net", group: "external", kind: "external", col: 1, row: 1, label: "Network (open)", sub: "no limit", desc: "The network is open: sandboxed git, pip, npm, aws, and build commands need it." }
+    { id: "cmd", group: "server", col: 0, row: 0, label: "Shell / code / terminal", sub: "Bash · Python · Terminal · AwsCli", desc: "Each tool that starts a command uses server/sandbox.py. A Python script is code, not a shell command, so the command rules do not read it. The AWS read-only guard applies to it." },
+    { id: "appr", group: "security", col: 1, row: 0, label: "Mode and approval", sub: "server-side pause", desc: "The permission mode decides if the command runs with no card, shows an approval card, or is refused. A card pauses the turn in paused_sessions. No action runs until the client posts the answer to /api/approval/execute." },
+    { id: "val", group: "security", col: 2, row: 0, label: "Command rules", sub: "validate_command()", desc: "validate_command() divides a compound command and applies each rule to each part: deletes of a protected folder, mkfs, dd of=/dev/..., substitution, obfuscation, sed -i, gh, and credential paths. The rules run again on an approved command." },
+    { id: "secret", group: "security", col: 2, row: 1, label: "Credential stores", sub: "card in each mode", desc: "A command can list a credential folder, and a program can use its own credentials. A command or a file read that shows the content of a credential store needs an approval card in each permission mode, Bypass included. Don't ask mode and unattended runs refuse it." },
+    { id: "proc", group: "tools", col: 3, row: 0, label: "/bin/sh -c", sub: "no OS sandbox", desc: "The command runs with your own rights and with no OS sandbox, so git, ssh, aws and snow find their credentials. The GitHub token variables are removed from its environment." },
+    { id: "sbox", group: "security", col: 3, row: 1, label: "sandbox-exec", sub: "read-only scope only", desc: "Plan mode and read-only agents run a command under a sandbox-exec profile. The profile denies each write except /dev, and denies reads of the credential stores. When sandbox-exec is not available, the command does not run." },
+    { id: "net", group: "external", kind: "external", col: 4, row: 0, label: "Network (open)", sub: "no limit", desc: "The network is open: git, pip, npm and aws need it." }
   ],
   edges: [
     { from: "cmd", to: "appr" },
-    { from: "appr", to: "val", label: "approved" },
-    { from: "val", to: "sbox", label: "passes" },
-    { from: "sbox", to: "deny", label: "profile" },
-    { from: "deny", to: "proc" },
+    { from: "appr", to: "val", label: "permitted" },
+    { from: "val", to: "proc", label: "passes" },
+    { from: "val", to: "secret", label: "credential path" },
+    { from: "sbox", to: "proc", label: "profile" },
     { from: "proc", to: "net" }
   ]
 });

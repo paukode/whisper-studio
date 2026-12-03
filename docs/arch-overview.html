@@ -18,7 +18,7 @@
     <p class="subtitle">Whisper Studio runs as a single process on your machine: one FastAPI server
       that serves both the API and the React SPA from the same origin. The remote endpoints are Amazon
       Bedrock (never in Local mode), plus the ones a tool reaches when it runs: Tavily, MCP servers,
-      <code>web_fetch</code> targets, and GitHub through the <code>gh</code> CLI.</p>
+      <code>WebFetch</code> targets, and GitHub through the <code>gh</code> CLI.</p>
 
     <p>This page is the map. Everything below the diagram, and every other page in the Architecture
       section, is a zoom into one part of it. <b>Click any box</b> to trace where its data flows; the
@@ -89,7 +89,7 @@
 
     <h3>Local runtime &amp; storage</h3>
     <p>Transcription (<a href="arch-transcription.html">Whisper / Parakeet, with Canary translation</a>)
-      and the <a href="arch-sandbox.html">sandbox</a> run on-device. The
+      and <a href="arch-sandbox.html">command execution</a> run on-device. The
       <a href="arch-index.html">workspace index</a> runs on-device in Local mode, on Bedrock (Cohere,
       Haiku) in Cloud mode, and per capability in Hybrid mode. App records (sessions, costs, cron
       runs) live in one WAL-mode <a href="arch-persistence.html">SQLite database</a>, and each
@@ -108,7 +108,7 @@
       remote HTTP endpoints, <code class="path">server/mcp.py</code>) and Tavily are reached only
       when a tool invokes them, and CI watch/autofix reaches <b>GitHub</b> through a read-only
       <code>gh</code> CLI wrapper (<code class="path">server/ci/provider.py</code>) when
-      <code>ci_watch</code>/<code>ci_status</code>/<code>ci_autofix</code> run. GitHub is an
+      <code>CI.watch</code>/<code>CI.status</code>/<code>CI.autofix</code> run. GitHub is an
       external service, but not an LLM call.</p>
 
     <h2 id="key-invariants">Key invariants</h2>

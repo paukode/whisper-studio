@@ -243,7 +243,7 @@ not send the message.
 
 You can send another message while the assistant is working, and it is
 folded into the running turn. When a workspace is connected, the assistant can read and
-edit files, run sandboxed commands, use Git, search the web, remember things
+edit files, run commands, use Git, search the web, remember things
 across sessions, schedule jobs, and spawn sub-agents, all gated by the
 current permission mode.
 
@@ -263,8 +263,11 @@ Each of these has a tutorial or reference page:
 Whisper Studio binds `127.0.0.1` by default, sanitizes every Markdown
 render through DOMPurify before it reaches the DOM, routes risky commands
 through a server-held approval pause that re-validates the action at
-execute time, and wraps shell and Python execution in `sandbox-exec(5)`
-(a command does not run when the sandbox is missing).
+execute time, and examines each shell command with its command rules.
+A command runs with no OS sandbox. Only a read-only scope (plan mode, a
+read-only agent) runs commands under a `sandbox-exec(5)` profile, and there
+a command does not run when `sandbox-exec` is missing. A read of the content
+of a credential store shows an approval card in each permission mode.
 HTTPS is verified against the macOS trust store as well as the bundled
 certificate list. Plugins are opt-in, credentials are scrubbed from MCP
 child processes, and in Hybrid and Cloud modes the backend's own outbound

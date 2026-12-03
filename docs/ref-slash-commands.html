@@ -118,7 +118,7 @@
     <p><code>/plan</code> toggles <b>plan mode</b>: a read-only stance where the assistant investigates and
       proposes a plan without writing files, running commands, or taking other write actions. The
       write tools stay advertised and are refused when called, with a note steering the model to
-      <code>create_plan</code> instead. Run the command again to leave plan mode, which puts the
+      <code>Plan</code> instead. Run the command again to leave plan mode, which puts the
       session in Auto. To carry out the latest plan, press <b>Approve</b> on the plan card or type
       <code>plan approved</code>: this leaves plan mode (Auto) and starts the implementation. It is the same permission mode described in
       <a href="tut-permissions.html">Permissions &amp; approvals</a>, so any write step still surfaces
@@ -267,7 +267,7 @@
       the <code>description</code> from the frontmatter of the file. Refer to
       <a href="tut-subagents.html#custom-types">Custom agent types</a>.</p>
     <p>The mention stays in the text. The server adds a line that asks the model to call
-      <code>spawn_agent</code> with that <code>agent_type</code>. The model writes the task of the
+      <code>Agent</code> with that <code>agent_type</code>. The model writes the task of the
       agent from your message. The turn waits for the result of the agent.</p>
 
     <h3 id="resources">MCP resources</h3>

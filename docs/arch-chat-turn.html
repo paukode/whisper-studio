@@ -149,7 +149,7 @@
         <code>@server:uri</code> resource and the recent conversation of each
         <code>@&lt;session&gt;</code> into the message. It also finds the
         <code>@agent-&lt;type&gt;</code> mentions, and <code>agent_hint</code> adds a line that asks
-        for <code>spawn_agent</code>. Then add <a href="arch-index.html">index grounding</a> if the
+        for <code>Agent</code>. Then add <a href="arch-index.html">index grounding</a> if the
         turn passes the grounding intent gate with indexes selected (an <code>@index</code> mention
         forces it).</li>
       <li><b>Run the session hooks.</b> <code>SessionStart</code> and <code>UserPromptSubmit</code>
@@ -216,7 +216,7 @@
       <tbody>
         <tr><td><code>text</code></td><td>Appends a token to the live assistant bubble.</td></tr>
         <tr><td><code>thinking</code></td><td>Streams an adaptive-thinking block (shown collapsed).</td></tr>
-        <tr><td><code>skill</code> / <code>skill_input</code> / <code>skill_result</code></td><td>A tool call started, its parsed input, and its output, rendered as a live tool trace. For a call that the model sent through <code>use_tool</code>, <code>skill_input</code> and <code>skill_result</code> carry the name and the input of the tool that ran.</td></tr>
+        <tr><td><code>skill</code> / <code>skill_input</code> / <code>skill_result</code></td><td>A tool call started, its parsed input, and its output, rendered as a live tool trace. For a call that the model sent through <code>UseTool</code>, <code>skill_input</code> and <code>skill_result</code> carry the name and the input of the tool that ran.</td></tr>
         <tr><td><code>skill_progress</code></td><td>Arguments for this call are still arriving; the running step shows how much has landed so far. A whole generated app can take minutes to stream.</td></tr>
         <tr><td><code>approval_request</code></td><td>Raises the approval card and pauses on your consent (see below).</td></tr>
         <tr><td><code>usage</code></td><td>Updates the token counters and cost estimate. The totals count each model call of the turn, also a call that failed.</td></tr>
@@ -230,8 +230,8 @@
 
     <h3 id="allow-listed">Allow-listed: run it now</h3>
     <p>A read-safe or already-permitted tool runs immediately through its executor
-      (<code class="path">server/executors/</code>), gated by
-      <a href="arch-sandbox.html">the sandbox</a> wherever it touches the shell. Its
+      (<code class="path">server/executors/</code>). The
+      <a href="arch-sandbox.html#command-validator">command rules</a> apply where the tool starts a command. Its
       <code>tool_result</code> is appended to the messages and the loop invokes the model again. No user
       interaction, no pause.</p>
 
@@ -283,7 +283,7 @@
       <li><b>A pending approval</b> leaves the turn paused. The stream still closes with
         <code>[DONE]</code>, but the assistant message carries its tool traces and the approval card,
         and the real end of the turn is the continuation described above.</li>
-      <li><b>An <code>ask_user_question</code></b> collapses one or more question calls into a single
+      <li><b>An <code>AskUser</code></b> collapses one or more question calls into a single
         tabbed card; the card <em>is</em> the response, and your answer re-enters the endpoint as a
         continuation, exactly like an approval. Before a card shows, the router checks its
         choices (<code>server/ask_user.py</code> <code>question_options_refusal</code>). A card
@@ -312,7 +312,7 @@
         stream.</p></li>
       <li><h4>Build + invoke</h4><p>The server filters history, builds the prompt, and invokes
         the model. Explanatory text streams back as tokens.</p></li>
-      <li><h4>tool_use</h4><p>The model emits a <code>ws_write_file</code> tool call. Under the current
+      <li><h4>tool_use</h4><p>The model emits a <code>Write.replace</code> tool call. Under the current
         mode it needs consent, so the turn pauses server-side and an <code>approval_request</code> is
         emitted.</p></li>
       <li><h4>Approve</h4><p>You click Approve. <code>POST /api/approval/execute</code> runs the

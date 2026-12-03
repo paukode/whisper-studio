@@ -8,8 +8,8 @@ WSDiagram.mount("worktrees-diagram", {
     repo: { label: "Shared repository" }
   },
   nodes: [
-    { id: "s1", group: "sources", col: 0, row: 0, label: "The assistant", sub: "ws_create_worktree", desc: "During a conversation, the assistant makes a task branch to keep a change with many files out of your working tree until the merge." },
-    { id: "s2", group: "sources", col: 0, row: 1, label: "Agent runtime", sub: "spawn_agent isolation: 'worktree'", desc: "The runtime makes a worktree for each isolated subagent automatically. If it cannot, the agent runs read-only." },
+    { id: "s1", group: "sources", col: 0, row: 0, label: "The assistant", sub: "Worktree.create", desc: "During a conversation, the assistant makes a task branch to keep a change with many files out of your working tree until the merge." },
+    { id: "s2", group: "sources", col: 0, row: 1, label: "Agent runtime", sub: "Agent isolation: 'worktree'", desc: "The runtime makes a worktree for each isolated subagent automatically. If it cannot, the agent runs read-only." },
     { id: "s3", group: "sources", col: 0, row: 2, label: "You", sub: "terminal Worktrees menu", desc: "In the terminal panel, + Add worktree makes a worktree for a branch that you name." },
     { id: "w1", group: "worktrees", col: 1, row: 0, label: "Task branch", sub: ".worktrees/<name>", desc: "Its own checkout on branch whisper/<name>. Edits here do not change the main checkout." },
     { id: "w2", group: "worktrees", col: 1, row: 1, label: "Agent worktree", sub: ".whisper/worktrees/agent-<id>", desc: "Branch worktree-agent-<id>. After a clean finish, harvest applies its changes uncommitted. A run that stopped early keeps the worktree." },
@@ -24,7 +24,7 @@ WSDiagram.mount("worktrees-diagram", {
     { from: "w1", to: "store", label: "commit" },
     { from: "w2", to: "store", label: "commit" },
     { from: "w3", to: "store", label: "commit" },
-    { from: "w1", to: "main", label: "ws_merge_worktree" },
+    { from: "w1", to: "main", label: "Worktree.merge" },
     { from: "w2", to: "main", label: "harvest" },
     { from: "w3", to: "main", label: "git merge" }
   ]

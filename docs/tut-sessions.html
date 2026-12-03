@@ -194,7 +194,7 @@
     <p>The content search uses a full-text index of all the sessions. The app updates the index after
       each change, so the search stays fast. If the list cannot show all the matches, the box shows
       "not all matches shown".</p>
-    <p>The assistant can use the same index with the <code>session_search</code> tool. For example,
+    <p>The assistant can use the same index with the <code>SessionSearch</code> tool. For example,
       ask <em>"what did we decide about the retry policy a few weeks ago?"</em>. The tool finds the
       best match in each session and reads the messages near it. The tool can also read a full
       session. The search does not use a model. The tool returns the stored messages, not a
@@ -219,7 +219,7 @@
       <dt><code class="path">GET /api/sessions/search?q=</code></dt><dd>Returns the sessions that match in message or transcript text, the newest first, each with a snippet. The "Search message content" checkbox uses this route.</dd>
       <dt><code class="path">server/infrastructure/sessions_routes.py</code></dt><dd>The six routes above, and the JSONL line function of the two export routes.</dd>
       <dt><code class="path">server/infrastructure/claude_code_import.py</code></dt><dd>Reads a Claude Code transcript into a chat history for the two import routes.</dd>
-      <dt><code class="path">server/infrastructure/session_search.py</code></dt><dd>The full-text index of the sidebar search and of the <code>session_search</code> tool.</dd>
+      <dt><code class="path">server/infrastructure/session_fts.py</code></dt><dd>The full-text index of the sidebar search and of the <code>SessionSearch</code> tool.</dd>
       <dt><code class="path">src/components/layout/Sidebar.tsx</code></dt><dd>The row menu (Pin or Unpin, Rename, Branch, Export, Open workspace in, Archive or Unarchive, Delete), the search box, select mode, and the Import and Select toolbar. "Open workspace in" (VS Code, Kiro, Finder) shows only for a session that ran in a workspace.</dd>
     </div>
 

@@ -15,20 +15,21 @@
 <body>
   <main class="doc" data-page="arch-git-lsp">
     <h1>Git integration &amp; LSP</h1>
-    <p class="subtitle">Whisper Studio shells out to your real <code>git</code> binary, but never
-      carelessly. Reads run freely; writes stop for approval; a one-second watcher keeps the SPA in
-      sync; and a small proxy tunnels editor traffic to language servers.</p>
+    <p class="subtitle">Whisper Studio uses your real <code>git</code> binary. The model runs most git
+      commands through <code>Bash</code>. The <code>Git</code> tool has the five steps that show an
+      approval card or do a secret scan. A one-second watcher keeps the SPA in sync, and a small
+      proxy connects the editor to language servers.</p>
 
     <p>The git layer lives under <code class="path">server/git/</code> and has three jobs: answer
       questions about the repo (branch, status, diff, log), let the assistant make changes safely
       behind the <a href="arch-approval.html">approval flow</a>, and tell the frontend the moment
-      something in <code>.git</code> moves. Alongside it, two separate LSP surfaces give the assistant
-      and the editor code intelligence. <b>Click a box</b> in the diagram to trace a path.</p>
+      something in <code>.git</code> moves. Alongside it, the <code>Diagnostics</code> tool gives the assistant lint results,
+      and an LSP proxy gives the editor code intelligence. <b>Click a box</b> in the diagram to trace a path.</p>
 
     <figure class="diagram-figure wide">
       <div id="gitlsp-diagram" class="diagram"></div>
-      <figcaption>Read tools flow straight through <code>_run_git</code> to the repo; write tools
-        detour through Approval. The watcher and the LSP proxy feed the SPA on their own channels.</figcaption>
+      <figcaption>The actions of the <code>Git</code> tool go through Approval, then through
+        <code>_run_git</code> to the repo. The watcher and the LSP proxy feed the SPA on their own channels.</figcaption>
     </figure>
 
     <h2 id="git-core">Git core</h2>
@@ -50,12 +51,8 @@
       <li><b>No credential hang.</b> It sets <code>GIT_TERMINAL_PROMPT=0</code> and empties
         <code>GIT_ASKPASS</code>, and closes stdin (<code>subprocess.DEVNULL</code>). A missing
         credential fails fast instead of blocking the whole process on an invisible prompt.</li>
-      <li><b>A time budget.</b> The default timeout is <b>15 seconds</b> (pushes bump it to 30). A
+      <li><b>A time budget.</b> The default timeout is <b>15 seconds</b> (a push uses 30, a pull uses 60). A
         wedged network operation cannot stall a chat turn indefinitely.</li>
-      <li><b>Bounded output.</b> Tool results run through <code>_truncate()</code>
-        (<code class="path">server/git/executor.py</code>), which caps text at roughly
-        <b>50,000 characters</b> or <b>200 lines</b>, whichever comes first, and appends a note when
-        it clips. A giant diff will not blow up the token bill.</li>
     </ul>
     <p>The git executable itself is resolved once with <code>shutil.which("git")</code> and memoized.</p>
 
@@ -65,7 +62,7 @@
     <div class="table-wrap"><table>
       <thead><tr><th>Shape</th><th>How</th><th>Notes</th></tr></thead>
       <tbody>
-        <tr><td>Working tree vs HEAD</td><td><code>git diff HEAD</code></td><td>The default for the panel and the <code>git_diff</code> tool.</td></tr>
+        <tr><td>Working tree vs HEAD</td><td><code>git diff HEAD</code></td><td>The default for the panel.</td></tr>
         <tr><td>Staged (cached)</td><td><code>git diff --cached</code></td><td>What a commit would capture right now.</td></tr>
         <tr><td>Single file, PR-style</td><td>Against a merge base</td><td><code>fetch_single_file_git_diff()</code> diffs a file against the merge base with the default branch, falling back to HEAD.</td></tr>
         <tr><td>Untracked file</td><td>Synthetic diff</td><td>A brand-new file is rendered as one hunk of pure additions.</td></tr>
@@ -88,70 +85,47 @@
     </div>
 
     <h2 id="git-tools">Git tools</h2>
-    <p>Each git capability is a registered tool in <code class="path">server/git/executor.py</code>.
-      They split cleanly into two tiers by whether they change the repo.</p>
+    <p>The model sees one tool, <code>Git</code>, with an <code>action</code> argument. Each action
+      has its own id (<code>Git.commit</code>, <code>Git.push</code>) and its own executor in
+      <code class="path">server/git/executor.py</code>.</p>
 
-    <h3 id="read-tools">Read tools (no prompting)</h3>
-    <p>These are registered <code>read_only=True, concurrent_safe=True</code>, so they run without an
-      approval card and can batch in parallel with other reads (see
-      <a href="arch-tools.html">Tool dispatch &amp; executors</a>). The status and diff paths
-      (<code>git_diff</code> and the helpers in <code class="path">core.py</code>,
-      <code class="path">diff.py</code>, and <code class="path">router.py</code>) add
-      <code>--no-optional-locks</code> so they never contend with a concurrent git process. When
-      <a href="arch-tools.html">progressive tool disclosure</a> is on, only <code>git_status</code> and
-      <code>git_diff</code> sit in the always-advertised core set; the rest of the git tools are
-      deferred behind <code>tool_search</code>.</p>
-    <div class="table-wrap"><table>
-      <thead><tr><th>Tool</th><th>Runs</th></tr></thead>
-      <tbody>
-        <tr><td><code>git_status</code></td><td><code>git status</code> (optionally <code>--short</code>).</td></tr>
-        <tr><td><code>git_diff</code></td><td>Working-tree, <code>--cached</code>, <code>--stat</code>, or a single-file PR-style diff.</td></tr>
-        <tr><td><code>git_log</code></td><td><code>git log</code> with a limit (default 20), oneline or formatted, optionally per-file.</td></tr>
-        <tr><td><code>git_show</code></td><td><code>git show &lt;ref&gt;</code>, optionally <code>--stat</code>.</td></tr>
-        <tr><td><code>git_blame</code></td><td><code>git blame</code>, optionally scoped to a line range.</td></tr>
-        <tr><td><code>git_branch_list</code></td><td><code>git branch</code>, optionally <code>-a</code> or <code>-r</code>.</td></tr>
-        <tr><td><code>git_stash_list</code></td><td><code>git stash list</code>.</td></tr>
-        <tr><td><code>git_fetch</code></td><td><code>git fetch --prune</code> for one remote, or <code>--all</code>. Refreshes the remote-tracking branches and prunes the ones deleted upstream; working files are untouched.</td></tr>
-      </tbody>
-    </table></div>
-    <p><code>git_fetch</code> is read-only but not concurrent-safe, so it does not batch with other
-      reads, and it gets a 60-second budget because it talks to a remote. It runs outside the command
-      sandbox, on purpose: the sandbox carries no credentials, so a <code>git fetch</code> typed into a
-      sandboxed shell fails with a permission error, while the tool uses your own git credentials.</p>
-    <p>Every one first calls <code>_get_git_cwd()</code>, which returns a friendly error when no
-      workspace is connected or the workspace is not a repo, so the assistant gets clear feedback
-      instead of a raw subprocess failure.</p>
+    <h3 id="read-tools">Git commands through Bash</h3>
+    <p>The app has no tool for status, diff, log, show, blame, branch, switch, merge, stash or
+      fetch. The model runs these as <code>git</code> commands with <code>Bash</code>. A command
+      that the read-only classifier accepts runs with no card. Each other command follows the
+      permission mode. A command runs with no OS sandbox outside a read-only scope, so
+      <code>git</code> uses your own credentials (see
+      <a href="arch-sandbox.html">Sandbox &amp; security</a>).</p>
+    <p>The status and diff helpers of the app (in <code class="path">core.py</code>,
+      <code class="path">diff.py</code>, and <code class="path">file_diff.py</code>) add
+      <code>--no-optional-locks</code>, so they do not contend with a concurrent git process.</p>
 
-    <h3 id="write-tools">Write tools (approval-gated)</h3>
+    <h3 id="write-tools">The Git actions (approval-gated)</h3>
     <p>Registered <code>read_only=False, concurrent_safe=False</code>, these do not run their git
       command directly. Instead they return a <code>[WS_APPROVAL]</code> payload, which surfaces an
       approval card in the UI. Only after you confirm (or the session is pre-approved for CLI actions)
       does <code class="path">server/approval/executors.py</code> call the matching
       <code>do_*</code> helper that runs the real command. Each helper returns a uniform
-      <code>(ok, output)</code> tuple.</p>
+      <code>(ok, output)</code> tuple. Each executor first calls <code>_get_git_cwd()</code>, which
+      returns a clear error when no workspace is connected or the workspace is not a repo.</p>
     <div class="table-wrap"><table>
-      <thead><tr><th>Tool</th><th>Action</th></tr></thead>
+      <thead><tr><th>Id</th><th>Action</th></tr></thead>
       <tbody>
-        <tr><td><code>git_add_commit</code></td><td>Stage files (or <code>-A</code>) and commit with a message.</td></tr>
-        <tr><td><code>git_push</code></td><td>Push, setting upstream by default.</td></tr>
-        <tr><td><code>git_push_pr</code></td><td>Push the current branch, then open a PR via the <code>gh</code> CLI.</td></tr>
-        <tr><td><code>git_create_branch</code></td><td><code>git checkout -b</code>, optionally from a ref.</td></tr>
-        <tr><td><code>git_checkout</code></td><td>Switch to an existing branch.</td></tr>
-        <tr><td><code>git_delete_branch</code></td><td>Delete a branch (<code>-d</code>, or <code>-D</code> when forced).</td></tr>
-        <tr><td><code>git_merge</code></td><td>Merge a branch, optionally <code>--no-ff</code>.</td></tr>
-        <tr><td><code>git_stash</code></td><td>push / pop / apply / drop.</td></tr>
-        <tr><td><code>git_pull</code></td><td>Pull a branch from its remote into the working tree. Fast-forward only (<code>--ff-only</code>) unless you ask for <code>rebase</code>.</td></tr>
-        <tr><td><code>git_clone</code></td><td>Clone a URL and optionally connect it as the workspace.</td></tr>
+        <tr><td><code>Git.commit</code></td><td>Stage files (or <code>-A</code>) and commit with a message.</td></tr>
+        <tr><td><code>Git.push</code></td><td>Push, setting upstream by default.</td></tr>
+        <tr><td><code>Git.pull</code></td><td>Pull a branch from its remote into the working tree. Fast-forward only (<code>--ff-only</code>) unless you ask for <code>rebase</code>.</td></tr>
+        <tr><td><code>Git.push_pr</code></td><td>Push the current branch, then open a PR via the <code>gh</code> CLI.</td></tr>
+        <tr><td><code>Git.clone</code></td><td>Clone a URL and optionally connect it as the workspace.</td></tr>
       </tbody>
     </table></div>
-    <p><code>git_pull</code> is the counterpart to <code>git_fetch</code> and changes files, so it
-      asks. It refuses to invent a merge: without <code>rebase</code> it runs <code>--ff-only</code>, and
-      when the branch has diverged the failure says so and names the two ways forward, pulling again with
-      <code>rebase</code> or merging <code>origin/&lt;branch&gt;</code> with <code>git_merge</code>.
+    <p><code>Git.pull</code> changes files, so it
+      asks. It makes no merge commit: without <code>rebase</code> it runs <code>--ff-only</code>. When
+      the branch diverged, the failure says so and gives the two solutions: pull again with
+      <code>rebase</code>, or merge <code>origin/&lt;branch&gt;</code> with a <code>git merge</code> command through <code>Bash</code>.
       Remote and branch names are checked against a safe-ref pattern before they reach git.</p>
-    <p>Two of these carry extra guardrails. <code>git_push_pr</code> refuses to run while you are on
-      the default branch and tells you to make a feature branch first. <code>git_clone</code> is the
-      one write tool that does not require a pre-existing workspace, so it validates the URL against a
+    <p>Two of these have more rules. <code>Git.push_pr</code> refuses to run while you are on
+      the default branch and tells you to make a feature branch first. <code>Git.clone</code> is the
+      one action that does not require a pre-existing workspace, so it validates the URL against a
       strict allowlist (<code>https://</code>, <code>ssh://</code>, or <code>git@host:path</code>, no
       shell metacharacters, no <code>file://</code>) and refuses a non-empty destination.</p>
 
@@ -159,7 +133,7 @@
     <p>A file name never blocks a commit. Whisper Studio commits a file such as
       <code>tests/test_secret_reads.py</code> or <code>password-policy.md</code> like any other file.
       Only a real secret in the staged changes blocks a commit.</p>
-    <p>Before <code>git_add_commit</code> stages anything, it stages the changes into a copy of the
+    <p>Before <code>Git.commit</code> stages anything, it stages the changes into a copy of the
       git index. Then <code class="path">server/git/security.py</code> reads the lines that the commit
       adds (<code>git diff --cached -U0</code>) and scans each line. The scan finds these secrets:</p>
     <ul>
@@ -193,15 +167,14 @@
 
     <h2 id="github">GitHub through the gh CLI</h2>
     <p>Anything beyond the repo itself (pull requests, issues, workflow runs, releases) goes through
-      your authenticated <code>gh</code> CLI rather than a second credential store. Three tools cover
-      it, and all three are deferred, so they are activated through <code>tool_search</code> rather than
-      advertised on every turn.</p>
+      your authenticated <code>gh</code> CLI rather than a second credential store. One tool, <code>GitHub</code>, has three actions for
+      it. The tool is deferred, so the model finds it with <code>ToolSearch</code>.</p>
     <div class="table-wrap"><table>
-      <thead><tr><th>Tool</th><th>What it does</th></tr></thead>
+      <thead><tr><th>Id</th><th>What it does</th></tr></thead>
       <tbody>
-        <tr><td><code>github</code></td><td>Runs a <code>gh</code> subcommand from argv with no leading <code>gh</code>, covering pr, issue, run, checks, release, repo, workflow, label, gist, project, and search. Argv only: no shell syntax, pipes, or redirects.</td></tr>
-        <tr><td><code>github_api</code></td><td>Reads any REST or GraphQL resource (GET and HEAD only). <code>{owner}</code> and <code>{repo}</code> resolve to the connected workspace repo.</td></tr>
-        <tr><td><code>github_api_write</code></td><td>POST, PATCH, PUT, or DELETE for anything no <code>gh</code> verb covers. Shows the request for approval, then verifies the result by re-reading the resource (a DELETE expects a 404).</td></tr>
+        <tr><td><code>GitHub.run</code></td><td>Runs a <code>gh</code> subcommand from argv with no leading <code>gh</code>, covering pr, issue, run, checks, release, repo, workflow, label, gist, project, and search. Argv only: no shell syntax, pipes, or redirects.</td></tr>
+        <tr><td><code>GitHub.api_read</code></td><td>Reads any REST or GraphQL resource (GET and HEAD only). <code>{owner}</code> and <code>{repo}</code> resolve to the connected workspace repo.</td></tr>
+        <tr><td><code>GitHub.api_write</code></td><td>POST, PATCH, PUT, or DELETE for anything no <code>gh</code> verb covers. Shows the request for approval, then verifies the result by re-reading the resource (a DELETE expects a 404).</td></tr>
       </tbody>
     </table></div>
     <p>Which of those run freely is decided by a pure, table-driven classifier
@@ -217,11 +190,11 @@
       (<code>github-destructive</code>: a pull request merge, a close, a delete, an API DELETE)
       always shows a card, Bypass included. Don't ask denies it, because that mode never shows a
       card. An unattended run refuses it too. A
-      <code>github_api_write</code> card shows the method, the path, and the whole request body. The
+      <code>GitHub.api_write</code> card shows the method, the path, and the whole request body. The
       tools use the <code>gh</code> sign-in on this Mac (or <code>GH_TOKEN</code>). When
       <code>gh</code> is not installed, or is not signed in, the call fails with a message that says
-      to install it or to run <code>gh auth login</code>. The shell <code>gh</code> stays blocked in
-      the command sandbox, which has no GitHub sign-in.</p>
+      to install it or to run <code>gh auth login</code>. A <code>gh</code> command through the shell stays blocked by the
+      <a href="arch-sandbox.html#command-validator">command rules</a>, so each GitHub call gets its classification.</p>
     <div class="callout callout--warn">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg></span>
       <div class="callout__body"><p><b>Two hard blocks.</b> The <code>auth</code>, <code>config</code>,
@@ -235,8 +208,8 @@
         could merge or close on its own. The refusal tells it to hand the action back to the top-level
         session, where a human can approve it.</p></div>
     </div>
-    <p>One more GitHub surface is not a <code>gh</code> wrapper at all: <code>github_actions</code>
-      (<code class="path">server/prompt_tools/github_actions.py</code>) walks you through adding Claude
+    <p>One more GitHub surface is not a <code>gh</code> wrapper at all: <code>ActionsSetup</code>
+      (<code class="path">server/prompt_tools/actions_setup.py</code>) walks you through adding Claude
       to a repository's Actions CI, checking the <code>gh</code> CLI and its auth scopes and detecting
       the repository as it goes.</p>
 
@@ -257,7 +230,7 @@
       <code>worktree-&lt;slug&gt;</code>, branched from the current HEAD, and records which worktree the
       chat session is pinned to. That pin is bookkeeping for the UI chip and
       <code>GET /api/git/worktree-session</code> - it does not redirect tool execution. File tools
-      (<code>ws_read_file</code>/<code>ws_write_file</code>/etc.) resolve through
+      (<code>Read</code>/<code>Write.replace</code>/etc.) resolve through
       <code>get_workspace_path()</code>, which only ever returns the single globally-connected workspace
       (the per-task override that actually redirects file tools into a worktree,
       <code>set_workspace_override</code>, is consulted only by agent worktree isolation below, never by
@@ -279,27 +252,27 @@
       <code>worktree</code> category, so you can trust the flow once ("Yes, all worktree")
       without widening any other write permission.</p>
 
-    <h3 id="task-worktrees">Task-branch worktrees: the ws_* trio</h3>
-    <p>Independently of the session pin, three workspace tools
+    <h3 id="task-worktrees">Task-branch worktrees: the Worktree tool</h3>
+    <p>Independently of the session pin, the three actions of the <code>Worktree</code> tool
       (<code class="path">server/workspace/tools.py</code>, executed in
-      <code class="path">server/workspace/executors.py</code>) give a turn a sandboxed task branch:</p>
+      <code class="path">server/workspace/executors.py</code>) give a turn an isolated task branch:</p>
     <div class="table-wrap"><table>
-      <thead><tr><th>Tool</th><th>What it does</th></tr></thead>
+      <thead><tr><th>Id</th><th>What it does</th></tr></thead>
       <tbody>
-        <tr><td><code>ws_create_worktree</code></td><td>Creates a worktree under <code class="path">&lt;repo&gt;/.worktrees/&lt;name&gt;</code> on branch <code>whisper/&lt;name&gt;</code> (name auto-generated if omitted, validated with the same slug guard).</td></tr>
-        <tr><td><code>ws_diff_worktree</code></td><td>Shows the diff between the worktree branch and the branch it forked from.</td></tr>
-        <tr><td><code>ws_merge_worktree</code></td><td>Merges the task branch back into the current branch (<code>git merge --no-ff</code>).</td></tr>
+        <tr><td><code>Worktree.create</code></td><td>Creates a worktree under <code class="path">&lt;repo&gt;/.worktrees/&lt;name&gt;</code> on branch <code>whisper/&lt;name&gt;</code> (name auto-generated if omitted, validated with the same slug guard).</td></tr>
+        <tr><td><code>Worktree.diff</code></td><td>Shows the diff between the worktree branch and the branch it forked from.</td></tr>
+        <tr><td><code>Worktree.merge</code></td><td>Merges the task branch back into the current branch (<code>git merge --no-ff</code>).</td></tr>
       </tbody>
     </table></div>
-    <p><code>ws_create_worktree</code> runs with no approval card in every permission mode.
-      <code>ws_merge_worktree</code> follows the permission mode: Bypass merges with no card, Don't
+    <p><code>Worktree.create</code> runs with no approval card in every permission mode.
+      <code>Worktree.merge</code> follows the permission mode: Bypass merges with no card, Don't
       ask refuses, plan mode refuses before it runs, and the other modes show a card with the
       argv-built <code>git merge --no-ff</code> command, the worktree branch, and the target branch.
-      Unlike <code>git_merge</code>, it also refuses an unattended run (a subagent or a scheduled
+      It also refuses an unattended run (a subagent or a scheduled
       task). A Yes after
       the current branch changed merges nothing. The
-      three tools are always in the catalog. Without a connected workspace they answer "No workspace
-      connected", and in a folder that is not a git repository <code>ws_create_worktree</code> answers
+      tool is always in the catalog. Without a connected workspace they answer "No workspace
+      connected", and in a folder that is not a git repository <code>Worktree.create</code> answers
       "Workspace is not a git repository".</p>
 
     <h3 id="agent-harvest">Agent harvest</h3>
@@ -351,29 +324,27 @@
       <dt><code class="path">GET /api/git/events</code></dt><dd>The SSE change stream described above.</dd>
     </dl>
 
-    <h2 id="lsp">Code intelligence: two LSP surfaces</h2>
-    <p>Whisper Studio exposes language-server features in two distinct ways, which is worth keeping
-      straight. Both take their commands from one module,
+    <h2 id="lsp">Code intelligence: diagnostics and the LSP proxy</h2>
+    <p>Whisper Studio gives code intelligence in two ways: a lint tool for the assistant, and a
+      language-server proxy for the editor. Both take their commands from one module,
       <code class="path">server/code_tools/commands.py</code>, so what Settings shows is what runs.</p>
 
-    <h3 id="lsp-tools">Assistant tools</h3>
-    <p><code class="path">server/lsp.py</code> backs the tools <code>lsp_diagnostics</code>,
-      <code>lsp_hover</code>, and <code>lsp_references</code>. These are pragmatic static-analysis
-      helpers rather than a live language server. Diagnostics run ruff on Python
+    <h3 id="lsp-tools">The assistant tool</h3>
+    <p><code class="path">server/lsp.py</code> has one tool, <code>Diagnostics</code>. It uses no
+      language server. To find the definition or the usages of a symbol, the model uses
+      <code>Grep</code>. Diagnostics run ruff on Python
       (<code>python -P -m ruff check</code> with the app's own interpreter, in the workspace, so the
       project's ruff config applies; <code>-P</code> keeps the workspace off <code>sys.path</code>, so
       a project file named <code>ruff.py</code> or <code>logging.py</code> never runs in its place) and the workspace's own ESLint on JS/TS (its
       <code class="path">node_modules/eslint</code>, run with the app's node and the json
       formatter, never npx). A workspace without ESLint, or an ESLint that fails to start, comes back
-      as the tool's status, never as findings about the file. Hover extracts the symbol under a line
-      and column and shows surrounding context, and references do a bounded workspace grep (capped
-      at 100 matches).</p>
+      as the tool's status, never as findings about the file.</p>
 
     <h3 id="ruff-after-write">Formatters after every code write</h3>
     <p>The <code>code_checks</code> flag controls all of this section. Its switch is "Check the
       assistant's code" in Settings, Tools and automation, Code tools. The default is off. While the
       flag is off, the app runs no linter and no formatter on the code of the assistant. The
-      <code>lsp_diagnostics</code> tool stays available to the assistant.</p>
+      <code>Diagnostics</code> tool stays available to the assistant.</p>
     <p>While the flag is on, a chat turn that changed Python or JS/TS files ends with a
       <code>code_checks_offer</code> frame (<code class="path">server/code_tools/turn_checks.py</code>).
       The chat shows a card that asks if the app must run ruff and ESLint on those files. If the user
@@ -384,7 +355,7 @@
     <p>While the flag is on, every successful assistant write, create or edit of a Python or JS/TS file runs through one of two
       approval executors on every approval path (<code class="path">server/approval/executors.py</code>):
       <code>_do_write</code> for a workspace-relative path, and <code>_do_save_to_path</code> for a file
-      saved to an absolute path (<code>save_file</code>, <code>ws_create_file</code> with a
+      saved to an absolute path (<code>SaveFile</code>, <code>Write.create</code> with a
       destination or with no workspace connected). Both call
       <code class="path">server/code_tools/after_write.py</code>, which runs ruff on a Python file
       (<code class="path">server/code_tools/ruff.py</code>). Ruff always checks the file. A file
@@ -396,7 +367,7 @@
       and a ruff that cannot run is said so in the result. Every check that is not the fix step
       passes <code>--no-fix</code>: ruff otherwise applies fixes whenever the config it resolves sets
       <code>fix = true</code>, and that config may sit above the workspace or be the user's global
-      one, so <code>lsp_diagnostics</code> (read-only, allowed in plan mode) never edits a file.</p>
+      one, so <code>Diagnostics</code> (read-only, allowed in plan mode) never edits a file.</p>
     <p>A JS/TS file inside the workspace gets the project's Prettier (<code>--write</code>), then its
       ESLint (<code>--fix</code>), from <code class="path">server/code_tools/js_format.py</code>.
       Each runs only when the workspace sets it up: its package in <code>node_modules</code> between
@@ -469,7 +440,7 @@
     <h2 id="key-files">Key files</h2>
     <div class="spec">
       <dt><code class="path">server/git/core.py</code></dt><dd>Root discovery, cached state queries, the <code>_run_git</code> wrapper, remote-URL normalization.</dd>
-      <dt><code class="path">server/git/executor.py</code></dt><dd>Read and write git tools; the <code>do_*</code> helpers approval runs after consent.</dd>
+      <dt><code class="path">server/git/executor.py</code></dt><dd>The executors of the <code>Git</code> actions, and the <code>do_*</code> helpers that run after an approval.</dd>
       <dt><code class="path">server/git/diff.py</code></dt><dd>Diff fetching and parsing with size limits and transient-state detection.</dd>
       <dt><code class="path">server/git/file_diff.py</code></dt><dd>One file's diff shaped for the side-by-side viewer, and the choice of <code>full</code>, <code>hunks</code>, <code>binary</code>, or <code>error</code> mode.</dd>
       <dt><code class="path">server/git/security.py</code></dt><dd>The secret content scan of the staged changes and the refusal message.</dd>
@@ -478,7 +449,7 @@
       <dt><code class="path">server/git/gh_classify.py</code>, <code class="path">gh_executor.py</code>, <code class="path">gh_tools.py</code></dt><dd>The GitHub hybrid tools: table-driven classification of <code>gh</code> invocations (DENY / REDIRECT / READ / WRITE / DANGER / FORBIDDEN, unknown shapes fail closed to approval-gated WRITE) and their executors.</dd>
       <dt><code class="path">server/git/watcher.py</code></dt><dd>The one-second <code>.git</code> watcher and its lazy cache.</dd>
       <dt><code class="path">server/git/router.py</code></dt><dd>The <code>/api/git</code> REST routes and the SSE change stream.</dd>
-      <dt><code class="path">server/lsp.py</code></dt><dd>Static-analysis LSP tools for the assistant.</dd>
+      <dt><code class="path">server/lsp.py</code></dt><dd>The <code>Diagnostics</code> tool for the assistant.</dd>
       <dt><code class="path">server/code_tools/</code></dt><dd>How each code tool is launched (<code>commands.py</code>), ruff diagnostics and the post-write check (<code>ruff.py</code>), the workspace's ESLint (<code>eslint.py</code>), and the Code tools status route (<code>status.py</code>).</dd>
       <dt><code class="path">server/lsp_proxy.py</code></dt><dd>The WebSocket-to-stdio language-server tunnel for the editor.</dd>
       <dt><code class="path">src/hooks/useLsp.ts</code></dt><dd>The browser-side Monaco language client: handshake, text sync, diagnostics, completion, and hover over the proxy socket.</dd>

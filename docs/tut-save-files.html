@@ -16,13 +16,13 @@
   <main class="doc" data-page="tut-save-files">
     <h1>Saving files and creating documents</h1>
     <p class="subtitle">Ask for a Word document, a deck, a spreadsheet, a PDF, or a plain file.
-      Whisper Studio saves it and does not ask where. The app makes the full file first. Then one
-      approval card shows the exact destination path.</p>
+      Whisper Studio saves it and does not ask where. The app makes the full file first. For a
+      location that you named, one approval card shows the exact destination path.</p>
 
     <p>Examples of requests are "write up these notes as a Word doc" and "save that as report.md in
       Downloads". The app gets the destination from your words, or
-      it uses a default. The app makes the complete file and keeps it in its staging area. Then one
-      card asks you to approve the move. The app does not show a folder dialog. If you refuse, no
+      it uses a default. For a location that you named, the app makes the complete file and keeps it in its staging area. Then one
+      card asks you to approve the move. A file in the default location (the scratch folder of the session) shows no card. The app does not show a folder dialog. If you refuse, no
       partial file stays at the destination.</p>
     <p>The app makes a file only when you ask for one. An answer, a summary, a plan, or a report
       stays in the chat. To get a file, use one of these words: save, store, export, or download. You
@@ -37,9 +37,8 @@
     </figure>
 
     <h2 id="never-asked-where">The app does not ask where</h2>
-    <p>The file tools <code>ws_create_file</code>, <code>create_docx</code>,
-      <code>create_pptx</code>, <code>create_xlsx</code>, and <code>create_pdf</code> find the
-      destination in this sequence:</p>
+    <p>The <code>Write</code> tool finds the destination of a new file (the ID
+      <code>Write.create</code>) in this sequence:</p>
     <ol class="steps">
       <li>
         <h4>Your words</h4>
@@ -55,14 +54,15 @@
           workspace root.</p>
       </li>
       <li>
-        <h4>Your Documents folder</h4>
-        <p>If there is no workspace and no location, the file goes to
-          <code class="path">~/Documents/&lt;filename&gt;</code>. The approval card shows the full
-          path. The answer tells you where the file is.</p>
+        <h4>The scratch folder of the session</h4>
+        <p>If there is no workspace and no location, the file goes to the scratch folder of the
+          session. No card shows for this folder, because it is storage of the app. The answer
+          gives a link to the file.</p>
       </li>
     </ol>
-    <p><code>save_file</code> does not use the workspace. It uses the location from your words. If
-      you do not name a location, it uses Documents or Downloads, and the default is Documents.</p>
+    <p><code>SaveFile</code> does not use the workspace. It uses the location from your words. If
+      you do not name a location, it also uses the scratch folder of the session. The assistant
+      then offers to open the file or to save it where you want.</p>
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg></span>
       <div class="callout__body"><p>A save does not connect a workspace. The app keeps the
@@ -104,82 +104,52 @@
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg></span>
       <div class="callout__body"><p>When the destination is <em>in a connected workspace</em>, the
-        document tools do not use the staging area. They send the finished file in a normal workspace
-        write approval. You get the same single card, and the file is also complete before the card
-        shows. The write uses the <code>write</code> category. The staging area is only for
+        <code>Write</code> tool does not use the staging area. It sends the finished file in a normal
+        workspace write approval. You get the same single card, and the file is also complete before
+        the card shows. The write uses the <code>write</code> category. The staging area is only for
         destinations outside a workspace.</p></div>
     </div>
 
-    <h2 id="document-tools">The four document tools</h2>
+    <h2 id="document-tools">Office and PDF files</h2>
     <p>Ask for a document in plain language, for example "turn this into a deck" or "make me a
-      spreadsheet of these". The assistant then uses the applicable tool. Each tool makes real Office
-      or PDF files on your Mac. Each tool adds the correct file extension if it is missing. Use these
-      four tools for usual documents. For special formats, or to edit a file that exists, see
-      <a href="#office-script">full control</a>.</p>
+      spreadsheet of these". The app has no separate tool for each format. The assistant writes a
+      Python script and runs it with the <code>Python</code> tool. Your docx, xlsx, pptx and pdf
+      skills tell the assistant how to write the script.</p>
     <div class="table-wrap"><table>
-      <thead><tr><th>Tool</th><th>Output</th><th>Input</th></tr></thead>
+      <thead><tr><th>Output</th><th>Skill</th><th>How the assistant makes it</th></tr></thead>
       <tbody>
-        <tr><td><code>create_docx</code></td><td>A Word document (<code>.docx</code>)</td><td>The document body as HTML. The tool changes headings, paragraphs, breaks, and text styles into native Word formats. It also changes code, quotes, nested lists, text color, and tables with cell colors. For an unknown tag, the tool keeps the text.</td></tr>
-        <tr><td><code>create_pptx</code></td><td>A PowerPoint deck (<code>.pptx</code>)</td><td>The slides in sequence. Each slide has a title and bullet points.</td></tr>
-        <tr><td><code>create_xlsx</code></td><td>An Excel workbook (<code>.xlsx</code>)</td><td>One or more sheets. Each sheet has a name and rows of cell values.</td></tr>
-        <tr><td><code>create_pdf</code></td><td>A PDF (<code>.pdf</code>)</td><td>A title and paragraphs of text.</td></tr>
+        <tr><td>A Word document (<code>.docx</code>)</td><td>docx</td><td>A <code>Python</code> script. The Python of the app has python-docx.</td></tr>
+        <tr><td>A PowerPoint deck (<code>.pptx</code>)</td><td>pptx</td><td>A <code>Python</code> script. The Python of the app has python-pptx.</td></tr>
+        <tr><td>An Excel workbook (<code>.xlsx</code>)</td><td>xlsx</td><td>A <code>Python</code> script. The Python of the app has openpyxl and pandas.</td></tr>
+        <tr><td>A PDF (<code>.pdf</code>)</td><td>pdf</td><td>A <code>Python</code> script that follows the pdf skill.</td></tr>
       </tbody>
     </table></div>
+    <p>The script writes the file itself. With a connected workspace, the script starts in the
+      workspace folder. The permission mode decides if the script shows an approval card. The card
+      shows the code, and the script does not run before you approve it.</p>
 
-    <h3 id="standard-layout">The standard layout</h3>
-    <p>All the documents use one standard layout
-      (<code class="path">server/documents/standards.py</code>). The app applies it each time:</p>
-    <div class="table-wrap"><table>
-      <thead><tr><th>Format</th><th>Standard</th></tr></thead>
-      <tbody>
-        <tr><td>docx</td><td>A4 page, 1 in margins, Calibri 11 pt body text, and 16 pt, 13 pt, and 12 pt headings.</td></tr>
-        <tr><td>pptx</td><td>16:9 slides, the Calibri theme, and placeholders at the full width.</td></tr>
-        <tr><td>xlsx</td><td>A bold header row, a frozen top row, and column widths that fit the content. A maximum width stops one long cell from making a very wide column.</td></tr>
-        <tr><td>pdf</td><td>A4 page, 1 in margins, and 11 pt body text with comfortable line spacing. The tool uses reportlab.</td></tr>
-      </tbody>
-    </table></div>
-
-    <h2 id="office-script">Full control: formats and edits</h2>
-    <p>The four tools accept only a fixed input: a document body as HTML, titles and bullets, rows of
-      values, or paragraphs of text. Thus they cannot make these items:</p>
-    <ul>
-      <li>Cell shading and fills, merged cells, and custom borders.</li>
-      <li>Fonts and colors for each word.</li>
-      <li>Shapes, text boxes, images, and charts.</li>
-      <li>Number formats and speaker notes.</li>
-      <li>Headers, footers, and page breaks.</li>
-    </ul>
-    <p>Word documents can have headings, lists, tables, and cell background colors. But merged
-      cells, fixed column widths, images, and page breaks are not available. Also, the four tools
-      cannot change a file that exists. They only make new files.</p>
-    <p>For a special format, the assistant uses <code>office_script</code>. Examples are "shade the
-      header row blue", "merge those cells", and "add our logo to slide 1". The assistant also uses it
-      when you ask for a change to a document that exists. The tool runs Python code on your file with
-      python-docx, python-pptx, or openpyxl. You can ask for all the formats that these libraries
-      support. You do not need to name the tool.</p>
-    <p>Before an edit, the assistant usually calls <code>inspect_document</code>. This tool only
+    <h2 id="office-script">Formats and edits</h2>
+    <p>Because the assistant writes code, you can ask for all the formats that the libraries
+      support. Examples are "shade the header row blue", "merge those cells", and "add our logo to
+      slide 1". The assistant uses the same method when you ask for a change to a document that
+      exists. You do not need to name a tool or a skill.</p>
+    <p>Before an edit, the assistant usually calls <code>InspectDocument</code>. This tool only
       reads the file structure. It shows the tables with their rows and columns. It also shows the
       used ranges, the merged cells, and the items on each slide. Thus the assistant changes the correct
       cells.</p>
-    <div class="callout">
-      <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg></span>
-      <div class="callout__body"><p>For this tool, you approve <em>code</em>. Thus the card shows the
-        code, and nothing runs before you click. The code runs in the sandbox, in a temporary folder,
-        on a <em>copy</em> of your file. The app does not open your original file for writing. Only
-        after the script succeeds does the app write the result to the destination. The tool has its
-        own permission category, "Word/Excel/PowerPoint scripts".</p></div>
-    </div>
 
-    <h2 id="plain-files">Plain files: save_file and ws_create_file</h2>
-    <p>Two more tools use the same flow for files that are not Office documents:</p>
+    <h2 id="plain-files">Plain files: SaveFile and Write</h2>
+    <p>Two tools use the save flow for files that the assistant writes directly:</p>
     <ul>
-      <li><b><code>save_file</code></b> saves content as one file, for example Markdown notes, a CSV
-        file, a script, or binary data. If you do not name a location, the file goes to Documents.
-        This tool does not use or connect a workspace.</li>
-      <li><b><code>ws_create_file</code></b> is the workspace tool for new files. With a connected
-        workspace, it makes the file in the project and shows the diff card. Without a workspace, it
-        stages the content and asks for the same save approval. You do not have to connect a
-        folder.</li>
+      <li><b><code>SaveFile</code></b> saves content as one file, for example Markdown notes, a CSV
+        file, a script, or binary data. If you do not name a location, the file goes to the scratch
+        folder of the session. This tool does not use or connect a workspace.</li>
+      <li><b><code>Write</code></b> is the workspace tool for whole files. It has no
+        <code>action</code> argument: a path with no file makes a new file (the ID
+        <code>Write.create</code>), and a path of a file that exists replaces the file (the ID
+        <code>Write.replace</code>). With a connected workspace, it makes the file in the project
+        and shows the diff card. For a location that you named outside the workspace, it stages the
+        content and asks for the same save approval. You do not have to connect a folder.</li>
     </ul>
 
     <h2 id="clickable-links">The file link</h2>
@@ -213,7 +183,7 @@
         <tr><td>The approval says that the staged file does not exist</td><td>The app deletes staged files after 24 hours. Ask again. The tool makes and stages the file again.</td></tr>
         <tr><td>The save failed with a "sensitive path" error</td><td>The app refuses destinations such as key stores and credential files in all modes. Select a usual folder.</td></tr>
         <tr><td>No card shows, and files save without a question</td><td>You clicked <em>Yes, all save</em> in this session, or the <code>save</code> category has its own mode or rule. See <a href="tut-permissions.html">Permissions &amp; approvals</a>.</td></tr>
-        <tr><td>The file went to Documents, but you wanted a different location</td><td>Name the location in the request, for example "in Downloads", "on my Desktop", or a full path. Your words have priority over the default.</td></tr>
+        <tr><td>The file went to the scratch folder, but you wanted a different location</td><td>Name the location in the request, for example "in Downloads", "on my Desktop", or a full path. Your words have priority over the default.</td></tr>
       </tbody>
     </table></div>
 

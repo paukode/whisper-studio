@@ -192,7 +192,7 @@ HOST=0.0.0.0 PORT=8080 python -m server.main</code></pre></div>
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.6 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.6a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg></span>
       <div class="callout__body"><p><b>The API is unauthenticated.</b> Whisper Studio assumes it runs on
         localhost for a single trusted user. There is no login. When you bind
-        <code>HOST=0.0.0.0</code>, anyone who can reach the port can drive the agent, run sandboxed
+        <code>HOST=0.0.0.0</code>, anyone who can reach the port can drive the agent, run
         commands, read your workspace, and spend your Bedrock budget. Do this only on a network you fully
         control, and prefer an SSH tunnel over raw LAN exposure.</p></div>
     </div>
@@ -206,11 +206,11 @@ HOST=0.0.0.0 PORT=8080 python -m server.main</code></pre></div>
       model</a> for the full boundary picture.</p>
 
     <h2 id="secrets">Secrets</h2>
-    <p><code>TAVILY_API_KEY</code> enables the <code>web_search</code> tool (<code>web_fetch</code> needs
+    <p><code>TAVILY_API_KEY</code> enables the <code>WebSearch</code> tool (<code>WebFetch</code> needs
       no key at all). Set the key in Settings &gt; General, which works for
       every install. For a source install you can instead export it in the shell that starts the
       server, which keeps the key off disk; that value wins over the one in Settings. With no key,
-      <code>web_search</code> tells the assistant to use an enabled Amazon Bedrock AgentCore browser MCP
+      <code>WebSearch</code> tells the assistant to use an enabled Amazon Bedrock AgentCore browser MCP
       server if you have one, and otherwise explains how to set up search. Chat, transcription, and the workspace tools work
       as normal. See <a href="tut-research.html">Web research</a> for how the tool uses it.</p>
 
@@ -235,12 +235,12 @@ HOST=0.0.0.0 PORT=8080 python -m server.main</code></pre></div>
         <tr>
           <td><code>WHISPER_GLOB_LIMIT</code></td>
           <td><code>500</code></td>
-          <td>Maximum files one <code>ws_glob</code> call returns.</td>
+          <td>Maximum files one <code>Glob</code> call returns.</td>
         </tr>
         <tr>
           <td><code>WHISPER_GREP_LIMIT</code></td>
           <td><code>200</code></td>
-          <td>Maximum matches one <code>ws_grep</code> call returns.</td>
+          <td>Maximum matches one <code>Grep</code> call returns.</td>
         </tr>
         <tr>
           <td><code>WHISPER_LLAMA_SERVER_TIMEOUT</code> / <code>WHISPER_MLX_SERVER_TIMEOUT</code></td>

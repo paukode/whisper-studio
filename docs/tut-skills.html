@@ -41,9 +41,9 @@
       file in <code class="path">skills/</code> and makes a tool from it.</p>
     <p>Progressive tool disclosure is on by default. Thus, the model does not get the full schema of each skill tool at the start. The model gets a short index of names and descriptions.</p>
     <p> The
-      model gets the full definition of a skill with <code>tool_search</code> and calls the skill
-      in the same turn with <code>use_tool</code>. It can also use the
-      <code>skill_list</code> and <code>skill_invoke</code> tools, which are always available. A
+      model gets the full definition of a skill with <code>ToolSearch</code> and calls the skill
+      in the same turn with <code>UseTool</code>. It can also use the
+      <code>Skill</code> tool, which is always available. A
       skill is a tool. Thus, Claude reads the descriptions and calls the skill that matches.</p>
     <p>There are two types of skills:</p>
     <ul>
@@ -54,7 +54,7 @@
     </ul>
 
     <h2 id="built-in">Built-in tools and bundled skills</h2>
-    <p>The core capabilities are <em>built-in tools</em>. Examples are web search, web fetch, Python in the sandbox, shell commands, AWS operations, document analysis, and transcript summaries.
+    <p>The core capabilities are <em>built-in tools</em>. Examples are web search, web fetch, Python scripts, shell commands, AWS operations, document analysis, and transcript summaries.
       They are in the code, they are always available, and they do not show in the skills panel.
       You do not enable them. Ask for the result, and the model selects the tool. Refer to
       <a href="ref-tools.html#builtin-tools">Agent tools → Built-in core tools</a>.</p>
@@ -153,15 +153,15 @@ under Blockers even if it was not labelled that way. Keep it terse.</code></pre>
         <code class="path">skills/</code>. Or click "+ New Skill" in the skills panel and write the
         skill in the app. The app validates and loads a skill from the panel immediately. You do
         not restart the app.</p></li>
-      <li><h4>Make sure that the skill loaded</h4><p>Open the skills panel, or ask Claude to run
-        <code>skill_list</code>. The list shows your skill with its description and the number of
+      <li><h4>Make sure that the skill loaded</h4><p>Open the skills panel, or ask Claude to list
+        your skills. The list shows your skill with its description and the number of
         triggers.</p></li>
       <li><h4>Ask for the result</h4><p>Write a request that matches the description, for example
         "clean up these standup notes". Claude selects the skill. You do not type its name.</p></li>
       <li><h4>Optional: call the skill by name</h4><p>Type <code>/</code> and the name of the
         skill, and then your text. For example, type <code>/standup_notes</code> and paste the
         notes after it. With no text, the skill runs on the current conversation. You can also ask Claude to use the skill
-        by its name. Claude then calls <code>skill_invoke</code> with the <code>name</code> of the
+        by its name. Claude then calls <code>Skill</code> with the <code>skill_name</code> of the
         skill and your <code>input</code>.</p></li>
     </ol>
 
@@ -173,14 +173,16 @@ under Blockers even if it was not labelled that way. Keep it terse.</code></pre>
         of them.</p></div>
     </div>
 
-    <h3 id="the-two-tools">skill_list, skill_invoke, and skill_manage</h3>
-    <p>Three tools let Claude use skills directly, without the automatic selection:</p>
+    <h3 id="the-two-tools">Skill and SkillManage</h3>
+    <p>Two tools let Claude use skills directly, without the automatic selection. The
+      <code>Skill</code> tool has two jobs and no <code>action</code> argument: the input decides
+      which job runs. Approval cards and activity labels show the ID of the job.</p>
     <div class="spec">
-      <dt><code>skill_list</code></dt><dd>Returns each available skill with its name, description, and triggers. Claude calls it to find the skills before it selects one.</dd>
-      <dt><code>skill_invoke</code></dt><dd>Runs a skill. It receives a <code>skill_name</code> and an <code>input</code> text, and applies the skill to the input.</dd>
-      <dt><code>skill_manage</code></dt><dd>Writes skills. It can read a skill and its file list, and make a skill. It can change text, add or remove a support file, and delete a skill that it made. Refer to <a href="#self-maintained">Skills that Claude writes</a>.</dd>
+      <dt><code>Skill</code> with no <code>skill_name</code> (ID <code>Skill.list</code>)</dt><dd>Returns each available skill with its description. Claude calls it to find the skills before it selects one.</dd>
+      <dt><code>Skill</code> with a <code>skill_name</code> (ID <code>Skill.run</code>)</dt><dd>Runs a skill. It receives a <code>skill_name</code> and an <code>input</code> text, and applies the skill to the input.</dd>
+      <dt><code>SkillManage</code></dt><dd>Writes skills. It can read a skill and its file list, and make a skill. It can change text, add or remove a support file, and delete a skill that it made. Refer to <a href="#self-maintained">Skills that Claude writes</a>.</dd>
     </div>
-    <p>Usually, you do not think of the first two tools. Claude uses them when a request is not
+    <p>Usually, you do not think of the <code>Skill</code> tool. Claude uses it when a request is not
       clear, or when you name a skill.</p>
 
     <h2 id="folder-skills">Folder skills</h2>
@@ -197,7 +199,7 @@ under Blockers even if it was not labelled that way. Keep it terse.</code></pre>
       like. Thus, Claude writes and changes skills. After a turn, a review in the background
       examines the turn. It asks: did the user correct the work procedure, or did a procedure occur
       that a new session can use again? If yes, the review writes it with
-      <code>skill_manage</code>.</p>
+      <code>SkillManage</code>.</p>
     <p>The same review writes the memories. Refer to
       <a href="tut-memory.html#learning-review">Memory &amp; WHISPER.md</a>. A memory is a fact for
       all sessions. A skill shows how to do one type of task.</p>
@@ -234,26 +236,28 @@ under Blockers even if it was not labelled that way. Keep it terse.</code></pre>
     </ul>
     <p>A toast tells you of each change, for example "Skills updated: 1 skill updated". To stop
       these changes, disable the <code>skill_self_improvement</code> feature flag in "Settings".
-      Then <code>skill_manage</code> refuses each change, and the review writes only memory.</p>
+      Then <code>SkillManage</code> refuses each change, and the review writes only memory.</p>
 
-    <h2 id="safety">Sandbox and guardrails</h2>
+    <h2 id="safety">Guardrails</h2>
     <p>The tools that a skill uses have the same protections as all tools. Two built-in tools
       show this:</p>
     <div class="cols-2">
       <div class="card">
-        <h3>run_python runs in the sandbox</h3>
-        <p>The built-in <code>run_python</code> tool runs code in a subprocess, with a short
-          timeout, in the macOS sandbox. It is for quick calculations.</p>
+        <h3>Python follows the permission mode</h3>
+        <p>The built-in <code>Python</code> tool runs a script in a subprocess, with a timeout
+          of 90 s. The permission mode decides if the script shows an approval card. The script
+          runs with no OS sandbox.</p>
       </div>
       <div class="card">
-        <h3>aws_boto3 is read-only</h3>
-        <p>The built-in <code>aws_boto3</code> tool accepts only read operations (list, describe,
-          get). For write actions, Claude uses the <code>aws_cli</code> tool, which shows an
+        <h3>AwsRead is read-only</h3>
+        <p>The built-in <code>AwsRead</code> tool accepts only read operations (list, describe,
+          get). For write actions, Claude uses the <code>AwsCli</code> tool, which shows an
           approval card.</p>
       </div>
     </div>
-    <p>The main protection is the macOS sandbox (<code>sandbox-exec</code>). The read-only Boto3
-      guard and the command validator are more layers on top of the sandbox. Refer to
+    <p>The main protections are the permission mode and the approval cards. The read-only Boto3
+      guard and the command rules are more layers. Only a read-only scope (plan mode and the
+      read-only agents) runs a command in the macOS sandbox (<code>sandbox-exec</code>). Refer to
       <a href="arch-sandbox.html">Sandbox &amp; security</a> and the
       <a href="ref-security.html">security model</a>.</p>
 
@@ -276,7 +280,7 @@ under Blockers even if it was not labelled that way. Keep it terse.</code></pre>
       <dt><code class="path">skills/</code></dt><dd>The skill definitions: one Markdown file for each skill, and a subfolder for each folder skill.</dd>
       <dt><code class="path">skills_config.json</code></dt><dd>The disabled and trusted skills, in the data folder, separate from the skill files.</dd>
       <dt><code class="path">server/skills.py</code></dt><dd>Reads the files and the frontmatter, and makes the tool catalog. The HTTP handlers are in <code class="path">server/skills_routes.py</code>.</dd>
-      <dt><code class="path">server/agent_tools/skill_manage.py</code></dt><dd>The <code>skill_manage</code> executor: name validation, path limits, size limits, and the delete rule.</dd>
+      <dt><code class="path">server/agent_tools/skill_manager.py</code></dt><dd>The <code>SkillManage</code> executor: name validation, path limits, size limits, and the delete rule.</dd>
     </div>
 
     <div class="callout callout--tip">

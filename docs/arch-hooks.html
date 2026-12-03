@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Blocking hooks - Whisper Studio Docs</title>
-  <meta name="description" content="Whisper Studio's blocking-hooks engine: six events, PreToolUse deny/rewrite and PostToolUse context shared by chat, sub-agents, cron, and headless turns, plus a Stop gate on interactive chat, evaluated in-process then as sandboxed shell hooks (user then trusted project).">
+  <meta name="description" content="Whisper Studio's blocking-hooks engine: six events, PreToolUse deny/rewrite and PostToolUse context shared by chat, sub-agents, cron, and headless turns, plus a Stop gate on interactive chat, evaluated in-process then as shell hooks (user then trusted project).">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23c4841d'/%3E%3Cg fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 15V11a8 8 0 0 1 16 0v4'/%3E%3Crect x='7' y='15' width='18' height='10' rx='2.5'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="stylesheet" href="assets/theme.css">
   <link rel="stylesheet" href="assets/site.css">
@@ -33,7 +33,7 @@
         rewrite; after, it asks for <em>PostToolUse</em> or, when the tool raised,
         <em>PostToolUseFailure</em>. On interactive chat (on-device chat only while a goal is active),
         <em>check_stop_hooks</em> can refuse to stop at end of turn. Each event runs in-process hooks first,
-        then sandboxed shell hooks (user, then
+        then shell hooks (user, then
         trusted project), filtered by matcher.</figcaption>
     </figure>
 
@@ -68,7 +68,7 @@
       Both use schema v2, nested by event:</p>
     <div class="code-block"><pre><code>{"version": 2, "hooks": {
   "PreToolUse": [{"id": "h_ab12cd34",
-                  "matcher": "ws_write_file|ws_edit_file",
+                  "matcher": "Write.replace|Edit",
                   "command": "./scripts/guard.sh",
                   "timeout": 10,
                   "enabled": true,
@@ -112,7 +112,7 @@
         envelope, with a <code>schema</code> version, the session id, the workspace, the model id, and
         <code>stop_hook_active</code>; the tool and prompt events send a smaller hand-built dict without the
         <code>schema</code> and <code>workspace</code> keys.</li>
-      <li><b>Environment</b>: your whole environment, minus the sandbox's credential denylist. No
+      <li><b>Environment</b>: your whole environment, minus the GitHub token variables (see <a href="arch-sandbox.html#env-scrub">the credential denylist</a>). No
         hook-specific variables are set; a hook reads its context (<code>event</code>,
         <code>tool_name</code>, <code>tool_input</code>, <code>tool_output</code>,
         <code>session_id</code>) from stdin. A command that names one of the
@@ -121,11 +121,11 @@
         shows a notice, and the hook's <code>on_error</code> decides the call.</li>
       <li><b>Working directory</b>: the connected workspace, or the app data directory when none is
         connected.</li>
-      <li><b>Execution</b>: through the same <a href="arch-sandbox.html">sandbox</a> every shell command
-        uses, off the event loop, killed by process group on timeout. A hook runs with no card, so its
-        writes are confined to the connected workspace (only the temporary folders when none is
-        connected). It cannot write the app's data or config, or any other folder. The Test button runs
-        a hook with the same confinement.</li>
+      <li><b>Execution</b>: through <code>run_shell</code>, the same
+        <a href="arch-sandbox.html#the-sandbox">entry point</a> that other commands use. The command
+        runs as <code>/bin/sh -c</code> with your own rights, with no card and with no OS sandbox. A
+        timeout kills its process group. In a read-only scope (plan mode, a read-only agent) the
+        command runs under the read-only profile. The Test button starts a hook in the same way.</li>
     </ul>
 
     <div class="callout">
@@ -200,7 +200,7 @@
       <div class="callout__body"><p><b>Related:</b> the <a href="arch-goals.html">goal loop</a> is what calls
         the <code>Stop</code> event, and adds its own checks beside it; <a href="arch-tools.html">Tool
         dispatch</a> shows where the tool events fold into the executor; and
-        <a href="ref-security.html">the security model</a> covers the sandbox and the project-trust
+        <a href="ref-security.html">the security model</a> covers command execution and the project-trust
         boundary.</p></div>
     </div>
   </main>
