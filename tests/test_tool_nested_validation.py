@@ -67,10 +67,10 @@ def test_learning_review_preflights_every_allowed_call_before_a_write(monkeypatc
                     {
                         "type": "tool_use",
                         "id": "first",
-                        "name": "memory_delete",
+                        "name": "Memory.delete",
                         "input": {"filename": "first.md"},
                     },
-                    {"type": "tool_use", "id": "second", "name": "memory_delete", "input": {}},
+                    {"type": "tool_use", "id": "second", "name": "Memory.delete", "input": {}},
                 ],
                 usage=Usage(),
             )
@@ -82,7 +82,7 @@ def test_learning_review_preflights_every_allowed_call_before_a_write(monkeypatc
     }
     fork = ReviewFork(
         adapter=Adapter(),
-        tools=[{"name": "memory_delete", "input_schema": schema}],
+        tools=[{"name": "Memory.delete", "input_schema": schema}],
         core_count=1,
         messages=[{"role": "user", "content": "review"}],
         model_key="probe",
@@ -104,7 +104,7 @@ def test_openai_incomplete_output_item_blocks_early_release(monkeypatch):
             type="function_call",
             id="item",
             call_id="call",
-            name="git_status",
+            name="repo_status",
             arguments="{}",
             status="incomplete",
         ),
@@ -113,7 +113,7 @@ def test_openai_incomplete_output_item_blocks_early_release(monkeypatch):
         monkeypatch,
         [
             [
-                _start(name="git_status"),
+                _start(name="repo_status"),
                 _done("{}"),
                 incomplete_item,
                 0.4,

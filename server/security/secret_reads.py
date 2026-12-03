@@ -5,7 +5,7 @@ The user's rule (2026-12-02): the app may look at a credential folder and
 programs may use what is in it, but the model never sees the CONTENT of a
 credential store without a person's yes.
 
-- Free, with no card: listing a credential folder (ws_list_directory, ls,
+- Free, with no card: listing a credential folder (LS, ls,
   stat, find with no action), and a program that uses a credential itself
   (git, ssh, gh, aws, snow). Commands run with no OS sandbox
   (server/sandbox.py), so those programs find their keys and tokens.
@@ -74,10 +74,10 @@ def requested(tool_input: dict | None) -> bool:
     return value is True or str(value).strip().lower() == "true"
 
 
-# ── File reads of a secret path (ws_read_file) ────────────────────────────
+# ── File reads of a secret path (Read) ────────────────────────────
 
 # The read tools a secret_read card can run, and the inputs it keeps.
-_READ_TOOLS = ("ws_read_file",)
+_READ_TOOLS = ("Read",)
 _READ_FIELDS = ("path", "offset", "limit")
 
 

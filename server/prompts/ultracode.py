@@ -1,7 +1,7 @@
 """The ultracode directive: teaches the workflow runtime (WS-D).
 
 In ultracode mode the model authors a deterministic JS orchestration script and
-runs it with ``workflow_run``. A locked-down Node harness executes it detached,
+runs it with ``Workflow.run``. A locked-down Node harness executes it detached,
 proxying every ``agent()`` back through the provider adapter with 16-way
 concurrency, a 1000-agent cap, budgets, and a resumable journal.
 """

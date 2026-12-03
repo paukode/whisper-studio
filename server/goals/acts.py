@@ -6,15 +6,15 @@ was given, never by words that happen to sit in its arguments or its result:
 a file written with "git push" in it pushes nothing, and a search result that
 lists a pull request opened none. Each call is read for the acts it does:
 
-- the app's own tools by name and input: git_push (a push, unless the remote
-  already had everything), git_add_commit and ws_merge_worktree,
-  git_push_pr (a push, and a pull request only when its result says one was
+- the app's own tools by name and input: Git.push (a push, unless the remote
+  already had everything), Git.commit and Worktree.merge,
+  Git.push_pr (a push, and a pull request only when its result says one was
   created, named by the address in that result), the github tool by its gh
-  argument list, github_api_write by method and endpoint (or the mutation it
-  runs), memory_write, config_set, the artifact tools, cron_create and
-  cron_update, send_message and send_session_message (a message to an
-  agent), ws_delete_file;
-- a shell command (ws_run_command, terminal_run, terminal_send, aws_cli) by
+  argument list, GitHub.api_write by method and endpoint (or the mutation it
+  runs), Memory.write, Config.set, the artifact tools, Cron.create and
+  Cron.update, SendMessage.agent and SendMessage.session (a message to an
+  agent), DeleteFile;
+- a shell command (Bash, Terminal.run, Terminal.send, AwsCli) by
   the programs it runs, past runners such as npx, "python -m" and "uv run":
   git push, commit, merge, rm and mv; gh, glab and hub; an aws s3 copy to
   s3://, put-object, ses and sns, a deploy; docker push; a deploy or publish
@@ -22,7 +22,7 @@ lists a pull request opened none. Each call is read for the acts it does:
   to a chat or mail webhook; crontab and launchctl; a mail program; rm and
   mv for removals. A dry run, a draft release, an auto-merge still waiting
   for its checks and a push that deletes a branch do none of it;
-- the code of run_python by the calls that upload, send mail or push;
+- the code of Python by the calls that upload, send mail or push;
 - an MCP tool by the verb its own name starts with (send_email,
   post_message, create_pull_request, merge_pull_request, create_issue,
   upload_file, deploy, publish), naming what its arguments name (a pull
@@ -65,10 +65,10 @@ class Act:
 
 
 _COMMAND_KEYS = {
-    "ws_run_command": "command",
-    "terminal_run": "command",
-    "terminal_send": "input",
-    "aws_cli": "command",
+    "Bash": "command",
+    "Terminal.run": "command",
+    "Terminal.send": "input",
+    "AwsCli": "command",
 }
 _WRAPPERS = frozenset({"sudo", "env", "time", "nohup", "command", "exec", "caffeinate", "xargs"})
 _ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
@@ -186,7 +186,7 @@ _reads_only_seen: dict[str, tuple[float, bool]] = {}
 
 def reads_only(name: str) -> bool:
     """True for a tool whose name says it only reads (its first action or
-    read word is a read: "ws_read_file", "mcp__jira__getIssue"), or that is
+    read word is a read: "Read", "mcp__jira__getIssue"), or that is
     registered read-only (server/executors) or marked so by its MCP server."""
     now = time.monotonic()
     seen = _reads_only_seen.get(name)
@@ -602,7 +602,7 @@ def _command_acts(command: str, text: str, result: str = "") -> list[Act]:
 
 _CODE_ACTS = (
     (c.UPLOAD, re.compile(r"\.(?:upload_file|upload_fileobj|put_object)\s*\("), "s3"),
-    (c.MESSAGE, re.compile(r"\bsmtplib\b|\.send_message\s*\(|\.sendmail\s*\("), "email"),
+    (c.MESSAGE, re.compile(r"\bsmtplib\b|\.send(?:_message|mail)\s*\("), "email"),
     (c.PUSH, re.compile(r"""["']git["']\s*,\s*["']push["']|["']git push\b"""), "git"),
 )
 
@@ -701,11 +701,11 @@ def acts_of(name: str, given: dict, text: str, result: str) -> list[Act]:
     command still running in the background tried its acts and has not done
     them yet."""
     hay = f"{text}\n{result}"
-    if name == "git_push":
+    if name == "Git.push":
         if "Everything up-to-date" in result:
             return []
         return [Act(c.PUSH, str(given.get("branch") or ""), hay, "git")]
-    if name == "git_push_pr":
+    if name == "Git.push_pr":
         acts = [Act(c.PUSH, str(given.get("branch") or ""), hay, "git")]
         if "created PR" in result and not re.search(r"PR creation (?:failed|skipped)", result):
             # The pull request is the one the result names, never a number
@@ -713,14 +713,14 @@ def acts_of(name: str, given: dict, text: str, result: str) -> list[Act]:
             found = _URL_RE.search(result)
             acts.append(Act(c.PR, found.group(0) if found else "", result, "github"))
         return acts
-    if name == "git_add_commit":
+    if name == "Git.commit":
         sha = _SHA_IN_RE.search(result)
         return [Act(c.COMMIT, sha.group(0) if sha else "", hay)]
-    if name == "ws_merge_worktree":
+    if name == "Worktree.merge":
         return [Act(c.MERGE, str(given.get("branch") or given.get("name") or ""), hay)]
-    if name == "github":
+    if name == "GitHub.run":
         return _gh_acts([str(a) for a in given.get("args") or []], hay, result)
-    if name == "github_api_write":
+    if name == "GitHub.api_write":
         mutation = str(given.get("graphql_mutation") or "")
         if mutation:
             return [
@@ -729,25 +729,25 @@ def acts_of(name: str, given: dict, text: str, result: str) -> list[Act]:
         return _api_acts(
             str(given.get("method") or "POST").upper(), str(given.get("endpoint") or ""), hay
         )
-    if name in ("create_artifact", "edit_artifact"):
+    if name in ("Artifact.create", "Artifact.edit"):
         return [Act(c.ARTIFACT, "", hay)]
-    if name == "memory_write":
+    if name == "Memory.write":
         return [Act(c.MEMORY, "", hay)]
-    if name == "config_set":
+    if name == "Config.set":
         return [Act(c.SETTING, str(given.get("key") or ""), hay)]
-    if name in ("cron_create", "cron_update"):
+    if name in ("Cron.create", "Cron.update"):
         return [Act(c.SCHEDULE, str(given.get("name") or ""), hay)]
-    if name in ("send_message", "send_session_message"):
+    if name in ("SendMessage.agent", "SendMessage.session"):
         to = str(given.get("to_agent_id") or given.get("to_session_id") or "")
         return [Act(c.MESSAGE, to, hay, "agent")]
-    if name == "ws_delete_file":
+    if name == "DeleteFile":
         return [Act(c.REMOVED, str(given.get("path") or ""), hay)]
     if name in _COMMAND_KEYS:
         command = str(given.get(_COMMAND_KEYS[name]) or "")
-        if name == "aws_cli" and not command.lstrip().startswith("aws "):
+        if name == "AwsCli" and not command.lstrip().startswith("aws "):
             command = f"aws {command}"
         return _command_acts(command, hay, result)
-    if name == "run_python":
+    if name == "Python":
         code = str(given.get("code") or "")
         return [Act(k, "", hay, s) for k, pattern, s in _CODE_ACTS if pattern.search(code)]
     if name.startswith("mcp__"):

@@ -159,14 +159,14 @@ def test_http_surface(client):
 
 
 def test_route_tool_choke_point_records_with_origin():
-    """notify_user through route_tool must land in the log with its origin."""
+    """Notify through route_tool must land in the log with its origin."""
     from server.tool_router import route_tool
 
     async def _run():
         loop = asyncio.get_running_loop()
         with ThreadPoolExecutor(max_workers=1) as ex:
             return await route_tool(
-                "notify_user",
+                "Notify",
                 {"message": "cron says hi", "status": "success", "title": "Done"},
                 loop=loop,
                 executor=ex,
@@ -180,7 +180,7 @@ def test_route_tool_choke_point_records_with_origin():
 
     output, side_effects = asyncio.run(_run())
     assert output == "Notification sent to user: cron says hi"
-    assert side_effects[0]["notify_user"]["status"] == "success"
+    assert side_effects[0]["notify"]["status"] == "success"
     rows = notif.list_notifications()
     assert len(rows) == 1
     assert rows[0]["source"] == "cron"
@@ -200,7 +200,7 @@ def test_notify_user_tool_result_carries_delivered_message():
         loop = asyncio.get_running_loop()
         with ThreadPoolExecutor(max_workers=1) as ex:
             return await route_tool(
-                "notify_user",
+                "Notify",
                 {"message": message},
                 loop=loop,
                 executor=ex,

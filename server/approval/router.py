@@ -88,7 +88,7 @@ async def _execute(action: str, payload: dict) -> dict:
         raise HTTPException(status_code=404, detail=f"Unknown approval action: {action}")
 
     # Snapshot the connected workspace so we can tell the frontend to switch
-    # panels if this action changed it (e.g. git_clone with open=true). We
+    # panels if this action changed it (e.g. Git.clone with open=true). We
     # detect the switch generically by diffing the path instead of teaching
     # this hub about specific actions, connect_workspace is the only thing
     # that mutates it, so a changed value is an unambiguous "open" signal.
@@ -104,11 +104,9 @@ async def _execute(action: str, payload: dict) -> dict:
         return {"ok": False, "error": f"Executor crashed: {e}"}
 
     # Invalidate /api/git/changes cache for write-class categories so the
-    # panel sees the new file state on the next refresh. "office-script"
-    # belongs here and "save" does not: a script's destination can be inside
-    # the connected workspace (dest_kind="workspace"), whereas the save
-    # category exists precisely for files landing outside any workspace.
-    if outcome.ok and spec.category in ("write", "delete", "cli", "office-script"):
+    # panel sees the new file state on the next refresh. "save" is not one
+    # of them: that category is for files that land outside any workspace.
+    if outcome.ok and spec.category in ("write", "delete", "cli"):
         from server.git.router import invalidate_changes_cache
 
         invalidate_changes_cache()

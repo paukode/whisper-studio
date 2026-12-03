@@ -3,7 +3,7 @@
 Each session gets its own ephemeral BrowserContext (never a persistent
 profile) and its own Page, created lazily on first navigation. Console and
 network activity are captured into bounded ring buffers so
-preview_console_logs/preview_network can read them back as plain text.
+Browser.console/Browser.network can read them back as plain text.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ class BrowserSession:
     buffers for console messages and network events.
 
     Starts at most once: concurrent first users (the Live pane's screencast, a
-    parallel preview_screenshot, a second chat inspecting the same preview)
+    parallel Browser.screenshot, a second chat inspecting the same preview)
     share one launch instead of each starting a Chromium of which only the
     last assigned was ever closed. A close() during a start in flight makes
     that start tear down what it built, and a closed session never relaunches.
@@ -95,7 +95,7 @@ class BrowserSession:
             context.set_default_navigation_timeout(_NAV_TIMEOUT_MS)
             # Registered at the context level, before any page exists, so it
             # also covers popups/new tabs. Blocks file://, data:, chrome:// etc,
-            # the concrete filesystem/privilege escapes. Approval on preview_navigate
+            # the concrete filesystem/privilege escapes. Approval on Browser.navigate
             # is the deliberateness gate; this is the last-line technical backstop.
             await context.route("**/*", self._guard_navigation)
             page = await context.new_page()
@@ -104,7 +104,7 @@ class BrowserSession:
             raise
         page.on("console", self._on_console)
         # Uncaught JS exceptions fire "pageerror", NOT "console"; without this
-        # they'd be invisible to preview_console_logs (e.g. a handler that throws
+        # they'd be invisible to Browser.console (e.g. a handler that throws
         # a TypeError on a missing element). Record them as error-level entries.
         page.on("pageerror", self._on_page_error)
         page.on("requestfinished", self._on_request_finished)
@@ -148,7 +148,7 @@ class BrowserSession:
             try:
                 resp = await request.response()
                 entry["status"] = resp.status if resp else None
-            except Exception as e:  # noqa: BLE001 (kept on the entry, shown by preview_network)
+            except Exception as e:  # noqa: BLE001 (kept on the entry, shown by Browser.network)
                 entry["error"] = str(e)
         self.network_log.append(entry)
         if len(self.network_log) > _NETWORK_CAP:

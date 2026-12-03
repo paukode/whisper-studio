@@ -1,6 +1,6 @@
-"""Cross-session messaging: list_sessions / send_session_message.
+"""Cross-session messaging: ListSessions / SendMessage.session.
 
-Mirrors tests/test_task_events.py's fixtures — send_session_message rides
+Mirrors tests/test_task_events.py's fixtures: SendMessage.session rides
 the exact same emit_session_event persist+publish path as task_event, just
 with role='session_message' and a payload the backend also feeds back to the
 model (see visible_chat_history / _session_message_prompt_view).
@@ -67,7 +67,7 @@ def _run_with_thread_loop(monkeypatch, fn) -> None:
     loop.close()
 
 
-# ── list_sessions ────────────────────────────────────────────────────────
+# ── ListSessions ────────────────────────────────────────────────────────
 
 
 def test_list_sessions_excludes_self_cron_inbox_and_archived(temp_sessions_db):
@@ -85,7 +85,7 @@ def test_list_sessions_excludes_self_cron_inbox_and_archived(temp_sessions_db):
     assert result["count"] == 1
 
 
-# ── send_session_message: validation ────────────────────────────────────
+# ── SendMessage.session: validation ────────────────────────────────────
 
 
 def test_send_rejects_missing_fields(temp_sessions_db):
@@ -116,7 +116,7 @@ def test_send_rejects_archived_target(temp_sessions_db):
     assert "error" in result
 
 
-# ── send_session_message: delivery ──────────────────────────────────────
+# ── SendMessage.session: delivery ──────────────────────────────────────
 
 
 def test_send_persists_row_and_publishes(temp_sessions_db, monkeypatch):

@@ -1,6 +1,6 @@
 ---
 name: catch_up
-description: Helps someone who joined late or is lost follow a live conversation, producing a plain-language recap of the recent transcript plus smart follow-up and clarifying questions they could ask. Use when the user says they missed something, just joined, walked in late, or asks what is being discussed. The assistant reads the transcript already present in the conversation context and writes the recap; nothing is executed. Do not use for formal summaries, minutes, or action items (use summarize_transcript) or to clean up notes the user pasted (use meeting_notes). If no transcript exists yet, it says so plainly.
+description: Helps someone who joined late or is lost follow a live conversation, producing a plain-language recap of the recent transcript plus smart follow-up and clarifying questions they could ask. Use when the user says they missed something, just joined, walked in late, or asks what is being discussed. The assistant reads the transcript already present in the conversation context and writes the recap; nothing is executed. Do not use for formal summaries, minutes, or action items (use SummarizeTranscript) or to clean up notes the user pasted (use meeting_notes). If no transcript exists yet, it says so plainly.
 triggers: catch up, catch me up, what did I miss, just joined, walked in late, missed the start, what are they talking about, follow up questions
 ---
 

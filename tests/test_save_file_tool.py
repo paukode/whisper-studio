@@ -1,4 +1,4 @@
-"""save_file: the one-shot 'save this file somewhere' tool.
+"""SaveFile: the one-shot 'save this file somewhere' tool.
 
 Single-call protocol — it NEVER asks the user where to save:
 
@@ -84,13 +84,13 @@ def test_destination_path_tilde_is_expanded():
 
 
 def test_never_touches_workspace_state(monkeypatch):
-    # get_workspace_path must not even be consulted for save_file — this is
+    # get_workspace_path must not even be consulted for SaveFile: this is
     # the whole point of the one-shot flow (never connects a workspace).
     called = {"hit": False}
 
     def _boom():
         called["hit"] = True
-        raise AssertionError("save_file must not call get_workspace_path")
+        raise AssertionError("SaveFile must not call get_workspace_path")
 
     monkeypatch.setattr("server.workspace.executors.get_workspace_path", _boom)
     _exec_save_file({"filename": "x.txt", "content": "hi"}, [], [])

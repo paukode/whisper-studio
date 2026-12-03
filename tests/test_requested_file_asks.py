@@ -85,7 +85,7 @@ def test_a_named_file_type_is_not_answered_by_a_card_in_the_chat():
         {"role": "user", "content": "make me a pdf of the notes"},
         {
             "role": "assistant",
-            "content": [{"type": "tool_use", "id": "t1", "name": "create_artifact", "input": {}}],
+            "content": [{"type": "tool_use", "id": "t1", "name": "Artifact.create", "input": {}}],
         },
         {"role": "assistant", "content": "Here it is."},
     ]
@@ -121,11 +121,11 @@ def test_an_ask_the_user_typed_is_still_checked():
     [
         (
             "give me a diagram of the pipeline",
-            (mention("create_visual"), "do not save it as a file"),
+            (mention("Visual.diagram"), "do not save it as a file"),
         ),
         # A deck is one file made with the file tools, never an artifact card.
         ("make me a deck about the pipeline", ("A deck is the exception", "file tools")),
-        ("can you make me a pdf of this?", (mention("save_file"),)),
+        ("can you make me a pdf of this?", (mention("SaveFile"),)),
     ],
 )
 def test_the_nudge_never_picks_a_folder_for_the_user(typed, expect):
@@ -176,7 +176,7 @@ class _Answers:
     async def stream_round(self, messages, tools, core_count, round_num, is_last_round):
         self.calls += 1
         if self.pause:
-            content = [{"type": "tool_use", "id": "t1", "name": "ws_write_file", "input": {}}]
+            content = [{"type": "tool_use", "id": "t1", "name": "Write.replace", "input": {}}]
             yield RoundResult(stop_reason="tool_use", content=content, usage=Usage())
             return
         yield TextDelta(text="The board wants numbers.")
@@ -354,7 +354,7 @@ def test_a_continuation_takes_the_typed_words_back_from_the_pause(monkeypatch):
             {"role": "user", "content": "save the summary as a file"},
             {
                 "role": "assistant",
-                "content": [{"type": "tool_use", "id": "t1", "name": "ws_write_file", "input": {}}],
+                "content": [{"type": "tool_use", "id": "t1", "name": "Write.replace", "input": {}}],
             },
         ],
         "pending_tool_results": [{"type": "tool_result", "tool_use_id": "t1", "content": ""}],

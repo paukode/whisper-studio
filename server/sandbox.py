@@ -231,7 +231,7 @@ def popen_shell(
 def wrap_pty_shell(
     shell_cmd: list[str], secret_reads: bool = False
 ) -> tuple[list[str], str | None]:
-    """The argv of a long-lived PTY shell (terminal_run's hidden session, a
+    """The argv of a long-lived PTY shell (Terminal.run's hidden session, a
     preview dev server): ``shell_cmd`` as is, or wrapped in sandbox-exec in a
     read-only scope. The caller starts it with ``command_env``.
 

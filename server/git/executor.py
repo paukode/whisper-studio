@@ -158,7 +158,7 @@ def do_git_clone(payload: dict) -> tuple[bool, str]:
     return True, f"Cloned {url} to {dest}.{suffix}"
 
 
-@register_executor("git_clone", read_only=False, concurrent_safe=False)
+@register_executor("Git.clone", read_only=False, concurrent_safe=False)
 def _exec_git_clone(tool_input, transcript, current_attachments):
     """Emit an approval request. Actual `git clone` runs only after the
     user clicks Yes (or 'Yes, all cli' is set for the session). Unlike
@@ -172,7 +172,7 @@ def _exec_git_clone(tool_input, transcript, current_attachments):
         return "Error: url is required."
     payload = json.dumps(
         {
-            "action": "git_clone",
+            "action": "Git.clone",
             "url": url,
             "dest": tool_input.get("dest") or "",
             "open": tool_input.get("open", True),
@@ -232,7 +232,7 @@ def _staged_secrets(cwd: str, add_args: list[str] | None) -> tuple[list, str]:
 
 
 def do_git_add_commit(payload: dict) -> tuple[bool, str]:
-    """Execute a previously approved git_add_commit. Returns (ok, output_or_error).
+    """Execute a previously approved Git.commit. Returns (ok, output_or_error).
 
     The commit is refused only when its staged changes contain a real secret
     (server/git/security.py). File names never block it.
@@ -274,11 +274,11 @@ def do_git_add_commit(payload: dict) -> tuple[bool, str]:
     return True, f"Committed on branch {branch}: {message}\n\n{stdout.strip()}"
 
 
-@register_executor("git_add_commit", read_only=False, concurrent_safe=False)
+@register_executor("Git.commit", read_only=False, concurrent_safe=False)
 def _exec_git_add_commit(tool_input, transcript, current_attachments):
     """Emit an approval request, the actual commit only runs once the
     user clicks Yes (or the session has pre-approved 'cli'). Mirrors how
-    ws_write_file routes through the approval system."""
+    Write.replace routes through the approval system."""
     import json
 
     session_id = tool_input.pop("__session_id__", "")
@@ -289,7 +289,7 @@ def _exec_git_add_commit(tool_input, transcript, current_attachments):
         return "Error: commit message is required."
     payload = json.dumps(
         {
-            "action": "git_add_commit",
+            "action": "Git.commit",
             "message": message,
             "files": files,
             "all": stage_all,
@@ -316,7 +316,7 @@ def do_git_push(payload: dict) -> tuple[bool, str]:
     return True, f"Pushed to origin/{branch}\n\n{(stdout + stderr).strip()}"
 
 
-@register_executor("git_push", read_only=False, concurrent_safe=False)
+@register_executor("Git.push", read_only=False, concurrent_safe=False)
 def _exec_git_push(tool_input, transcript, current_attachments):
     import json
 
@@ -325,7 +325,7 @@ def _exec_git_push(tool_input, transcript, current_attachments):
     set_upstream = tool_input.get("set_upstream", True)
     payload = json.dumps(
         {
-            "action": "git_push",
+            "action": "Git.push",
             "branch": branch,
             "set_upstream": set_upstream,
             "session_id": session_id,
@@ -357,14 +357,14 @@ def do_git_pull(payload: dict) -> tuple[bool, str]:
     return True, f"Pulled {remote}/{branch or '(current)'}.\n\n{(stdout + stderr).strip()}"
 
 
-@register_executor("git_pull", read_only=False, concurrent_safe=False)
+@register_executor("Git.pull", read_only=False, concurrent_safe=False)
 def _exec_git_pull(tool_input, transcript, current_attachments):
     import json
 
     session_id = tool_input.pop("__session_id__", "")
     payload = json.dumps(
         {
-            "action": "git_pull",
+            "action": "Git.pull",
             "remote": str(tool_input.get("remote") or "origin"),
             "branch": str(tool_input.get("branch") or ""),
             "rebase": bool(tool_input.get("rebase", False)),
@@ -411,7 +411,7 @@ def do_git_push_pr(payload: dict) -> tuple[bool, str]:
     return True, f"Pushed to origin/{branch} and created PR:\n\n{pr_output}"
 
 
-@register_executor("git_push_pr", read_only=False, concurrent_safe=False)
+@register_executor("Git.push_pr", read_only=False, concurrent_safe=False)
 def _exec_git_push_pr(tool_input, transcript, current_attachments):
     import json
 
@@ -423,7 +423,7 @@ def _exec_git_push_pr(tool_input, transcript, current_attachments):
         return "Error: PR title is required."
     payload = json.dumps(
         {
-            "action": "git_push_pr",
+            "action": "Git.push_pr",
             "title": title,
             "body": body,
             "base": base,

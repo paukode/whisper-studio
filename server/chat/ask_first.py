@@ -14,20 +14,15 @@ a build, and does not count.
 
 from server.tool_dispatch import resolved_name
 
-ASK_TOOL = "ask_user_question"
+ASK_TOOL = "AskUser"
 
 # Calls that make a new deliverable: a file, a document, an artifact card.
 BUILD_TOOLS = frozenset(
     {
-        "ws_write_file",
-        "ws_create_file",
-        "save_file",
-        "create_docx",
-        "create_pptx",
-        "create_xlsx",
-        "create_pdf",
-        "office_script",
-        "create_artifact",
+        "Write.replace",
+        "Write.create",
+        "SaveFile",
+        "Artifact.create",
     }
 )
 

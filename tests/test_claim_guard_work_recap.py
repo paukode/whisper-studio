@@ -69,7 +69,7 @@ def test_the_recap_row_gets_a_receipt_and_the_read_sentence_none(tmp_path):
     call = {
         "type": "tool_use",
         "id": "w1",
-        "name": "ws_write_file",
+        "name": "Write.replace",
         "input": {"path": REL, "content": body},
     }
     first, content = _round(guard, NARRATION, messages, [call])
@@ -123,7 +123,7 @@ def test_a_chat_turn_sends_the_receipt_right_after_the_recap_row(monkeypatch, tm
         # The workspace tool's own result (server/approval/executors.py).
         # Write of a file that does not exist yet is the create handler
         # (server/tool_surface.py).
-        assert name == "ws_create_file" and given["path"] == rel
+        assert name == "Write.create" and given["path"] == rel
         full.write_text(body)
         result = (
             f"Wrote {rel} ({len(body)} bytes). "

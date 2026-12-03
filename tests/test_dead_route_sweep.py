@@ -45,7 +45,7 @@ def test_flags_registry_holds_only_live_flags():
         # Hermes adoptions: each is read by is_enabled/_flag_on at its call site.
         "learning_review_fork",
         "skill_self_improvement",
-        "session_search",
+        "SessionSearch",
         "tool_loop_guard",
         # Read by turn_checks.enabled in server/code_tools/turn_checks.py.
         "code_checks",

@@ -13,13 +13,13 @@ import json
 
 import server.cron_scheduler as C
 from server.approval.markers import approval_request
-from server.cron_run import _assemble_cron_tools
+from server.cron_runner import _assemble_cron_tools
 from server.tool_surface import name_of
 from tests.golden_harness import FakeBedrockClient, msg_end, msg_start, text_block, tool_use_block
 
 # The names a model calls these handlers by (server/tool_surface.py).
-AWS = name_of("aws_boto3")
-ASK = name_of("ask_user_question")
+AWS = name_of("AwsRead")
+ASK = name_of("AskUser")
 
 
 def _tool(name):
@@ -27,7 +27,7 @@ def _tool(name):
 
 
 def test_aws_boto3_not_duplicated():
-    # The pool always contains the native aws_boto3. cron must advertise it
+    # The pool always contains the native AwsRead. cron must advertise it
     # exactly once, or Bedrock rejects InvokeModel.
     pool = [_tool(AWS), _tool("WebSearch"), _tool(ASK)]
     names = [t["name"] for t in _assemble_cron_tools(pool)]
@@ -44,7 +44,7 @@ def test_ask_user_question_is_dropped():
 
 
 def test_aws_boto3_comes_from_the_real_pool_with_canonical_schema():
-    # aws_boto3 is a native tool: the REAL assembled pool always carries it,
+    # AwsRead is a native tool: the REAL assembled pool always carries it,
     # and cron assembly must pass the canonical schema through untouched
     # (no private shadow copy).
     from server.chat.tool_pool import assemble_full_catalog
@@ -143,7 +143,7 @@ def test_approval_gated_tool_auto_executes_unattended(monkeypatch):
         [
             [
                 msg_start(),
-                *tool_use_block("tu_1", "terminal_run", {"command": "echo hi"}),
+                *tool_use_block("tu_1", "Terminal.run", {"command": "echo hi"}),
                 *msg_end(stop_reason="tool_use"),
             ],
             [msg_start(), *text_block("done"), *msg_end(stop_reason="end_turn")],
@@ -156,7 +156,7 @@ def test_approval_gated_tool_auto_executes_unattended(monkeypatch):
         executed["payload"] = payload
         return ApprovalOutcome(ok=True, output="ran it")
 
-    # A throwaway ApprovalSpec for "terminal_run" so _execute_ws_approval_
+    # A throwaway ApprovalSpec for "Terminal.run" so _execute_ws_approval_
     # inline has something to dispatch to, without depending on the real
     # terminal-command executor's own side effects.
     fake_spec = ApprovalSpec(
@@ -169,7 +169,7 @@ def test_approval_gated_tool_auto_executes_unattended(monkeypatch):
     monkeypatch.setattr(approval_registry, "get", lambda action: fake_spec)
 
     async def fake_route_tool(name, tool_input, **kwargs):
-        return (approval_request('{"action": "terminal_run", "command": "echo hi"}'), [])
+        return (approval_request('{"action": "Terminal.run", "command": "echo hi"}'), [])
 
     recorded: dict = {}
     _run_cron_job(monkeypatch, job, fake_stream, fake_route_tool, recorded)
@@ -184,8 +184,8 @@ def test_approval_gated_tool_auto_executes_unattended(monkeypatch):
     assert all("[WS_APPROVAL]" not in json.dumps(r) for r in fake_stream.requests)
 
 
-def test_failure_exit_includes_captured_notify_user(monkeypatch):
-    """A notify_user message captured during a run that then hits a genuine
+def test_failure_exit_includes_the_captured_notification(monkeypatch):
+    """A Notify message captured during a run that then hits a genuine
     round-level failure must be folded into the pushed result, not dropped."""
     notif = "REPORT: all endpoints healthy — https://example.com/status"
 
@@ -199,7 +199,7 @@ def test_failure_exit_includes_captured_notify_user(monkeypatch):
     }
 
     class _CrashingStream(FakeBedrockClient):
-        """One tool_use round (a notify_user call), then a hard crash on the
+        """One tool_use round (a Notify call), then a hard crash on the
         next round — simulating a genuine provider/transport failure."""
 
         def invoke_model_with_response_stream(self, modelId, contentType, accept, body):
@@ -211,20 +211,20 @@ def test_failure_exit_includes_captured_notify_user(monkeypatch):
         [
             [
                 msg_start(),
-                *tool_use_block("tu_1", "notify_user", {"message": notif}),
+                *tool_use_block("tu_1", "Notify", {"message": notif}),
                 *msg_end(stop_reason="tool_use"),
             ],
         ]
     )
 
     async def fake_route_tool(name, tool_input, **kwargs):
-        return (f"Notification sent to user: {notif}", [{"notify_user": {"message": notif}}])
+        return (f"Notification sent to user: {notif}", [{"notify": {"message": notif}}])
 
     recorded: dict = {}
     _run_cron_job(monkeypatch, job, fake_stream, fake_route_tool, recorded)
 
     assert recorded.get("status") == "failed"
-    # The notify_user content survives...
+    # The Notify content survives...
     assert notif in recorded.get("text", "")
     # ...alongside the failure marker.
     assert "[FAILED]" in recorded.get("text", "")
@@ -255,7 +255,7 @@ def test_route_tool_receives_session_and_agent_stamp_without_leaking(monkeypatch
         [
             [
                 msg_start(),
-                *tool_use_block("tu_1", "web_search", {"query": "x"}),
+                *tool_use_block("tu_1", "WebSearch", {"query": "x"}),
                 *msg_end(stop_reason="tool_use"),
             ],
             [msg_start(), *text_block("done"), *msg_end(stop_reason="end_turn")],
@@ -280,7 +280,7 @@ def test_route_tool_receives_session_and_agent_stamp_without_leaking(monkeypatch
 
 def test_a_tool_loaded_mid_run_runs_through_the_dispatcher(monkeypatch):
     """The job's tools array is fixed for the run; the deferred index tells
-    the job to call a loaded tool with use_tool, and that call runs as the
+    the job to call a loaded tool with UseTool, and that call runs as the
     tool itself."""
     from server.tool_dispatch import DISPATCH_TOOL
     from tests.golden_harness import (
@@ -292,19 +292,19 @@ def test_a_tool_loaded_mid_run_runs_through_the_dispatcher(monkeypatch):
     )
 
     tools = [
-        {"name": "tool_search", "description": "d", "input_schema": {"type": "object"}},
+        {"name": "ToolSearch", "description": "d", "input_schema": {"type": "object"}},
         DISPATCH_TOOL,
     ]
     stream = FakeBedrockClient(
         [
             [
                 msg_start(),
-                *tool_use_block("t0", "tool_search", {"query": "memory"}),
+                *tool_use_block("t0", "ToolSearch", {"query": "memory"}),
                 *msg_end("tool_use"),
             ],
             [
                 msg_start(),
-                *tool_use_block("t1", "use_tool", {"name": "memory_write", "arguments": {}}),
+                *tool_use_block("t1", "UseTool", {"name": "Memory.write", "arguments": {}}),
                 *msg_end("tool_use"),
             ],
             [msg_start(), *text_block("done"), *msg_end()],
@@ -314,10 +314,10 @@ def test_a_tool_loaded_mid_run_runs_through_the_dispatcher(monkeypatch):
 
     async def route(name, tool_input, **kwargs):
         ran.append(name)
-        if name == "tool_search":
+        if name == "ToolSearch":
             # The pool the job reads now holds the tool.
             tools.append(
-                {"name": "memory_write", "description": "d", "input_schema": {"type": "object"}}
+                {"name": "Memory.write", "description": "d", "input_schema": {"type": "object"}}
             )
         return f"{name} ok", []
 
@@ -333,5 +333,5 @@ def test_a_tool_loaded_mid_run_runs_through_the_dispatcher(monkeypatch):
     _run_cron_job(monkeypatch, job, stream, route, recorded, tools=tools)
     offered = [[t["name"] for t in r.get("tools", [])] for r in stream.requests]
     assert offered[0] == offered[1] == offered[2]
-    assert "memory_write" not in offered[0]
-    assert ran == ["tool_search", "memory_write"]
+    assert "Memory.write" not in offered[0]
+    assert ran == ["ToolSearch", "Memory.write"]

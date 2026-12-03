@@ -12,7 +12,7 @@ server/exec/headless.py's ``run_headless_turn``; read those first.
     process_tool_results).
   - ``TurnContext.unattended=True``: a ``[WS_APPROVAL]`` request resolves
     under the unattended contract instead of waiting for a human, and
-    ``_assemble_cron_tools`` drops ask_user_question.
+    ``_assemble_cron_tools`` drops AskUser.
   - Stop is ``asyncio.Task.cancel()`` (see server/cron_events.py).
   - Anthropic and OpenAI-on-Bedrock models both run; on-device (``local:*``)
     models are refused, the same as run_headless_turn.
@@ -51,7 +51,7 @@ _CRON_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="cron-exec
 def _assemble_cron_tools(pool: list[dict]) -> list[dict]:
     """Tool list for an unattended cron turn.
 
-    ask_user_question is dropped: it pauses for a human reply that never comes
+    AskUser is dropped: it pauses for a human reply that never comes
     in an unattended run and would hang the job forever. Everything else passes
     through unchanged.
     """
@@ -65,10 +65,10 @@ def _assemble_cron_tools(pool: list[dict]) -> list[dict]:
 
 
 def _merge_notifications(notifications: list[str], tail: str) -> str:
-    """Fold captured notify_user messages into a pushed result.
+    """Fold captured Notify messages into a pushed result.
 
     All exit paths route their text through here so a report delivered via
-    notify_user (a side-effect, not tool output) is never dropped. Delivered
+    Notify (a side-effect, not tool output) is never dropped. Delivered
     blocks come first, then ``tail`` — the model's final text on success, or
     the status marker on failure. Empties and exact dupes are dropped (a
     model often both notifies AND echoes the same report).
@@ -124,7 +124,7 @@ async def _execute_cron_prompt(job_id: str) -> None:
     def _elapsed_ms() -> int:
         return int((datetime.now(UTC) - started).total_seconds() * 1000)
 
-    # Captured notify_user messages, folded into whichever exit path fires.
+    # Captured Notify messages, folded into whichever exit path fires.
     # Bound before the try so the exception handler can always read it, even
     # on an early failure.
     notifications: list[str] = []
@@ -206,8 +206,8 @@ async def _execute_cron_prompt(job_id: str) -> None:
         messages = [{"role": "user", "content": job["prompt"]}]
 
         # Progressive tool disclosure: the tools array is the core set, like
-        # a chat turn's: a tool the job loads with tool_search runs through
-        # the dispatcher (use_tool). Everything else is deferred into a
+        # a chat turn's: a tool the job loads with ToolSearch runs through
+        # the dispatcher (UseTool). Everything else is deferred into a
         # compact index folded into the system prompt below.
         # The run's tools work under this latch, like a chat turn's: once the
         # user disconnects (or switches away from) the workspace it started
@@ -432,8 +432,8 @@ async def _execute_cron_prompt(job_id: str) -> None:
                             tool_name=tool_name,
                             output_preview=output_preview[:200],
                         )
-                    elif "notify_user" in frame:
-                        msg = (frame["notify_user"] or {}).get("message", "")
+                    elif "notify" in frame:
+                        msg = (frame["notify"] or {}).get("message", "")
                         if msg:
                             notifications.append(msg)
             _flush_round_text()

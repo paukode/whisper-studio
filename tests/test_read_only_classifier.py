@@ -1,4 +1,4 @@
-"""The read-only classifier decides which ws_run_command calls run with no
+"""The read-only classifier decides which Bash calls run with no
 approval card, so it must fail closed: any shell syntax that can run a second
 command, and any argument or redirect that writes a file or launches another
 program, needs approval. Genuine read-only commands stay direct. What it

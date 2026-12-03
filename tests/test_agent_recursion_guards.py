@@ -1,6 +1,6 @@
-"""Guards against uncontrolled agent fan-out: team_create must inherit the
+"""Guards against uncontrolled agent fan-out: Team.create must inherit the
 calling agent's recursion depth (it previously always ran members at depth 0,
-so a team member's own team_create never hit MAX_DEPTH), a session-wide cap
+so a team member's own Team.create never hit MAX_DEPTH), a session-wide cap
 on concurrently-running agents must refuse a start past the limit instead of
 launching it, and an agent at the depth limit must not see delegation tools
 in its own pool at all. Mirrors a real incident where one request queued 56
@@ -146,16 +146,16 @@ def test_spawn_agent_refuses_past_concurrency_cap(monkeypatch):
 
 
 def test_strip_delegation_tools_below_depth_limit_is_a_no_op():
-    tools = [{"name": "spawn_agent"}, {"name": "team_create"}, {"name": "ws_grep"}]
+    tools = [{"name": "Agent"}, {"name": "Team.create"}, {"name": "Grep"}]
     out = agent_runtime_tools.strip_delegation_tools_at_depth_limit(tools, depth=3)
     assert out == tools
 
 
 def test_strip_delegation_tools_at_depth_limit_removes_both():
-    tools = [{"name": "spawn_agent"}, {"name": "team_create"}, {"name": "ws_grep"}]
+    tools = [{"name": "Agent"}, {"name": "Team.create"}, {"name": "Grep"}]
     out = agent_runtime_tools.strip_delegation_tools_at_depth_limit(tools, depth=4)
     names = {t["name"] for t in out}
-    assert names == {"ws_grep"}
+    assert names == {"Grep"}
 
 
 def test_team_create_concurrency_cap_matches_the_one_agent_concurrency_knob():
@@ -163,7 +163,7 @@ def test_team_create_concurrency_cap_matches_the_one_agent_concurrency_knob():
     knob every agent model call is throttled through, kept equal to
     WORKFLOW_MAX_CONCURRENCY after a real past mismatch let agents get
     dispatched against a too-small pool. A THIRD, independently-chosen
-    number here for team_create/spawn_agent's own session-wide cap would
+    number here for Team.create/Agent's own session-wide cap would
     reintroduce exactly that class of bug for this path."""
     from server.agents.providers.base import AGENT_CALL_CONCURRENCY
 

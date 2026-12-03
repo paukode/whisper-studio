@@ -1,14 +1,14 @@
 """Notebook tools must stay confined to the connected workspace.
 
 Before the fix, ``execute_notebook_tool`` only checked ``os.path.isabs`` and
-``.ipynb``, so notebook_read/notebook_edit could read or WRITE any ``.ipynb``
-anywhere on disk (e.g. another user's home). Unlike ws_write_file, the write
+``.ipynb``, so NotebookRead/NotebookEdit could read or WRITE any ``.ipynb``
+anywhere on disk (e.g. another user's home). Unlike Write.replace, the write
 path also wrote directly with no approval gate.
 
 These tests pin both fixes:
   * every notebook path is validated with ``_ws_validate_path`` against the
     connected workspace (reads and writes);
-  * notebook_edit routes through the ``[WS_APPROVAL]`` write flow instead of
+  * NotebookEdit routes through the ``[WS_APPROVAL]`` write flow instead of
     silently writing to disk.
 
 Style mirrors test_workspace_source_file.py (monkeypatch ``get_workspace_path``)
@@ -57,7 +57,7 @@ def test_read_rejects_path_outside_workspace(tmp_path, monkeypatch):
     _set_ws(monkeypatch, ws)
 
     result = json.loads(
-        notebook.execute_notebook_tool("notebook_read", {"notebook_path": str(outside)})
+        notebook.execute_notebook_tool("NotebookRead", {"notebook_path": str(outside)})
     )
     assert "error" in result
     assert "outside the connected workspace" in result["error"]
@@ -73,7 +73,7 @@ def test_read_accepts_path_inside_workspace(tmp_path, monkeypatch):
     _set_ws(monkeypatch, ws)
 
     result = json.loads(
-        notebook.execute_notebook_tool("notebook_read", {"notebook_path": str(nb_path)})
+        notebook.execute_notebook_tool("NotebookRead", {"notebook_path": str(nb_path)})
     )
     assert "error" not in result
     assert result["cell_count"] == 1
@@ -92,7 +92,7 @@ def test_edit_rejects_path_outside_workspace_and_writes_nothing(tmp_path, monkey
     _set_ws(monkeypatch, ws)
 
     result_str = notebook.execute_notebook_tool(
-        "notebook_edit",
+        "NotebookEdit",
         {"notebook_path": str(outside), "cell_index": 0, "new_source": "PWNED"},
     )
     result = json.loads(result_str)
@@ -110,7 +110,7 @@ def test_edit_without_workspace_errors_and_writes_nothing(tmp_path, monkeypatch)
     monkeypatch.setattr(notebook, "get_workspace_path", lambda: None)
 
     result_str = notebook.execute_notebook_tool(
-        "notebook_edit",
+        "NotebookEdit",
         {"notebook_path": str(nb_path), "cell_index": 0, "new_source": "x"},
     )
     result = json.loads(result_str)
@@ -129,14 +129,14 @@ def test_edit_inside_workspace_returns_approval_sentinel_without_writing(tmp_pat
     _set_ws(monkeypatch, ws)
 
     result_str = notebook.execute_notebook_tool(
-        "notebook_edit",
+        "NotebookEdit",
         {"notebook_path": str(nb_path), "cell_index": 0, "new_source": "print('edited')"},
     )
     # A valid in-workspace edit must be gated behind the approval flow, not
     # written directly — so it returns the sentinel and leaves the file alone.
     assert result_str.startswith("[WS_APPROVAL]")
     payload = json.loads(result_str[len("[WS_APPROVAL]") :])
-    assert payload["action"] == "write"
+    assert payload["action"] == "NotebookEdit"
     assert payload["path"] == "analysis.ipynb"  # relative to workspace root
     # The proposed content carries the edit; disk is still untouched until approve.
     proposed = json.loads(payload["content"])
@@ -152,7 +152,7 @@ def test_edit_out_of_range_index_errors(tmp_path, monkeypatch):
     _set_ws(monkeypatch, ws)
 
     result_str = notebook.execute_notebook_tool(
-        "notebook_edit",
+        "NotebookEdit",
         {"notebook_path": str(nb_path), "cell_index": 99, "new_source": "x"},
     )
     result = json.loads(result_str)
@@ -167,7 +167,7 @@ def test_non_ipynb_path_rejected(tmp_path, monkeypatch):
     _set_ws(monkeypatch, ws)
 
     result = json.loads(
-        notebook.execute_notebook_tool("notebook_read", {"notebook_path": str(ws / "notes.txt")})
+        notebook.execute_notebook_tool("NotebookRead", {"notebook_path": str(ws / "notes.txt")})
     )
     assert "error" in result
     assert ".ipynb" in result["error"]
@@ -204,7 +204,7 @@ def test_replacing_a_markdown_cell_without_a_type_keeps_it_markdown(tmp_path, mo
     _set_ws(monkeypatch, ws)
     nb = _proposed(
         notebook.execute_notebook_tool(
-            "notebook_edit",
+            "NotebookEdit",
             {"notebook_path": str(nb_path), "cell_index": 0, "new_source": "# New title"},
         )
     )
@@ -221,7 +221,7 @@ def test_turning_a_code_cell_into_markdown_drops_its_outputs(tmp_path, monkeypat
     _set_ws(monkeypatch, ws)
     nb = _proposed(
         notebook.execute_notebook_tool(
-            "notebook_edit",
+            "NotebookEdit",
             {
                 "notebook_path": str(nb_path),
                 "cell_index": 1,
@@ -243,7 +243,7 @@ def test_insert_defaults_to_a_code_cell(tmp_path, monkeypatch):
     _set_ws(monkeypatch, ws)
     nb = _proposed(
         notebook.execute_notebook_tool(
-            "notebook_edit",
+            "NotebookEdit",
             {
                 "notebook_path": str(nb_path),
                 "cell_index": 1,

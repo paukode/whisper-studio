@@ -26,7 +26,7 @@ def _error(e: Exception) -> JSONResponse:
 
 
 @router.get("/status")
-async def ci_status(branch: str = ""):
+async def get_ci_status(branch: str = ""):
     try:
         b, c = manager.resolve_target(branch)
         if not provider.gh_available():
@@ -37,7 +37,7 @@ async def ci_status(branch: str = ""):
 
 
 @router.post("/watch")
-async def ci_watch(request: Request):
+async def post_ci_watch(request: Request):
     body = await request.json()
     if not provider.gh_available():
         return JSONResponse({"error": "gh not available"}, status_code=400)
@@ -65,7 +65,7 @@ async def ci_watch_stop(task_id: str):
 
 
 @router.post("/autofix")
-async def ci_autofix(request: Request):
+async def post_ci_autofix(request: Request):
     body = await request.json()
     if not provider.gh_available():
         return JSONResponse({"error": "gh not available"}, status_code=400)

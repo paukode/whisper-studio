@@ -282,7 +282,7 @@ def test_a_staged_file_in_a_repository_with_no_commit_is_added(tmp_path, monkeyp
 def test_git_diff_tool_reports_a_git_failure(tmp_path, monkeypatch):
     import subprocess
 
-    from server.git import diff as git_diff
+    from server.git import diff as diff_module
 
     _git(["init", "-q"], tmp_path)
     (tmp_path / "a.txt").write_text("x\n")
@@ -290,9 +290,9 @@ def test_git_diff_tool_reports_a_git_failure(tmp_path, monkeypatch):
     def broken(args, cwd, timeout=None, **_kw):
         return subprocess.CompletedProcess(args, 128, "", "fatal: index file corrupt")
 
-    monkeypatch.setattr(git_diff, "_run_git", broken)
+    monkeypatch.setattr(diff_module, "_run_git", broken)
     with pytest.raises(RuntimeError, match="index file corrupt"):
-        git_diff.fetch_single_file_git_diff(str(tmp_path), str(tmp_path / "a.txt"))
+        diff_module.fetch_single_file_git_diff(str(tmp_path), str(tmp_path / "a.txt"))
 
 
 def _localized(real_run_git):

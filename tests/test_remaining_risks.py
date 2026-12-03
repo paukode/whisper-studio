@@ -265,8 +265,8 @@ def test_workspace_tools_fail_safely_when_the_workspace_vanishes(monkeypatch):
     assert outcome.ok is False
     assert "no workspace" in (outcome.error or "").lower()
 
-    from server.workspace.executors import _exec_ws_run_command
+    from server.workspace.executors import _exec_run_command
 
     monkeypatch.setattr("server.workspace.executors.get_workspace_path", lambda: None)
-    out = _exec_ws_run_command({"command": "ls"}, transcript=[], current_attachments=[])
+    out = _exec_run_command({"command": "ls"}, transcript=[], current_attachments=[])
     assert "no workspace" in out.lower()

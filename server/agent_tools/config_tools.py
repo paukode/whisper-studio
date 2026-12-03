@@ -1,4 +1,4 @@
-"""Executors for config_get / config_set."""
+"""Executors for Config.get / Config.set."""
 
 import json
 
@@ -10,7 +10,7 @@ def _mask_secrets(config: dict) -> dict:
 
     Any branch that serializes config into the tool result (and thus into the
     model context and sessions.db) must go through this — masking only the
-    list-all branch let ``config_get(keys=["tavily_api_key"])`` leak the raw
+    list-all branch let ``Config.get(keys=["tavily_api_key"])`` leak the raw
     key. Masks to first-4-chars + ``***``.
     """
     result = dict(config)
@@ -68,11 +68,11 @@ def execute_config_set(tool_input: dict) -> str:
     # mode. The gate (category "config") asks in every mode but bypass, denies
     # in dontAsk, and refuses an unattended run. The actual write runs in
     # _do_config_set once the mode (or a person) allows it.
-    return approval_request({"action": "config_set", "updates": updates})
+    return approval_request({"action": "Config.set", "updates": updates})
 
 
 async def _do_config_set(payload: dict):
-    """The gate's executor for a sensitive config_set (the card's Yes, or a
+    """The gate's executor for a sensitive Config.set (the card's Yes, or a
     mode that allowed it). Refused from an unattended agent: moving the data
     root or changing the permission mode needs a person."""
     from server.approval.spec import ApprovalOutcome, refuse_if_agent
@@ -93,13 +93,13 @@ def _config_set_summary(payload: dict) -> str:
 
 
 def register_config_approval() -> None:
-    """The ApprovalSpec for a sensitive config_set (category "config"), called
+    """The ApprovalSpec for a sensitive Config.set (category "config"), called
     from server/approval/bootstrap.py's register_defaults()."""
     from server.approval.registry import register
     from server.approval.spec import ApprovalSpec
 
     register(
-        "config_set",
+        "Config.set",
         ApprovalSpec(
             category="config",
             preview="text",

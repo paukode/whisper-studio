@@ -93,8 +93,8 @@ async def create_cron_job(request: Request):
 
         session_id = ensure_cron_inbox()
     # The person in Settings IS the approval here, so the create applies inline
-    # (gate=False); only the model's cron_create tool goes through the gate.
-    result = json.loads(execute_cron_tool("cron_create", body, session_id=session_id, gate=False))
+    # (gate=False); only the model's Cron.create tool goes through the gate.
+    result = json.loads(execute_cron_tool("Cron.create", body, session_id=session_id, gate=False))
     if "error" in result:
         return Response(content=json.dumps(result), status_code=400, media_type="application/json")
     return result
@@ -113,7 +113,7 @@ async def update_cron_job(job_id: str, request: Request):
     patch: dict = {}
     if isinstance(body.get("name"), str) and body["name"].strip():
         new_name = body["name"].strip()
-        # Same uniqueness rule as cron_create / the cron_update tool: a rename
+        # Same uniqueness rule as Cron.create / the Cron.update tool: a rename
         # can't take a name already owned by a different job.
         if any(j.get("name") == new_name and j.get("id") != job_id for j in load_cron_jobs()):
             return Response(

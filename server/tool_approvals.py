@@ -73,7 +73,7 @@ async def _execute_ws_approval_inline(
     from server.approval import registry as approval_registry
     from server.approval.spec import UNREVIEWED_KEY
 
-    action = ws_parsed.get("action", "write")
+    action = ws_parsed.get("action", "")
     spec = approval_registry.get(action)
     if not spec:
         return ApprovalOutcome(
@@ -260,7 +260,7 @@ async def gate_approval(
     # (command path resolves inside a trusted skill's directory). Scoped
     # to the skill's own files; validate_command still applied upstream.
     auto_allow_trusted = False
-    if action == "terminal_run":
+    if action == "Terminal.run":
         from server.skills import command_runs_trusted_skill
 
         if command_runs_trusted_skill(ws_parsed.get("command", "")):
@@ -340,7 +340,7 @@ async def gate_approval(
         outcome = await _run_inline(state, ws_parsed)
         # Auto-applied event keeps the file tree / editor in sync.
         sse_events.append(ndjson_dumps({"ws_auto_applied": ws_parsed}))
-        # If the action switched the workspace (e.g. git_clone with
+        # If the action switched the workspace (e.g. Git.clone with
         # open=true), tell the frontend to open the panel. Detected by
         # diffing the connected path, the same generic signal the
         # manual approval route uses, so no per-action branch here.

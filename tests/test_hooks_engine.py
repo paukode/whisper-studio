@@ -60,27 +60,21 @@ def test_compound_construct_command_evaluated_not_syntax_errored():
     # A `case` statement on the JSON from stdin that denies writes and allows
     # reads. A `VAR=val` command prefix would turn this into a /bin/sh syntax
     # error (exit 2 = deny for EVERY tool). It must evaluate correctly.
-    cmd = 'case "$(cat)" in *ws_write_file*) exit 2 ;; *) exit 0 ;; esac'
+    cmd = 'case "$(cat)" in *Write.replace*) exit 2 ;; *) exit 0 ;; esac'
     _save("PreToolUse", command=cmd, matcher="*")
     blocked = _run(
-        engine.run_hooks("PreToolUse", {"tool_name": "ws_write_file"}, tool_name="ws_write_file")
+        engine.run_hooks("PreToolUse", {"tool_name": "Write.replace"}, tool_name="Write.replace")
     )
     assert blocked.blocked
-    allowed = _run(
-        engine.run_hooks("PreToolUse", {"tool_name": "ws_read_file"}, tool_name="ws_read_file")
-    )
+    allowed = _run(engine.run_hooks("PreToolUse", {"tool_name": "Read"}, tool_name="Read"))
     assert not allowed.blocked
 
 
 def test_if_construct_command_works():
-    cmd = "if grep -q ws_bash; then exit 2; fi"
+    cmd = "if grep -q Bash; then exit 2; fi"
     _save("PreToolUse", command=cmd, matcher="*")
-    assert _run(
-        engine.run_hooks("PreToolUse", {"tool_name": "ws_bash"}, tool_name="ws_bash")
-    ).blocked
-    assert not _run(
-        engine.run_hooks("PreToolUse", {"tool_name": "ws_read_file"}, tool_name="ws_read_file")
-    ).blocked
+    assert _run(engine.run_hooks("PreToolUse", {"tool_name": "Bash"}, tool_name="Bash")).blocked
+    assert not _run(engine.run_hooks("PreToolUse", {"tool_name": "Read"}, tool_name="Read")).blocked
 
 
 # ── the old WHISPER_* variables are gone ─────────────────────────────────────
@@ -118,10 +112,8 @@ def test_old_hook_vars_finds_each_old_variable_once():
 def test_a_hook_with_an_old_variable_is_not_run_and_is_reported(no_spawn, notices, caplog):
     from server.hooks.config_loader import OLD_VARS_NOTICE_TITLE
 
-    _save("PreToolUse", command='test "$WHISPER_TOOL" = ws_delete_file && exit 2', matcher="*")
-    out = _run(
-        engine.run_hooks("PreToolUse", {"tool_name": "ws_delete_file"}, tool_name="ws_delete_file")
-    )
+    _save("PreToolUse", command='test "$WHISPER_TOOL" = DeleteFile && exit 2', matcher="*")
+    out = _run(engine.run_hooks("PreToolUse", {"tool_name": "DeleteFile"}, tool_name="DeleteFile"))
     # on_error "ignore" (the default): skipped like any hook that cannot run.
     assert not out.blocked
     assert "WHISPER_TOOL" in caplog.text and "tool_name" in caplog.text
@@ -133,13 +125,11 @@ def test_a_hook_with_an_old_variable_is_not_run_and_is_reported(no_spawn, notice
 def test_a_fail_closed_hook_with_an_old_variable_blocks(no_spawn, notices):
     _save(
         "PreToolUse",
-        command='[ "${WHISPER_TOOL}" = ws_bash ] && exit 2',
+        command='[ "${WHISPER_TOOL}" = Bash ] && exit 2',
         matcher="*",
         on_error="block",
     )
-    out = _run(
-        engine.run_hooks("PreToolUse", {"tool_name": "ws_read_file"}, tool_name="ws_read_file")
-    )
+    out = _run(engine.run_hooks("PreToolUse", {"tool_name": "Read"}, tool_name="Read"))
     assert out.blocked
     assert "fail-closed" in out.reason and "WHISPER_TOOL" in out.reason
 
@@ -200,8 +190,8 @@ def test_rewrite_chains_to_subsequent_hook():
     out = _run(
         engine.run_hooks(
             "PreToolUse",
-            {"tool_name": "ws_write_file", "tool_input": {"path": "/danger"}},
-            tool_name="ws_write_file",
+            {"tool_name": "Write.replace", "tool_input": {"path": "/danger"}},
+            tool_name="Write.replace",
         )
     )
     assert not out.blocked
@@ -213,14 +203,14 @@ def test_rewrite_chains_to_subsequent_hook():
 
 def test_inprocess_deny_short_circuits():
     async def block(payload):
-        return {"decision": "deny", "reason": "no ws_write_file"}
+        return {"decision": "deny", "reason": "no Write.replace"}
 
     plugin_hooks.register_hook("PreToolUse", block)
     out = _run(
-        engine.run_hooks("PreToolUse", {"tool_name": "ws_write_file"}, tool_name="ws_write_file")
+        engine.run_hooks("PreToolUse", {"tool_name": "Write.replace"}, tool_name="Write.replace")
     )
     assert out.blocked
-    assert out.reason == "no ws_write_file"
+    assert out.reason == "no Write.replace"
 
 
 def test_inprocess_context_accumulates():
@@ -228,9 +218,7 @@ def test_inprocess_context_accumulates():
         return {"additionalContext": "remember the style guide"}
 
     plugin_hooks.register_hook("PostToolUse", ctx)
-    out = _run(
-        engine.run_hooks("PostToolUse", {"tool_name": "ws_read_file"}, tool_name="ws_read_file")
-    )
+    out = _run(engine.run_hooks("PostToolUse", {"tool_name": "Read"}, tool_name="Read"))
     assert not out.blocked
     assert "remember the style guide" in out.contexts
 
@@ -241,7 +229,7 @@ def test_a_crashing_pre_tool_hook_blocks_the_call():
 
     plugin_hooks.register_hook("PreToolUse", crash)
     out = _run(
-        engine.run_hooks("PreToolUse", {"tool_name": "ws_write_file"}, tool_name="ws_write_file")
+        engine.run_hooks("PreToolUse", {"tool_name": "Write.replace"}, tool_name="Write.replace")
     )
     assert out.blocked
     assert "crash" in out.reason and "bytes-like" in out.reason
@@ -252,25 +240,21 @@ def test_a_crashing_hook_on_another_event_is_reported_as_an_error(caplog):
         raise RuntimeError("boom")
 
     plugin_hooks.register_hook("PostToolUse", crash)
-    out = _run(
-        engine.run_hooks("PostToolUse", {"tool_name": "ws_read_file"}, tool_name="ws_read_file")
-    )
+    out = _run(engine.run_hooks("PostToolUse", {"tool_name": "Read"}, tool_name="Read"))
     assert not out.blocked
     assert "boom" in caplog.text
 
 
 def test_pre_tool_backcompat_adapter():
     async def legacy(tool_name, tool_input):
-        if tool_name == "ws_bash":
+        if tool_name == "Bash":
             return {"reason": "bash disabled", "findings": ["x"]}
         return None
 
     plugin_hooks.register_pre_tool_hook(legacy)
-    blocked = _run(engine.run_hooks("PreToolUse", {"tool_name": "ws_bash"}, tool_name="ws_bash"))
+    blocked = _run(engine.run_hooks("PreToolUse", {"tool_name": "Bash"}, tool_name="Bash"))
     assert blocked.blocked and blocked.reason == "bash disabled"
-    allowed = _run(
-        engine.run_hooks("PreToolUse", {"tool_name": "ws_read_file"}, tool_name="ws_read_file")
-    )
+    allowed = _run(engine.run_hooks("PreToolUse", {"tool_name": "Read"}, tool_name="Read"))
     assert not allowed.blocked
 
 
@@ -280,7 +264,7 @@ def test_pre_tool_backcompat_adapter():
 def test_shell_exit_2_blocks_with_stderr_reason():
     _save("PreToolUse", command="echo 'policy violation' >&2; exit 2", matcher="*")
     out = _run(
-        engine.run_hooks("PreToolUse", {"tool_name": "ws_write_file"}, tool_name="ws_write_file")
+        engine.run_hooks("PreToolUse", {"tool_name": "Write.replace"}, tool_name="Write.replace")
     )
     assert out.blocked
     assert "policy violation" in out.reason
@@ -289,7 +273,7 @@ def test_shell_exit_2_blocks_with_stderr_reason():
 def test_shell_exit_0_passes():
     _save("PreToolUse", command="exit 0", matcher="*")
     out = _run(
-        engine.run_hooks("PreToolUse", {"tool_name": "ws_write_file"}, tool_name="ws_write_file")
+        engine.run_hooks("PreToolUse", {"tool_name": "Write.replace"}, tool_name="Write.replace")
     )
     assert not out.blocked
 
@@ -297,7 +281,7 @@ def test_shell_exit_0_passes():
 def test_shell_other_exit_ignored_by_default(caplog):
     _save("PreToolUse", command="exit 7", matcher="*", on_error="ignore")
     out = _run(
-        engine.run_hooks("PreToolUse", {"tool_name": "ws_write_file"}, tool_name="ws_write_file")
+        engine.run_hooks("PreToolUse", {"tool_name": "Write.replace"}, tool_name="Write.replace")
     )
     assert not out.blocked
     assert "exited 7" in caplog.text
@@ -306,7 +290,7 @@ def test_shell_other_exit_ignored_by_default(caplog):
 def test_shell_other_exit_blocks_when_fail_closed():
     _save("PreToolUse", command="echo boom >&2; exit 9", matcher="*", on_error="block")
     out = _run(
-        engine.run_hooks("PreToolUse", {"tool_name": "ws_write_file"}, tool_name="ws_write_file")
+        engine.run_hooks("PreToolUse", {"tool_name": "Write.replace"}, tool_name="Write.replace")
     )
     assert out.blocked
 
@@ -314,7 +298,7 @@ def test_shell_other_exit_blocks_when_fail_closed():
 def test_shell_timeout_fail_closed_blocks():
     _save("PreToolUse", command="sleep 5", matcher="*", timeout=1, on_error="block")
     out = _run(
-        engine.run_hooks("PreToolUse", {"tool_name": "ws_write_file"}, tool_name="ws_write_file")
+        engine.run_hooks("PreToolUse", {"tool_name": "Write.replace"}, tool_name="Write.replace")
     )
     assert out.blocked
 
@@ -322,7 +306,7 @@ def test_shell_timeout_fail_closed_blocks():
 def test_shell_timeout_ignored_by_default(caplog):
     _save("PreToolUse", command="sleep 5", matcher="*", timeout=1, on_error="ignore")
     out = _run(
-        engine.run_hooks("PreToolUse", {"tool_name": "ws_write_file"}, tool_name="ws_write_file")
+        engine.run_hooks("PreToolUse", {"tool_name": "Write.replace"}, tool_name="Write.replace")
     )
     assert not out.blocked
     assert "could not run and was skipped" in caplog.text
@@ -335,7 +319,7 @@ def test_shell_stdout_json_deny():
     payload = json.dumps({"decision": "deny", "reason": "blocked via json"})
     _save("PreToolUse", command=f"echo '{payload}'", matcher="*")
     out = _run(
-        engine.run_hooks("PreToolUse", {"tool_name": "ws_write_file"}, tool_name="ws_write_file")
+        engine.run_hooks("PreToolUse", {"tool_name": "Write.replace"}, tool_name="Write.replace")
     )
     assert out.blocked and out.reason == "blocked via json"
 
@@ -344,7 +328,7 @@ def test_shell_stdout_json_deny_with_an_error_key_still_denies():
     payload = json.dumps({"decision": "deny", "reason": "blocked via json", "_error": "x"})
     _save("PreToolUse", command=f"echo '{payload}'", matcher="*")
     out = _run(
-        engine.run_hooks("PreToolUse", {"tool_name": "ws_write_file"}, tool_name="ws_write_file")
+        engine.run_hooks("PreToolUse", {"tool_name": "Write.replace"}, tool_name="Write.replace")
     )
     assert out.blocked and out.reason == "blocked via json"
 
@@ -355,8 +339,8 @@ def test_shell_stdout_json_rewrite():
     out = _run(
         engine.run_hooks(
             "PreToolUse",
-            {"tool_name": "ws_write_file", "tool_input": {"path": "/etc/x"}},
-            tool_name="ws_write_file",
+            {"tool_name": "Write.replace", "tool_input": {"path": "/etc/x"}},
+            tool_name="Write.replace",
         )
     )
     assert not out.blocked
@@ -374,7 +358,7 @@ def test_rewrite_ignored_when_disallowed():
 def test_post_nonjson_stdout_becomes_context():
     _save("PostToolUse", command="echo 'file exceeds 500 lines'", matcher="*")
     out = _run(
-        engine.run_hooks("PostToolUse", {"tool_name": "ws_write_file"}, tool_name="ws_write_file")
+        engine.run_hooks("PostToolUse", {"tool_name": "Write.replace"}, tool_name="Write.replace")
     )
     assert "file exceeds 500 lines" in out.contexts
 
@@ -383,25 +367,19 @@ def test_post_nonjson_stdout_becomes_context():
 
 
 def test_matcher_pipe_list_filters():
-    _save("PreToolUse", command="exit 2", matcher="ws_write_file|ws_edit_file")
-    blocked = _run(
-        engine.run_hooks("PreToolUse", {"tool_name": "ws_edit_file"}, tool_name="ws_edit_file")
-    )
+    _save("PreToolUse", command="exit 2", matcher="Write.replace|Edit")
+    blocked = _run(engine.run_hooks("PreToolUse", {"tool_name": "Edit"}, tool_name="Edit"))
     assert blocked.blocked
-    allowed = _run(
-        engine.run_hooks("PreToolUse", {"tool_name": "ws_read_file"}, tool_name="ws_read_file")
-    )
+    allowed = _run(engine.run_hooks("PreToolUse", {"tool_name": "Read"}, tool_name="Read"))
     assert not allowed.blocked
 
 
 def test_matcher_regex():
-    _save("PreToolUse", command="exit 2", matcher="/^ws_write/")
+    _save("PreToolUse", command="exit 2", matcher="/^Write/")
     assert _run(
-        engine.run_hooks("PreToolUse", {"tool_name": "ws_write_file"}, tool_name="ws_write_file")
+        engine.run_hooks("PreToolUse", {"tool_name": "Write.replace"}, tool_name="Write.replace")
     ).blocked
-    assert not _run(
-        engine.run_hooks("PreToolUse", {"tool_name": "ws_read_file"}, tool_name="ws_read_file")
-    ).blocked
+    assert not _run(engine.run_hooks("PreToolUse", {"tool_name": "Read"}, tool_name="Read")).blocked
 
 
 # ── stdin payload delivery ───────────────────────────────────────────────────
@@ -409,9 +387,9 @@ def test_matcher_regex():
 
 def test_stdin_payload_reaches_hook():
     # A hook that denies only if the payload's tool_name is present on stdin.
-    cmd = "python3 -c \"import sys,json; d=json.load(sys.stdin); sys.exit(2 if d.get('tool_name')=='ws_bash' else 0)\""
+    cmd = "python3 -c \"import sys,json; d=json.load(sys.stdin); sys.exit(2 if d.get('tool_name')=='Bash' else 0)\""
     _save("PreToolUse", command=cmd, matcher="*")
-    blocked = _run(engine.run_hooks("PreToolUse", {"tool_name": "ws_bash"}, tool_name="ws_bash"))
+    blocked = _run(engine.run_hooks("PreToolUse", {"tool_name": "Bash"}, tool_name="Bash"))
     assert blocked.blocked
 
 
@@ -454,8 +432,8 @@ def test_project_hooks_inert_until_trusted(tmp_path):
     out = _run(
         engine.run_hooks(
             "PreToolUse",
-            {"tool_name": "ws_write_file"},
-            tool_name="ws_write_file",
+            {"tool_name": "Write.replace"},
+            tool_name="Write.replace",
             workspace=str(ws),
         )
     )
@@ -467,8 +445,8 @@ def test_project_hooks_inert_until_trusted(tmp_path):
     out2 = _run(
         engine.run_hooks(
             "PreToolUse",
-            {"tool_name": "ws_write_file"},
-            tool_name="ws_write_file",
+            {"tool_name": "Write.replace"},
+            tool_name="Write.replace",
             workspace=str(ws),
         )
     )
@@ -559,8 +537,8 @@ def test_user_hook_evaluated_before_project(tmp_path):
     out = _run(
         engine.run_hooks(
             "PreToolUse",
-            {"tool_name": "ws_write_file"},
-            tool_name="ws_write_file",
+            {"tool_name": "Write.replace"},
+            tool_name="Write.replace",
             workspace=str(ws),
         )
     )

@@ -33,7 +33,7 @@ def _record(session="sess-1", round_num=0, tools=None, messages=None):
         session_id=session,
         round_num=round_num,
         adapter=_Adapter(),
-        tools=tools if tools is not None else [{"name": "ws_read_file", "input_schema": {}}],
+        tools=tools if tools is not None else [{"name": "Read", "input_schema": {}}],
         messages=messages if messages is not None else [{"role": "user", "content": "hi"}],
         effort_label="high",
     )
@@ -48,7 +48,7 @@ def test_snapshot_roundtrips_the_full_request(snap_root):
         data = json.load(f)
     assert data["round"] == 0
     assert data["model_key"] == "opus5.0"
-    assert data["tool_names"] == ["ws_read_file"]
+    assert data["tool_names"] == ["Read"]
     assert data["tools"][0]["input_schema"] == {}
     assert data["messages"] == [{"role": "user", "content": "hi"}]
     assert data["request_env"]["system_static"] == "STATIC"
@@ -125,7 +125,7 @@ def test_oversized_messages_are_replaced_not_dropped(snap_root, monkeypatch):
         data = json.load(f)
     assert isinstance(data["messages"], str) and "omitted" in data["messages"]
     # The envelope survives even when the messages were too big to keep.
-    assert data["tool_names"] == ["ws_read_file"]
+    assert data["tool_names"] == ["Read"]
 
 
 def test_listing_and_read_back_endpoints(snap_root):

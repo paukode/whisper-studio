@@ -30,13 +30,13 @@ class FakeAdapter:
                     {
                         "type": "tool_use",
                         "id": "t1",
-                        "name": "memory_write",
+                        "name": "Memory.write",
                         "input": {"filename": "a.md"},
                     },
                     {
                         "type": "tool_use",
                         "id": "t2",
-                        "name": "ws_run_command",
+                        "name": "Bash",
                         "input": {"command": "rm -rf"},
                     },
                 ],
@@ -56,7 +56,7 @@ def _fork(adapter, messages=None):
         # STUB descriptors for fake_route: this memory writer only takes a filename.
         tools=[
             {
-                "name": "memory_write",
+                "name": "Memory.write",
                 "description": "Stub memory writer",
                 "input_schema": {
                     "type": "object",
@@ -66,7 +66,7 @@ def _fork(adapter, messages=None):
                 },
             },
             {
-                "name": "ws_run_command",
+                "name": "Bash",
                 "description": "Stub command, restricted during review",
                 "input_schema": {
                     "type": "object",
@@ -121,8 +121,8 @@ def test_fork_replays_the_turn_and_only_runs_allowed_tools(_plumbing):
     assert first["messages"][-1]["role"] == "user"
     assert "Post-turn learning review" in first["messages"][-1]["content"]
     assert first["tools"] is fork.tools
-    # Only memory_write reached the router, stamped as an agent call.
-    assert dispatched == [("memory_write", True)]
+    # Only Memory.write reached the router, stamped as an agent call.
+    assert dispatched == [("Memory.write", True)]
     results = adapter.calls[1]["messages"][-1]["content"]
     by_id = {r["tool_use_id"]: r["content"] for r in results}
     assert by_id["t1"] == "written"
@@ -134,20 +134,20 @@ def test_fork_replays_the_turn_and_only_runs_allowed_tools(_plumbing):
 
 def test_a_chat_round_offers_every_tool_the_review_may_run(monkeypatch):
     """The fork replays the round's tools array byte for byte and refuses
-    tool_search, so a tool it may run that the round deferred is out of reach:
-    the review asks for memory_write and skill_manage, and neither was core."""
-    from server.chat.tool_pool import assemble_handler_catalog, assemble_partitioned_pool
+    ToolSearch, so a tool it may run that the round deferred is out of reach:
+    the review asks for Memory.write and SkillManage, and neither was core."""
+    from server.chat.tool_pool import assemble_definitions, assemble_partitioned_pool
     from server.infrastructure import feature_flags
     from server.tool_surface import surface_names
 
     real = feature_flags.is_enabled
     on = {"auto_memory", "skill_self_improvement", "progressive_tools"}
     monkeypatch.setattr(feature_flags, "is_enabled", lambda name: name in on or real(name))
-    catalog = {t["name"] for t in assemble_handler_catalog()}
+    catalog = {t["name"] for t in assemble_definitions()}
     advertised, _deferred, _core = assemble_partitioned_pool(session_id="s-review-fresh")
 
     runnable = review_fork.ALLOWED_TOOLS & catalog
-    assert {"memory_write", "skill_manage"} <= runnable
+    assert {"Memory.write", "SkillManage"} <= runnable
     # The round lists the surface tool of every handler the review may run.
     assert surface_names(runnable) <= {t["name"] for t in advertised}
 
@@ -161,9 +161,9 @@ def test_supports_fork_and_prompt_contents():
     p = build_learning_review_prompt(recent_user_turns=2, review_skills=True, project_scope=True)
     from server.tool_surface import mention
 
-    assert "last 2 user turn" in p and mention("skill_manage") in p and "scope='project'" in p
+    assert "last 2 user turn" in p and mention("SkillManage") in p and "scope='project'" in p
     assert p.rstrip().endswith("Nothing to save.")
-    assert mention("skill_manage") not in build_learning_review_prompt(review_skills=False)
+    assert mention("SkillManage") not in build_learning_review_prompt(review_skills=False)
 
 
 def test_fork_route_follows_flag_and_auxiliary_setting(monkeypatch):
@@ -283,7 +283,7 @@ def _open_tool(name):
 
 def _reading_fork(adapter):
     fork = _fork(adapter)
-    fork.tools = [_open_tool(n) for n in ("ws_read_file", "ws_grep", "memory_read")]
+    fork.tools = [_open_tool(n) for n in ("Read", "Grep", "Memory.read")]
     return fork
 
 
@@ -294,9 +294,9 @@ def test_review_results_pass_the_intake_limits(monkeypatch, tmp_path):
 
     monkeypatch.setattr(result_store, "data_root", lambda: str(tmp_path))
     sizes = {
-        "ws_read_file": review_fork.REVIEW_READ_CAP + 1,
-        "ws_grep": review_fork.REVIEW_READ_CAP + 1,
-        "memory_read": result_store.cap_for("memory_read") + 1,
+        "Read": review_fork.REVIEW_READ_CAP + 1,
+        "Grep": review_fork.REVIEW_READ_CAP + 1,
+        "Memory.read": result_store.cap_for("Memory.read") + 1,
     }
 
     async def big_route(tool_name, call_input, **kw):
@@ -317,9 +317,9 @@ def test_review_results_pass_the_intake_limits(monkeypatch, tmp_path):
     for saved in (grep, memory):
         assert saved.startswith(result_store.SAVED_PREFIX)
         assert len(saved) < review_fork.REVIEW_READ_CAP
-    assert (tmp_path / "tool-results" / "s1" / "c2.txt").read_text() == "x" * sizes["ws_grep"]
+    assert (tmp_path / "tool-results" / "s1" / "c2.txt").read_text() == "x" * sizes["Grep"]
     # The review's limit is below what a chat turn allows for the same tools.
-    assert review_fork.REVIEW_READ_CAP < result_store.cap_for("ws_grep")
+    assert review_fork.REVIEW_READ_CAP < result_store.cap_for("Grep")
     assert review_fork.READ_TOOLS <= review_fork.ALLOWED_TOOLS
 
 
@@ -331,7 +331,7 @@ def test_a_read_within_the_review_limit_is_whole(monkeypatch):
 
     monkeypatch.setattr("server.tool_router.route_tool", route)
     monkeypatch.setattr("server.costs.tracker.record_turn", lambda **kw: None)
-    adapter = _ReadingAdapter([("ws_read_file", {})])
+    adapter = _ReadingAdapter([("Read", {})])
     asyncio.run(review_fork.run_review(_reading_fork(adapter)))
     assert adapter.calls[1]["messages"][-1]["content"][0]["content"] == text
 
@@ -342,7 +342,7 @@ def test_review_stops_at_the_round_limit_and_never_changes_the_request(monkeypat
 
     monkeypatch.setattr("server.tool_router.route_tool", route)
     monkeypatch.setattr("server.costs.tracker.record_turn", lambda **kw: None)
-    adapter = _ReadingAdapter([("memory_read", {})], never_stop=True)
+    adapter = _ReadingAdapter([("Memory.read", {})], never_stop=True)
     fork = _reading_fork(adapter)
     stats = asyncio.run(review_fork.run_review(fork))
 
@@ -386,7 +386,7 @@ def test_review_message_lists_the_existing_memory_files(tmp_path):
     prompt = build_learning_review_prompt(existing_memory=listing)
     from server.tool_surface import mention
 
-    assert listing in prompt and f"Do not call {mention('memory_list')}" in prompt
+    assert listing in prompt and f"Do not call {mention('Memory.list')}" in prompt
     assert extract._review_manifest(None, None) in build_learning_review_prompt()
 
 
@@ -439,12 +439,12 @@ def _end_turn(session_id, messages):
 @pytest.mark.parametrize(
     ("name", "result", "is_error", "reviewed"),
     [
-        ("memory_write", "Memory file saved: a.md [scope: global]", False, False),
-        ("memory_delete", "Memory file deleted: a.md [scope: global]", False, False),
-        ("memory_write", "BLOCKED: content contains potential secrets (key).", False, True),
-        ("memory_delete", "Memory file not found in global: a.md", False, True),
-        ("memory_write", "Memory file saved: a.md [scope: global]", True, True),
-        ("ws_read_file", "Memory file saved: a.md [scope: global]", False, True),
+        ("Memory.write", "Memory file saved: a.md [scope: global]", False, False),
+        ("Memory.delete", "Memory file deleted: a.md [scope: global]", False, False),
+        ("Memory.write", "BLOCKED: content contains potential secrets (key).", False, True),
+        ("Memory.delete", "Memory file not found in global: a.md", False, True),
+        ("Memory.write", "Memory file saved: a.md [scope: global]", True, True),
+        ("Read", "Memory file saved: a.md [scope: global]", False, True),
     ],
 )
 def test_a_turn_that_changed_memory_itself_gets_no_review(

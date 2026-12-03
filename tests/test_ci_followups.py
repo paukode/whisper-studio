@@ -75,7 +75,7 @@ def test_finish_stores_full_payload_and_get_watch_reconstructs(tmp_path, monkeyp
     assert run["url"] == "https://gh/run/42"
     # the stored result_text is valid JSON carrying the task status
     row = registry.get_task(tid)
-    assert json.loads(row["result_text"])["task_status"] == "completed"
+    assert json.loads(row["result_text"])["Job.status"] == "completed"
 
 
 def test_get_watch_running_before_finish(tmp_path, monkeypatch):

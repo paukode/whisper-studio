@@ -2,13 +2,13 @@
 
 Read-only tools call straight into server/preview/manager.py and return
 plain text. Approval-gated tools return a [WS_APPROVAL] sentinel, the same
-idiom terminal_run uses, which server/tool_executor.py picks up and routes
+idiom Terminal.run uses, which server/tool_executor.py picks up and routes
 through the ApprovalSpec registered in server/approval/bootstrap.py.
 
 The calling chat's session id rides in the approval payload as
 ``session_id`` (set last, so a model-supplied key cannot claim another chat):
 the preview it starts is recorded as that chat's, and the ownership checks in
-manager.py read it back when the action runs. A named preview_start also
+manager.py read it back when the action runs. A named Preview.start also
 carries the launch config it resolves to, pinned here the same way.
 
 Every tool first checks that Playwright and Chromium are present. The tools
@@ -54,19 +54,19 @@ async def execute_preview_tool(tool_name: str, tool_input: dict) -> str:
             pin_launch_config(payload)
         return approval_request(payload)
 
-    if tool_name == "preview_list":
+    if tool_name == "Preview.list":
         return m.list_preview_sessions(session_id)
-    if tool_name == "preview_logs":
+    if tool_name == "Preview.logs":
         return await m.preview_logs_text(tool_input)
-    if tool_name == "preview_screenshot":
+    if tool_name == "Browser.screenshot":
         return await m.preview_screenshot_sentinel(tool_input)
-    if tool_name == "preview_console_logs":
+    if tool_name == "Browser.console":
         return m.preview_console_text(tool_input)
-    if tool_name == "preview_network":
+    if tool_name == "Browser.network":
         return m.preview_network_text(tool_input)
-    if tool_name == "preview_snapshot":
+    if tool_name == "Browser.snapshot":
         return await m.preview_snapshot_text(tool_input)
-    if tool_name == "preview_inspect":
+    if tool_name == "Browser.inspect":
         return await m.preview_inspect_text(tool_input)
 
     return f"Unknown preview tool: {tool_name}"

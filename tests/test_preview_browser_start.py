@@ -2,7 +2,7 @@
 
 ensure_started checked ``self.page`` and then awaited several Playwright calls
 before assigning it, so concurrent first users (the Live pane's screencast, a
-parallel preview_screenshot, another chat inspecting the same preview) each
+parallel Browser.screenshot, another chat inspecting the same preview) each
 launched a Chromium; close() only closed the last one assigned. A stop during
 a cold start orphaned the browser being built, and a failure after the launch
 leaked the driver and Chromium it had already started.
@@ -114,7 +114,7 @@ def test_close_during_a_cold_start_leaves_nothing_running(fake_playwright):
         session = BrowserSession()
         start = asyncio.create_task(session.ensure_started())
         await asyncio.sleep(0.01)
-        await session.close()  # preview_stop lands mid-launch
+        await session.close()  # Preview.stop lands mid-launch
         gate.set()
         with pytest.raises(RuntimeError, match="stopped"):
             await start

@@ -3,7 +3,7 @@
 Extraction is lossy by design (a large spreadsheet becomes a header plus a
 20-row sample), which is readable but not computable: asked for a total, a
 model summing the sample returns a confident wrong number. The new column
-records where the upload's bytes were kept so run_python can open the real
+records where the upload's bytes were kept so Python can open the real
 file. Migration 011's CREATE now includes the column directly, so this is a
 no-op on fresh databases.
 """

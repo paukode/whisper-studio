@@ -174,7 +174,7 @@ def clear_session_tasks(session_id: str):
 # Tools exposed to Claude
 TASK_TOOLS = [
     {
-        "name": "task_create",
+        "name": "Tasks.create",
         "description": (
             "Create a task that tracks one step of a multi-step request, visible to the "
             "user. Create all the steps of a plan in one round, together with the first "
@@ -196,7 +196,7 @@ TASK_TOOLS = [
         },
     },
     {
-        "name": "task_update",
+        "name": "Tasks.update",
         "description": (
             "Set a task's status: in_progress when you start it, completed when it is done. "
             "Never send this call alone: it goes in one round with the tool call that does "
@@ -216,7 +216,7 @@ TASK_TOOLS = [
         },
     },
     {
-        "name": "task_list",
+        "name": "Tasks.list",
         "description": (
             "List the tasks of the current session. The current list is already shown to "
             "you in every round, so do not call this to read back what you wrote."
@@ -228,7 +228,7 @@ TASK_TOOLS = [
         },
     },
     {
-        "name": "task_get",
+        "name": "Tasks.get",
         "description": "Get full details of a specific task by its ID.",
         "input_schema": {
             "type": "object",
@@ -239,7 +239,7 @@ TASK_TOOLS = [
         },
     },
     {
-        "name": "task_stop",
+        "name": "Tasks.remove",
         "description": (
             "Cancel and remove a task that is no longer needed. Send it in the same round "
             "as other tool calls, never alone."
@@ -256,16 +256,16 @@ TASK_TOOLS = [
 
 
 def execute_task_tool(tool_name: str, tool_input: dict, session_id: str) -> str:
-    if tool_name == "task_create":
+    if tool_name == "Tasks.create":
         task = create_task(
             session_id, tool_input.get("subject", ""), tool_input.get("description", "")
         )
         return json.dumps({"created": True, "task_id": task["id"], "task": task})
-    elif tool_name == "task_update":
+    elif tool_name == "Tasks.update":
         status = tool_input.get("status")
         # Reject an out-of-range status with an explicit message rather than
         # letting update_task return None (which reads as "Task not found").
-        # Status is user-visible-facing only via task_stop → "deleted"; the
+        # Status is user-visible-facing only via Tasks.remove → "deleted"; the
         # model is expected to send pending/in_progress/completed.
         if status is not None and status not in TASK_STATUSES:
             return json.dumps(
@@ -275,10 +275,10 @@ def execute_task_tool(tool_name: str, tool_input: dict, session_id: str) -> str:
         if task:
             return json.dumps({"updated": True, "task": task})
         return json.dumps({"error": "Task not found"})
-    elif tool_name == "task_list":
+    elif tool_name == "Tasks.list":
         tasks = get_session_tasks(session_id)
         return json.dumps({"tasks": tasks, "total": len(tasks)})
-    elif tool_name == "task_get":
+    elif tool_name == "Tasks.get":
         task_id = tool_input.get("task_id", "")
         if session_id not in _task_store:
             _task_store[session_id] = _load_from_db(session_id)
@@ -286,7 +286,7 @@ def execute_task_tool(tool_name: str, tool_input: dict, session_id: str) -> str:
         if task:
             return json.dumps({"task": task})
         return json.dumps({"error": f"Task {task_id} not found"})
-    elif tool_name == "task_stop":
+    elif tool_name == "Tasks.remove":
         task_id = tool_input.get("task_id", "")
         task = update_task(session_id, task_id, status="deleted")
         if task:

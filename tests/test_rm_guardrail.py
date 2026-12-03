@@ -54,7 +54,7 @@ def test_detects_rm_chained_or_piped():
 
 
 def test_detects_rm_on_its_own_line_with_no_separator():
-    # A multi-line terminal_run/workflow script has no ;/&&/|| between lines.
+    # A multi-line Terminal.run/workflow script has no ;/&&/|| between lines.
     assert is_rm_command("echo building\nrm -rf dist\necho done")
 
 
@@ -112,7 +112,7 @@ def test_a_search_with_alternations_hits_no_floor():
         "jq '{topLevelKeys: keys, meta: .meta, sources: .sources}' app/data/snapshot.json"
     )
     assert delete_sites(command) == []
-    assert approval_floor("ws_run_command", {"command": command}, "cli") is None
+    assert approval_floor("Bash", {"command": command}, "cli") is None
 
 
 def test_does_not_flag_rm_mentioned_only_in_heredoc_data():
@@ -500,7 +500,7 @@ def test_shells_and_wrappers_that_do_not_delete_pass():
 
 def _decide(command, mode=MODE_DEFAULT, approvals=None, auto_allow_trusted=False, **extra):
     return resolve_static_decision(
-        "ws_run_command",
+        "Bash",
         {"command": command, **extra},
         "cli",
         approvals or {},
@@ -534,7 +534,7 @@ def test_a_delete_inside_the_workspace_is_an_ordinary_command(workspace):
         "find . -name '*.pyc' -delete",
         "cd web && npm run build && cd .. && rm -rf dist",
     ):
-        assert approval_floor("ws_run_command", {"command": command}, "cli") is None
+        assert approval_floor("Bash", {"command": command}, "cli") is None
         assert _decide(command, mode=MODE_BYPASS) == "allow"
         assert _decide(command, mode=MODE_DEFAULT) == "ask"
         assert _decide(command, approvals={"cli": "allow"}) == "allow"
@@ -579,15 +579,15 @@ def test_a_delete_outside_the_workspace_always_asks(workspace, tmp_path):
         "find . | xargs -I{} sh -c 'rm -rf {}'",
     )
     for command in outside:
-        assert approval_floor("ws_run_command", {"command": command}, "cli") == "rm", command
+        assert approval_floor("Bash", {"command": command}, "cli") == "rm", command
         for mode in NON_BYPASS_MODES:
-            assert approval_floor("ws_run_command", {"command": command}, "cli", mode) == "rm"
+            assert approval_floor("Bash", {"command": command}, "cli", mode) == "rm"
             assert _decide(command, mode=mode) == "ask", (command, mode)
         assert _decide(command, approvals={"cli": "allow"}) == "ask", command
         assert _decide(command, auto_allow_trusted=True) == "ask"
         # The user's decision of 2026-11-02 (replaces "asks even in bypass"):
         # Bypass runs a delete outside the workspace with no card.
-        assert approval_floor("ws_run_command", {"command": command}, "cli", MODE_BYPASS) is None
+        assert approval_floor("Bash", {"command": command}, "cli", MODE_BYPASS) is None
         assert _decide(command, mode=MODE_BYPASS) == "allow", command
 
 
@@ -644,23 +644,18 @@ def test_a_symlink_out_of_the_workspace_reads_as_outside(workspace, tmp_path):
     target = tmp_path / "shared"
     target.mkdir()
     os.symlink(target, workspace / "link")
-    assert approval_floor("ws_run_command", {"command": "rm -rf link/"}, "cli") == "rm"
-    assert approval_floor("ws_run_command", {"command": "rm -rf link/*"}, "cli") == "rm"
+    assert approval_floor("Bash", {"command": "rm -rf link/"}, "cli") == "rm"
+    assert approval_floor("Bash", {"command": "rm -rf link/*"}, "cli") == "rm"
     # The kernel climbs .. from where the link points, not from the link.
-    assert approval_floor("ws_run_command", {"command": "rm -rf link/../x"}, "cli") == "rm"
+    assert approval_floor("Bash", {"command": "rm -rf link/../x"}, "cli") == "rm"
 
 
 def test_the_working_directory_decides_where_a_relative_delete_lands(workspace, tmp_path):
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
-    assert (
-        approval_floor("ws_run_command", {"command": "rm -rf build", "cwd": str(elsewhere)}, "cli")
-        == "rm"
-    )
-    assert (
-        approval_floor("ws_run_command", {"command": "rm -rf build", "cwd": "web"}, "cli") is None
-    )
-    assert approval_floor("terminal_run", {"command": "rm -rf build", "cwd": "~"}, "cli") == "rm"
+    assert approval_floor("Bash", {"command": "rm -rf build", "cwd": str(elsewhere)}, "cli") == "rm"
+    assert approval_floor("Bash", {"command": "rm -rf build", "cwd": "web"}, "cli") is None
+    assert approval_floor("Terminal.run", {"command": "rm -rf build", "cwd": "~"}, "cli") == "rm"
 
 
 def test_the_card_the_gate_stamped_decides_its_own_workspace(workspace, tmp_path):
@@ -669,9 +664,9 @@ def test_the_card_the_gate_stamped_decides_its_own_workspace(workspace, tmp_path
     other = tmp_path / "other"
     other.mkdir()
     payload = {"command": "rm -rf build", "workspace_root": str(other)}
-    assert approval_floor("ws_run_command", payload, "cli") is None
+    assert approval_floor("Bash", payload, "cli") is None
     payload = {"command": f"rm -rf {workspace / 'dist'}", "workspace_root": str(other)}
-    assert approval_floor("ws_run_command", payload, "cli") == "rm"
+    assert approval_floor("Bash", payload, "cli") == "rm"
 
 
 def test_with_no_workspace_every_delete_asks(monkeypatch):
@@ -693,7 +688,7 @@ def test_the_apps_own_folders_count_as_inside(workspace):
     from server.infrastructure.paths import data_root
 
     scratch = os.path.join(data_root(), "scratch", "sess", "probe.py")
-    assert approval_floor("ws_run_command", {"command": f"rm {scratch}"}, "cli") is None
+    assert approval_floor("Bash", {"command": f"rm {scratch}"}, "cli") is None
     assert _decide(f"rm {scratch}", mode=MODE_BYPASS) == "allow"
     assert _decide(f"rm {scratch}", mode=MODE_DEFAULT) == "ask"
 
@@ -705,10 +700,10 @@ def test_non_rm_commands_are_unaffected_by_the_guardrail(workspace):
 
 
 def test_rm_guardrail_only_looks_at_a_real_command_field():
-    # A tool with no "command" input (e.g. git_add_commit sharing the "cli"
+    # A tool with no "command" input (e.g. Git.commit sharing the "cli"
     # category) must not be spuriously affected by this check.
     decision = resolve_static_decision(
-        "git_add_commit", {"message": "rm the old config"}, "cli", {"cli": "allow"}, MODE_DEFAULT
+        "Git.commit", {"message": "rm the old config"}, "cli", {"cli": "allow"}, MODE_DEFAULT
     )
     assert decision == "allow"  # "rm" only appears in a commit MESSAGE, not a command
 

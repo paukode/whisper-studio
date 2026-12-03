@@ -6,7 +6,7 @@ Modules:
     state       workspace config and recent list persistence, connect/disconnect
     filesystem  directory listing and filename search
     tools       tool schemas surfaced to the model
-    commands    shell-execution helpers for ws_run_command and approved commands
+    commands    shell-execution helpers for Bash and approved commands
     executors   @register_executor tool implementations and worktree state
     routes      the /api/workspace FastAPI handlers
 
@@ -22,7 +22,7 @@ router = APIRouter(prefix="/api/workspace", tags=["workspace"])
 
 from . import routes  # noqa: E402,F401
 from .commands import _validate_command  # noqa: E402,F401
-from .executors import execute_ws_open_folder  # noqa: E402,F401
+from .executors import execute_open_folder  # noqa: E402,F401
 from .paths import (  # noqa: E402,F401
     _atomic_write_bytes,
     _atomic_write_text,

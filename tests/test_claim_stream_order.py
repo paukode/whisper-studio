@@ -67,7 +67,7 @@ def _guard():
 def test_a_false_claim_no_call_could_make_true_goes_before_the_tools_run():
     guard = _guard()
     text = "Pushed the fix to `main`. Here is what the logs say: the loader times out."
-    out = _wrap(guard, _tool_round(text, "ws_run_command", {"command": "make test"}))
+    out = _wrap(guard, _tool_round(text, "Bash", {"command": "make test"}))
     at_result = next(i for i, ev in enumerate(out) if isinstance(ev, RoundResult))
     shown = _text(out[:at_result])
     # The tool card comes after the text, and before the tools run.
@@ -79,7 +79,7 @@ def test_a_false_claim_no_call_could_make_true_goes_before_the_tools_run():
 def test_a_claim_its_own_call_could_make_true_follows_the_call_as_its_own_paragraph(tmp_path):
     notes = tmp_path / "notes.md"
     guard = _guard()
-    out = _wrap(guard, _tool_round(f"Saved the notes to `{notes}`.", "save_file", {}))
+    out = _wrap(guard, _tool_round(f"Saved the notes to `{notes}`.", "SaveFile", {}))
     assert str(notes) not in _text(out)
     assert any(isinstance(ev, ToolCallStart) for ev in out)
     notes.write_text("x")
@@ -118,7 +118,7 @@ def test_a_pause_hands_its_held_sentences_to_the_continuation_in_order():
     out = _wrap(
         guard,
         _tool_round(
-            "Pushed the fix to `main`. The CI will pick it up.", "git_push", {"branch": "main"}
+            "Pushed the fix to `main`. The CI will pick it up.", "Git.push", {"branch": "main"}
         ),
     )
     assert _text(out) == "The CI will pick it up."
@@ -128,7 +128,7 @@ def test_a_pause_hands_its_held_sentences_to_the_continuation_in_order():
         {
             "role": "assistant",
             "content": [
-                {"type": "tool_use", "id": "t1", "name": "git_push", "input": {"branch": "main"}}
+                {"type": "tool_use", "id": "t1", "name": "Git.push", "input": {"branch": "main"}}
             ],
         },
         {
@@ -185,7 +185,7 @@ def test_a_call_is_kept_as_first_read_when_compaction_shortens_its_result():
             {
                 "type": "tool_use",
                 "id": "c1",
-                "name": "ws_run_command",
+                "name": "Bash",
                 "input": {"command": "git push origin main"},
             }
         ],

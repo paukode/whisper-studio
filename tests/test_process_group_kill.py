@@ -88,9 +88,9 @@ def test_kill_escalates_when_a_leaderless_group_ignores_sigterm(tmp_path):
 
 
 def test_sandboxed_timeout_kills_backgrounded_children(tmp_path):
-    """run_shell callers (the workspace shell endpoint, run_python,
-    aws_cli, hooks): a timed-out command whose shell already exited must not
-    leave its backgrounded work running. The ws_run_command paths go through
+    """run_shell callers (the workspace shell endpoint, Python,
+    AwsCli, hooks): a timed-out command whose shell already exited must not
+    leave its backgrounded work running. The Bash paths go through
     the handoff instead (tests/test_left_running_group.py)."""
     from server.sandbox import run_shell
 

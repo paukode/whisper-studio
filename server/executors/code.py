@@ -18,7 +18,7 @@ from server.security.secret_reads import requested
 log = logging.getLogger("whisper-studio")
 
 # Cloud-credential dirs the AWS tools legitimately need, re-allowed through the
-# sandbox deny-list for READING so aws_cli / boto3 can authenticate, while
+# sandbox deny-list for READING so AwsCli / boto3 can authenticate, while
 # ~/.ssh, git credentials, /etc/shadow, etc. stay blocked. They stay read-only
 # apart from the caches (_aws_cache_paths): the aws CLI and boto3 run programs
 # that files there name (credential_process, "!" CLI aliases, plugins), so a
@@ -27,7 +27,7 @@ log = logging.getLogger("whisper-studio")
 _AWS_DIR = os.path.expanduser("~/.aws")
 _CLOUD_CRED_PATHS = [_AWS_DIR]
 
-# Shell control operators and subshell parentheses. aws_cli runs one aws
+# Shell control operators and subshell parentheses. AwsCli runs one aws
 # program with no shell, so a line that holds one outside quotes is refused.
 _SHELL_OPERATOR_CHARS = frozenset(";&|<>()")
 
@@ -47,7 +47,7 @@ def _aws_cache_paths() -> list[str]:
 
 
 def aws_cli_argv(command: str) -> tuple[list[str], str]:
-    """The argv aws_cli runs for ``command``, or ([], why it is refused).
+    """The argv AwsCli runs for ``command``, or ([], why it is refused).
 
     The words are split with the quoting rules of sh (shlex), and the line runs
     as ONE program: a shell operator outside quotes (;, &&, ||, |, &, a
@@ -101,7 +101,7 @@ def aws_cli_argv(command: str) -> tuple[list[str], str]:
 # monitoring tool. Don't treat its presence as making "run any AWS
 # Python" safe.
 # Single source of truth for "read-shaped" AWS operations, shared by the
-# in-process boto3 guard (run_python) and the aws_boto3 executor's allowlist.
+# in-process boto3 guard (Python) and the AwsRead executor's allowlist.
 # Allowlist > denylist: read-shaped-but-mutating ops (assume_role, accept_*,
 # complete_*, submit_*, …) are not "writes" by prefix yet still mutate, so a
 # write-prefix denylist leaks them.
@@ -196,7 +196,7 @@ def do_run_python(payload: dict) -> tuple[bool, str]:
     return True, output
 
 
-@register_executor("run_python", read_only=False, concurrent_safe=False)
+@register_executor("Python", read_only=False, concurrent_safe=False)
 def exec_run_python(tool_input, transcript, current_attachments):
     """Emit an approval request. The real Python runs only after the user
     clicks Yes (or 'Yes, all commands' is set for the session)."""
@@ -212,7 +212,7 @@ def exec_run_python(tool_input, transcript, current_attachments):
         return lost
     payload = json.dumps(
         {
-            "action": "run_python",
+            "action": "Python",
             "code": code,
             "session_id": tool_input.get("__session_id__", ""),
             # Kept or dropped by the approval gate (server/security/secret_reads.py).
@@ -222,7 +222,7 @@ def exec_run_python(tool_input, transcript, current_attachments):
     return approval_request(payload)
 
 
-@register_executor("aws_boto3", read_only=True, concurrent_safe=True)
+@register_executor("AwsRead", read_only=True, concurrent_safe=True)
 def exec_aws_boto3(tool_input, transcript, current_attachments):
     service = tool_input.get("service", "").strip()
     method = tool_input.get("method", "").strip()
@@ -230,7 +230,7 @@ def exec_aws_boto3(tool_input, transcript, current_attachments):
     region = tool_input.get("region", "us-east-1").strip()
     if not service or not method:
         return "Missing required 'service' and 'method' parameters."
-    # Allowlist (shared with the run_python boto3 guard): only read-shaped
+    # Allowlist (shared with the Python boto3 guard): only read-shaped
     # methods are permitted. boto3 client methods are snake_case, so a prefix
     # match against _AWS_READ_PREFIXES is exact.
     method_lower = method.lower()
@@ -302,7 +302,7 @@ def do_aws_cli(payload: dict) -> tuple[bool, str]:
     )
 
 
-@register_executor("aws_cli", read_only=False, concurrent_safe=False)
+@register_executor("AwsCli", read_only=False, concurrent_safe=False)
 def exec_aws_cli(tool_input, transcript, current_attachments):
     """Emit an approval request. The actual aws command runs only after
     the user clicks Yes (or 'Yes, all commands' is set for the session).
@@ -321,7 +321,7 @@ def exec_aws_cli(tool_input, transcript, current_attachments):
         return f"Error: {refusal}"
     payload = json.dumps(
         {
-            "action": "aws_cli",
+            "action": "AwsCli",
             "command": command,
             "session_id": tool_input.get("__session_id__", ""),
         }

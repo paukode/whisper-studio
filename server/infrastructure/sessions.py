@@ -103,7 +103,7 @@ def _ensure_db():
             ON sessions(updated_at DESC)
         """)
         # Full-text mirror of session messages (migration 019 backfills it).
-        from server.infrastructure.session_search import ensure_fts
+        from server.infrastructure.session_fts import ensure_fts
 
         ensure_fts(conn)
 
@@ -288,7 +288,7 @@ def _task_report_prompt_view(msg: dict) -> dict:
 
 
 def _question_cards_prompt_view(msg: dict) -> dict:
-    """An assistant row that carries question cards (ask_user_question): the
+    """An assistant row that carries question cards (AskUser): the
     model reads each question with the user's answer, or that it has none,
     after the prose of the row. Without this the row reads as an empty reply,
     and the model asks the same question again in the next turn."""
@@ -433,7 +433,7 @@ def _append_message_sync(session_id: str, message: dict) -> bool:
             "UPDATE sessions SET chat_history = ?, updated_at = ? WHERE id = ?",
             (json.dumps(history), now, session_id),
         )
-        from server.infrastructure.session_search import reindex_session
+        from server.infrastructure.session_fts import reindex_session
 
         reindex_session(conn, session_id, history)
     return True
@@ -590,7 +590,7 @@ def _upsert_session(
             """,
             (session_id, created_at, updated_at, *written.values()),
         )
-        from server.infrastructure.session_search import reindex_session
+        from server.infrastructure.session_fts import reindex_session
 
         reindex_session(conn, session_id, merged_history, segments=segments, title=title)
 
@@ -621,7 +621,7 @@ def _delete_session_sync(session_id: str) -> None:
             "SELECT chat_history FROM sessions WHERE id = ?", (session_id,)
         ).fetchone()
         conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
-        from server.infrastructure.session_search import drop_session as _drop_fts
+        from server.infrastructure.session_fts import drop_session as _drop_fts
 
         _drop_fts(conn, session_id)
         # session_costs rows are NOT deleted: they are the spend history the

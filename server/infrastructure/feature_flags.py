@@ -302,7 +302,7 @@ register_flag(
 )
 
 register_flag(
-    "session_search",
+    "SessionSearch",
     description=(
         "Model-callable full-text search over past sessions (SessionSearch tool, SQLite "
         "FTS5, no model calls) plus a recovery pointer in every compaction summary so "

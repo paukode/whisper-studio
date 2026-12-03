@@ -4,13 +4,13 @@ Agents approve their own [WS_APPROVAL] gates, so a read-only agent that can
 start a writing one is not read-only (the SECURITY INVARIANT above WRITE_TOOLS
 in server/agents/config.py). Two layers hold it:
 
-- spawn_agent, team_create and skill_invoke are write tools, so the tool
+- Agent, Team.create and Skill.run are write tools, so the tool
   executor refuses them from a read-only agent at execution.
 - Whatever a read-only agent still starts or resumes runs read-only
   (server.agents.tool_access.read_only_scope, applied in run_agent), the
-  app's own memory agents included. send_message resumes any finished agent
-  by id, and a memory agent resumed that way kept memory_write and
-  skill_manage.
+  app's own memory agents included. SendMessage.agent resumes any finished agent
+  by id, and a memory agent resumed that way kept Memory.write and
+  SkillManage.
 
 These run the REAL run_agent, router, delegation tools and catalog, as
 tests/test_agent_tool_access.py does. Only the model is scripted, one script
@@ -37,9 +37,9 @@ CHILD_TASK = "make the file [child]"
 # Each delegation handler, as the call a model makes for it (its surface tool
 # and input, server/tool_surface.py).
 DELEGATIONS = {
-    "spawn_agent": ("Agent", {"task": CHILD_TASK, "agent_type": "general"}),
-    "skill_invoke": ("Skill", {"skill_name": "notes", "input": CHILD_TASK}),
-    "team_create": (
+    "Agent": ("Agent", {"task": CHILD_TASK, "agent_type": "general"}),
+    "Skill.run": ("Skill", {"skill_name": "notes", "input": CHILD_TASK}),
+    "Team.create": (
         "Team",
         {
             "action": "create",
@@ -144,7 +144,7 @@ def _delegate(monkeypatch, workspace, parent_type: str, tool: str) -> _Agents:
     session_id = f"s-{uuid.uuid4().hex[:8]}"
     name, args = DELEGATIONS[tool]
     args = dict(args)
-    if tool == "team_create":
+    if tool == "Team.create":
         # Required model input, distinct from the executor's internal session stamp.
         args["session_id"] = session_id
     model = _model(monkeypatch, parent=_calls((name, args)), child=_calls(CREATE))
@@ -231,7 +231,7 @@ def _resume_memory_agent(monkeypatch, model: _Agents, parent_type: str, workspac
 def test_a_memory_agent_resumed_by_a_read_only_agent_may_only_read(
     monkeypatch, workspace, parent_type, writes
 ):
-    """send_message resumes any finished agent by id, the app's own memory
+    """SendMessage.agent resumes any finished agent by id, the app's own memory
     agents included, and a resumed memory agent follows the message. From a
     read-only agent it runs read-only; from a writing one (the control) it
     keeps its memory tools and writes."""

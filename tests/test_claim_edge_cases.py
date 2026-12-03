@@ -57,10 +57,10 @@ def test_an_address_the_prompt_gave_is_no_evidence_of_the_act():
     assert _holds(f"I merged the PR: {url} and deleted the branch.", prompt=f"merge {url}") == [
         False
     ]
-    listed = ("github", {"args": ["pr", "list"]}, f"#12 {url[:-2]}12 open")
+    listed = ("GitHub.run", {"args": ["pr", "list"]}, f"#12 {url[:-2]}12 open")
     assert _holds(f"I opened a pull request: {url[:-2]}12", listed) == [False]
     # "/pull/1" is not "/pull/12".
-    made = ("git_push_pr", {"branch": "x"}, f"Pushed to origin/x and created PR:\n\n{url[:-2]}12")
+    made = ("Git.push_pr", {"branch": "x"}, f"Pushed to origin/x and created PR:\n\n{url[:-2]}12")
     assert _holds(f"Opened PR {url[:-2]}1", made) == [False]
 
 
@@ -69,11 +69,11 @@ def test_an_address_the_prompt_gave_is_no_evidence_of_the_act():
     [
         "[MCP Error] invalid_grant",
         "[Hook denied] pushes to main need review",
-        "[Loop guard] Blocked git_push: the same call failed 3 times",
-        "[Plan Mode] Tool 'git_push' is blocked while plan mode is active.",
+        "[Loop guard] Blocked Git.push: the same call failed 3 times",
+        "[Plan Mode] Tool 'Git.push' is blocked while plan mode is active.",
         '{"ok": false, "error": "channel_not_found"}',
         '{"data": null, "errors": [{"message": "Not Found"}]}',
-        "Unknown memory tool: memory_write",
+        "Unknown memory tool: Memory.write",
         "File not found: a.md",
         "nothing to commit, working tree clean",
         "[Stopped by user]",
@@ -93,28 +93,28 @@ def test_the_apps_own_failure_markers_are_failures(result):
         (
             "All changes are committed and pushed to `main`.",
             (
-                "ws_write_file",
+                "Write.replace",
                 {"path": "ci.yml", "content": "git commit -am x && git push origin main"},
                 "ok",
             ),
         ),
-        ("Deployed the app to production.", ("ws_edit_file", {"path": "scripts/deploy.sh"}, "ok")),
-        ("Deployed the app to production.", ("ws_run_command", {"command": "ls deploy/"}, "a")),
+        ("Deployed the app to production.", ("Edit", {"path": "scripts/deploy.sh"}, "ok")),
+        ("Deployed the app to production.", ("Bash", {"command": "ls deploy/"}, "a")),
         (
             "Deployed the app to production.",
             (
-                "ws_run_command",
+                "Bash",
                 {"command": "vercel deploy --prod"},
                 "[Background Task Started] task_id=1",
             ),
         ),
-        ("Opened PR #12.", ("ws_run_command", {"command": "gh api repos/acme/app/pulls"}, "[]")),
-        ("Filed issue #77.", ("github", {"args": ["issue", "comment", "77", "-b", "x"]}, "ok")),
-        ("I scheduled a daily task to check the build.", ("cron_run", {"name": "x"}, "ran")),
-        ("Sent the summary to the team.", ("notify_user", {"message": "x"}, "ok")),
+        ("Opened PR #12.", ("Bash", {"command": "gh api repos/acme/app/pulls"}, "[]")),
+        ("Filed issue #77.", ("GitHub.run", {"args": ["issue", "comment", "77", "-b", "x"]}, "ok")),
+        ("I scheduled a daily task to check the build.", ("Cron.run", {"name": "x"}, "ran")),
+        ("Sent the summary to the team.", ("Notify", {"message": "x"}, "ok")),
         (
             "Pushed the fix to `main`.",
-            ("ws_run_command", {"command": "git push --dry-run origin main"}, ""),
+            ("Bash", {"command": "git push --dry-run origin main"}, ""),
         ),
         ("Filed an issue for it.", ("mcp__jira__getJiraIssue", {"key": "X-1"}, "{}")),
     ],
@@ -132,8 +132,8 @@ def test_a_failed_edit_is_not_excused_by_a_read_of_the_file(tmp_path):
     os.utime(app, (then, then))
     ev = Evidence.of(
         _turn(
-            ("ws_read_file", {"path": "server/app.py"}, "x"),
-            ("ws_edit_file", {"path": "server/app.py"}, "[Tool Error] old_string not found"),
+            ("Read", {"path": "server/app.py"}, "x"),
+            ("Edit", {"path": "server/app.py"}, "[Tool Error] old_string not found"),
         ),
         workspace=str(tmp_path),
         started_at=time.time() - 5,
@@ -145,7 +145,7 @@ def test_a_failed_edit_is_not_excused_by_a_read_of_the_file(tmp_path):
 
 def test_a_pull_request_that_failed_to_open_is_not_one():
     call = (
-        "git_push_pr",
+        "Git.push_pr",
         {"branch": "fix-x"},
         "Pushed to origin/fix-x successfully.\n\nBut PR creation failed: not authenticated",
     )
@@ -195,7 +195,7 @@ def test_a_recap_rests_on_what_an_earlier_reply_verified():
     # The earlier reply's words alone are no record of what happened.
     assert not any(check(cl, Evidence.of(turn)).ok for cl in read_claims(reply))
     # Tried again this turn and failed: then the claim is checked.
-    failed = ("git_push", {"branch": "fix-x"}, "Error: rejected")
+    failed = ("Git.push", {"branch": "fix-x"}, "Error: rejected")
     ev = Evidence.of(_turn(failed, prompt="push again", before=before), receipts=receipts)
     assert not check(read_claims("I pushed `fix-x`.")[0], ev).ok
 
@@ -217,12 +217,12 @@ def test_the_updated_report_of_an_earlier_turn_needs_only_to_exist(tmp_path):
 
 def test_the_github_tool_is_evidence_of_what_it_ran():
     merged = (
-        "github",
+        "GitHub.run",
         {"args": ["pr", "merge", "12", "--squash"]},
         "Verified: pr #12 is now MERGED.",
     )
     assert _holds("Merged PR #12 into main.", merged) == [True]
-    opened = ("github", {"args": ["pr", "create", "--fill"]}, "https://github.com/a/b/pull/12")
+    opened = ("GitHub.run", {"args": ["pr", "create", "--fill"]}, "https://github.com/a/b/pull/12")
     assert _holds("Opened PR #12.", opened) == [True]
 
 
@@ -278,7 +278,7 @@ def test_each_act_names_its_own_target():
         (
             "Published v2.11.2 to PyPI.",
             (
-                "ws_run_command",
+                "Bash",
                 {"command": "twine upload dist/*"},
                 "Uploading whisper-2.11.2.tar.gz",
             ),
@@ -294,7 +294,7 @@ def test_each_act_names_its_own_target():
         (
             "Uploaded the export to s3://acme/exports/q3.csv.",
             (
-                "run_python",
+                "Python",
                 {"code": "s3.upload_file('q3.csv', 'acme', 'exports/q3.csv')"},
                 "(exit code 0)",
             ),
@@ -302,7 +302,7 @@ def test_each_act_names_its_own_target():
         (
             "Uploaded the export to s3://acme/exports/q3.csv.",
             (
-                "aws_cli",
+                "AwsCli",
                 {"command": "aws s3 cp q3.csv s3://acme/exports/ --quiet"},
                 "upload: ./q3.csv",
             ),
@@ -382,10 +382,10 @@ def test_text_before_a_tool_call_goes_out_before_the_call():
         guard,
         [
             TextDelta(text="The config looks fine. Let me check the logs."),
-            ToolCallStart(name="ws_read_file"),
+            ToolCallStart(name="Read"),
             RoundResult(
                 stop_reason="tool_use",
-                content=[{"type": "tool_use", "id": "t1", "name": "ws_read_file"}],
+                content=[{"type": "tool_use", "id": "t1", "name": "Read"}],
             ),
         ],
     )
@@ -410,7 +410,7 @@ def test_a_run_with_no_gate_closes_its_last_round_with_the_note(tmp_path):
 
 
 def test_a_salvage_or_verify_row_does_not_start_a_new_turn():
-    push = ("git_push", {"branch": "main"}, "Pushed to origin/main successfully.")
+    push = ("Git.push", {"branch": "main"}, "Pushed to origin/main successfully.")
     rows = _turn(push, prompt="push it")
     salvage = {
         "role": "user",
@@ -423,7 +423,7 @@ def test_a_salvage_or_verify_row_does_not_start_a_new_turn():
 
 
 def test_a_call_compaction_took_away_still_counts():
-    push = ("git_push", {"branch": "main"}, "Pushed to origin/main successfully.")
+    push = ("Git.push", {"branch": "main"}, "Pushed to origin/main successfully.")
     kept = Evidence.of(_turn(push)).calls
     ev = Evidence.of(_turn(prompt="summary of the work so far"), extra_calls=kept)
     assert check(read_claims("I pushed the fix to `main`.")[0], ev).ok
@@ -522,7 +522,7 @@ def test_a_paused_turn_hands_its_held_sentence_to_the_continuation(tmp_path):
             TextDelta(text=f"Saved the report to {report}."),
             RoundResult(
                 stop_reason="tool_use",
-                content=[{"type": "tool_use", "id": "t1", "name": "save_file"}],
+                content=[{"type": "tool_use", "id": "t1", "name": "SaveFile"}],
             ),
         ],
         ctx_messages,
@@ -547,7 +547,7 @@ def test_a_long_paragraph_with_no_break_streams_in_linear_time():
 
 def test_a_read_that_shows_an_address_made_no_link():
     fetched = (
-        "web_fetch",
+        "WebFetch",
         {"url": "https://gist.github.com/a/1"},
         "https://gist.github.com/a/1 ...",
     )
@@ -555,8 +555,8 @@ def test_a_read_that_shows_an_address_made_no_link():
 
 
 def test_a_tool_with_its_own_success_words_needs_them():
-    assert not succeeded("memory_write", "Done.")
-    assert succeeded("memory_write", "Memory file saved: a.md [scope: global]")
+    assert not succeeded("Memory.write", "Done.")
+    assert succeeded("Memory.write", "Memory file saved: a.md [scope: global]")
 
 
 def test_the_feedback_never_asks_to_repeat_an_action():

@@ -1,4 +1,4 @@
-"""Executors for list_mcp_resources / read_mcp_resource."""
+"""Executors for McpResources.list / McpResources.read."""
 
 import json
 

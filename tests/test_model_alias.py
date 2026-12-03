@@ -1,4 +1,4 @@
-"""spawn_agent's model override accepts a family alias ("sonnet") and resolves
+"""Agent's model override accepts a family alias ("sonnet") and resolves
 it to the newest configured key in that family, with a note in the warning
 slot so the override still never fails silently. Before, 'sonnet' was
 "unknown model" and quietly ran on the default model (14 times in one log)."""

@@ -29,12 +29,12 @@ from fastapi import APIRouter
 
 from server.approval.markers import approval_request
 
-# The run loop lives in cron_run.py (kept out of this file for the size
+# The run loop lives in cron_runner.py (kept out of this file for the size
 # budget): an asyncio coroutine over the shared chat/engine turn loop,
-# scheduled as a tracked task via _spawn_cron_run below. cron_run reaches back
+# scheduled as a tracked task via _spawn_cron_run below. Cron.run reaches back
 # for load_cron_jobs / _push_result / _server_loop / mark_running / mark_done
 # LAZILY, so this module-level import is not a cycle.
-from server.cron_run import _execute_cron_prompt
+from server.cron_runner import _execute_cron_prompt
 from server.cron_schedule import (
     _parse_dt,
     _zone,
@@ -429,7 +429,7 @@ def _spawn_cron_run(job_id: str) -> None:
     a NON-coroutine job function is what falls back to the executor's
     thread pool) — meaning `_run` already runs on `_server_loop` and could
     call `asyncio.create_task` directly. But `run_job_now` (the "run now"
-    button, and the `cron_run` tool dispatched through
+    button, and the `Cron.run` tool dispatched through
     server.tool_router -> execute_cron_tool, which runs on a worker thread
     via `_submit`/`loop.run_in_executor`) can reach this from OFF the loop.
     Hopping through `call_soon_threadsafe` when needed makes this safe from
@@ -450,7 +450,7 @@ def _spawn_cron_run(job_id: str) -> None:
 
         # A scheduled run is its own unattended turn, never a plan-mode one.
         # The scheduler's timer can carry the context of whatever call last
-        # changed it (a cron_create from a plan-mode turn), so the run starts
+        # changed it (a Cron.create from a plan-mode turn), so the run starts
         # from a copy with the read-only scope off.
         context = contextvars.copy_context()
         context.run(read_only_scope.set, False)
@@ -682,7 +682,7 @@ _SCHEDULE_TOOL_SCHEMA = {
 
 CRON_TOOLS = [
     {
-        "name": "cron_create",
+        "name": "Cron.create",
         "description": (
             "Schedule a recurring or one-time task. Runs the prompt on the given "
             "schedule (wall-clock times supported, e.g. daily at 9am)."
@@ -701,7 +701,7 @@ CRON_TOOLS = [
         },
     },
     {
-        "name": "cron_update",
+        "name": "Cron.update",
         "description": "Edit an existing cron job's prompt and/or schedule and/or enabled state.",
         "input_schema": {
             "type": "object",
@@ -716,7 +716,7 @@ CRON_TOOLS = [
         },
     },
     {
-        "name": "cron_run",
+        "name": "Cron.run",
         "description": "Run a cron job once right now, off its schedule.",
         "input_schema": {
             "type": "object",
@@ -725,12 +725,12 @@ CRON_TOOLS = [
         },
     },
     {
-        "name": "cron_list",
+        "name": "Cron.list",
         "description": "List all scheduled cron jobs with their schedules and next run.",
         "input_schema": {"type": "object", "properties": {}},
     },
     {
-        "name": "cron_delete",
+        "name": "Cron.delete",
         "description": "Delete a scheduled cron job by name.",
         "input_schema": {
             "type": "object",
@@ -795,12 +795,12 @@ def execute_cron_tool(
     follow the permission mode (category "cron"); the HTTP routes, where the
     person in Settings IS the approval, pass gate=False to apply the change
     inline. Reads (list) and a delete are never gated."""
-    if tool_name == "cron_create":
-        from server.cron_run import SCHEDULED_RUNS
+    if tool_name == "Cron.create":
+        from server.cron_runner import SCHEDULED_RUNS
         from server.infrastructure.cloud_guard import cloud_refusal
 
         # A job created in Local mode could only ever fail when it fires
-        # (cron_run refuses there too), so say so now instead.
+        # (Cron.run refuses there too), so say so now instead.
         refusal = cloud_refusal(SCHEDULED_RUNS)
         if refusal:
             return json.dumps({"error": refusal})
@@ -826,7 +826,7 @@ def execute_cron_tool(
         # dontAsk, and refuses an unattended run; _do_cron_create makes the job
         # once allowed. The HTTP route (a person in Settings) applies it inline.
         payload = {
-            "action": "cron_create",
+            "action": "Cron.create",
             "name": name,
             "prompt": prompt,
             "schedule": schedule,
@@ -837,7 +837,7 @@ def execute_cron_tool(
             return approval_request(payload)
         return _cron_create_apply(payload)
 
-    if tool_name == "cron_update":
+    if tool_name == "Cron.update":
         name = tool_input.get("name", "").strip()
         job = next((j for j in load_cron_jobs() if j.get("name") == name), None)
         if not job:
@@ -845,7 +845,7 @@ def execute_cron_tool(
         patch: dict = {}
         if tool_input.get("new_name", "").strip():
             new_name = tool_input["new_name"].strip()
-            # Mirror cron_create's uniqueness rule: a rename can't collide with a
+            # Mirror Cron.create's uniqueness rule: a rename can't collide with a
             # DIFFERENT job's name (renaming a job to its own name is a no-op).
             if any(
                 j.get("name") == new_name and j.get("id") != job["id"] for j in load_cron_jobs()
@@ -877,7 +877,7 @@ def execute_cron_tool(
         # Validated. The update follows the permission mode (category "cron")
         # for the model; the HTTP route applies it inline.
         payload = {
-            "action": "cron_update",
+            "action": "Cron.update",
             "job_id": job["id"],
             "patch": patch,
             "name": name,
@@ -887,7 +887,7 @@ def execute_cron_tool(
             return approval_request(payload)
         return _cron_update_apply(payload)
 
-    if tool_name == "cron_run":
+    if tool_name == "Cron.run":
         name = tool_input.get("name", "").strip()
         job = next((j for j in load_cron_jobs() if j.get("name") == name), None)
         if not job:
@@ -898,7 +898,7 @@ def execute_cron_tool(
         # Triggering an unattended run now follows the permission mode
         # (category "cron") for the model; the HTTP route fires it inline.
         payload = {
-            "action": "cron_run",
+            "action": "Cron.run",
             "job_id": job["id"],
             "name": name,
             "session_id": session_id,
@@ -907,7 +907,7 @@ def execute_cron_tool(
             return approval_request(payload)
         return _cron_run_apply(payload)
 
-    if tool_name == "cron_list":
+    if tool_name == "Cron.list":
         return json.dumps(
             {
                 "jobs": [_job_public(j) for j in load_cron_jobs()],
@@ -915,7 +915,7 @@ def execute_cron_tool(
             }
         )
 
-    if tool_name == "cron_delete":
+    if tool_name == "Cron.delete":
         name = tool_input.get("name", "")
         deleted = _delete_jobs(lambda j: j.get("name") == name)
         if session_id:
@@ -984,7 +984,7 @@ def _delete_jobs(pred) -> list[dict]:
 
 
 # ── Approval executors for the cron tools ────────────────────────────────────
-# cron_create/cron_update/cron_run follow the permission mode (category
+# Cron.create/Cron.update/Cron.run follow the permission mode (category
 # "cron"): the gate asks in every mode but bypass, denies in dontAsk, and lets
 # the auto classifier decide. execute_cron_tool validates the input and returns
 # a [WS_APPROVAL] payload; these executors do the mutation once the mode (or a
@@ -1069,7 +1069,7 @@ def register_cron_approval() -> None:
     from server.approval.spec import ApprovalSpec
 
     register(
-        "cron_create",
+        "Cron.create",
         ApprovalSpec(
             category="cron",
             preview="text",
@@ -1082,7 +1082,7 @@ def register_cron_approval() -> None:
         ),
     )
     register(
-        "cron_update",
+        "Cron.update",
         ApprovalSpec(
             category="cron",
             preview="text",
@@ -1093,7 +1093,7 @@ def register_cron_approval() -> None:
         ),
     )
     register(
-        "cron_run",
+        "Cron.run",
         ApprovalSpec(
             category="cron",
             preview="text",

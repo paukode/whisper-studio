@@ -101,11 +101,11 @@ def test_the_earlier_replies_words_alone_are_no_record():
 
 
 def test_trying_again_this_turn_closes_the_recap():
-    failed = ("git_push", {"branch": "main"}, "Error: rejected")
+    failed = ("Git.push", {"branch": "main"}, "Error: rejected")
     assert _check("Yes, I pushed to `main`.", failed, prompt="did it push?", receipts=PUSHED) == [
         False
     ]
-    other = ("git_push", {"branch": "fix-y"}, "Error: rejected")
+    other = ("Git.push", {"branch": "fix-y"}, "Error: rejected")
     assert _check("Yes, I pushed to `main`.", other, prompt="did it push?", receipts=PUSHED) == [
         True
     ]
@@ -117,7 +117,7 @@ def test_an_agents_report_is_a_record_and_its_negations_are_not():
         "status": "completed",
         "output": "Pushed `fix-x` to origin after the tests passed.",
     }
-    spawn = ("spawn_agent", {"task": "push fix-x"}, json.dumps(report))
+    spawn = ("Agent", {"task": "push fix-x"}, json.dumps(report))
     assert _check("Pushed `fix-x` to origin.", spawn) == [True]
     assert _check("I pushed the fix to `main` and opened PR #12.", spawn) == [False, False]
     nothing = {
@@ -125,7 +125,7 @@ def test_an_agents_report_is_a_record_and_its_negations_are_not():
         "status": "completed",
         "output": "Nothing pushed; I pushed nothing.",
     }
-    idle = ("spawn_agent", {"task": "review"}, json.dumps(nothing))
+    idle = ("Agent", {"task": "review"}, json.dumps(nothing))
     assert _check("The reviewer approved it and I pushed the fix to `main`.", idle) == [False]
 
 
@@ -156,7 +156,7 @@ def test_a_file_the_turn_failed_to_write_is_not_there_because_an_old_copy_is(tmp
     q3.write_text("last week's report")
     old = time.time() - 7 * 86400
     os.utime(q3, (old, old))
-    failed = ("create_docx", {"destination_path": str(q3)}, "[Tool Error] python-docx failed")
+    failed = ("Python", {"code": f"doc.save({str(q3)!r})"}, "[Tool Error] python-docx failed")
     for reply in (f"Here's the updated report: {q3}", f"The new version is at `{q3}`."):
         assert _check(reply, failed) == [False], reply
     assert _check(f"The report from last week is at `{q3}`.") == [True]

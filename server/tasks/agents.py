@@ -3,7 +3,7 @@
 ``start_detached_agent`` launches ``run_agent`` fire-and-forget on the server
 loop: the caller gets a task_id immediately, progress events stream to a
 private channel (mirrored into the owning session as ``team_progress`` and
-appended to the task's output file so ``task_output`` works uniformly across
+appended to the task's output file so ``Job.output`` works uniformly across
 kinds), and completion is announced as a ``task_event`` to the header's task
 list and delivered to the session as an agent report row.
 """
@@ -21,7 +21,7 @@ from server.tasks.owner import run_owned
 log = logging.getLogger("whisper-studio")
 
 # Cap detached-agent concurrency so fire-and-forget spawns cannot starve the
-# global agent thread pool that interactive spawn_agent shares.
+# global agent thread pool that interactive Agent shares.
 DETACHED_CONCURRENCY = 2
 _sem: asyncio.Semaphore | None = None
 
@@ -267,7 +267,7 @@ def resume_agent(agent_id: str, message: str, *, session_id: str = "") -> str:
 
 async def _pump_events(queue: asyncio.Queue, session_id: str, task_id: str, out_path: str) -> None:
     """Mirror private-channel agent events into the session bus and the
-    task output file (so ``task_output`` shows live progress for agents too)."""
+    task output file (so ``Job.output`` shows live progress for agents too)."""
     from server.agents.event_bus import event_bus
 
     try:

@@ -126,10 +126,10 @@ def test_the_executor_hands_plan_mode_to_the_call_and_takes_it_back(monkeypatch)
 
     async def batch(plan_mode: bool):
         await te.execute_tool_batch(
-            [{"id": "a", "name": "ws_read_file", "input": {"path": "a.txt"}}],
+            [{"id": "a", "name": "Read", "input": {"path": "a.txt"}}],
             # Schema for the plan-scope observer's stub read tool.
             tool_schemas={
-                "ws_read_file": {
+                "Read": {
                     "type": "object",
                     "properties": {"path": {"type": "string"}},
                     "required": ["path"],
@@ -157,7 +157,7 @@ def test_the_executor_hands_plan_mode_to_the_call_and_takes_it_back(monkeypatch)
 
 
 def test_what_a_read_only_agent_runs_is_read_only_too(monkeypatch, workspace):
-    """A read-only agent keeps send_message, which resumes a finished agent;
+    """A read-only agent keeps SendMessage.agent, which resumes a finished agent;
     that resume, like anything else it starts, may only read."""
     (workspace / "notes.txt").write_text("the notes")
     seen: dict[str, bool] = {}
@@ -251,7 +251,7 @@ def test_a_read_only_custom_whitelist_stays_as_written(monkeypatch):
         "jira_reader", read_only=True, tools=["mcp__srv__search"], system_prompt="read jira"
     )
     assert cfg.allowed_tools == frozenset({"mcp__srv__search"})
-    pool = [{"name": "mcp__srv__search"}, {"name": "ws_read_file"}]
+    pool = [{"name": "mcp__srv__search"}, {"name": "Read"}]
     assert filter_tools_for_agent(pool, cfg) == [], "unmarked: refused, nothing else added"
     _fake_mcp(monkeypatch, [_mcp_tool("search", True)], {})
     assert [t["name"] for t in filter_tools_for_agent(pool, cfg)] == ["mcp__srv__search"]
@@ -353,7 +353,7 @@ def test_the_loop_guards_refusals_count_too(monkeypatch, workspace):
 
 
 def test_a_scheduled_run_starts_with_the_read_only_scope_off(monkeypatch):
-    """The scheduler's timer can carry the context of a plan-mode cron_create;
+    """The scheduler's timer can carry the context of a plan-mode Cron.create;
     a scheduled run must not inherit it."""
     import asyncio as _asyncio
 
@@ -434,7 +434,7 @@ def test_the_journal_keeps_a_refused_call_stop(tmp_path):
 def test_the_memory_tools_are_core_in_chat_turns_only():
     assert CHAT_CORE_TOOLS <= core_names(chat=True)
     assert CHAT_CORE_TOOLS.isdisjoint(core_names(chat=False))
-    catalog = [{"name": n} for n in sorted(CHAT_CORE_TOOLS | {"ws_read_file"})]
+    catalog = [{"name": n} for n in sorted(CHAT_CORE_TOOLS | {"Read"})]
     chat, _, _ = partition_pool(catalog, chat=True)
     other, deferred, _ = partition_pool(catalog, chat=False)
     assert CHAT_CORE_TOOLS <= {t["name"] for t in chat}
@@ -445,7 +445,7 @@ def test_the_memory_tools_are_core_in_chat_turns_only():
 def test_scheduled_turns_defer_the_memory_tools(monkeypatch):
     from server.chat import tool_pool
 
-    catalog = [{"name": n} for n in sorted(CHAT_CORE_TOOLS | {"ws_read_file", "tool_search"})]
+    catalog = [{"name": n} for n in sorted(CHAT_CORE_TOOLS | {"Read", "ToolSearch"})]
     monkeypatch.setattr(tool_pool, "assemble_full_catalog", lambda **kw: list(catalog))
     monkeypatch.setattr(
         "server.infrastructure.feature_flags.is_enabled", lambda name, *a, **k: True
@@ -474,12 +474,12 @@ def test_a_headless_run_defers_the_memory_tools(monkeypatch):
 def test_an_agent_can_still_load_the_memory_tools_it_is_not_offered(monkeypatch):
     # The agent's rules apply to the handler catalog; it is offered the
     # surface of what is left (server/tool_surface.py).
-    catalog = [{"name": "ws_read_file"}, {"name": "tool_search"}, {"name": "memory_write"}]
-    monkeypatch.setattr("server.chat.tool_pool.assemble_handler_catalog", lambda **kw: catalog)
+    catalog = [{"name": "Read"}, {"name": "ToolSearch"}, {"name": "Memory.write"}]
+    monkeypatch.setattr("server.chat.tool_pool.assemble_definitions", lambda **kw: catalog)
     access = _access("general")
-    memory = name_of("memory_write")
+    memory = name_of("Memory.write")
     assert memory not in {t["name"] for t in access.offered()}
-    assert "memory_write" in access.scope.permitted
+    assert "Memory.write" in access.scope.permitted
     assert memory in access.deferred_index()
 
 
@@ -487,10 +487,8 @@ def test_an_agent_can_still_load_the_memory_tools_it_is_not_offered(monkeypatch)
 
 
 def test_an_mcp_server_that_connects_mid_run_is_available_next_round(monkeypatch):
-    catalog = [{"name": "ws_read_file"}, {"name": "tool_search"}]
-    monkeypatch.setattr(
-        "server.chat.tool_pool.assemble_handler_catalog", lambda **kw: list(catalog)
-    )
+    catalog = [{"name": "Read"}, {"name": "ToolSearch"}]
+    monkeypatch.setattr("server.chat.tool_pool.assemble_definitions", lambda **kw: list(catalog))
     _fake_mcp(monkeypatch, [_mcp_tool("lookup")], {})
     general, explore = _access("general"), _access("explore")
     assert "mcp__srv__lookup" not in general.scope.permitted

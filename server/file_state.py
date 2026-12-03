@@ -13,9 +13,9 @@ from here: the result is gone from the list, so the read returns the content
 again. A caller that sets nothing (a workflow, the memory review) never gets
 the sentence.
 
-The gate is for a whole-file write (ws_write_file): the session must know
+The gate is for a whole-file write (Write.replace): the session must know
 the whole file as it is on disk, or the write replaces content the model
-never saw. An edit (ws_edit_file) has no gate: it replaces text that must
+never saw. An edit (Edit) has no gate: it replaces text that must
 match the file on disk exactly, so it cannot act on content that is stale or
 unseen. A model that read the file through a shell command (cat, grep) used
 to lose two calls to "must read file before writing" on each such edit.
@@ -30,7 +30,7 @@ import os
 import re
 from contextvars import ContextVar
 
-# The (path as the call gave it, offset, limit) of each ws_read_file call
+# The (path as the call gave it, offset, limit) of each Read call
 # whose result, with file text in it, is still in the running turn's
 # messages. None: no conversation is known, so no read counts as a repeat.
 reads_in_context: ContextVar[frozenset[tuple[str, int | None, int | None]] | None] = ContextVar(
@@ -39,12 +39,12 @@ reads_in_context: ContextVar[frozenset[tuple[str, int | None, int | None]] | Non
 
 # What a repeat read returns opens with this (server/tool_meta.py reads it).
 UNCHANGED_PREFIX = "File unchanged since the earlier read"
-# One line of a ws_read_file result: a line number, a tab, the text.
+# One line of a Read result: a line number, a tab, the text.
 _NUMBERED_LINE_RE = re.compile(r"^ *\d+\t", re.MULTILINE)
 
 
 def read_key(tool_input: dict) -> tuple[str, int | None, int | None]:
-    """How one ws_read_file call names what it reads, the same for the call
+    """How one Read call names what it reads, the same for the call
     that runs now and for the calls found in the messages."""
     return (
         str(tool_input.get("path", "")).strip(),
@@ -54,7 +54,7 @@ def read_key(tool_input: dict) -> tuple[str, int | None, int | None]:
 
 
 def reads_in_messages(messages: list) -> frozenset[tuple[str, int | None, int | None]]:
-    """The ws_read_file calls of ``messages`` whose result still holds file
+    """The Read calls of ``messages`` whose result still holds file
     text (not an error, not the repeat-read sentence, not a cleared marker)."""
     from server.tool_dispatch import resolved_call
 
@@ -70,7 +70,7 @@ def reads_in_messages(messages: list) -> frozenset[tuple[str, int | None, int | 
             if block.get("type") == "tool_use":
                 # A read sent through the dispatcher is the same read.
                 name, given = resolved_call(block)
-                if name == "ws_read_file" and isinstance(block.get("input"), dict):
+                if name == "Read" and isinstance(block.get("input"), dict):
                     calls[str(block.get("id") or "")] = read_key(given)
             elif block.get("type") == "tool_result":
                 key = calls.get(str(block.get("tool_use_id") or ""))

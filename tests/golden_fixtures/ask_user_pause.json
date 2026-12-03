@@ -6,13 +6,13 @@
     "status": "connecting"
   },
   {
-    "skill": "ask_user_question",
+    "skill": "AskUser",
     "input": {},
     "tool_use_id": "tu_q",
     "round": 0
   },
   {
-    "skill_input": "ask_user_question",
+    "skill_input": "AskUser",
     "input": {
       "question": "Which env?",
       "options": [
@@ -50,7 +50,7 @@
     }
   },
   {
-    "skill_result": "ask_user_question",
+    "skill_result": "AskUser",
     "output": "[PAUSE] Waiting for user to answer the question. The user's reply will arrive as their next message.",
     "tool_use_id": "tu_q",
     "is_error": false,

@@ -119,13 +119,13 @@ def test_prose_and_commands_are_not_swallowed_into_a_path(reply, want):
 
 def test_a_move_into_a_folder_names_each_file_it_lands():
     command = 'mkdir -p "out dir" && mv a.html "sub dir/b.html" "out dir/"'
-    writes = [os.path.normpath(p) for p in writes_of("ws_run_command", {"command": command})]
+    writes = [os.path.normpath(p) for p in writes_of("Bash", {"command": command})]
     assert "out dir/a.html" in writes and "out dir/b.html" in writes
 
 
 def test_a_quoted_or_escaped_redirect_target_keeps_its_spaces():
     for command in ('echo hi > "out dir/a.txt"', "echo hi > out\\ dir/a.txt"):
-        assert writes_of("ws_run_command", {"command": command}) == ["out dir/a.txt"]
+        assert writes_of("Bash", {"command": command}) == ["out dir/a.txt"]
 
 
 # ── evidence ─────────────────────────────────────────────────────────────
@@ -142,7 +142,7 @@ def _moved(tmp_path, command: str, result: str = "done\n(exit code 0)"):
         _aged(f)
     _aged(dest)
     ev = Evidence.of(
-        _turn(("ws_run_command", {"command": command.format(dest=dest)}, result)),
+        _turn(("Bash", {"command": command.format(dest=dest)}, result)),
         started_at=time.time() - 5,
     )
     return dest, files, ev

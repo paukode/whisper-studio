@@ -2,7 +2,7 @@
 
 When a converted document is too large to inline whole, we send its heading
 outline plus the lead section and let the model pull specific sections on demand
-via the analyze_document tool. Sections are simple char-offset slices keyed by a
+via the AnalyzeDocument tool. Sections are simple char-offset slices keyed by a
 1-based number that matches the outline.
 """
 

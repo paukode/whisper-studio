@@ -53,7 +53,7 @@ def test_cancelled_socket_still_closes_its_queued_asr_session(monkeypatch, endin
         monkeypatch.setattr(ws_mod, "get_backend", lambda name: backend)
         settings = {"transcription_backend": "whisper", "translate_mode": "off"}
         monkeypatch.setattr(
-            ws_mod, "config_get", lambda key, default=None: settings.get(key, default)
+            ws_mod, "config_value", lambda key, default=None: settings.get(key, default)
         )
 
         async def occupy_executor():

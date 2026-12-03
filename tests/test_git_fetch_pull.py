@@ -1,4 +1,4 @@
-"""git_pull: the remote sync that keeps its own approval card. It runs with
+"""Git.pull: the remote sync that keeps its own approval card. It runs with
 the user's own git credentials against a real bare remote. (A fetch is
 `git fetch` through the shell.)"""
 
@@ -66,7 +66,7 @@ def test_pull_is_approval_gated_and_fast_forwards(remote_and_clones):
     assert gated.startswith("[WS_APPROVAL]")
     payload = json.loads(gated[len("[WS_APPROVAL]") :])
     assert payload == {
-        "action": "git_pull",
+        "action": "Git.pull",
         "remote": "origin",
         "branch": "",
         "rebase": False,
@@ -96,12 +96,12 @@ def test_pull_refuses_a_diverged_branch_and_points_at_rebase(remote_and_clones):
 
 
 def test_pull_is_advertised_and_has_an_approval_spec():
-    assert "git_pull" in {t["name"] for t in GIT_TOOLS}
+    assert "Git.pull" in {t["name"] for t in GIT_TOOLS}
     from server.approval import bootstrap, registry
 
-    if registry.get("git_pull") is None:
+    if registry.get("Git.pull") is None:
         bootstrap.register_defaults()
-    spec = registry.get("git_pull")
+    spec = registry.get("Git.pull")
     assert spec is not None and spec.category == "cli"
     assert "git pull --ff-only origin main" == spec.render_command(
         {"remote": "origin", "branch": "main"}

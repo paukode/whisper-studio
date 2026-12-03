@@ -4,7 +4,7 @@ ultracode sizing directive, and the default agent model.
 
 Behaviour contracts: each test checks how two pieces of data relate (what the
 adapter gets from run_agent and what the script reads, what the ledger holds
-and what workflow_status shows), never a frozen catalog.
+and what Workflow.status shows), never a frozen catalog.
 """
 
 from __future__ import annotations
@@ -197,11 +197,11 @@ def test_run_status_tools_are_read_only_executors():
     from server.tasks import tools as _task_tools  # noqa: F401 (registers task_*)
 
     for name in (
-        "workflow_status",
-        "workflow_list",
-        "task_status",
-        "task_output",
-        "session_search",
+        "Workflow.status",
+        "Workflow.list",
+        "Job.status",
+        "Job.output",
+        "SessionSearch",
     ):
         assert is_read_only(name), name
         assert name in EXECUTORS, name
@@ -348,23 +348,23 @@ def test_waits_count_as_child_agent_waiting_and_stay_in_the_catalog():
     from server.agents.tool_access import WAITS_ON_AGENTS
     from server.chat.tool_partition import CORE_TOOLS
     from server.chat.tool_pool import assemble_full_catalog
-    from server.tool_surface import name_of, to_handler
+    from server.tool_surface import name_of, resolve
 
-    assert {"task_wait", "workflow_wait"} <= WAITS_ON_AGENTS
-    job, workflow = name_of("task_wait"), name_of("workflow_wait")
+    assert {"Job.wait", "Workflow.wait"} <= WAITS_ON_AGENTS
+    job, workflow = name_of("Job.wait"), name_of("Workflow.wait")
     plain = {t["name"]: t for t in assemble_full_catalog()}
     ultra = {t["name"]: t for t in assemble_full_catalog(ultracode=True)}
     assert job in plain and job in ultra
     assert workflow in ultra
     assert {job, workflow} <= CORE_TOOLS
     # The surface tools carry the waits as an action.
-    assert to_handler(job, {"action": "wait"})[0] == "task_wait"
-    assert to_handler(workflow, {"action": "wait"})[0] == "workflow_wait"
+    assert resolve(job, {"action": "wait"})[0] == "Job.wait"
+    assert resolve(workflow, {"action": "wait"})[0] == "Workflow.wait"
     assert "wait" in ultra[job]["input_schema"]["properties"]["action"]["enum"]
     assert "wait" in ultra[workflow]["input_schema"]["properties"]["action"]["enum"]
 
 
-@pytest.mark.parametrize("name", ["task_wait", "workflow_wait"])
+@pytest.mark.parametrize("name", ["Job.wait", "Workflow.wait"])
 def test_wait_tools_are_routed(monkeypatch, name):
     from server import tool_router
 
@@ -373,7 +373,7 @@ def test_wait_tools_are_routed(monkeypatch, name):
 
     target = (
         "server.tasks.wait.execute_task_wait"
-        if name == "task_wait"
+        if name == "Job.wait"
         else "server.workflows.tools.execute_workflow_wait"
     )
     monkeypatch.setattr(target, fake)
@@ -399,12 +399,12 @@ def test_hints_teach_waiting_not_polling():
     from server.tool_surface import mention
     from server.workflows.tools import WORKFLOW_TOOLS
 
-    run = next(t for t in WORKFLOW_TOOLS if t["name"] == "workflow_run")
-    assert mention("workflow_wait") in run["description"]
-    assert f"poll {mention('workflow_status')}" not in run["description"]
-    status = next(t for t in BACKGROUND_TASK_TOOLS if t["name"] == "task_status")
-    assert mention("task_wait") in status["description"]
-    assert mention("task_wait") in SLEEP_TOOL["description"]
+    run = next(t for t in WORKFLOW_TOOLS if t["name"] == "Workflow.run")
+    assert mention("Workflow.wait") in run["description"]
+    assert f"poll {mention('Workflow.status')}" not in run["description"]
+    status = next(t for t in BACKGROUND_TASK_TOOLS if t["name"] == "Job.status")
+    assert mention("Job.wait") in status["description"]
+    assert mention("Job.wait") in SLEEP_TOOL["description"]
 
 
 def test_detached_spawn_hint_says_completion_wakes_you(monkeypatch):
@@ -414,7 +414,7 @@ def test_detached_spawn_hint_says_completion_wakes_you(monkeypatch):
     out = json.loads(spawn._start_detached_from_tool("task", "general", "", "s1", "m", None))
     from server.tool_surface import mention
 
-    assert mention("task_wait") in out["hint"] and "Poll" not in out["hint"]
+    assert mention("Job.wait") in out["hint"] and "Poll" not in out["hint"]
 
 
 # Sleep cap.
@@ -428,16 +428,16 @@ def test_sleep_gets_a_note_then_a_cap(monkeypatch):
     monkeypatch.setattr(lg, "caps", lambda: dict(lg.DEFAULT_CAPS))
     scope = "sleep-scope"
     lg.reset_for_turn(scope)
-    cap = lg.DEFAULT_CAPS["sleep"]
+    cap = lg.DEFAULT_CAPS["Sleep"]
     notes = []
     for _ in range(cap):
-        assert lg.before_call(scope, "sleep", {"seconds": 5}).allow
-        notice, _stub = lg.after_call(scope, "sleep", {"seconds": 5}, "Slept", is_error=False)
+        assert lg.before_call(scope, "Sleep", {"seconds": 5}).allow
+        notice, _stub = lg.after_call(scope, "Sleep", {"seconds": 5}, "Slept", is_error=False)
         notes.append(notice)
     assert all(n is None for n in notes[: lg.SLEEP_NOTE_FROM - 1])
-    assert all(n and mention("task_wait") in n for n in notes[lg.SLEEP_NOTE_FROM - 1 :])
-    refused = lg.before_call(scope, "sleep", {"seconds": 5})
-    assert not refused.allow and mention("workflow_wait") in refused.message
+    assert all(n and mention("Job.wait") in n for n in notes[lg.SLEEP_NOTE_FROM - 1 :])
+    refused = lg.before_call(scope, "Sleep", {"seconds": 5})
+    assert not refused.allow and mention("Workflow.wait") in refused.message
     lg.reset_for_turn(scope)
 
 
@@ -455,14 +455,11 @@ def test_directive_states_live_limits_and_sizing(monkeypatch):
     assert "77 rounds" in text and "23 minutes" in text
     assert "up to 16 at once" in text and "Never use a fixed count" in text
     assert 'isolation:"worktree"' in text and "checker" in text
-    from server.tool_surface import HANDLER_NAMES, name_of
+    from server.tool_surface import MERGED_IDS, name_of
 
-    assert "incomplete" in text and name_of("workflow_wait") in text
-    # The directive names tools as the model calls them, never by handler.
-    import re
-
-    leaked = [h for h in HANDLER_NAMES if h != "sleep" and re.search(rf"\b{h}\b", text)]
-    assert leaked == []
+    assert "incomplete" in text and name_of("Workflow.wait") in text
+    # The directive names tools as the model calls them, never by job id.
+    assert [i for i in MERGED_IDS if i in text] == []
     assert "Do not set `opts.model` unless the user asked" in text
     assert "\u2014" not in text and "{round_limit}" not in text
 

@@ -117,7 +117,7 @@ def test_ruff_failing_after_a_write_is_said_and_the_write_stands(ws, monkeypatch
     assert "The write itself succeeded" in out
 
 
-# ── Python saved to an absolute path (save_file, ws_create_file destinations) ──
+# ── Python saved to an absolute path (SaveFile, Write.create destinations) ──
 
 
 def _save(tmp_path, monkeypatch, tool: str, args: dict):
@@ -132,7 +132,7 @@ def _save(tmp_path, monkeypatch, tool: str, args: dict):
     if registry.get("save_to_path") is None:
         register_defaults()
     monkeypatch.setattr(wpaths, "DATA_DIR", str(tmp_path / "data"))
-    run = {"save_file": wexec._exec_save_file, "ws_create_file": wexec._exec_ws_create_file}
+    run = {"SaveFile": wexec._exec_save_file, "Write.create": wexec._exec_create_file}
     raw = run[tool](args, "", [])
     card = json.loads(raw[len("[WS_APPROVAL]") :])
     assert card["action"] == "save_to_path", card
@@ -150,7 +150,7 @@ def test_a_python_file_saved_into_the_workspace_is_fixed_like_any_write(ws, tmp_
     out = _save(
         tmp_path,
         monkeypatch,
-        "ws_create_file",
+        "Write.create",
         {"path": "b.py", "destination_path": str(dest), "content": DIRTY},
     )
     assert "import os" not in dest.read_text()
@@ -162,7 +162,7 @@ def test_save_file_of_python_into_the_workspace_is_checked(ws, tmp_path, monkeyp
     out = _save(
         tmp_path,
         monkeypatch,
-        "save_file",
+        "SaveFile",
         {"filename": "c.py", "destination_path": str(ws / "c.py"), "content": DIRTY},
     )
     assert "c.py:1:8: F401" in out
@@ -178,7 +178,7 @@ def test_python_saved_outside_the_workspace_is_only_checked(ws, tmp_path, monkey
     out = _save(
         tmp_path,
         monkeypatch,
-        "save_file",
+        "SaveFile",
         {"filename": "d.py", "destination_path": str(elsewhere / "d.py"), "content": DIRTY},
     )
     assert (elsewhere / "d.py").read_text() == DIRTY
@@ -195,7 +195,7 @@ def test_diagnostics_never_fix_even_when_the_workspace_config_sets_fix(ws):
     (ws / "pyproject.toml").write_text(FIX_TRUE)
     (ws / "a.py").write_text(DIRTY)
     out = ruff.check_file(str(ws), str(ws / "a.py"), "a.py")
-    # lsp_diagnostics is read-only (and allowed in plan mode): the file stays
+    # Diagnostics is read-only (and allowed in plan mode): the file stays
     # byte for byte, and the finding is reported rather than silently fixed.
     assert (ws / "a.py").read_text() == DIRTY
     assert "a.py:1:8: F401" in out

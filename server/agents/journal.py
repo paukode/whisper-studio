@@ -13,7 +13,7 @@ crashed member left nothing). The journal makes the record primary:
         report.md       the final report: the model's own, or a salvage one
 
 The task registry row (server/tasks/registry.py) is created when the run
-starts and points at events.jsonl, so ``task_output`` tails a live agent and
+starts and points at events.jsonl, so ``Job.output`` tails a live agent and
 returns a finished one's report regardless of how it ended. ``messages.json``
 is what lets a stopped agent be resumed with its context intact.
 """

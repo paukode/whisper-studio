@@ -17,7 +17,7 @@ _SCOPE_PROPERTY = {
 
 MEMORY_TOOLS: list[dict] = [
     {
-        "name": "memory_read",
+        "name": "Memory.read",
         "description": (
             "Read a memory file from the memory store. "
             "Use this to recall previously stored information. "
@@ -36,7 +36,7 @@ MEMORY_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "memory_write",
+        "name": "Memory.write",
         "description": (
             "Write a memory file to the memory store. Creates or overwrites a file "
             "with YAML frontmatter (name, description, type) and markdown content. "
@@ -78,7 +78,7 @@ MEMORY_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "memory_list",
+        "name": "Memory.list",
         "description": (
             "List all memory files in both tiers (global and project) with their "
             "type, description, and modification date."
@@ -89,7 +89,7 @@ MEMORY_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "memory_delete",
+        "name": "Memory.delete",
         "description": (
             "Delete a memory file from the memory store. "
             "Without a scope, searches project memory first, then global."

@@ -89,28 +89,29 @@ def test_a_file_called_off_is_not_asked_for(text, asks):
 
 
 @pytest.mark.parametrize(
-    "name", ["save_file", "ws_write_file", "ws_create_file", "create_artifact", "create_visual"]
+    "name", ["SaveFile", "Write.replace", "Write.create", "Artifact.create", "Visual.diagram"]
 )
 def test_a_file_tool_counts_as_produced(name):
     msgs = [{"role": "user", "content": "make me a png"}, _tool(name)]
     assert rf.produced_a_file(msgs, None) is True
 
 
-@pytest.mark.parametrize(
-    "name", ["create_docx", "create_pptx", "create_xlsx", "create_pdf", "office_script"]
-)
-def test_a_document_tool_answers_a_request_to_save_a_file(name):
-    # They write the document to disk behind their approval card; the reply
-    # need not repeat the path for the request to be met.
-    from server.chat.tool_pool import assemble_handler_catalog
-
-    assert name in {t["name"] for t in assemble_handler_catalog()}
+def test_a_document_a_python_script_made_answers_a_request_to_save_a_file(tmp_path):
+    # Word, Excel, PowerPoint and PDF files are made by a Python script (the
+    # docx, xlsx, pptx and pdf skills). The file the reply names is checked
+    # on disk: the request is met when it is there, and not met when the
+    # script wrote nothing.
+    report = tmp_path / "report.docx"
     msgs = [
         {"role": "user", "content": "write the report as a docx and save it to Downloads"},
-        _tool(name),
+        _tool("Python", {"code": f"doc.save({str(report)!r})"}),
         {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1"}]},
-        {"role": "assistant", "content": "The report is ready."},
+        {"role": "assistant", "content": f"Saved the report to `{report}`."},
     ]
+    assert rf.produced_a_file(msgs, None, on_disk=True) is False
+    assert rf.requested_file_feedback(msgs, None) is not None
+    report.write_bytes(b"PK docx bytes")
+    assert rf.produced_a_file(msgs, None, on_disk=True) is True
     assert rf.requested_file_feedback(msgs, None) is None
 
 
@@ -120,7 +121,7 @@ def test_a_reply_naming_a_file_that_really_exists_counts_as_produced(tmp_path):
     real.write_bytes(b"not really a png, but non-empty")
     msgs = [
         {"role": "user", "content": "make me a png"},
-        _tool("run_python"),
+        _tool("Python"),
         {"role": "assistant", "content": f"Saved to `{real}`."},
     ]
     assert rf.produced_a_file(msgs, None) is True
@@ -152,7 +153,7 @@ def test_no_feedback_once_the_file_exists(tmp_path):
     out.write_text("x")
     msgs = [
         {"role": "user", "content": "update the diagram and save it to downloads"},
-        _tool("save_file", {"destination_path": str(out)}),
+        _tool("SaveFile", {"destination_path": str(out)}),
         {"role": "assistant", "content": f"Saved to `{out}`."},
     ]
     assert rf.requested_file_feedback(msgs, None) is None
@@ -163,7 +164,7 @@ def test_a_chat_artifact_does_not_satisfy_a_request_to_save_somewhere():
     # asked for a file they can open, which is the miss that started this.
     asked_for_disk = [
         {"role": "user", "content": "update the diagram and save a new version in downloads"},
-        _tool("create_artifact"),
+        _tool("Artifact.create"),
         {"role": "assistant", "content": "Here is the updated diagram."},
     ]
     assert rf.requested_file_feedback(asked_for_disk, None) is not None
@@ -171,7 +172,7 @@ def test_a_chat_artifact_does_not_satisfy_a_request_to_save_somewhere():
     # With no location named, a card is a real answer to "make me a diagram".
     asked_for_anything = [
         {"role": "user", "content": "make me a diagram of the pipeline"},
-        _tool("create_artifact"),
+        _tool("Artifact.create"),
         {"role": "assistant", "content": "Here it is."},
     ]
     assert rf.requested_file_feedback(asked_for_anything, None) is None
@@ -180,7 +181,7 @@ def test_a_chat_artifact_does_not_satisfy_a_request_to_save_somewhere():
 def test_a_written_file_satisfies_a_request_to_save_somewhere():
     msgs = [
         {"role": "user", "content": "update the diagram and save a new version in downloads"},
-        _tool("save_file", {"destination_path": "~/Downloads/flow.png"}),
+        _tool("SaveFile", {"destination_path": "~/Downloads/flow.png"}),
         {"role": "assistant", "content": "Saved."},
     ]
     assert rf.requested_file_feedback(msgs, None) is None
@@ -243,7 +244,7 @@ def test_a_file_saved_before_a_late_mid_turn_message_still_counts():
     msgs = _late(
         [
             {"role": "user", "content": "generate a png of the flow and save it in downloads"},
-            _tool("save_file", {"destination_path": "~/Downloads/flow.png"}),
+            _tool("SaveFile", {"destination_path": "~/Downloads/flow.png"}),
             {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1"}]},
             {"role": "assistant", "content": "Saved."},
         ],
@@ -279,11 +280,11 @@ _LATER = "also make a png chart of the totals"
 
 
 def _report_saved(report) -> list:
-    """The prompt, and a save_file round whose result row is where a message
+    """The prompt, and a SaveFile round whose result row is where a message
     sent during it lands (loop_hints.inject_reminder)."""
     return [
         {"role": "user", "content": _PROMPT},
-        _tool("save_file", {"destination_path": str(report)}),
+        _tool("SaveFile", {"destination_path": str(report)}),
         {
             "role": "user",
             "content": [
@@ -322,12 +323,12 @@ def test_restating_the_earlier_file_does_not_answer_the_later_request(report):
     "after",
     [
         # A file tool after the message.
-        lambda tmp: [_tool("create_chart"), {"role": "assistant", "content": "Chart added."}],
+        lambda tmp: [_tool("Visual.chart"), {"role": "assistant", "content": "Chart added."}],
         # A reply after the message naming a new file that exists.
         lambda tmp: [{"role": "assistant", "content": f"Saved the chart to `{tmp}/totals.png`."}],
         # A script after the message rewrote the report with the chart in it.
         lambda tmp: [
-            _tool("run_python"),
+            _tool("Python"),
             {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1"}]},
             {
                 "role": "assistant",
@@ -349,7 +350,7 @@ def test_a_file_made_after_the_message_answers_it(after, tmp_path):
 @pytest.mark.parametrize(
     "maker",
     [
-        ("spawn_agent", {"prompt": "export the totals to the path the user gave"}),
+        ("Agent", {"prompt": "export the totals to the path the user gave"}),
         ("mcp__files__write_file", {"path": "totals.csv", "content": "region,total"}),
     ],
     ids=["a-subagent", "an-mcp-tool"],
@@ -374,8 +375,8 @@ def test_a_path_the_user_names_mid_turn_is_answered_by_the_file_made_there(maker
 @pytest.mark.parametrize(
     "runner",
     [
-        ("ws_run_command", {"command": "python build_report.py"}),
-        ("skill_invoke", {"skill_name": "docx", "input": "add the totals table to the report"}),
+        ("Bash", {"command": "python build_report.py"}),
+        ("Skill.run", {"skill_name": "docx", "input": "add the totals table to the report"}),
     ],
     ids=["a-workspace-command", "a-skill"],
 )
@@ -454,7 +455,7 @@ def test_calling_the_file_off_mid_turn_asks_for_nothing(report):
 def _in_background(prompt: str, command: str, task_id: str = "t9") -> list:
     return [
         {"role": "user", "content": prompt},
-        _tool("ws_run_command", {"command": command, "run_in_background": True}),
+        _tool("Bash", {"command": command, "run_in_background": True}),
         {
             "role": "user",
             "content": [
@@ -591,7 +592,7 @@ class _SaveThenAnswer:
                 {
                     "type": "tool_use",
                     "id": "t1",
-                    "name": "save_file",
+                    "name": "SaveFile",
                     "input": {"destination_path": str(self.report)},
                 },
             ]

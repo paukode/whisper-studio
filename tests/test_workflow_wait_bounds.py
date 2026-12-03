@@ -1,4 +1,4 @@
-"""Blocking waits after review: the claim check reads task_wait, a user
+"""Blocking waits after review: the claim check reads Job.wait, a user
 message ends a wait early, a wait that is not child-agent waiting stops at
 the run's time limit, and the workflow launch wiring (Bypass workspaces,
 live counters, the session model) holds at the call site.
@@ -73,17 +73,17 @@ def _rows(*calls):
 
 def _started(task_id, command):
     return (
-        "ws_run_command",
+        "Bash",
         {"command": command},
         f"[Background Task Started] task_id={task_id}\nCommand: {command}",
     )
 
 
 def _waited(*items):
-    return ("task_wait", {"task_ids": [i["task_id"] for i in items]}, json.dumps({"items": items}))
+    return ("Job.wait", {"task_ids": [i["task_id"] for i in items]}, json.dumps({"items": items}))
 
 
-# The claim check reads task_wait.
+# The claim check reads Job.wait.
 
 
 def test_a_task_wait_settles_every_background_command_it_names():
@@ -107,7 +107,7 @@ def test_a_task_wait_settles_every_background_command_it_names():
             },
         ),
     )
-    by_command = {c.input.get("command"): c for c in turn_calls(rows) if c.name == "ws_run_command"}
+    by_command = {c.input.get("command"): c for c in turn_calls(rows) if c.name == "Bash"}
     assert by_command["pytest tests/"].ok and not by_command["pytest tests/"].pending
     assert not by_command["npm test"].ok and not by_command["npm test"].pending
 
@@ -117,14 +117,14 @@ def test_a_task_wait_that_timed_out_leaves_the_command_pending():
         _started("t1", "pytest tests/"),
         _waited({"task_id": "t1", "kind": "shell", "status": "running", "finished": False}),
     )
-    (call,) = [c for c in turn_calls(rows) if c.name == "ws_run_command"]
+    (call,) = [c for c in turn_calls(rows) if c.name == "Bash"]
     assert call.pending and not call.ok
 
 
 def test_an_agent_report_in_a_task_wait_counts_as_a_report():
     report = "Found 3 call sites of parse_config in server/."
     rows = _rows(
-        ("spawn_agent", {"task": "look", "detach": True}, '{"task_id": "a1"}'),
+        ("Agent", {"task": "look", "detach": True}, '{"task_id": "a1"}'),
         _waited(
             {
                 "task_id": "a1",
@@ -224,10 +224,10 @@ def test_waits_on_agents_reads_the_task_kinds():
 
     agent = registry.create_task("agent", session_id="s1", title="a")
     shell = registry.create_task("shell", session_id="s1", title="b")
-    assert waits_on_agents("task_wait", {"task_ids": [agent]})
-    assert not waits_on_agents("task_wait", {"task_ids": [agent, shell]})
-    assert not waits_on_agents("task_wait", {"task_ids": ["missing"]})
-    assert waits_on_agents("workflow_wait", {"run_ids": ["r1"]})
+    assert waits_on_agents("Job.wait", {"task_ids": [agent]})
+    assert not waits_on_agents("Job.wait", {"task_ids": [agent, shell]})
+    assert not waits_on_agents("Job.wait", {"task_ids": ["missing"]})
+    assert waits_on_agents("Workflow.wait", {"run_ids": ["r1"]})
 
 
 # Wiring at the call site.

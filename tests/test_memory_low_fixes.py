@@ -69,17 +69,16 @@ def test_summarizer_uses_summary_prompt_and_has_no_write_tools():
     # The whitelist itself contains no write tool.
     assert cfg.allowed_tools is not None
     assert WRITE_TOOLS.isdisjoint(cfg.allowed_tools)
-    assert "memory_write" not in cfg.allowed_tools
-    assert "memory_delete" not in cfg.allowed_tools
+    assert "Memory.write" not in cfg.allowed_tools
+    assert "Memory.delete" not in cfg.allowed_tools
 
     # ...and filtering a pool that offers writes strips them, keeping reads.
     pool = [
-        {"name": n}
-        for n in ("memory_read", "memory_list", "memory_write", "memory_delete", "ws_read_file")
+        {"name": n} for n in ("Memory.read", "Memory.list", "Memory.write", "Memory.delete", "Read")
     ]
     out = {t["name"] for t in filter_tools_for_agent(pool, cfg)}
-    assert "memory_write" not in out and "memory_delete" not in out
-    assert {"memory_read", "memory_list", "ws_read_file"} <= out
+    assert "Memory.write" not in out and "Memory.delete" not in out
+    assert {"Memory.read", "Memory.list", "Read"} <= out
 
 
 def test_dream_consolidate_runs_under_consolidator_agent(tmp_path, monkeypatch):

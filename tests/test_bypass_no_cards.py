@@ -106,9 +106,9 @@ def test_rm_of_the_filesystem_root_is_still_refused_in_bypass():
 
 def test_bypass_lifts_the_rm_and_visible_terminal_floors(perms, workspace):
     calls = (
-        ("ws_run_command", {"command": "rm -rf ~/old"}),
-        ("ws_run_command", {"command": "rm -rf $BUILD_DIR"}),
-        ("terminal_run", {"command": "npm test", "mode": "visible"}),
+        ("Bash", {"command": "rm -rf ~/old"}),
+        ("Bash", {"command": "rm -rf $BUILD_DIR"}),
+        ("Terminal.run", {"command": "npm test", "mode": "visible"}),
     )
     for tool, payload in calls:
         assert approval_floor(tool, payload, "cli", MODE_BYPASS) is None, payload
@@ -121,12 +121,11 @@ def test_bypass_lifts_the_rm_and_visible_terminal_floors(perms, workspace):
 def test_bypass_allows_an_outside_save_and_a_new_folder(perms, tmp_path):
     save = {"action": "save_to_path", "path": str(tmp_path / "Documents" / "a.txt")}
     folder = {"action": "folder_access", "path": str(tmp_path / "other")}
-    assert resolve_static_decision("save_file", save, "save", {}, MODE_BYPASS) == "allow"
+    assert resolve_static_decision("SaveFile", save, "save", {}, MODE_BYPASS) == "allow"
     assert (
-        resolve_static_decision("ws_open_folder", folder, "folder-access", {}, MODE_BYPASS)
-        == "allow"
+        resolve_static_decision("OpenFolder", folder, "folder-access", {}, MODE_BYPASS) == "allow"
     )
-    assert resolve_static_decision("save_file", save, "save", {}, MODE_DEFAULT) == "ask"
+    assert resolve_static_decision("SaveFile", save, "save", {}, MODE_DEFAULT) == "ask"
 
 
 # ── ws_* file tools reach anywhere in Bypass ─────────────────────────────────
@@ -139,12 +138,12 @@ def _approval(output: str) -> dict:
 
 def _calls(note):
     return (
-        (executors._exec_ws_write_file, {"path": str(note), "content": "new\n"}),
+        (executors._exec_write_file, {"path": str(note), "content": "new\n"}),
         (
-            executors._exec_ws_edit_file,
+            executors._exec_edit_file,
             {"path": str(note), "old_string": "old", "new_string": "new"},
         ),
-        (executors._exec_ws_delete_file, {"path": str(note)}),
+        (executors._exec_delete_file, {"path": str(note)}),
     )
 
 
@@ -164,17 +163,17 @@ def test_an_agent_of_a_bypass_session_reaches_outside_too(workspace, outside, ap
     agent = {"path": str(outside), "content": "x", "__agent__": True, SECRET_READS_KEY: False}
     app_mode(MODE_BYPASS)
     assert bypass_call(agent)
-    assert _approval(executors._exec_ws_write_file(dict(agent), [], []))
+    assert _approval(executors._exec_write_file(dict(agent), [], []))
     app_mode(MODE_DEFAULT)
     assert not bypass_call(agent)
-    assert executors._exec_ws_write_file(dict(agent), [], []).startswith("Error:")
+    assert executors._exec_write_file(dict(agent), [], []).startswith("Error:")
 
 
 def test_another_sessions_scratch_folder_stays_out_of_reach_in_bypass(workspace):
     from server.workspace.paths import scratch_root
 
     other = f"{scratch_root()}/other-session/x.txt"
-    out = executors._exec_ws_write_file(
+    out = executors._exec_write_file(
         {"path": other, "content": "x", "__session_id__": "s1", SECRET_READS_KEY: True}, [], []
     )
     assert out.startswith("Error:")
@@ -226,7 +225,7 @@ def test_ws_delete_of_the_root_or_home_is_refused_in_bypass(workspace, fake_home
         attended = {"path": target, "__session_id__": "s1", SECRET_READS_KEY: True}
         agent = {"path": target, "__session_id__": "s1", "__agent__": True}
         for tool_input in (attended, agent):
-            out = executors._exec_ws_delete_file(dict(tool_input), [], [])
+            out = executors._exec_delete_file(dict(tool_input), [], [])
             assert not out.startswith("[WS_APPROVAL]"), (target, out)
 
 
@@ -259,7 +258,7 @@ def test_bypass_does_not_write_the_credential_stores(workspace, fake_home):
     keys.write_text("ssh-ed25519 AAAA test\n")
     assert is_sensitive_path(str(keys))
     assert not ws_path_changeable(str(keys), str(workspace), "s1", True)
-    out = executors._exec_ws_write_file(
+    out = executors._exec_write_file(
         {"path": str(keys), "content": "x", "__session_id__": "s1", SECRET_READS_KEY: True}, [], []
     )
     assert out.startswith("Error:")

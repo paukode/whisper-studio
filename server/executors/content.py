@@ -1,7 +1,7 @@
 from server.executors import register_executor
 
 
-@register_executor("summarize_transcript", read_only=True, concurrent_safe=True, emits_prompt=True)
+@register_executor("SummarizeTranscript", read_only=True, concurrent_safe=True, emits_prompt=True)
 def exec_summarize(tool_input, transcript, current_attachments):
     style = tool_input.get("style", "brief")
     if not transcript.strip():
@@ -15,7 +15,7 @@ def exec_summarize(tool_input, transcript, current_attachments):
     return f"STYLE: {instructions.get(style, instructions['brief'])}\n\nTRANSCRIPT:\n{transcript}"
 
 
-@register_executor("analyze_document", read_only=True, concurrent_safe=True, emits_prompt=True)
+@register_executor("AnalyzeDocument", read_only=True, concurrent_safe=True, emits_prompt=True)
 def exec_analyze_document(tool_input, transcript, current_attachments):
     filename = tool_input["filename"]
     question = tool_input["question"]

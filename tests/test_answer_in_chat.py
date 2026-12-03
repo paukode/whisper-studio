@@ -35,9 +35,9 @@ def test_every_tool_that_saves_outside_the_workspace_waits_to_be_asked():
     tools = {t["name"]: t for t in assemble_full_catalog()}
     # The tools a model sees that can save outside the workspace
     # (server/tool_surface.py; the Office writers are skills now).
-    writers = [name_of("save_file"), name_of("ws_create_file")]
+    writers = [name_of("SaveFile"), name_of("Write.create")]
     for name in writers:
         text = tools[name]["description"]
         assert _ON_REQUEST.search(text) and "belongs in your reply" in text, name
     # No folder is suggested in place of the one the user named.
-    assert "Downloads via" not in tools[name_of("save_file")]["description"]
+    assert "Downloads via" not in tools[name_of("SaveFile")]["description"]

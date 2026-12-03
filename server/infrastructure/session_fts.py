@@ -1,6 +1,6 @@
 """Full-text search over past chat sessions (SQLite FTS5).
 
-Backs the model-callable ``session_search`` tool and the sidebar's content
+Backs the model-callable ``SessionSearch`` tool and the sidebar's content
 search. Every session's ``chat_history`` is a JSON blob on the sessions row;
 this module mirrors each session into one FTS5 table and keeps the mirror in
 step on every save, append, and delete. Rows carry a role so each consumer
@@ -18,7 +18,7 @@ output.
 
 No LLM calls anywhere: search returns the actual stored messages. That is
 what makes compaction recoverable: the request-side history gets summarized,
-the persisted history does not, and ``session_search`` can pull any
+the persisted history does not, and ``SessionSearch`` can pull any
 summarized-away message back verbatim.
 
 FTS5 is compiled into every Python this app ships with (verified in the venv

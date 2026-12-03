@@ -70,7 +70,7 @@ def test_the_validator_lets_a_secret_read_name_its_path():
 
 
 def test_every_mode_strips_a_forged_stamp_and_keeps_a_request_for_the_card():
-    spec = registry.get("run_python")
+    spec = registry.get("Python")
     payload = {"code": "print(1)", secret_reads.SECRET_READS_KEY: True}
     assert _settle_secret_access(spec, payload, MODE_BYPASS) is None
     assert payload == {"code": "print(1)"}
@@ -122,15 +122,15 @@ def test_a_command_asking_for_secrets_asks_every_time(monkeypatch):
     monkeypatch.setattr(
         "server.executors.code.do_run_python", lambda p: ran.append(p) or (True, "")
     )
-    payload = {"action": "run_python", "code": "print(1)", "secret_access": True}
+    payload = {"action": "Python", "code": "print(1)", "secret_access": True}
     for mode in (MODE_DEFAULT, MODE_ACCEPT_EDITS, MODE_PLAN, MODE_AUTO, MODE_BYPASS):
-        _out, request = _gate("run_python", payload, mode=mode)
+        _out, request = _gate("Python", payload, mode=mode)
         assert request is not None and request["always_asks"] is True, mode
         assert request["payload"]["secret_access"] is True
         assert request["summary"].startswith("READS THE KEYCHAIN")
-    out, request = _gate("run_python", payload, mode=MODE_DONT_ASK)
+    out, request = _gate("Python", payload, mode=MODE_DONT_ASK)
     assert request is None and "Don't ask" in out
-    out, request = _gate("run_python", payload, mode=MODE_DEFAULT, unattended=True)
+    out, request = _gate("Python", payload, mode=MODE_DEFAULT, unattended=True)
     assert request is None and "no person to ask" in out
     assert ran == []
 
@@ -148,7 +148,7 @@ def ssh(tmp_path, monkeypatch):
 
 
 def _read_request(ssh):
-    out = executors._exec_ws_read_file({"path": str(ssh / "config")}, [], [])
+    out = executors._exec_read_file({"path": str(ssh / "config")}, [], [])
     assert is_app_request(out, APPROVAL)
     return json.loads(out[len(APPROVAL) :])
 
@@ -156,7 +156,7 @@ def _read_request(ssh):
 def test_a_secret_file_read_asks_and_a_yes_reads_it(ssh):
     payload = _read_request(ssh)
     assert "secret-host" not in json.dumps(payload)
-    _out, request = _gate("ws_read_file", payload, mode=MODE_DEFAULT)
+    _out, request = _gate("Read", payload, mode=MODE_DEFAULT)
     assert request["category"] == secret_reads.SECRET_READ_CATEGORY
     assert request["always_asks"] is True
     outcome = asyncio.run(
@@ -167,15 +167,15 @@ def test_a_secret_file_read_asks_and_a_yes_reads_it(ssh):
 
 def test_a_secret_file_read_is_refused_without_a_person(ssh):
     payload = _read_request(ssh)
-    out, request = _gate("ws_read_file", payload, mode=MODE_DONT_ASK)
+    out, request = _gate("Read", payload, mode=MODE_DONT_ASK)
     assert request is None and "secret-host" not in out
-    out, request = _gate("ws_read_file", payload, mode=MODE_DEFAULT, unattended=True)
+    out, request = _gate("Read", payload, mode=MODE_DEFAULT, unattended=True)
     assert request is None and "secret-host" not in out and "no person to ask" in out
 
 
 def test_bypass_reads_a_secret_file_directly(ssh):
     stamped = {"path": str(ssh / "config"), secret_reads.SECRET_READS_KEY: True}
-    assert "secret-host" in executors._exec_ws_read_file(stamped, [], [])
+    assert "secret-host" in executors._exec_read_file(stamped, [], [])
 
 
 def test_the_executor_overwrites_a_forged_stamp_in_every_mode(monkeypatch):
@@ -195,10 +195,10 @@ def test_the_executor_overwrites_a_forged_stamp_in_every_mode(monkeypatch):
 
     async def batch(mode):
         return await te.execute_tool_batch(
-            [{"id": "a", "name": "ws_read_file", "input": dict(forged)}],
+            [{"id": "a", "name": "Read", "input": dict(forged)}],
             # Stub schema admits the forged stamp so the safety overwrite is tested.
             tool_schemas={
-                "ws_read_file": {
+                "Read": {
                     "type": "object",
                     "properties": {
                         "path": {"type": "string"},

@@ -1,4 +1,4 @@
-"""skill_manage: the assistant authors and maintains its own folder skills.
+"""SkillManage: the assistant authors and maintains its own folder skills.
 
 Skills are the assistant's procedural memory: how to do a class of task the
 way this user wants it. Until now only the Settings UI and the git importer

@@ -1,8 +1,8 @@
 """Model-facing CI tools (ultracode only).
 
-- ci_watch:   start watching a branch's latest run detached; returns a task id.
-- ci_status:  the latest run + failed jobs for a branch (one-shot).
-- ci_autofix: diagnose a failing run and hand back an APPROVABLE workflow
+- CI.watch:   start watching a branch's latest run detached; returns a task id.
+- CI.status:  the latest run + failed jobs for a branch (one-shot).
+- CI.autofix: diagnose a failing run and hand back an APPROVABLE workflow
               (via the shared workflow_preview card) that fixes then verifies.
 
 Dispatched directly in tool_router so they run async on the server loop.
@@ -20,7 +20,7 @@ log = logging.getLogger("whisper-studio")
 
 CI_TOOLS: list[dict] = [
     {
-        "name": "ci_watch",
+        "name": "CI.watch",
         "description": (
             "Watch a branch's latest GitHub Actions run to its conclusion, detached from "
             "this turn: a live card updates as jobs finish and a result card lands when it "
@@ -34,7 +34,7 @@ CI_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "ci_status",
+        "name": "CI.status",
         "description": "Get the latest CI run and any failed jobs for a branch (default: current). One-shot, no watching.",
         "input_schema": {
             "type": "object",
@@ -42,7 +42,7 @@ CI_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "ci_autofix",
+        "name": "CI.autofix",
         "description": (
             "Diagnose a branch's failing CI and propose a fix as an approvable workflow: it "
             "reads the failing logs, identifies each failure, and generates a workflow that "

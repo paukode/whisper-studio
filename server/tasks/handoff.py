@@ -13,7 +13,7 @@ background tasks the stopped turn started.
 A command that finishes inline but leaves work running in its process group
 (``npm run dev &``, ``nohup ... &``: the shell returns, the server keeps its
 port) is not forgotten either: that group becomes a registry row of its own,
-so Stop, the task panel, task_cancel and the runtime cap all still reach it.
+so Stop, the task panel, Job.stop and the runtime cap all still reach it.
 """
 
 import logging

@@ -93,7 +93,7 @@ def test_build_script_has_two_phases_and_embeds_findings():
     src = autofix.build_autofix_script("feat/x", _FINDINGS)
     assert "export const meta" in src
     assert "phase('Fix')" in src and "phase('Verify')" in src
-    assert name_of("verify_change") in src
+    assert name_of("VerifyChange") in src
     # findings are embedded as re-parsed JSON, not interpolated into the template
     assert "JSON.parse(" in src
 

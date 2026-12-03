@@ -69,15 +69,17 @@ def _request(tool_name, payload, session_approvals):
 
 
 def test_a_floor_is_named_and_an_ordinary_call_has_none():
-    assert approval_floor("ws_run_command", {"command": "rm -rf build"}, "cli") == "rm"
-    assert approval_floor("github_destructive", {}, "github-destructive") == "github-destructive"
-    assert approval_floor("ws_run_command", {"command": "npm test"}, "cli") is None
+    assert approval_floor("Bash", {"command": "rm -rf build"}, "cli") == "rm"
+    assert (
+        approval_floor("GitHub.run_destructive", {}, "github-destructive") == "github-destructive"
+    )
+    assert approval_floor("Bash", {"command": "npm test"}, "cli") is None
 
 
 def test_every_floor_asks_whatever_the_session_remembers():
     for remembered in ("allow", "deny"):
         decision = resolve_static_decision(
-            "ws_run_command",
+            "Bash",
             {"command": "rm -rf build"},
             category="cli",
             session_approvals={"cli": remembered},
@@ -88,8 +90,8 @@ def test_every_floor_asks_whatever_the_session_remembers():
 
 def test_an_rm_card_says_it_always_asks_even_under_yes_all():
     req = _request(
-        "ws_run_command",
-        {"action": "ws_run_command", "command": "rm -rf build"},
+        "Bash",
+        {"action": "Bash", "command": "rm -rf build"},
         {"cli": "allow"},
     )
     assert req is not None
@@ -99,8 +101,8 @@ def test_an_rm_card_says_it_always_asks_even_under_yes_all():
 
 def test_an_ordinary_card_offers_the_session_choice():
     req = _request(
-        "ws_run_command",
-        {"action": "ws_run_command", "command": "npm test"},
+        "Bash",
+        {"action": "Bash", "command": "npm test"},
         {},
     )
     assert req is not None

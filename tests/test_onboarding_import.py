@@ -217,7 +217,7 @@ def test_skill_conflict_is_skipped_not_overwritten(tmp_path, isolated_skills, is
 def test_skill_with_reserved_name_is_skipped(tmp_path, isolated_skills, isolated_mcp):
     src = tmp_path / "src"
     _write(str(src / "CLAUDE.md"), "rules")
-    _write(str(src / ".claude/skills/gitthing/SKILL.md"), _skill_md("git_helper", "nope"))
+    _write(str(src / ".claude/skills/gitthing/SKILL.md"), _skill_md("ask_user", "nope"))
     ws = tmp_path / "ws"
     ws.mkdir()
 

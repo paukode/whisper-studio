@@ -1,7 +1,7 @@
 """Shared authenticated `gh` runner for the GitHub tools.
 
 `run_gh` is the ONE place a GitHub CLI command executes in the server process
-(the authenticated path, file/keychain gh auth, NOT the ws_run_command sandbox,
+(the authenticated path, file/keychain gh auth, NOT the Bash sandbox,
 which has no GitHub auth). It hardens the environment, forces non-interactive
 mode, scrubs secrets from all output, and refuses to run a mutation unless the
 caller passes `approved=True`, a backstop so no dispatch path can mutate GitHub

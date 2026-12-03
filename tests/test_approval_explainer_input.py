@@ -56,7 +56,7 @@ def test_a_bypass_card_sends_no_server_stamps_to_the_explainer(monkeypatch):
     sent = _explained_input(
         monkeypatch,
         {
-            "action": "github_destructive",
+            "action": "GitHub.run_destructive",
             "args": ["repo", "delete", "demo/sample", "--yes"],
             "session_id": "s1",
             "__secret_reads__": True,
@@ -72,7 +72,7 @@ def test_a_bypass_card_sends_no_server_stamps_to_the_explainer(monkeypatch):
 def test_a_card_that_asks_for_a_keychain_read_tells_the_explainer(monkeypatch):
     sent = _explained_input(
         monkeypatch,
-        {"action": "terminal_run", "command": "security find-identity", "secret_access": True},
+        {"action": "Terminal.run", "command": "security find-identity", "secret_access": True},
         MODE_DEFAULT,
     )
     assert sent.get("secret_access") is True
@@ -96,7 +96,7 @@ def test_clip_words_never_cuts_inside_a_word():
 def test_the_explainer_input_is_valid_json_with_whole_words():
     long_command = " ".join(["echo word"] * 200)
     message = explainer._build_user_message(
-        "terminal_run", {"command": long_command, "mode": "sandbox"}, []
+        "Terminal.run", {"command": long_command, "mode": "sandbox"}, []
     )
     line = next(ln for ln in message.splitlines() if ln.startswith("Input: "))
     data = json.loads(line[len("Input: ") :])

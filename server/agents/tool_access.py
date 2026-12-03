@@ -5,15 +5,15 @@ what the model is shown, and a check at execution decides what runs. Agents
 used to have only the first. Their array was built once from the chat core
 set plus the session's activations and then filtered by the agent's config,
 and nothing checked a name before it ran. A model emits names it read
-elsewhere (the deferred-tool index, a tool_search result, its brief, a file
+elsewhere (the deferred-tool index, a ToolSearch result, its brief, a file
 it opened), and agents approve their own [WS_APPROVAL] gates, so a read-only
 agent could write. Field case: a session summary run offered four tools ran
-tool_search, memory_list and memory_write and saved a long-term memory file.
+ToolSearch, Memory.list and Memory.write and saved a long-term memory file.
 
 ENTITLED, fixed for the run: the agent's catalog (the chat catalog outside
 ultracode, plus the agent runtime tools, delegation stripped at the depth
 limit) through its own filters (allowed_tools, read_only). The tool executor
-refuses every other name, and tool_search finds nothing outside it. A call to
+refuses every other name, and ToolSearch finds nothing outside it. A call to
 an entitled tool that is not offered yet still runs, as in chat: the boundary
 is the entitlement, not the loading step.
 
@@ -21,10 +21,10 @@ OFFERED, fixed for the run (a run is one turn, and its tools array never
 changes inside a turn: server/chat/tool_pool.fixed_for_turn): a whitelisted
 agent gets its whole list. A whitelist is short and complete by construction,
 and deferral left the memory agents without the memory tools they exist to
-use (tool_search is not on their list). Any other agent gets the core set,
+use (ToolSearch is not on their list). Any other agent gets the core set,
 the parent session's activations and its own, and the deferred index lists
-the rest. A tool it loads with tool_search is called in the same run through
-the dispatcher (use_tool, a core tool; GPT agents can only call tools they
+the rest. A tool it loads with ToolSearch is called in the same run through
+the dispatcher (UseTool, a core tool; GPT agents can only call tools they
 were offered), and the load lands in its own activation set, so a resumed
 run is offered it and the parent chat's tools array is left alone.
 
@@ -51,7 +51,7 @@ from server.agents.config import AgentConfig, filter_tools_for_agent
 # runs (set by run_agent for the agent's whole run). It only ever turns on
 # down a chain, never off. asyncio tasks copy the context when they are
 # created, so an agent started under it (a detached one, a resume through
-# send_message) still sees it, while the post-turn memory hooks, started by
+# SendMessage.agent) still sees it, while the post-turn memory hooks, started by
 # the runner, never do.
 read_only_scope: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "read_only_scope", default=False
@@ -66,21 +66,19 @@ def started_read_only() -> bool:
     return read_only_scope.get()
 
 
-# Tools that run other agents and return once they finish: spawn_agent (inline;
-# a detached spawn returns at once), team_create and skill_invoke, and the
-# blocking waits task_wait and workflow_wait (server/tasks/wait.py). Each agent
+# Tools that run other agents and return once they finish: Agent (inline;
+# a detached spawn returns at once), Team.create and Skill.run, and the
+# blocking waits Job.wait and Workflow.wait (server/tasks/wait.py). Each agent
 # they start or wait on runs on its own round and time limits, so the time the
 # caller spends waiting on them does not use the caller's own time
 # (ToolScope.waited).
-WAITS_ON_AGENTS = frozenset(
-    {"spawn_agent", "team_create", "skill_invoke", "task_wait", "workflow_wait"}
-)
+WAITS_ON_AGENTS = frozenset({"Agent", "Team.create", "Skill.run", "Job.wait", "Workflow.wait"})
 
 
 @dataclass
 class ToolScope:
     """What one agent run may execute. The tool executor refuses any name
-    outside ``permitted``; tool_router bounds tool_search to it.
+    outside ``permitted``; tool_router bounds ToolSearch to it.
     ``permitted`` is refreshed each round
     (AgentToolAccess.offered). ``budget`` is the run's live budget
     (server.agents.extensions): REFUSAL_STREAK_LIMIT refused calls in a row
@@ -149,19 +147,19 @@ class AgentToolAccess:
             strip_delegation_tools_at_depth_limit,
         )
         from server.chat.tool_partition import core_names
-        from server.chat.tool_pool import assemble_handler_catalog
+        from server.chat.tool_pool import assemble_definitions
         from server.tool_surface import name_of
 
-        # The rules of an agent type name handlers, so they apply to the
-        # handler catalog; offered() shows the agent the surface of what is
+        # The rules of an agent type name tool ids, so they apply to the
+        # definitions; offered() shows the agent the surface of what is
         # left (server/tool_surface.py).
         config, agent_id, depth = self._config, self._agent_id, self._depth
-        catalog = assemble_handler_catalog()
+        catalog = assemble_definitions()
         in_catalog = {t["name"] for t in catalog}
         core = core_names(chat=False)
         # A name in both lists keeps the chat's schema when it is core
-        # (spawn_agent, with isolation and detach) and the runtime's otherwise
-        # (send_message, list_agents), as the agent pool always has.
+        # (Agent, with isolation and detach) and the runtime's otherwise
+        # (SendMessage.agent, ListAgents), as the agent pool always has.
         runtime = [
             t
             for t in get_agent_runtime_tools(agent_id, depth)
@@ -197,7 +195,7 @@ class AgentToolAccess:
 
     def deferred_index(self, *, dispatcher: bool = True) -> str:
         """The system-prompt index of entitled tools not offered yet, or ""
-        when there are none or the agent is not offered tool_search, the only
+        when there are none or the agent is not offered ToolSearch, the only
         way to load them. ``dispatcher`` says how the agent's model calls a
         found tool (tool_dispatch.uses_dispatcher)."""
         from server.chat.tool_index import build_deferred_index

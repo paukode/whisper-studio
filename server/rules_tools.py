@@ -1,4 +1,4 @@
-"""``rules_write``: the assistant records the user's rules and instructions.
+"""``Remember``: the assistant records the user's rules and instructions.
 
 The files live under ``~/.whisper`` (see server/prompts/rules.py for the
 layout), so a write here needs no approval in any permission mode but plan:
@@ -41,7 +41,7 @@ MODES = ("append", "replace")
 
 RULES_TOOLS: list[dict] = [
     {
-        "name": "rules_write",
+        "name": "Remember",
         "description": (
             "Record a rule or instruction the user gave you, in their own files under "
             "~/.whisper (asks for approval in plan mode only). Use it when the user says 'remember this', "
@@ -215,7 +215,7 @@ def _write(path: str, new_text: str, target: str, mode: str, added: int | None) 
     return f"Added to {_display(path)}. It applies from the next turn."
 
 
-@register_executor("rules_write", read_only=False, concurrent_safe=False)
+@register_executor("Remember", read_only=False, concurrent_safe=False)
 def execute_rules_write(tool_input: dict, transcript: str = "", attachments=None) -> str:
     plan, message = _prepare(tool_input)
     if plan is None:
@@ -226,7 +226,7 @@ def execute_rules_write(tool_input: dict, transcript: str = "", attachments=None
     if started_read_only():
         # A plan-mode turn: the user sees the file as it would be and decides.
         payload = {
-            "action": "rules_write",
+            "action": "Remember",
             "target": plan["target"],
             "mode": plan["mode"],
             "original": plan["original"],
@@ -271,7 +271,7 @@ async def _do_rules_write(payload: dict):
 
 
 def register_rules_approval() -> None:
-    """The ApprovalSpec behind a plan-mode rules_write card (called from
+    """The ApprovalSpec behind a plan-mode Remember card (called from
     server.approval.bootstrap.register_defaults). Category ``write``: the
     card shows the rules file as a diff, and the resolver asks in plan mode
     because the payload carries no path for the app-storage exemption."""
@@ -279,7 +279,7 @@ def register_rules_approval() -> None:
     from server.approval.spec import ApprovalSpec
 
     register(
-        "rules_write",
+        "Remember",
         ApprovalSpec(
             category="write",
             preview="diff",

@@ -89,11 +89,11 @@ def _approval_payload(output: str) -> dict:
     return json.loads(output[len(APPROVAL) :])
 
 
-def test_ws_run_command_raises_the_card_itself(tmp_path, monkeypatch):
+def test_run_command_raises_the_card_itself(tmp_path, monkeypatch):
     import server.workspace.executors as ex
 
     monkeypatch.setattr(ex, "get_workspace_path", lambda: str(tmp_path))
-    out = ex._exec_ws_run_command({"command": "cat ~/.ssh/config", "__session_id__": "s"}, "", {})
+    out = ex._exec_run_command({"command": "cat ~/.ssh/config", "__session_id__": "s"}, "", {})
     assert _approval_payload(out)[secret_reads.SECRET_ACCESS_KEY] is True
 
 
@@ -109,7 +109,7 @@ def test_a_forged_approval_stamp_does_not_reach_a_read(tmp_path, monkeypatch):
         "server.security.sensitive_paths.is_sensitive_path", lambda p: p == str(secret)
     )
     monkeypatch.setattr(ex, "get_workspace_path", lambda: None)
-    out = ex._exec_ws_read_file({"path": str(secret), "__session_id__": "s"}, "", {})
+    out = ex._exec_read_file({"path": str(secret), "__session_id__": "s"}, "", {})
     assert "KEY" not in out
     assert _approval_payload(out)["action"] == secret_reads.SECRET_READ_ACTION
 
@@ -124,5 +124,5 @@ def test_listing_a_credential_folder_shows_names_with_no_card(tmp_path, monkeypa
         "server.security.sensitive_paths.is_sensitive_path", lambda p: p.startswith(str(store))
     )
     monkeypatch.setattr(ex, "get_workspace_path", lambda: None)
-    out = ex._exec_ws_list_dir({"path": str(store), "__session_id__": "s"}, "", {})
+    out = ex._exec_list_dir({"path": str(store), "__session_id__": "s"}, "", {})
     assert "id_rsa" in out and "KEY" not in out

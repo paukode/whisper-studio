@@ -1,5 +1,5 @@
 """
-The code-intelligence tool for the assistant: lsp_diagnostics.
+The code-intelligence tool for the assistant: Diagnostics.
 
 Diagnostics run ruff on Python and the workspace's own ESLint on JS/TS, with
 the commands server/code_tools resolves (the same ones Settings > Code tools
@@ -13,9 +13,9 @@ from server.code_tools.commands import JS_EXTENSIONS, PYTHON_EXTENSIONS
 
 LSP_TOOLS = [
     {
-        "name": "lsp_diagnostics",
+        "name": "Diagnostics",
         "description": (
-            "[LSP] Lint a workspace file and return its errors and warnings: ruff for "
+            "Lint a workspace file and return its errors and warnings: ruff for "
             "Python (the project's ruff config applies), the workspace's own ESLint for "
             "JS/TS. Use this to understand what's wrong before fixing code."
         ),
@@ -45,7 +45,7 @@ def execute_lsp_tool(tool_name: str, tool_input: dict) -> str:
 
     ext = os.path.splitext(path)[1].lower()
 
-    if tool_name == "lsp_diagnostics":
+    if tool_name == "Diagnostics":
         if ext in PYTHON_EXTENSIONS:
             return ruff.check_file(ws, full_path, path)
         elif ext in JS_EXTENSIONS:

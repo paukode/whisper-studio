@@ -10,7 +10,7 @@ This drives the real _run_agent_loop with a scripted Bedrock stream (the
 same FakeBedrockClient/event-builder harness tests/golden_harness.py and
 tests/test_engine_golden.py use for interactive chat, since the agent loop
 now goes through the same chat/engine.anthropic.AnthropicAdapter): turn 1
-asks for a ws_write_file call whose routed output is a [WS_APPROVAL]
+asks for a Write.replace call whose routed output is a [WS_APPROVAL]
 sentinel, turn 2 ends the run. The tool_result content replayed to the model
 on turn 2 must be the executed string, not a coroutine repr.
 """
@@ -26,7 +26,7 @@ from tests.golden_harness import FakeBedrockClient, msg_end, msg_start, text_blo
 
 
 def test_ws_approval_sentinel_is_executed_not_left_as_coroutine(monkeypatch):
-    ws_payload = {"action": "ws_write_file", "path": "foo.txt", "content": "hi", "original": ""}
+    ws_payload = {"action": "Write.replace", "path": "foo.txt", "content": "hi", "original": ""}
     sentinel = approval_request(ws_payload)
 
     # process_tool_results only takes the unattended "auto-approve inline"
@@ -88,4 +88,4 @@ def test_ws_approval_sentinel_is_executed_not_left_as_coroutine(monkeypatch):
 
     assert result.status == "completed"
     # Write on a file that does not exist yet runs as the create handler.
-    assert result.tools_called == ["ws_create_file"]
+    assert result.tools_called == ["Write.create"]

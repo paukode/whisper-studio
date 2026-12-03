@@ -1,8 +1,8 @@
 """Dev-server subprocess: validated, sandboxed, continuously log-drained.
 
-Unlike terminal_run's spawn-capture-kill one-shot commands, a dev server must
+Unlike Terminal.run's spawn-capture-kill one-shot commands, a dev server must
 stay alive across many tool calls. Spawned via plain asyncio subprocess (no
-PTY needed) under the same sandbox wrapping terminal_run's long-lived PTY
+PTY needed) under the same sandbox wrapping Terminal.run's long-lived PTY
 sessions already use.
 """
 

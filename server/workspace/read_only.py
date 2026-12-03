@@ -1,4 +1,4 @@
-"""Classifier that decides whether ws_run_command may skip the approval card.
+"""Classifier that decides whether Bash may skip the approval card.
 
 It fails closed: a command runs without approval only when it is provably
 read-only. The command is lexed the way /bin/sh (and zsh, which the shell

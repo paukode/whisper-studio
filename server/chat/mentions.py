@@ -5,7 +5,7 @@ The composer's @ menu inserts them (src/hooks/useChatAutocomplete.ts):
 - ``@server:uri`` is an MCP resource. Its text goes into the message, ahead
   of what the user typed.
 - ``@agent-<type>`` is an agent type. The model is asked to hand the task to
-  that agent with spawn_agent (agent_hint). The mention stays in the text.
+  that agent with Agent (agent_hint). The mention stays in the text.
 - ``@<session>`` is another chat session. Its recent conversation goes into
   the message (server/agent_tools/cross_session.py).
 - ``@index`` and ``@docs`` are read earlier, by the grounding router

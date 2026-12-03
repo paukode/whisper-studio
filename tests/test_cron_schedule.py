@@ -166,7 +166,7 @@ def test_create_list_update_toggle_delete(temp_cron):
     # Create a daily wall-clock job.
     res = json.loads(
         C.execute_cron_tool(
-            "cron_create",
+            "Cron.create",
             {
                 "name": "news",
                 "prompt": "gather AI news",
@@ -181,14 +181,14 @@ def test_create_list_update_toggle_delete(temp_cron):
     assert res["job"]["next_run"]
 
     # List reflects it, enriched.
-    listing = json.loads(C.execute_cron_tool("cron_list", {}))
+    listing = json.loads(C.execute_cron_tool("Cron.list", {}))
     assert len(listing["jobs"]) == 1
     assert listing["jobs"][0]["schedule"]["type"] == "cron"
 
     # Update the schedule to weekdays at noon.
     upd = json.loads(
         C.execute_cron_tool(
-            "cron_update",
+            "Cron.update",
             {
                 "name": "news",
                 "schedule": {"type": "cron", "hour": 12, "day_of_week": "mon-fri"},
@@ -207,7 +207,7 @@ def test_create_list_update_toggle_delete(temp_cron):
     assert disabled["next_run"] is None
 
     # Delete by name.
-    dele = json.loads(C.execute_cron_tool("cron_delete", {"name": "news"}))
+    dele = json.loads(C.execute_cron_tool("Cron.delete", {"name": "news"}))
     assert dele["deleted"] == 1
     assert C.load_cron_jobs() == []
 
@@ -215,7 +215,7 @@ def test_create_list_update_toggle_delete(temp_cron):
 def test_on_session_deleted_orphans_not_deletes(temp_cron):
     json.loads(
         C.execute_cron_tool(
-            "cron_create",
+            "Cron.create",
             {
                 "name": "watch",
                 "prompt": "x",
@@ -233,7 +233,7 @@ def test_on_session_deleted_orphans_not_deletes(temp_cron):
 
 def test_duplicate_name_rejected(temp_cron):
     C.execute_cron_tool(
-        "cron_create",
+        "Cron.create",
         {
             "name": "dup",
             "prompt": "x",
@@ -243,7 +243,7 @@ def test_duplicate_name_rejected(temp_cron):
     )
     res = json.loads(
         C.execute_cron_tool(
-            "cron_create",
+            "Cron.create",
             {
                 "name": "dup",
                 "prompt": "y",
@@ -259,7 +259,7 @@ def test_at_job_disabled_after_migrationless_shape(temp_cron):
     # A future one-shot validates and stores tz-aware run_at.
     res = json.loads(
         C.execute_cron_tool(
-            "cron_create",
+            "Cron.create",
             {
                 "name": "once",
                 "prompt": "x",
@@ -368,7 +368,7 @@ def _mark_at_job_fired(job_id: str):
 def test_fired_at_job_next_run_is_none(temp_cron):
     res = json.loads(
         C.execute_cron_tool(
-            "cron_create",
+            "Cron.create",
             {
                 "name": "oneshot",
                 "prompt": "x",
@@ -395,7 +395,7 @@ def test_toggle_refuses_to_reenable_fired_at_job(temp_cron):
 
     res = json.loads(
         C.execute_cron_tool(
-            "cron_create",
+            "Cron.create",
             {
                 "name": "oneshot2",
                 "prompt": "x",
@@ -420,7 +420,7 @@ def test_toggle_refuses_to_reenable_fired_at_job(temp_cron):
 def _create_interval_job(name: str) -> str:
     res = json.loads(
         C.execute_cron_tool(
-            "cron_create",
+            "Cron.create",
             {"name": name, "prompt": "x", "schedule": {"type": "interval", "every_minutes": 5}},
             session_id="s",
         )
@@ -434,14 +434,14 @@ def test_cron_update_rename_to_existing_name_rejected(temp_cron):
 
     # Renaming beta → alpha collides with a different job → rejected.
     res = json.loads(
-        C.execute_cron_tool("cron_update", {"name": "beta", "new_name": "alpha"}, session_id="s")
+        C.execute_cron_tool("Cron.update", {"name": "beta", "new_name": "alpha"}, session_id="s")
     )
     assert "error" in res
     assert sorted(j["name"] for j in C.load_cron_jobs()) == ["alpha", "beta"]
 
     # Renaming a job to its OWN name is not a collision (same id) → allowed.
     ok = json.loads(
-        C.execute_cron_tool("cron_update", {"name": "beta", "new_name": "beta"}, session_id="s")
+        C.execute_cron_tool("Cron.update", {"name": "beta", "new_name": "beta"}, session_id="s")
     )
     assert ok.get("updated") is True
 
@@ -481,7 +481,7 @@ def test_delete_job_purges_run_history(temp_cron):
     assert len(H.list_runs(jid)) == 2
     assert any(r["job_id"] == jid for r in H.recent_runs())
 
-    dele = json.loads(C.execute_cron_tool("cron_delete", {"name": "purge-me"}))
+    dele = json.loads(C.execute_cron_tool("Cron.delete", {"name": "purge-me"}))
     assert dele["deleted"] == 1
 
     # History rows are gone from both the per-job and recent feeds.
@@ -613,11 +613,11 @@ def test_an_old_job_cannot_be_switched_on_run_or_changed_without_a_schedule(temp
     assert C.run_job_now("old1") == {"error": C.OLD_JOB_ERROR}
 
     res = json.loads(
-        C.execute_cron_tool("cron_update", {"name": "legacy", "enabled": True}, session_id="s")
+        C.execute_cron_tool("Cron.update", {"name": "legacy", "enabled": True}, session_id="s")
     )
     assert res == {"error": C.OLD_JOB_ERROR}
     # Refused before any approval card, not after the user approves it.
-    res = json.loads(C.execute_cron_tool("cron_run", {"name": "legacy"}, session_id="s", gate=True))
+    res = json.loads(C.execute_cron_tool("Cron.run", {"name": "legacy"}, session_id="s", gate=True))
     assert res == {"error": C.OLD_JOB_ERROR}
     assert _stored_bytes() == before
 
@@ -654,7 +654,7 @@ def test_interval_minutes_is_refused_by_the_tool_and_the_routes(temp_cron):
 
     res = json.loads(
         C.execute_cron_tool(
-            "cron_create", {"name": "n", "prompt": "x", "interval_minutes": 5}, session_id="s"
+            "Cron.create", {"name": "n", "prompt": "x", "interval_minutes": 5}, session_id="s"
         )
     )
     assert "interval_minutes is no longer accepted" in res["error"]
@@ -662,7 +662,7 @@ def test_interval_minutes_is_refused_by_the_tool_and_the_routes(temp_cron):
 
     jid = _create_interval_job("alpha")
     res = json.loads(
-        C.execute_cron_tool("cron_update", {"name": "alpha", "interval_minutes": 5}, session_id="s")
+        C.execute_cron_tool("Cron.update", {"name": "alpha", "interval_minutes": 5}, session_id="s")
     )
     assert "interval_minutes is no longer accepted" in res["error"]
     resp = asyncio.run(CR.update_cron_job(jid, _Req({"interval_minutes": 5})))

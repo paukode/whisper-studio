@@ -1,6 +1,6 @@
 """JS/TS checks for the assistant with the workspace's own ESLint.
 
-``check`` backs ``lsp_diagnostics`` for a JS/TS file (``check_file``) and the
+``check`` backs ``Diagnostics`` for a JS/TS file (``check_file``) and the
 code checks a turn can end with (server/code_tools/turn_checks.py). It runs
 ``<the app's node> <ws>/node_modules/eslint/bin/eslint.js --format json`` from
 the project directory, so the project's ESLint version, config and plugins
@@ -98,5 +98,5 @@ def check(ws: str, full_path: str, rel: str) -> tuple[int | None, str]:
 
 
 def check_file(ws: str, full_path: str, rel: str) -> str:
-    """lsp_diagnostics for a JS/TS file."""
+    """Diagnostics for a JS/TS file."""
     return check(ws, full_path, rel)[1]

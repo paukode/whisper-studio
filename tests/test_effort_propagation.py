@@ -432,10 +432,10 @@ def test_cron_and_headless_no_longer_hardcode_no_effort():
     their adapters, so every scheduled turn ran without adaptive thinking."""
     import inspect
 
-    from server import cron_run
+    from server import cron_runner
     from server.exec import headless
 
-    for mod in (cron_run, headless):
+    for mod in (cron_runner, headless):
         src = inspect.getsource(mod)
         assert "effort_label=None" not in src, f"{mod.__name__} still hardcodes no effort"
         assert "effort_for_model" in src, f"{mod.__name__} does not resolve an effort"

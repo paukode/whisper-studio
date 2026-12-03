@@ -7,7 +7,7 @@
 (3) Project-memory slugs are disambiguated by a realpath hash, so two
     workspaces sharing a basename no longer collide; a folder from the old
     basename-only naming is left as it is and named in a notice.
-(4) memory_write / the REST save endpoint force a .md suffix and refuse
+(4) Memory.write / the REST save endpoint force a .md suffix and refuse
     dotfiles, so a memory can never be written into a name the scanner skips.
 
 All keys below are synthetic (repeated filler around the fixed format markers),

@@ -48,7 +48,7 @@ def test_headless_turn_scripted_event_sequence(monkeypatch):
         [
             [
                 msg_start(),
-                *tool_use_block("t1", "ws_grep", {"pattern": "x"}),
+                *tool_use_block("t1", "Grep", {"pattern": "x"}),
                 *msg_end(stop_reason="tool_use"),
             ],
             [msg_start(), *text_block("Found it."), *msg_end(stop_reason="end_turn")],
@@ -57,7 +57,7 @@ def test_headless_turn_scripted_event_sequence(monkeypatch):
     _patch_common(
         monkeypatch,
         fake_stream,
-        tools=[{"name": "ws_grep", "description": "d", "input_schema": {"type": "object"}}],
+        tools=[{"name": "Grep", "description": "d", "input_schema": {"type": "object"}}],
     )
 
     async def fake_route_tool(tool_name, tool_input, **kw):
@@ -83,11 +83,11 @@ def test_headless_turn_scripted_event_sequence(monkeypatch):
     assert types == ["tool_call", "usage", "tool_result", "text", "usage", "done"]
 
     tool_call = events[0]
-    assert tool_call["name"] == "ws_grep"
+    assert tool_call["name"] == "Grep"
     assert tool_call["input"] == {"pattern": "x"}
 
     tool_result = events[2]
-    assert tool_result["name"] == "ws_grep"
+    assert tool_result["name"] == "Grep"
     assert tool_result["output"] == "matches found"
     assert tool_result["status"] == "ok"
 
@@ -109,7 +109,7 @@ def test_headless_tool_result_status_follows_the_gate(monkeypatch):
         [
             [
                 msg_start(),
-                *tool_use_block("t1", "ws_run_command", {"command": "make"}),
+                *tool_use_block("t1", "Bash", {"command": "make"}),
                 *msg_end(stop_reason="tool_use"),
             ],
             [msg_start(), *text_block("It failed."), *msg_end(stop_reason="end_turn")],
@@ -118,7 +118,7 @@ def test_headless_tool_result_status_follows_the_gate(monkeypatch):
     _patch_common(
         monkeypatch,
         fake_stream,
-        tools=[{"name": "ws_run_command", "description": "d", "input_schema": {"type": "object"}}],
+        tools=[{"name": "Bash", "description": "d", "input_schema": {"type": "object"}}],
     )
 
     async def fake_route_tool(tool_name, tool_input, **kw):
@@ -395,7 +395,7 @@ def test_headless_context_is_unattended_and_ws_approval_executes_inline(monkeypa
         [
             [
                 msg_start(),
-                *tool_use_block("t1", "ws_write_file", {"path": "x.txt", "content": "hi"}),
+                *tool_use_block("t1", "Write.replace", {"path": "x.txt", "content": "hi"}),
                 *msg_end(stop_reason="tool_use"),
             ],
             [msg_start(), *text_block("Wrote the file."), *msg_end(stop_reason="end_turn")],
@@ -404,7 +404,7 @@ def test_headless_context_is_unattended_and_ws_approval_executes_inline(monkeypa
     _patch_common(
         monkeypatch,
         fake_stream,
-        tools=[{"name": "ws_write_file", "description": "d", "input_schema": {"type": "object"}}],
+        tools=[{"name": "Write.replace", "description": "d", "input_schema": {"type": "object"}}],
     )
 
     # Direct regression check: spy on the real run_turn to capture the built

@@ -38,7 +38,7 @@ def test_deny_family(monkeypatch):
 def test_api_redirects(monkeypatch):
     _mock_gh(monkeypatch, lambda args, kw: (0, ""))
     out = gx._exec_github({"args": ["api", "repos/o/r"]}, None, None)
-    assert out.startswith("Error") and mention("github_api") in out
+    assert out.startswith("Error") and mention("GitHub.api_read") in out
 
 
 def test_write_returns_sentinel():
@@ -47,13 +47,13 @@ def test_write_returns_sentinel():
     )
     assert out.startswith("[WS_APPROVAL]")
     p = json.loads(out[len("[WS_APPROVAL]") :])
-    assert p["action"] == "github" and p["args"] == ["pr", "create", "--title", "x"]
+    assert p["action"] == "GitHub.run" and p["args"] == ["pr", "create", "--title", "x"]
 
 
 def test_danger_uses_destructive_category():
     out = gx._exec_github({"args": ["pr", "merge", "2"]}, None, None)
     p = json.loads(out[len("[WS_APPROVAL]") :])
-    assert p["action"] == "github_destructive"
+    assert p["action"] == "GitHub.run_destructive"
 
 
 # --- do_github: agent refusal + verify ---
@@ -95,7 +95,7 @@ def test_do_github_reports_gh_failure(monkeypatch):
     assert ok is False and "403" in msg
 
 
-# --- github_api plane ---
+# --- GitHub.api_read plane ---
 
 
 def test_api_read_runs_inline(monkeypatch):
@@ -107,7 +107,7 @@ def test_api_read_runs_inline(monkeypatch):
 def test_api_read_rejects_write_method(monkeypatch):
     _mock_gh(monkeypatch, lambda args, kw: (0, ""))
     out = gx._exec_github_api({"endpoint": "repos/o/r/issues", "method": "POST"}, None, None)
-    assert out.startswith("Error") and mention("github_api_write") in out
+    assert out.startswith("Error") and mention("GitHub.api_write") in out
 
 
 def test_api_read_rejects_denied_endpoint(monkeypatch):
@@ -128,7 +128,7 @@ def test_api_write_returns_sentinel():
         None,
     )
     p = json.loads(out[len("[WS_APPROVAL]") :])
-    assert p["action"] == "github_api_write" and p["endpoint"] == "repos/o/r/issues"
+    assert p["action"] == "GitHub.api_write" and p["endpoint"] == "repos/o/r/issues"
 
 
 def test_api_write_delete_is_destructive():
@@ -136,7 +136,7 @@ def test_api_write_delete_is_destructive():
         {"endpoint": "repos/o/r/git/refs/heads/x", "method": "DELETE"}, None, None
     )
     p = json.loads(out[len("[WS_APPROVAL]") :])
-    assert p["action"] == "github_api_write_destructive"
+    assert p["action"] == "GitHub.api_write_destructive"
 
 
 def test_do_api_write_refuses_agent():

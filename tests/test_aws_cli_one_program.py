@@ -1,15 +1,15 @@
-"""aws_cli runs the aws program and nothing else.
+"""AwsCli runs the aws program and nothing else.
 
-aws_cli checked only that a command started with "aws ", then ran the whole
+AwsCli checked only that a command started with "aws ", then ran the whole
 line through /bin/sh -c. So `aws s3 ls; curl ... | sh` ran a second program,
-with no card in bypass mode (aws_cli is in the "cli" category). Now the line
+with no card in bypass mode (AwsCli is in the "cli" category). Now the line
 is split with sh's quoting rules, a shell operator outside quotes is refused,
 and every word is quoted for the run, so sh expands nothing.
 
 A second way to run another program went through ~/.aws: the aws CLI and
 boto3 run programs that files there name (credential_process, "!" CLI
-aliases, plugins), and aws_cli and run_python could write anywhere under it.
-boto3 also runs inside the server with no sandbox (aws_boto3, Bedrock). Now
+aliases, plugins), and AwsCli and Python could write anywhere under it.
+boto3 also runs inside the server with no sandbox (AwsRead, Bedrock). Now
 ~/.aws is readable and only its caches are writable, in every mode but
 readonly, also when the workspace contains ~/.aws.
 """

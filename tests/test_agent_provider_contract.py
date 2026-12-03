@@ -309,7 +309,7 @@ def test_every_claude_model_runs_an_agent_with_a_cached_prefix(monkeypatch):
             )
         )
         assert result.status == "completed", (key, result.output)
-        assert calls and calls[0]["name"] == "ws_grep", key
+        assert calls and calls[0]["name"] == "Grep", key
         assert calls[0]["input"]["pattern"] == "x", key
         assert result.structured_output == {"answer": 4}, key
         first, second = stream.requests
@@ -406,7 +406,7 @@ def test_every_gpt_model_runs_an_agent_and_keeps_its_cache_key(monkeypatch):
             )
         )
         assert result.status == "completed", (key, result.output)
-        assert calls and calls[0]["name"] == "ws_grep", key
+        assert calls and calls[0]["name"] == "Grep", key
         assert result.structured_output == {"answer": 4}, key
         first, second, distill = responses.captured
         _check_gpt_request(first, key)
@@ -481,7 +481,7 @@ def test_a_gpt_parent_with_a_claude_child_override(monkeypatch, parent_effort):
             )
         )
         assert result.status == "completed", (key, result.output)
-        assert calls[0]["name"] == "ws_grep", key
+        assert calls[0]["name"] == "Grep", key
         # Every call went to Claude; none to the parent's GPT endpoint.
         assert len(stream.requests) == 2 and not responses.captured, key
         for body in stream.requests:
@@ -507,7 +507,7 @@ def test_a_claude_parent_with_a_gpt_child_override(monkeypatch, parent_effort):
             )
         )
         assert result.status == "completed", (key, result.output)
-        assert calls[0]["name"] == "ws_grep", key
+        assert calls[0]["name"] == "Grep", key
         assert len(responses.captured) == 2 and not stream.requests, key
         for req in responses.captured:
             _check_gpt_request(req, key)

@@ -1,6 +1,6 @@
 """The theme variables the model is told about are the ones the card adds.
 
-The create_artifact tool tells the model to style an HTML page with --ws-*
+The Artifact.create tool tells the model to style an HTML page with --ws-*
 CSS variables; src/utils/artifactTheme.ts is what adds them to the page. A
 name in one list and not the other is a page that silently renders in the
 browser's default colors, so the two lists must match exactly.
@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 
 from server.ask_user import CREATE_ARTIFACT_TOOL
-from server.prompt_tools.create_program import BODY
+from server.prompt_tools.artifact_build import BODY
 
 ROOT = Path(__file__).resolve().parent.parent
 _VAR_RE = re.compile(r"--ws-[a-z0-9-]*[a-z0-9]")

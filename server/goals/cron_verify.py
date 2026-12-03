@@ -27,10 +27,10 @@ def verify(
 ) -> Verdict:
     """Judge whether a cron run met its prompt. The job prompt IS the goal.
 
-    ``notifications`` are captured notify_user bodies: they are the run's
+    ``notifications`` are captured Notify bodies: they are the run's
     actual deliverable channel, but they live in side-effects rather than the
     transcript, so they are folded in as a synthetic assistant message or a
-    report delivered via notify_user would be wrongly judged missing.
+    report delivered via Notify would be wrongly judged missing.
     ``main_model_key`` is the run's model, which a goal_evaluator of "main"
     resolves to.
 

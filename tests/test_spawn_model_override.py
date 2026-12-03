@@ -1,4 +1,4 @@
-"""spawn_agent ``model`` override.
+"""Agent ``model`` override.
 
 The param used to exist only as an informational hint inside agent_definition
 that never selected anything. It now resolves through the same
@@ -86,7 +86,7 @@ def test_resolver_tool_capable_local_key_is_honoured(monkeypatch):
     assert warning == ""
 
 
-# ── spawn_agent threads the resolution through ───────────────────────────────
+# ── Agent threads the resolution through ───────────────────────────────
 
 
 def _spawn(monkeypatch, tool_input, models=None):

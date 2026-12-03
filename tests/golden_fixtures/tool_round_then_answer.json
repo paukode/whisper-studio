@@ -6,13 +6,13 @@
     "status": "connecting"
   },
   {
-    "skill": "analyze_document",
+    "skill": "AnalyzeDocument",
     "input": {},
     "tool_use_id": "tu_1",
     "round": 0
   },
   {
-    "skill_input": "analyze_document",
+    "skill_input": "AnalyzeDocument",
     "input": {
       "filename": "x.md",
       "question": "?"
@@ -37,7 +37,7 @@
     }
   },
   {
-    "skill_result": "analyze_document",
+    "skill_result": "AnalyzeDocument",
     "output": "No documents attached.",
     "tool_use_id": "tu_1",
     "is_error": false,

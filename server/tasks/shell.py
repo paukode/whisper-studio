@@ -165,7 +165,7 @@ def _waiter(task_id: str, proc: subprocess.Popen, output_path: str, session_id: 
         # The leader is only part of the task: a shell that backgrounded work
         # (`npm run dev &`) exits while that work keeps running in its group.
         # The row stays running until the whole group is gone, so Stop,
-        # task_cancel and the runtime cap still reach what is left.
+        # Job.stop and the runtime cap still reach what is left.
         remaining = MAX_RUNTIME_S - (time.monotonic() - started)
         timed_out = not wait_group_gone(proc, max(0.0, remaining), poll_s=_GROUP_POLL_S)
     except subprocess.TimeoutExpired:

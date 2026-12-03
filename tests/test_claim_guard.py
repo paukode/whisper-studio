@@ -30,7 +30,7 @@ async def _aiter(items):
 def _round(guard: ClaimGuard, deltas: list[str], messages: list, *, tool_call: bool = False):
     content = [{"type": "text", "text": "".join(deltas)}]
     if tool_call:
-        content.append({"type": "tool_use", "id": "t1", "name": "save_file", "input": {}})
+        content.append({"type": "tool_use", "id": "t1", "name": "SaveFile", "input": {}})
     events = [TextDelta(text=d) for d in deltas]
     events.append(RoundResult(stop_reason="tool_use" if tool_call else "end_turn", content=content))
 
@@ -317,7 +317,7 @@ def test_a_correction_after_an_attempt_is_not_nudged_again(tmp_path):
         {"role": "user", "content": f"[completion gate] {first}"},
         {
             "role": "assistant",
-            "content": [{"type": "tool_use", "id": "t1", "name": "aws_cli", "input": {}}],
+            "content": [{"type": "tool_use", "id": "t1", "name": "AwsCli", "input": {}}],
         },
         {
             "role": "user",

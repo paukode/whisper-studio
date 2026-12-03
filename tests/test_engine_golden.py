@@ -45,7 +45,7 @@ def test_golden_thinking_then_text(monkeypatch):
 
 def test_golden_tool_round_then_answer(monkeypatch):
     # Round 1: the model calls AnalyzeDocument, the surface name of
-    # analyze_document (deterministic offline result: "No documents
+    # AnalyzeDocument (deterministic offline result: "No documents
     # attached."). Round 2: it answers from the tool result. The frames name
     # the handler, as the UI reads them.
     client = FakeBedrockClient(
@@ -169,10 +169,10 @@ def test_golden_midturn_message_restarts_an_unanswered_round(monkeypatch):
 
 
 def test_golden_verified_claim_receipt(monkeypatch):
-    # The reply says it saved a memory after a memory_write that succeeded:
+    # The reply says it saved a memory after a Memory.write that succeeded:
     # the claim holds, and a deliveries frame follows the sentence
     # (server/chat/claim_guard.py).
-    import server.memory.executor  # noqa: F401 - registers memory_write
+    import server.memory.executor  # noqa: F401 - registers Memory.write
 
     note = {
         "filename": "golden_note.md",

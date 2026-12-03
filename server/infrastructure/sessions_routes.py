@@ -31,7 +31,7 @@ from server.infrastructure.sessions import (
 
 
 @router.get("/api/sessions")
-async def list_sessions():
+async def list_saved_sessions():
     # Off the event loop: a SQLite read that waits on a writer (busy_timeout)
     # must never stall every other request with it.
     return await asyncio.to_thread(list_session_summaries)
@@ -69,8 +69,8 @@ async def search_sessions(q: str = "", limit: int = 50):
     if not needle:
         return {"results": [], "truncated": False}
     limit = max(1, min(limit, 200))
-    # The same FTS5 index the model's session_search tool uses.
-    from server.infrastructure import session_search as _fts
+    # The same FTS5 index the model's SessionSearch tool uses.
+    from server.infrastructure import session_fts as _fts
 
     hits = await asyncio.to_thread(
         _fts.search, needle, limit=limit, prefix=True, roles=_fts.SIDEBAR_ROLES
@@ -134,7 +134,7 @@ def _session_event_frame(ev: dict) -> dict | None:
         return {"task_wake": ev.get("taskWake") or {}}
     if kind == "terminal_show":
         # App-wide: the assistant runs a command in a visible terminal
-        # (server/executors/terminal_run.py), so the panel opens on it.
+        # (server/executors/terminal.py), so the panel opens on it.
         return {"terminal_show": ev.get("terminalShow") or {}}
     if kind == "task_event":
         # Background-task lifecycle (the unified registry), the only live

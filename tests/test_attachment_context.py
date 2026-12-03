@@ -69,7 +69,7 @@ def test_oversized_document_gets_outline_and_note():
     assert texts[0].startswith("[File: doc.md]\n[Outline]\n1. Intro")
     from server.tool_surface import mention
 
-    assert mention("analyze_document") in texts[0]
+    assert mention("AnalyzeDocument") in texts[0]
     # The inline slice is capped; the tail is not shipped.
     assert len(texts[0]) < MAX_ATTACHMENT_CHARS + 500
 

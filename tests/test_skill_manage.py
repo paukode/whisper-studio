@@ -1,4 +1,4 @@
-"""server.agent_tools.skill_manage: the assistant creates and maintains folder
+"""server.agent_tools.skill_manager: the assistant creates and maintains folder
 skills under the same guards the HTTP routes apply."""
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ import os
 import pytest
 
 import server.skills as _sk
-from server.agent_tools import skill_manage as sm
+from server.agent_tools import skill_manager as sm
 
 
 @pytest.fixture(autouse=True)
@@ -92,8 +92,7 @@ def test_name_and_path_guards(_skills_dir):
         in _call(action="create", name="Bad Name", description="d", content="c")["error"]
     )
     assert (
-        "collides"
-        in _call(action="create", name="git_status", description="d", content="c")["error"]
+        "collides" in _call(action="create", name="ask_user", description="d", content="c")["error"]
     )
     assert "name is required" in _call(action="view", name="")["error"]
     _call(action="create", name="notes", description="d", content="c")

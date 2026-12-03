@@ -8,7 +8,7 @@ the loader stays under the file-size budget.
 Folder skills have no whisper-specific ``executor``, so they default to inline
 prompt skills: their ``SKILL.md`` body becomes the tool result, with the skill's
 own absolute directory injected so the model can run bundled scripts by absolute
-path via the existing terminal_run / run_python executors.
+path via the existing Terminal.run / Python executors.
 """
 
 from __future__ import annotations

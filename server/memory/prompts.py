@@ -161,7 +161,7 @@ def build_learning_review_prompt(
 
     ``existing_memory`` is the list of memory files as it is now (one line per
     file): with it in the message, the review does not spend a model call on
-    memory_list."""
+    Memory.list."""
     focus = (
         f"Focus on the last {recent_user_turns} user turn(s) above; earlier turns were "
         "reviewed already."

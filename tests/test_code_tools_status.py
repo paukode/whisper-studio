@@ -97,7 +97,7 @@ def test_status_shows_the_workspaces_eslint_without_running_it(tmp_path, monkeyp
     row = status._eslint(str(tmp_path))
     assert row.ok is True
     # The version is the package's own, and the command is the one
-    # lsp_diagnostics runs: the workspace's CLI script with the app's node.
+    # Diagnostics runs: the workspace's CLI script with the app's node.
     assert row.version == "10.2.1"
     assert row.command.startswith("/app/bin/node ")
     assert row.command.endswith("node_modules/eslint/bin/eslint.js")
@@ -111,7 +111,7 @@ def test_status_shows_the_workspaces_eslint_without_running_it(tmp_path, monkeyp
 
 def test_an_eslint_whose_node_does_not_run_is_not_working(tmp_path, monkeypatch):
     """A node that cannot start used to show ESLint as OK with no Node note,
-    while lsp_diagnostics answered 'ESLint could not run'."""
+    while Diagnostics answered 'ESLint could not run'."""
     _fake_eslint(tmp_path)
     (tmp_path / "eslint.config.js").write_text("export default [];\n")
     monkeypatch.setattr(status, "node_path", lambda: "/app/bin/node")
@@ -161,7 +161,7 @@ def test_status_counts_a_legacy_config_for_an_eslint_that_reads_it(tmp_path, mon
 
 
 def test_status_finds_the_eslint_of_a_monorepo_package(tmp_path, monkeypatch):
-    # lsp_diagnostics uses the ESLint nearest the file, so a package's own
+    # Diagnostics uses the ESLint nearest the file, so a package's own
     # ESLint works even when the root has none.
     web = tmp_path / "packages" / "web"
     web.mkdir(parents=True)
@@ -182,7 +182,7 @@ def test_status_counts_a_package_config_that_eslint_10_reads_per_file(tmp_path, 
     (app / "eslint.config.js").write_text("export default [];\n")
     row = _eslint_row(tmp_path, monkeypatch, "10.2.1")
     install = commands.eslint_install_in(str(tmp_path.resolve()))
-    # What lsp_diagnostics finds for a file there is what the row reports.
+    # What Diagnostics finds for a file there is what the row reports.
     assert commands.eslint_config_file(install, str(app)) is not None
     assert row.ok is True
     assert "packages/app/eslint.config.js does" in row.note
@@ -258,7 +258,7 @@ def test_status_and_after_write_agree_on_a_subproject_ruff_config(tmp_path):
 
 
 def test_a_ruff_config_ruff_rejects_is_not_working(tmp_path):
-    # Every lsp_diagnostics and post-write check fails there, so the page
+    # Every Diagnostics and post-write check fails there, so the page
     # must not say Working.
     (tmp_path / "pyproject.toml").write_text('[tool.ruff]\nrequired-version = ">=99"\n')
     row = status._ruff(str(tmp_path))

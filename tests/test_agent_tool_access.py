@@ -3,7 +3,7 @@
 Two layers (server/agents/tool_access.py): the tools array decides what the
 model is shown, and the tool executor refuses every name outside the run's
 entitlement, whatever the model emits. Field cases: a session summary run
-offered four tools ran tool_search, memory_list and memory_write by name and
+offered four tools ran ToolSearch, Memory.list and Memory.write by name and
 saved a long-term memory file, and the memory agents were never offered the
 memory tools their whitelist names while chat deferred them.
 
@@ -26,7 +26,7 @@ from server.agents.runtime import run_agent
 from server.agents.tool_access import AgentToolAccess, ToolScope
 from server.agents.tools import get_agent_runtime_tools
 from server.chat.tool_partition import core_names
-from server.chat.tool_pool import assemble_full_catalog, assemble_handler_catalog
+from server.chat.tool_pool import assemble_definitions, assemble_full_catalog
 from server.tasks import registry, shell
 from server.tool_router import route_tool
 from server.tool_surface import name_of, surface_names
@@ -144,13 +144,13 @@ def test_whitelisted_agent_is_offered_its_whole_list_and_nothing_to_search(agent
 
 def test_a_whitelisted_tool_chat_defers_is_still_offered(monkeypatch):
     """The case that broke: a whitelist that names a tool chat defers (the
-    memory tools were) and leaves out tool_search had no way to reach it."""
-    handler = "config_get"
+    memory tools were) and leaves out ToolSearch had no way to reach it."""
+    handler = "Config.get"
     assert name_of(handler) in _deferred_names()
     fake = _script(monkeypatch)
-    _run(config=AgentConfig(agent_type="probe", allowed_tools=frozenset({handler, "ws_grep"})))
-    assert _offered(fake) == {name_of(handler), name_of("ws_grep")}
-    assert name_of("tool_search") not in _offered(fake)
+    _run(config=AgentConfig(agent_type="probe", allowed_tools=frozenset({handler, "Grep"})))
+    assert _offered(fake) == {name_of(handler), name_of("Grep")}
+    assert name_of("ToolSearch") not in _offered(fake)
     assert INDEX_HEADING not in _system(fake)
 
 
@@ -177,19 +177,19 @@ def test_read_only_agent_can_neither_delegate_nor_act_outside_the_workspace():
     changes a scheduled job, saves something into the parent chat, or writes
     into another session, so none may be open to a read-only agent."""
     escapes = {
-        "spawn_agent",
-        "team_create",
-        "skill_invoke",
-        "cron_run",
-        "cron_update",
-        "create_artifact",
-        "edit_artifact",
-        "create_plan",
-        "send_session_message",
+        "Agent",
+        "Team.create",
+        "Skill.run",
+        "Cron.run",
+        "Cron.update",
+        "Artifact.create",
+        "Artifact.edit",
+        "Plan",
+        "SendMessage.session",
     }
     for agent_type in ("explore", "plan"):
         assert escapes.isdisjoint(_access(agent_type).scope.permitted), agent_type
-    catalog = {t["name"] for t in assemble_handler_catalog()}
+    catalog = {t["name"] for t in assemble_definitions()}
     assert escapes & catalog <= _access("general").scope.permitted, (
         "only read-only agents lose them"
     )
@@ -226,7 +226,7 @@ def test_the_same_call_from_a_writing_agent_does_write(monkeypatch, workspace):
 
 
 def test_whitelisted_agent_runs_its_list_and_nothing_else(monkeypatch):
-    """The field run replayed: the extractor's first call was tool_search,
+    """The field run replayed: the extractor's first call was ToolSearch,
     which it had only read about in an index of tools it may not use."""
     fake = _script(
         monkeypatch,
@@ -237,7 +237,7 @@ def test_whitelisted_agent_runs_its_list_and_nothing_else(monkeypatch):
     )
     _run(agent_type="memory_extractor", cost_source="memory")
 
-    assert name_of("memory_write") in _offered(fake)
+    assert name_of("Memory.write") in _offered(fake)
     assert "ToolSearch" not in _offered(fake)
     assert INDEX_HEADING not in _system(fake)
     assert _result(fake, 0).startswith("[Refused]") and "ToolSearch" in _result(fake, 0)
@@ -247,7 +247,7 @@ def test_whitelisted_agent_runs_its_list_and_nothing_else(monkeypatch):
 
 
 def test_session_summarizer_cannot_reach_memory_write_by_name(monkeypatch):
-    """The field case: tool_search to find memory_write, then memory_write."""
+    """The field case: ToolSearch to find Memory.write, then Memory.write."""
     fake = _script(
         monkeypatch,
         ("ToolSearch", {"query": "select:Memory"}),
@@ -262,7 +262,7 @@ def test_session_summarizer_cannot_reach_memory_write_by_name(monkeypatch):
 def test_general_agent_runs_an_unloaded_tool_but_nothing_outside_its_catalog(monkeypatch):
     """As in chat and in Codex, the boundary is the entitlement, not the
     loading step: a catalog tool its round deferred still runs by name. A
-    tool outside the agent's catalog does not (workflow_run exists only in an
+    tool outside the agent's catalog does not (Workflow.run exists only in an
     ultracode chat's catalog, so an agent cannot start a workflow)."""
     assert "Config" in _deferred_names()
     fake = _script(
@@ -287,8 +287,8 @@ def test_tool_batch_refuses_names_outside_the_scope_and_only_when_scoped(monkeyp
     monkeypatch.setattr(te, "route_tool", route)
     executor = ThreadPoolExecutor(max_workers=2)
     uses = [
-        {"id": "a", "name": "ws_read_file", "input": {"path": "a.txt"}},
-        {"id": "b", "name": "ws_write_file", "input": {"path": "b.txt", "content": "x"}},
+        {"id": "a", "name": "Read", "input": {"path": "a.txt"}},
+        {"id": "b", "name": "Write.replace", "input": {"path": "b.txt", "content": "x"}},
     ]
 
     async def batch(scope):
@@ -296,13 +296,13 @@ def test_tool_batch_refuses_names_outside_the_scope_and_only_when_scoped(monkeyp
             uses,
             # Explicit schemas for the scope-test router's read/write stubs.
             tool_schemas={
-                "ws_read_file": {
+                "Read": {
                     "type": "object",
                     "properties": {"path": {"type": "string"}},
                     "required": ["path"],
                     "additionalProperties": False,
                 },
-                "ws_write_file": {
+                "Write.replace": {
                     "type": "object",
                     "properties": {"path": {"type": "string"}, "content": {"type": "string"}},
                     "required": ["path", "content"],
@@ -322,18 +322,18 @@ def test_tool_batch_refuses_names_outside_the_scope_and_only_when_scoped(monkeyp
         )
 
     try:
-        scope = ToolScope(permitted=frozenset({"ws_read_file"}))
+        scope = ToolScope(permitted=frozenset({"Read"}))
         scoped = asyncio.run(batch(scope))
-        assert calls == ["ws_read_file"]
+        assert calls == ["Read"]
         assert scoped[1].output.startswith("[Refused]")
         calls.clear()
         asyncio.run(batch(None))
-        assert calls == ["ws_read_file", "ws_write_file"]
+        assert calls == ["Read", "Write.replace"]
     finally:
         executor.shutdown(wait=False)
 
 
-# ── tool_search inside an agent ─────────────────────────────────────────────
+# ── ToolSearch inside an agent ─────────────────────────────────────────────
 
 
 def test_read_only_agent_is_shown_and_finds_only_tools_it_may_run(monkeypatch, workspace):
@@ -378,7 +378,7 @@ def test_an_agent_calls_a_tool_it_found_in_the_same_run_by_its_name(monkeypatch)
     assert _result(fake, 0) == [{"type": "tool_reference", "tool_name": "Config"}]
     assert not _result(fake, 1).startswith("[Refused]")
     # The journal records the handler each call ran as.
-    assert _journal_tool_names(result.agent_id) == ["tool_search", "config_get"]
+    assert _journal_tool_names(result.agent_id) == ["ToolSearch", "Config.get"]
     assert _journal_statuses(result.agent_id) == ["ok", "ok"]
 
 
@@ -430,13 +430,13 @@ def test_whitelisted_agent_reaches_nothing_outside_its_list_through_the_dispatch
 
 
 def test_tool_search_in_an_agent_never_finds_the_workflow_tools():
-    """An ultracode parent's effort reaches its agents, and tool_search builds
-    the ultracode catalog from it; only the scope keeps workflow_run (a
+    """An ultracode parent's effort reaches its agents, and ToolSearch builds
+    the ultracode catalog from it; only the scope keeps Workflow.run (a
     workflow launched from inside an agent) out of an agent's reach."""
 
     async def search(scope):
         output, _ = await route_tool(
-            "tool_search",
+            "ToolSearch",
             {"query": "select:Workflow,Memory"},
             loop=asyncio.get_running_loop(),
             executor=None,
@@ -451,5 +451,22 @@ def test_tool_search_in_an_agent_never_finds_the_workflow_tools():
         return [m["name"] for m in json.loads(output)["matches"]]
 
     assert asyncio.run(search(None)) == ["Workflow", "Memory"]
-    scope = ToolScope(permitted=frozenset({"memory_list"}))
+    scope = ToolScope(permitted=frozenset({"Memory.list"}))
     assert asyncio.run(search(scope)) == ["Memory"]
+
+
+def test_a_merged_tool_name_in_a_tool_list_allows_each_job_that_only_reads():
+    """An agent type names a tool as a model calls it (``Cron``) or by the id
+    of one job (``Job.output``). A read-only type still gets no job that
+    writes."""
+    from server.agents.config import AgentConfig, filter_tools_for_agent
+    from server.chat.tool_pool import assemble_definitions
+
+    catalog = assemble_definitions()
+    listed = AgentConfig(agent_type="t", allowed_tools={"Cron", "Job.output"})
+    names = {t["name"] for t in filter_tools_for_agent(catalog, listed)}
+    assert {"Cron.create", "Cron.list", "Job.output"} <= names
+    assert "Job.stop" not in names and "Read" not in names
+    reader = AgentConfig(agent_type="t", allowed_tools={"Cron"}, read_only=True)
+    names = {t["name"] for t in filter_tools_for_agent(catalog, reader)}
+    assert "Cron.list" in names and "Cron.create" not in names

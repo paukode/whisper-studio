@@ -93,7 +93,7 @@ An explicit `scope` parameter on any memory tool overrides the default. Unscoped
 
 ### MEMORY.md Index
 
-Auto-generated from topic-file frontmatter after every `memory_write` / `memory_delete` (and after dream consolidation). One pointer line per file, newest first:
+Auto-generated from topic-file frontmatter after every `Memory.write` / `Memory.delete` (and after dream consolidation). One pointer line per file, newest first:
 
 ```markdown
 - [user] [User Role](user_role.md): Backend engineer, payments, prefers concise answers
@@ -117,10 +117,10 @@ When `auto_memory` is enabled:
 
 | What to say | What happens |
 |---|---|
-| "Remember that I prefer TypeScript" | `memory_write` (routes to global: type user) |
-| "Remember for this project that we ship on the 15th" | `memory_write` with scope project |
-| "List all my memories" | `memory_list` shows both tiers |
-| "Read the memory about testing" | `memory_read` (searches project, then global) |
+| "Remember that I prefer TypeScript" | `Memory.write` (routes to global: type user) |
+| "Remember for this project that we ship on the 15th" | `Memory.write` with scope project |
+| "List all my memories" | `Memory.list` shows both tiers |
+| "Read the memory about testing" | `Memory.read` (searches project, then global) |
 | "Forget that I use VS Code" | finds and deletes the relevant file |
 
 ### Verifying memories on disk
@@ -185,7 +185,7 @@ server/memory/
   session_memory.py    # Per-session structured summaries
   secret_scanner.py    # 35+ regex rules for secret detection
   dream.py             # record_and_maybe_dream(): per-tier consolidation
-  tools.py             # Bedrock tool schemas (memory_read/write/list/delete, scope param)
+  tools.py             # Bedrock tool schemas (Memory.read/write/list/delete, scope param)
   executor.py          # Tool implementations (scope routing, atomic writes)
   review_fork.py       # Post-turn learning review as a fork of the live turn
   router.py            # HTTP routes for the memory panel (/api/memory)

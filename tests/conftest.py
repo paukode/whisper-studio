@@ -314,8 +314,8 @@ def _isolate_pricing_overrides(tmp_path_factory):
 
 @pytest.fixture(autouse=True)
 def _isolate_aws_dir(tmp_path_factory, monkeypatch):
-    """Never create folders in the developer's real ~/.aws: aws_cli and
-    run_python create ~/.aws/cli/cache before they run
+    """Never create folders in the developer's real ~/.aws: AwsCli and
+    Python create ~/.aws/cli/cache before they run
     (server/executors/code.py::_aws_cache_paths). Every test gets an ~/.aws
     that does not exist, so nothing is created; tests of the cache folders
     point _AWS_DIR at their own."""

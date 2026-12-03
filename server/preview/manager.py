@@ -124,13 +124,13 @@ class PreviewManager:
         # The session has already left the registry, so a teardown that stops
         # halfway leaves a server nothing can reach any more. It runs as its
         # own tracked task awaited under shield: a caller cancelled mid-stop
-        # (Stop on the turn that auto-ran preview_stop) no longer skips it.
+        # (Stop on the turn that auto-ran Preview.stop) no longer skips it.
         from server.infrastructure.async_tasks import spawn
 
         await asyncio.shield(spawn(_teardown(session), name=f"preview-stop-{name}"))
         return True
 
-    def list_sessions(self) -> list[dict]:
+    def list_preview_sessions(self) -> list[dict]:
         return [
             {
                 "id": s.id,
@@ -421,7 +421,7 @@ def list_preview_sessions(caller: str = "") -> str:
     they can be inspected from here but never stopped or driven."""
     import json
 
-    sessions = preview_manager.list_sessions()
+    sessions = preview_manager.list_preview_sessions()
     if not sessions:
         return "No preview sessions running."
     mine: list[dict] = []

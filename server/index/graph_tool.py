@@ -1,10 +1,10 @@
-"""``workspace_graph_query`` — the chat model's typed-relationship lookup tool.
+"""``GraphQuery``: the chat model's typed-relationship lookup tool.
 
 Read-only, concurrent-safe. Given an entity name, returns the typed facts about it
 (who it works with, what it owns, where it is located, …) aggregated across files,
 each with a source citation the user can open in the side panel. This is the
 assistant-queryable face of the knowledge graph — distinct from
-``workspace_semantic_search``, which retrieves passages by meaning.
+``SemanticSearch``, which retrieves passages by meaning.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ def _cite(ws: str, path: str, start: int | None, end: int | None) -> str:
     return file_link(path, href)
 
 
-@register_executor("workspace_graph_query", read_only=True, concurrent_safe=True)
+@register_executor("GraphQuery", read_only=True, concurrent_safe=True)
 def exec_workspace_graph_query(tool_input, transcript, current_attachments):
     ws = get_workspace_path()
     if not ws:

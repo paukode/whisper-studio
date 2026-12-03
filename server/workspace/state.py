@@ -29,7 +29,7 @@ log = logging.getLogger("whisper-studio")
 
 # Serializes every read-modify-write of workspace_config.json: the REST
 # connect/disconnect handlers on the event loop, and connect_workspace called
-# from tool threads (git_clone, ws_open_folder). Held only around the small file
+# from tool threads (Git.clone, OpenFolder). Held only around the small file
 # read and the atomic replace, never across anything a turn does, so taking
 # it on the loop costs microseconds.
 CONFIG_LOCK = threading.Lock()
@@ -97,7 +97,7 @@ def save_workspace_config(config: dict):
 
 # Bumped each time the USER lets go of the connected workspace: a disconnect,
 # or connecting a different folder from the UI. A tool that connects a folder
-# itself (git_clone, ws_open_folder) does not bump it, so the turn that ran it
+# itself (Git.clone, OpenFolder) does not bump it, so the turn that ran it
 # keeps working in the folder it opened.
 _release_epoch = 0
 
@@ -393,8 +393,7 @@ def resolve_write_destination(tool_name: str, tool_input: dict) -> tuple[str, st
     """Resolve where a 'create a new file' tool should write its content.
 
     One shared resolver for every tool that creates a brand-new file
-    (ws_create_file, save_file, and the create_docx/pptx/xlsx/pdf document
-    tools) so "no workspace connected" behaves identically no matter which
+    (Write.create and SaveFile) so "no workspace connected" behaves identically no matter which
     tool the model happens to call.
 
     Per explicit user feedback, saving a file NEVER asks "where?" and never
@@ -465,7 +464,7 @@ def resolve_write_destination(tool_name: str, tool_input: dict) -> tuple[str, st
 
 
 def load_save_locations() -> list[str]:
-    """Directories written to via the one-shot save_file flow. Small, capped
+    """Directories written to via the one-shot SaveFile flow. Small, capped
     list, never 'connected' or 'indexed', that lets a file saved this way
     stay clickable/revealable via /open-with and /reveal afterward without
     the heavyweight persistent-workspace machinery."""
@@ -473,7 +472,7 @@ def load_save_locations() -> list[str]:
 
 
 def record_save_location(path: str) -> None:
-    """Record `path` (a directory) as a recent save_file destination. Same
+    """Record `path` (a directory) as a recent SaveFile destination. Same
     insert-front/dedupe/cap-at-10 pattern as save_recent_workspace, in its
     own small JSON file so it never mixes with the persistent-workspace
     recents list."""
@@ -567,7 +566,7 @@ def connect_workspace(
     was stored. Raises ValueError if the directory does not exist.
 
     Shared by the REST endpoint (POST /api/workspace/connect) and tools that
-    create a workspace as a side effect (e.g. git_clone). Keep both call
+    create a workspace as a side effect (e.g. Git.clone). Keep both call
     sites in sync by going through this helper.
 
     ``by_user`` marks the UI's own connect: switching away from a workspace

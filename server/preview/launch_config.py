@@ -1,7 +1,7 @@
 """``.whisper/launch.json``, named dev-server launch configs, per workspace.
 
 Same shape as Claude Code's own ``.claude/launch.json``. Optional convenience:
-``preview_start`` can also be called with an ad-hoc command/cwd/port with no
+``Preview.start`` can also be called with an ad-hoc command/cwd/port with no
 config file present at all.
 """
 
@@ -55,7 +55,7 @@ def resolve_launch_command(name: str) -> dict | None:
 
 
 def missing_config_message(name: str, cwd: str | None = None) -> str:
-    """Why a preview_start that names ``name`` and no command cannot start:
+    """Why a Preview.start that names ``name`` and no command cannot start:
     the file read, the names it has, and what to do. Only the connected
     workspace's file is read, so a project folder's own launch.json inside it
     is not; a field session asked for one six times over two days on the

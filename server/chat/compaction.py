@@ -661,7 +661,7 @@ def _summary_extras(old_messages: list, session_id: str) -> str:
     from server.chat.compaction_anchors import render_summary_extras
     from server.infrastructure.feature_flags import is_enabled
 
-    pointer_sid = session_id if is_enabled("session_search") else ""
+    pointer_sid = session_id if is_enabled("SessionSearch") else ""
     extras = render_summary_extras(old_messages, pointer_sid)
     return f"{extras}\n\n" if extras else ""
 

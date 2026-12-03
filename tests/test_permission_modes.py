@@ -43,7 +43,7 @@ def _patch_mode(monkeypatch, mode="default"):
 def test_bypass_allows_a_destructive_cloud_command(monkeypatch):
     _patch_mode(monkeypatch)
     decision = resolve_static_decision(
-        "aws_cli",
+        "AwsCli",
         {"command": "aws s3 rm s3://bucket --recursive"},
         category="cli",
         session_approvals={},
@@ -55,7 +55,7 @@ def test_bypass_allows_a_destructive_cloud_command(monkeypatch):
 def test_dont_ask_denies_when_nothing_else_matches(monkeypatch):
     _patch_mode(monkeypatch)
     decision = resolve_static_decision(
-        "ws_write_file",
+        "Write.replace",
         {"path": "foo.txt"},
         category="write",
         session_approvals={},
@@ -67,14 +67,14 @@ def test_dont_ask_denies_when_nothing_else_matches(monkeypatch):
 def test_accept_edits_allows_write_but_defers_delete(monkeypatch):
     _patch_mode(monkeypatch)
     write_decision = resolve_static_decision(
-        "ws_write_file",
+        "Write.replace",
         {"path": "foo.txt"},
         category="write",
         session_approvals={},
         mode=MODE_ACCEPT_EDITS,
     )
     delete_decision = resolve_static_decision(
-        "ws_delete_file",
+        "DeleteFile",
         {"path": "foo.txt"},
         category="delete",
         session_approvals={},
@@ -88,7 +88,7 @@ def test_a_session_yes_beats_the_mode_default(monkeypatch):
     # Documented precedence: session approvals -> mode defaults.
     _patch_mode(monkeypatch)
     decision = resolve_static_decision(
-        "aws_cli",
+        "AwsCli",
         {"command": "aws s3 ls"},
         category="cli",
         session_approvals={"cli": "allow"},
@@ -100,7 +100,7 @@ def test_a_session_yes_beats_the_mode_default(monkeypatch):
 def test_auto_mode_defers_when_nothing_resolved(monkeypatch):
     _patch_mode(monkeypatch)
     decision = resolve_static_decision(
-        "ws_run_command",
+        "Bash",
         {"command": "npm install"},
         category="cli",
         session_approvals={},
@@ -112,7 +112,7 @@ def test_auto_mode_defers_when_nothing_resolved(monkeypatch):
 def test_default_mode_asks(monkeypatch):
     _patch_mode(monkeypatch)
     decision = resolve_static_decision(
-        "ws_write_file",
+        "Write.replace",
         {"path": "foo.txt"},
         category="write",
         session_approvals={},
@@ -136,8 +136,8 @@ class _State:
 
 
 def _write_approval_state():
-    payload = '{"action": "ws_write_file", "path": "foo.txt", "content": "hi", "original": ""}'
-    return _State(tool_id="tu_1", tool_name="ws_write_file", output=approval_request(payload))
+    payload = '{"action": "Write.replace", "path": "foo.txt", "content": "hi", "original": ""}'
+    return _State(tool_id="tu_1", tool_name="Write.replace", output=approval_request(payload))
 
 
 def test_classifier_allow_skips_the_approval_banner(monkeypatch):
@@ -225,10 +225,10 @@ def test_classifier_and_explainer_bill_the_chat_session_not_the_turn_scope(monke
 # ── permissions.json ─────────────────────────────────────────────────────────
 
 
-def test_github_destructive_asks_even_in_bypass():
+def test_a_destructive_gh_command_asks_even_in_bypass():
     # The one invariant that must never break: bypass cannot loosen it.
     decision = resolve_static_decision(
-        "github_destructive",
+        "GitHub.run_destructive",
         {"args": ["repo", "delete", "foo/bar"]},
         category="github-destructive",
         session_approvals={},
@@ -237,9 +237,9 @@ def test_github_destructive_asks_even_in_bypass():
     assert decision == "ask"
 
 
-def test_github_destructive_is_denied_in_dont_ask():
+def test_a_destructive_gh_command_is_denied_in_dont_ask():
     decision = resolve_static_decision(
-        "github_destructive",
+        "GitHub.run_destructive",
         {"args": ["repo", "delete", "foo/bar"]},
         category="github-destructive",
         session_approvals={},
@@ -337,7 +337,7 @@ def test_nothing_but_the_mode_can_be_changed_over_the_api(client):
     refused = [
         client.put("/api/permissions", json={"category_modes": {"cli": MODE_BYPASS}}),
         client.post("/api/permissions/rules", json={"tool": "*", "action": "allow"}),
-        client.post("/api/permissions/rules/test", json={"tool": "aws_cli"}),
+        client.post("/api/permissions/rules/test", json={"tool": "AwsCli"}),
         client.delete("/api/permissions/rules/0"),
         client.get("/api/permissions/folder-grants"),
         client.delete("/api/permissions/folder-grants?path=/tmp"),
@@ -362,7 +362,7 @@ def test_process_tool_results_passes_recent_messages_to_classifier(monkeypatch):
         {
             "role": "assistant",
             "content": [
-                {"type": "tool_use", "name": "ws_read_file", "input": {"path": "credentials.json"}}
+                {"type": "tool_use", "name": "Read", "input": {"path": "credentials.json"}}
             ],
         }
     ]
@@ -519,7 +519,7 @@ def test_resume_auto_mode_is_a_noop_when_nothing_tripped():
 def test_bypass_allows_a_save_outside_the_workspace(monkeypatch, tmp_path):
     _patch_mode(monkeypatch)
     decision = resolve_static_decision(
-        "save_file",
+        "SaveFile",
         {"action": "save_to_path", "path": str(tmp_path / "Documents" / "notes.txt")},
         category="save",
         session_approvals={},
@@ -531,7 +531,7 @@ def test_bypass_allows_a_save_outside_the_workspace(monkeypatch, tmp_path):
 def test_bypass_allows_reaching_into_a_new_folder(monkeypatch, tmp_path):
     _patch_mode(monkeypatch)
     decision = resolve_static_decision(
-        "ws_open_folder",
+        "OpenFolder",
         {"action": "folder_access", "path": str(tmp_path / "project2")},
         category="folder-access",
         session_approvals={},
@@ -545,7 +545,7 @@ def test_an_outside_save_and_folder_reach_still_ask_outside_bypass(monkeypatch, 
     for mode in (MODE_DEFAULT, MODE_ACCEPT_EDITS):
         assert (
             resolve_static_decision(
-                "save_file",
+                "SaveFile",
                 {"action": "save_to_path", "path": str(tmp_path / "notes.txt")},
                 "save",
                 {},
@@ -555,7 +555,7 @@ def test_an_outside_save_and_folder_reach_still_ask_outside_bypass(monkeypatch, 
         )
         assert (
             resolve_static_decision(
-                "ws_open_folder",
+                "OpenFolder",
                 {"action": "folder_access", "path": str(tmp_path / "project2")},
                 "folder-access",
                 {},
@@ -571,7 +571,7 @@ def test_bypass_allows_a_save_under_the_apps_own_folder(monkeypatch):
     _patch_mode(monkeypatch)
     rule = os.path.join(paths.user_root(), "rules", "global", "rules.md")
     decision = resolve_static_decision(
-        "save_file",
+        "SaveFile",
         {"action": "save_to_path", "path": rule},
         category="save",
         session_approvals={},
@@ -585,7 +585,7 @@ def test_a_session_yes_covers_an_outside_save(monkeypatch, tmp_path):
     payload = {"action": "save_to_path", "path": path}
     _patch_mode(monkeypatch)
     assert (
-        resolve_static_decision("save_file", payload, "save", {"save": "allow"}, MODE_DEFAULT)
+        resolve_static_decision("SaveFile", payload, "save", {"save": "allow"}, MODE_DEFAULT)
         == "allow"
     )
 
@@ -594,8 +594,8 @@ def test_bypass_stays_absolute_inside_the_workspace(monkeypatch, tmp_path):
     _patch_mode(monkeypatch)
     monkeypatch.setattr("server.workspace.state.get_workspace_path", lambda: str(tmp_path))
     for tool, payload, category in (
-        ("ws_write_file", {"action": "write", "path": "src/app.py"}, "write"),
-        ("ws_delete_file", {"action": "delete", "path": "src/app.py"}, "delete"),
-        ("ws_run_command", {"action": "command", "command": "rm -rf dist"}, "cli"),
+        ("Write.replace", {"action": "Write.replace", "path": "src/app.py"}, "write"),
+        ("DeleteFile", {"action": "DeleteFile", "path": "src/app.py"}, "delete"),
+        ("Bash", {"action": "Bash", "command": "rm -rf dist"}, "cli"),
     ):
         assert resolve_static_decision(tool, payload, category, {}, MODE_BYPASS) == "allow"

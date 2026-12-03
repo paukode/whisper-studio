@@ -95,7 +95,7 @@ def test_the_send_back_shares_the_turns_claim_nudges(tmp_path):
 
 class _Script:
     """Each round plays the next step: ("say", text) ends the turn, ("call",
-    text) says text and calls web_search, a tool that writes no file."""
+    text) says text and calls WebSearch, a tool that writes no file."""
 
     provider = "test"
 
@@ -111,7 +111,7 @@ class _Script:
         for i in range(0, len(text), 9):
             yield TextDelta(text=text[i : i + 9])
         if kind == "call":
-            content.append({"type": "tool_use", "id": f"t{round_num}", "name": "web_search"})
+            content.append({"type": "tool_use", "id": f"t{round_num}", "name": "WebSearch"})
             content[-1]["input"] = {"query": "release notes"}
             yield RoundResult(stop_reason="tool_use", content=content, usage=Usage())
             return
@@ -251,7 +251,7 @@ def test_a_held_claim_a_call_makes_true_follows_the_text_after_it(tmp_path):
     text = f"Saved the notes to {notes}. Then I check the data."
     content = [
         {"type": "text", "text": text},
-        {"type": "tool_use", "id": "t1", "name": "save_file", "input": {}},
+        {"type": "tool_use", "id": "t1", "name": "SaveFile", "input": {}},
     ]
     out = _wrap(guard, [TextDelta(text=text), RoundResult("tool_use", content)])
     assert _text(out) == "Then I check the data."

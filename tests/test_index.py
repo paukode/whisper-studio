@@ -820,7 +820,7 @@ def test_relations2_repointed_on_entity_merge(monkeypatch):
 
 
 def test_workspace_graph_query_tool_cites_sources(monkeypatch):
-    """The workspace_graph_query executor returns an entity's typed facts with
+    """The GraphQuery executor returns an entity's typed facts with
     #wsfile citations carrying the line anchor."""
     from server.index import graph_tool, relstore
 
@@ -1376,7 +1376,7 @@ def test_build_context_query_folds_recent_turns():
         {"role": "user", "content": [{"type": "text", "text": "summarize the contract"}]},
         {
             "role": "assistant",
-            "content": [{"type": "tool_use", "name": "ws_read_file", "input": {}}],
+            "content": [{"type": "tool_use", "name": "Read", "input": {}}],
         },
     ]
     q2 = pipeline.build_context_query("and the payment terms?", list_hist)

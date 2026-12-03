@@ -92,9 +92,7 @@ def _finish(task_id: str, session_id: str, branch: str, outcome: dict) -> None:
     finished = registry.finish_task(
         task_id,
         status=status,
-        result_text=json.dumps(
-            {**_result_payload(task_id, branch, outcome), "task_status": status}
-        ),
+        result_text=json.dumps({**_result_payload(task_id, branch, outcome), "Job.status": status}),
     )
     # Terminal announcement to the header's task list (mirrors shell/agent
     # tasks); the registry row above holds the outcome when no client is
@@ -212,7 +210,7 @@ def resolve_target(branch: str) -> tuple[str, str]:
 
 def status_snapshot(branch: str, cwd: str) -> dict:
     """One-shot: the latest run for a branch + its (failed) jobs, for the REST
-    status endpoint and the ci_status tool. Blocking; wrap in to_thread."""
+    status endpoint and the CI.status tool. Blocking; wrap in to_thread."""
     if not provider.gh_available():
         return {"available": False, "branch": branch}
     latest = provider.latest_run(branch, cwd)

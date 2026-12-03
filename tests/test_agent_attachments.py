@@ -1,13 +1,13 @@
 """Subagents must see the parent session's durable attachments.
 
 _run_agent_loop used to hardcode attachments=None when routing every tool
-call, so analyze_document (and any other attachment-aware tool) always saw
+call, so AnalyzeDocument (and any other attachment-aware tool) always saw
 an empty store inside a spawned agent, regardless of what was actually
-attached to the session — confirmed live: a spawn_agent-created pdf_extractor
+attached to the session: confirmed live: a Agent-created pdf_extractor
 got "No documents attached." even though the parent session had a PDF
 attached. Fixed by loading the same session's attachments the interactive
 chat path already uses (server.attachment_store.load_session_attachments),
-keyed off the session_id spawn_agent already threads through for messaging.
+keyed off the session_id Agent already threads through for messaging.
 
 The agent loop now runs through server/chat/engine/runner.py (the same
 shared turn engine interactive chat uses), so its model calls are scripted
@@ -31,7 +31,7 @@ def _one_round_agent_response():
                 msg_start(),
                 *tool_use_block(
                     "tu_doc1",
-                    name_of("analyze_document"),
+                    name_of("AnalyzeDocument"),
                     {"filename": "report.pdf", "question": "summarize"},
                 ),
                 *msg_end(stop_reason="tool_use"),

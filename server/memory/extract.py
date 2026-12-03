@@ -119,7 +119,7 @@ def _save_state(
 
 # The tools with which a turn changes the memory store, and how a result that
 # changed it starts (server/memory/executor.py).
-_MEMORY_CHANGE_TOOLS = frozenset({"memory_write", "memory_delete"})
+_MEMORY_CHANGE_TOOLS = frozenset({"Memory.write", "Memory.delete"})
 _MEMORY_CHANGED_PREFIXES = ("Memory file saved:", "Memory file deleted:")
 
 
@@ -136,7 +136,7 @@ def _result_text(block: dict) -> str:
 
 def _has_memory_writes_in_messages(messages: list[dict], since_index: int) -> bool:
     """True when the model itself changed the memory store since the cursor:
-    a memory_write or memory_delete call whose result says the file was saved
+    a Memory.write or Memory.delete call whose result says the file was saved
     or deleted. A refused, blocked or failed call changed nothing, so the
     review still runs."""
     call_ids: set[str] = set()
@@ -411,7 +411,7 @@ _REVIEW_DESCRIPTION_CHARS = 160
 def _review_manifest(global_dir: str | None, project_dir: str | None) -> str:
     """The existing memory files for the review's message: one line per file
     (scope, name, type, description), sorted by name. It carries what
-    memory_list would return, so the review spends no model call on it, and
+    Memory.list would return, so the review spends no model call on it, and
     no date or size, so the same store always gives the same text."""
     lines = []
     for scope, d in (("global", global_dir), ("project", project_dir)):

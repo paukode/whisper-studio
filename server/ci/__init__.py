@@ -14,6 +14,6 @@ Modules:
 - diagnose.py  one model call reads the failing logs of all failed jobs and
                returns structured findings
 - autofix.py   builds the approvable fix-then-verify workflow script
-- tools.py     the ci_watch, ci_status and ci_autofix model tools
+- tools.py     the CI.watch, CI.status and CI.autofix model tools
 - routes.py    the /api/ci HTTP routes
 """

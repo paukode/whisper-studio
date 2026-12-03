@@ -5,7 +5,7 @@ marker of the app's own, an error, a refusal or a denial, not a non-zero
 exit, not an error body. A call that has not finished did nothing yet: a
 command moved to the background, a terminal still waiting for input or past
 its time limit. A background command counts from the moment a later
-task_status or task_output of the turn shows it finished with exit 0.
+Job.status or Job.output of the turn shows it finished with exit 0.
 
 The stream guard keeps each call as it first saw it (``merge_calls``): a
 tool result that mid-turn compaction shortened later ("...[truncated]")
@@ -27,7 +27,7 @@ from server.goals.acts import Act, acts_of, writes_of
 from server.tool_dispatch import resolved_call
 
 _COMMAND_TOOLS = frozenset(
-    {"ws_run_command", "terminal_run", "terminal_send", "run_python", "aws_cli", "run_tool_script"}
+    {"Bash", "Terminal.run", "Terminal.send", "Python", "AwsCli", "ToolScript"}
 )
 # What a failed, refused or not yet finished call returns: a bracketed marker
 # of the app's own that says so ("[Tool Error]", "[MCP Error]", "[Hook
@@ -63,11 +63,11 @@ _NOT_DONE_LINE_RE = re.compile(
 )
 # Tools whose success says so in words of its own: nothing else counts.
 _SUCCESS_SAYS = {
-    "memory_write": re.compile(r"^\s*Memory file saved\b"),
-    "ws_merge_worktree": re.compile(r'"merged"\s*:\s*true'),
+    "Memory.write": re.compile(r"^\s*Memory file saved\b"),
+    "Worktree.merge": re.compile(r'"merged"\s*:\s*true'),
 }
-# A command's own exit status: terminal_run's first line, run_python's and
-# ws_run_command's "(exit code N".
+# A command's own exit status: Terminal.run's first line, Python's and
+# Bash's "(exit code N".
 _EXIT_RE = re.compile(r"^exit_code:\s*(-?\d+)|\(exit code (-?\d+)", re.MULTILINE)
 # A command that printed how it failed, where no exit status was given.
 _COMMAND_FAILED_RE = re.compile(
@@ -76,7 +76,7 @@ _COMMAND_FAILED_RE = re.compile(
     r"|\bPermission denied\b|^npm (?:ERR!|error)\s|^(?:unauthorized|denied):",
     re.MULTILINE,
 )
-# How ws_run_command's executor and the gate open a run that failed or never
+# How Bash's executor and the gate open a run that failed or never
 # ran: "Error:" (a refusal, or an approved run that exited non-zero), a
 # bracketed marker, no workspace or no command. Any other opening is what a
 # finished run printed, and its exit status is the verdict: a git hook's
@@ -163,7 +163,7 @@ def still_running(result: str) -> bool:
 def succeeded(name: str, result: str) -> bool:
     """True when a call's result says it did what it was asked."""
     head = result[:400]
-    own = name != "ws_run_command" or result.lstrip().startswith(_RUN_OWN_HEADS)
+    own = name != "Bash" or result.lstrip().startswith(_RUN_OWN_HEADS)
     if own and (_FAILED_RESULT_RE.match(head) or _FAILED_OPENING_RE.match(head)):
         return False
     if still_running(result):
@@ -183,7 +183,7 @@ def succeeded(name: str, result: str) -> bool:
 
 
 def _wait_items(result: str) -> list[dict]:
-    """The task views a task_wait call returned (server/tasks/wait.py)."""
+    """The task views a Job.wait call returned (server/tasks/wait.py)."""
     try:
         data = json.loads(result)
     except ValueError:
@@ -193,17 +193,17 @@ def _wait_items(result: str) -> list[dict]:
 
 
 def _finished(name: str, given: dict, result: str) -> list[tuple[str, bool]]:
-    """What a task_status, task_output or task_wait call says about the
+    """What a Job.status, Job.output or Job.wait call says about the
     background tasks it names: each finished task's id and whether it
     finished with exit 0. Empty while they run or when the call is about
     something else."""
-    if name == "task_output":
+    if name == "Job.output":
         head = _TASK_OUTPUT_HEAD_RE.search(result)
         if not head or head.group(3) == "running":
             return []
         code = head.group(4)
         return [(head.group(2), head.group(3) == "completed" and (code is None or code == "0"))]
-    if name == "task_status":
+    if name == "Job.status":
         try:
             data = json.loads(result)
         except ValueError:
@@ -213,7 +213,7 @@ def _finished(name: str, given: dict, result: str) -> list[tuple[str, bool]]:
         task = str(data.get("task_id") or given.get("task_id") or "")
         ok = data.get("status") == "completed" and data.get("exit_code") in (0, None)
         return [(task, ok)] if task else []
-    if name == "task_wait":
+    if name == "Job.wait":
         out = []
         for item in _wait_items(result):
             task = str(item.get("task_id") or "")
@@ -229,7 +229,7 @@ def turn_calls(rows: list, cache: dict | None = None) -> list[Call]:
     """Every tool call among ``rows`` with what it returned (a tool_use and
     its tool_result). A call with no result yet did nothing. ``cache``
     keeps each call's arguments as text across calls, by id. A background
-    command that a later task_status, task_output or task_wait shows finished with exit
+    command that a later Job.status, Job.output or Job.wait shows finished with exit
     0 did what it was asked, and what that later call printed is part of its
     result."""
     results: dict[str, tuple[str, bool]] = {}
@@ -317,17 +317,17 @@ def merge_calls(kept: dict[str, Call], seen: list[Call]) -> None:
 
 def _report_of(x: Call) -> str:
     """The report a call of the turn returned from an agent, or ""."""
-    if x.name == "spawn_agent":
+    if x.name == "Agent":
         try:
             data = json.loads(x.result)
         except ValueError:
             return ""
         return str(data.get("output") or "") if isinstance(data, dict) else ""
-    if x.name == "task_output":
+    if x.name == "Job.output":
         head = _TASK_OUTPUT_HEAD_RE.search(x.result)
         if head and head.group(1) == "agent":
             return x.result[head.end() :]
-    if x.name == "task_wait":
+    if x.name == "Job.wait":
         tails = [
             str(i.get("result_tail") or "")
             for i in _wait_items(x.result)
@@ -375,7 +375,7 @@ def woken_calls(messages: list) -> tuple[list[Call], float | None]:
     """The background commands whose results reached this turn without a call
     of its own (server/tasks/wake.py): a task_report row just before the
     turn's prompt, or a result that arrived mid-turn. Each counts as a
-    finished ws_run_command of the turn, done when it exited 0, so a reply may
+    finished Bash of the turn, done when it exited 0, so a reply may
     rest on what it did. Also returns when the earliest of them began (epoch
     seconds), since a file the command wrote is work of this turn."""
     from datetime import datetime
@@ -407,13 +407,13 @@ def woken_calls(messages: list) -> tuple[list[Call], float | None]:
                 calls.append(
                     Call(
                         id=f"task:{r['task_id']}",
-                        name="ws_run_command",
+                        name="Bash",
                         input=given,
                         text=text_in,
                         result=result,
                         ok=ok,
-                        acts=tuple(acts_of("ws_run_command", given, text_in, result)),
-                        writes=tuple(writes_of("ws_run_command", given)),
+                        acts=tuple(acts_of("Bash", given, text_in, result)),
+                        writes=tuple(writes_of("Bash", given)),
                     )
                 )
                 try:

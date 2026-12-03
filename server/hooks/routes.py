@@ -139,7 +139,7 @@ async def test_hook(request: Request):
         event,
         session_id="test-session",
         workspace=_current_workspace() or "",
-        tool_name=body.get("tool_name", "ws_write_file"),
+        tool_name=body.get("tool_name", "Write.replace"),
         tool_input=body.get("tool_input", {"path": "/example.txt"}),
         tool_output=body.get("tool_output"),
     )

@@ -1,5 +1,5 @@
 """/open-with and /reveal must also accept an absolute path inside a
-directory the one-shot save_file flow wrote to (server/workspace/state.py's
+directory the one-shot SaveFile flow wrote to (server/workspace/state.py's
 record_save_location / load_save_locations) — even though that file was
 never 'connected' as a workspace nor 'indexed'. Mirrors the existing
 indexed-workspace acceptance pinned in test_created_file_link.py.

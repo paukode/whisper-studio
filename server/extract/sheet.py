@@ -4,7 +4,7 @@ Small sheets keep MarkItDown's full Markdown table. Once that output gets large
 (a wide sheet with thousands of rows easily exceeds the context window), we swap
 in a compact schema + sample instead: each sheet's dimensions, header row, and
 first N rows. The model can then ask for specific rows/columns via the
-analyze_document tool.
+AnalyzeDocument tool.
 """
 
 import io

@@ -1,4 +1,4 @@
-"""Programmatic tool calling (run_tool_script): a model-written script
+"""Programmatic tool calling (ToolScript): a model-written script
 orchestrates READ-ONLY tools in one turn, intermediate results stay out of
 context, and a non-read-only tool called from inside is refused.
 
@@ -35,12 +35,12 @@ _node_only = pytest.mark.skipif(not _HAS_NODE, reason="needs node for the harnes
 
 
 def test_read_only_flags_are_correct():
-    assert is_read_only("ws_read_file")
-    assert is_read_only("ws_glob")
-    assert is_read_only("ws_grep")
-    assert not is_read_only("ws_write_file")
-    assert not is_read_only("terminal_run")
-    assert not is_read_only("run_python")
+    assert is_read_only("Read")
+    assert is_read_only("Glob")
+    assert is_read_only("Grep")
+    assert not is_read_only("Write.replace")
+    assert not is_read_only("Terminal.run")
+    assert not is_read_only("Python")
     # Fail-closed for unknowns.
     assert not is_read_only("nonexistent_tool")
 
@@ -84,16 +84,17 @@ def test_gate_refuses_an_unknown_tool(monkeypatch):
     assert called == []
 
 
-def test_gate_names_the_surface_tool_for_a_handler_name(monkeypatch):
-    """A script names a tool as a model does (server/tool_surface.py): a
-    handler name does not run, and the error gives the name to use."""
+def test_gate_names_the_call_to_make_for_a_job_id(monkeypatch):
+    """A script names a tool as a model does (server/tool_surface.py): the id
+    of one job of a merged tool does not run, and the error gives the call
+    to make."""
     from server.tool_surface import mention
 
     called = []
     monkeypatch.setattr("server.skills.execute_tool", lambda *a, **k: called.append(a))
-    cap = _drive_handle_tool("ws_read_file", {"path": "a.txt"})
+    cap = _drive_handle_tool("Cron.list", {})
     assert "ok" not in cap
-    assert mention("ws_read_file") in cap["error"][1]
+    assert mention("Cron.list") in cap["error"][1]
     assert called == []
 
 
@@ -118,7 +119,7 @@ def test_gate_allows_a_read_tool_and_returns_output(monkeypatch):
     cap = _drive_handle_tool("Read", {"path": "a.txt"})
     assert "error" not in cap
     # The executor gets the handler call the surface call stands for.
-    assert cap["ok"] == {"output": "ws_read_file CONTENT of a.txt"}
+    assert cap["ok"] == {"output": "Read CONTENT of a.txt"}
 
 
 def test_bulky_result_is_spilled_in_the_journal(monkeypatch, tmp_path):

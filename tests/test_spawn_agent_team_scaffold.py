@@ -1,4 +1,4 @@
-"""Inline spawn_agent wraps its agent in a one-member team so the UI renders
+"""Inline Agent wraps its agent in a one-member team so the UI renders
 the rich per-agent tool log (team_started/team_completed + team_id passed to
 run_agent), instead of the detail-less AgentCard summary.
 """
@@ -31,7 +31,7 @@ def test_spawn_agent_emits_team_scaffold(monkeypatch):
             status="completed",
             stop_reason="completed",
             turns_used=3,
-            tools_called=["ws_grep"],
+            tools_called=["Grep"],
             usage={},
             output="done",
         )

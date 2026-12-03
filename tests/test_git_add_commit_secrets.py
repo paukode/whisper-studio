@@ -1,4 +1,4 @@
-"""git_add_commit blocks on real secret CONTENT, never on a file name.
+"""Git.commit blocks on real secret CONTENT, never on a file name.
 
 Every fake secret here is built at runtime by string concatenation, so the
 repository never holds a secret-shaped literal (and this file commits cleanly

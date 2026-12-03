@@ -29,7 +29,7 @@ import logging
 log = logging.getLogger("whisper-studio")
 
 # Curated always-advertised set: the primitives nearly every turn touches,
-# the discovery tools themselves (tool_search and use_tool can never be
+# the discovery tools themselves (ToolSearch and UseTool can never be
 # deferred: they are the way to every other tool), and the orchestration
 # tools ultracode depends on seeing.
 CORE_TOOLS: frozenset[str] = frozenset(
@@ -69,7 +69,7 @@ CORE_TOOLS: frozenset[str] = frozenset(
 # replays the chat turn's tools array byte for byte
 # (server/memory/review_fork.py) and cannot load a deferred tool, so the
 # tools it saves with must be advertised. Agents, scheduled tasks and other
-# unattended runs have no review fork; there the tools stay one tool_search
+# unattended runs have no review fork; there the tools stay one ToolSearch
 # away, so they do not carry their schemas on every request nor write or
 # delete memories unasked.
 CHAT_CORE_TOOLS: frozenset[str] = frozenset({"Memory"})
@@ -77,10 +77,10 @@ CHAT_CORE_TOOLS: frozenset[str] = frozenset({"Memory"})
 
 def core_names(*, chat: bool = True) -> frozenset[str]:
     """The effective core set: curated constant, the chat-only memory tools
-    and skill_manage while skill_self_improvement is on (``chat``), plus
+    and SkillManage while skill_self_improvement is on (``chat``), plus
     config extras.
 
-    skill_manage is in the catalog either way (its executor refuses while the
+    SkillManage is in the catalog either way (its executor refuses while the
     flag is off); in a chat turn it is core while the flag lets the chat and
     the learning review call it, for the same replay reason as the memory
     tools.

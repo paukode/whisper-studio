@@ -56,7 +56,7 @@ def test_inline_auto_approved_command_does_not_block_the_loop(workspace_dir):
 
     register_defaults()
     result, ticks = asyncio.run(
-        _ticks_while(_execute_ws_approval_inline({"action": "command", "command": "sleep 0.6"}))
+        _ticks_while(_execute_ws_approval_inline({"action": "Bash", "command": "sleep 0.6"}))
     )
     assert result.ok, result.error
     assert ticks >= 5, f"the loop was frozen by the inline approval ({ticks} ticks)"

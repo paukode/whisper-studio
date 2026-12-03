@@ -75,7 +75,7 @@ def test_the_shipped_config_carries_the_defaults_and_no_per_type_limits():
 
 def test_a_chat_turn_stops_at_the_settings_round_limit(monkeypatch):
     rounds = [
-        [msg_start(), *tool_use_block(f"t{i}", "task_list", {}), *msg_end(stop_reason="tool_use")]
+        [msg_start(), *tool_use_block(f"t{i}", "Tasks.list", {}), *msg_end(stop_reason="tool_use")]
         for i in range(6)
     ]
     client = FakeBedrockClient(rounds)

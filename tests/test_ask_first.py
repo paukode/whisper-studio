@@ -36,32 +36,32 @@ def turn(*rounds):
 
 
 def test_the_first_build_call_with_no_question_gets_the_reminder():
-    messages, uses = turn(["ws_read_file"], ["ws_write_file"])
+    messages, uses = turn(["Read"], ["Write.replace"])
     assert ask_first.reminder_for(messages, uses) == ask_first.REMINDER
 
 
 def test_reading_and_running_are_not_a_build():
-    messages, uses = turn(["ws_read_file", "ws_run_command"])
+    messages, uses = turn(["Read", "Bash"])
     assert ask_first.reminder_for(messages, uses) is None
 
 
 def test_a_change_to_a_file_that_exists_is_not_a_build():
-    messages, uses = turn(["ws_edit_file"])
+    messages, uses = turn(["Edit"])
     assert ask_first.reminder_for(messages, uses) is None
 
 
 def test_a_question_earlier_in_the_turn_settles_it():
-    messages, uses = turn(["ask_user_question"], ["create_docx"])
+    messages, uses = turn(["AskUser"], ["Write.create"])
     assert ask_first.reminder_for(messages, uses) is None
 
 
 def test_a_question_in_the_same_round_settles_it():
-    messages, uses = turn(["save_file", "ask_user_question"])
+    messages, uses = turn(["SaveFile", "AskUser"])
     assert ask_first.reminder_for(messages, uses) is None
 
 
 def test_the_reminder_comes_once_a_turn():
-    messages, uses = turn(["ws_write_file"], ["ws_write_file"])
+    messages, uses = turn(["Write.replace"], ["Write.replace"])
     messages[2]["content"].append({"type": "text", "text": ask_first.REMINDER})
     assert ask_first.reminder_for(messages, uses) is None
 
@@ -69,21 +69,21 @@ def test_the_reminder_comes_once_a_turn():
 def test_a_build_round_that_paused_for_a_card_is_reminded_in_the_next_round():
     # The round of the first build call stopped for its approval card, so it
     # carried no reminder: the next round of the turn does.
-    messages, uses = turn(["ws_write_file"], ["ws_read_file"])
+    messages, uses = turn(["Write.replace"], ["Read"])
     assert ask_first.reminder_for(messages, uses) == ask_first.REMINDER
 
 
 def test_a_turn_whose_start_became_a_summary_gets_no_reminder():
     from server.chat.compaction import SUMMARY_HEADER
 
-    messages, uses = turn(["ws_write_file"])
+    messages, uses = turn(["Write.replace"])
     messages[0] = {"role": "user", "content": f"{SUMMARY_HEADER}\n1. Context: a box"}
     assert ask_first.reminder_for(messages, uses) is None
 
 
 def test_a_new_prompt_starts_a_new_turn():
-    earlier, _ = turn(["ws_write_file"])
-    later, uses = turn(["create_artifact"])
+    earlier, _ = turn(["Write.replace"])
+    later, uses = turn(["Artifact.create"])
     messages = [*earlier, {"role": "assistant", "content": "done"}, *later]
     assert ask_first.reminder_for(messages, uses) == ask_first.REMINDER
 
@@ -96,11 +96,11 @@ def test_the_reminder_is_an_engine_row_not_the_users_words():
 
 
 def test_every_build_tool_is_a_tool_the_app_has():
-    from server.chat.tool_pool import assemble_handler_catalog
+    from server.chat.tool_pool import assemble_definitions
 
     # BUILD_TOOLS names handlers: a call is read from the conversation as
     # its handler call (server/tool_dispatch.py::resolved_name).
-    names = {t.get("name") for t in assemble_handler_catalog()}
+    names = {t.get("name") for t in assemble_definitions()}
     assert ask_first.BUILD_TOOLS <= names
 
 
@@ -116,7 +116,7 @@ class _Builder:
         self.calls.append([dict(m) for m in messages])
         if round_num == 0:
             yield RoundResult(
-                stop_reason="tool_use", content=[call("ws_write_file")], usage=Usage()
+                stop_reason="tool_use", content=[call("Write.replace")], usage=Usage()
             )
         else:
             yield RoundResult(
@@ -200,7 +200,7 @@ def habit(monkeypatch, tmp_path):
     return ask_habit
 
 
-def _asked(call_id="q1", name="ask_user_question"):
+def _asked(call_id="q1", name="AskUser"):
     return [{"role": "assistant", "content": [call(name, call_id)]}]
 
 
@@ -223,7 +223,7 @@ def test_a_stepper_of_questions_is_one_card(habit):
     history = [
         {
             "role": "assistant",
-            "content": [call("ask_user_question", "a"), call("ask_user_question", "b")],
+            "content": [call("AskUser", "a"), call("AskUser", "b")],
         }
     ]
     habit.note_cards(history, ["a", "b"], answered=False)
@@ -232,7 +232,7 @@ def test_a_stepper_of_questions_is_one_card(habit):
 
 def test_approval_cards_do_not_count(habit):
     for _ in range(habit.SKIPS_TO_QUIET):
-        habit.note_cards(_asked("w1", "ws_write_file"), ["w1"], answered=False)
+        habit.note_cards(_asked("w1", "Write.replace"), ["w1"], answered=False)
     assert habit.skips_in_a_row() == 0
 
 
@@ -263,7 +263,7 @@ def test_a_card_skipped_with_its_skip_buttons_counts_as_skipped(habit):
     history = [
         {
             "role": "assistant",
-            "content": [call("ask_user_question", "a"), call("ask_user_question", "b")],
+            "content": [call("AskUser", "a"), call("AskUser", "b")],
         }
     ]
     skip = SKIPPED_ANSWER_PREFIX + " Decide it yourself."

@@ -2,12 +2,12 @@
 
 Pure data: no imports, no side effects (mirrors server/agent_tools/schemas.py).
 The implementations live in sibling modules (code.py, content.py, web.py,
-terminal_run.py, tool_script.py) and are dispatched by name through the
+terminal.py, tool_script.py) and are dispatched by name through the
 bare-executor fallthrough in server/skills.execute_tool.
 """
 
-# The ``secret_access`` property of the command tools (run_python,
-# terminal_run, ws_run_command): one text, so the three never drift. The
+# The ``secret_access`` property of the command tools (Python,
+# Terminal.run, Bash): one text, so the three never drift. The
 # policy behind it lives in server/security/secret_reads.py.
 SECRET_ACCESS_SCHEMA = {
     "type": "boolean",
@@ -22,7 +22,7 @@ SECRET_ACCESS_SCHEMA = {
 }
 
 AWS_BOTO3_TOOL = {
-    "name": "aws_boto3",
+    "name": "AwsRead",
     "description": (
         "Runs one read-only AWS API call via boto3 and returns the JSON response. Only "
         "client methods whose snake_case names start with list, get, describe, head, "
@@ -74,7 +74,7 @@ AWS_BOTO3_TOOL = {
 }
 
 AWS_CLI_TOOL = {
-    "name": "aws_cli",
+    "name": "AwsCli",
     "description": (
         "Builds and runs AWS CLI commands for write and modify operations (create, "
         "delete, update, put, deploy, tag, terminate) and for operations AwsRead "
@@ -120,7 +120,7 @@ AWS_CLI_TOOL = {
 }
 
 RUN_PYTHON_TOOL = {
-    "name": "run_python",
+    "name": "Python",
     "description": (
         "Executes a self-contained Python 3 script in a subprocess and "
         "returns combined stdout and stderr. The interpreter is this app's own, with "
@@ -157,7 +157,7 @@ RUN_PYTHON_TOOL = {
 }
 
 TERMINAL_RUN_TOOL = {
-    "name": "terminal_run",
+    "name": "Terminal.run",
     "description": (
         "Runs a one-shot, non-interactive shell command and returns the exit code plus "
         "combined stdout/stderr. Prefer this over asking the user to run something "
@@ -223,7 +223,7 @@ TERMINAL_RUN_TOOL = {
 }
 
 TERMINAL_SEND_TOOL = {
-    "name": "terminal_send",
+    "name": "Terminal.send",
     "description": (
         "Sends input to a PERSISTENT interactive terminal for this chat and returns "
         "as soon as the program is ready for more input, with a readiness verdict. "
@@ -287,7 +287,7 @@ TERMINAL_SEND_TOOL = {
 }
 
 TERMINAL_CLOSE_TOOL = {
-    "name": "terminal_close",
+    "name": "Terminal.close",
     "description": (
         "Closes this chat's persistent interactive terminal (opened by Terminal (action send)) "
         "and kills its process tree. Call it when finished with an interactive "
@@ -297,7 +297,7 @@ TERMINAL_CLOSE_TOOL = {
 }
 
 RUN_TOOL_SCRIPT_TOOL = {
-    "name": "run_tool_script",
+    "name": "ToolScript",
     "description": (
         "Runs a short JavaScript program that orchestrates READ-ONLY tools and "
         "returns one final value, so a tool-heavy task (read many files, grep, run "
@@ -335,7 +335,7 @@ RUN_TOOL_SCRIPT_TOOL = {
 }
 
 WEB_FETCH_TOOL = {
-    "name": "web_fetch",
+    "name": "WebFetch",
     "description": (
         "Fetches a single public web page over HTTP(S) and returns its text as a "
         "header (URL, HTTP status, title) plus the content converted from HTML to "
@@ -361,7 +361,7 @@ WEB_FETCH_TOOL = {
 }
 
 WEB_SEARCH_TOOL = {
-    "name": "web_search",
+    "name": "WebSearch",
     "description": (
         "Searches the web via the Tavily API and returns up to 5 results, each with "
         "title, URL, and a short content snippet. Use for current events, prices, "
@@ -387,7 +387,7 @@ WEB_SEARCH_TOOL = {
 }
 
 SUMMARIZE_TRANSCRIPT_TOOL = {
-    "name": "summarize_transcript",
+    "name": "SummarizeTranscript",
     "description": (
         "Summarizes the live or recorded session transcript captured by this app in "
         "one of four fixed styles. Takes no text input; the server supplies the "
@@ -418,7 +418,7 @@ SUMMARIZE_TRANSCRIPT_TOOL = {
 }
 
 ANALYZE_DOCUMENT_TOOL = {
-    "name": "analyze_document",
+    "name": "AnalyzeDocument",
     "description": (
         "Retrieves the content of a file the user attached to the chat so the "
         "assistant can answer a question from it. Returns the whole document capped "

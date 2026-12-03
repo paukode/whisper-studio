@@ -27,7 +27,7 @@ def _item():
         type="function_call",
         id="item",
         call_id="call",
-        name="git_status",
+        name="repo_status",
         arguments="{}",
         status="completed",
     )
@@ -66,7 +66,7 @@ def test_contradictory_final_calls_never_execute(monkeypatch, shape):
     lines, _ = _gpt_turn(
         monkeypatch,
         [
-            [_start(name="git_status"), _done("{}"), _terminal(output)],
+            [_start(name="repo_status"), _done("{}"), _terminal(output)],
             [FakeEvent(type="response.output_text.delta", delta="Finished."), _completed()],
         ],
     )
@@ -80,7 +80,7 @@ def test_matching_final_snapshot_is_not_a_duplicate_streamed_event(monkeypatch):
     _, events = _openai_events(
         monkeypatch,
         [
-            _start(name="git_status"),
+            _start(name="repo_status"),
             _done("{}"),
             FakeEvent(type="response.output_item.done", item=item),
             _terminal([item], FakeEvent(input_tokens=30, output_tokens=7)),
@@ -94,7 +94,7 @@ def test_matching_final_snapshot_is_not_a_duplicate_streamed_event(monkeypatch):
 def test_duplicate_streamed_completion_is_refused(monkeypatch):
     done = FakeEvent(type="response.output_item.done", item=_item())
     _, events = _openai_events(
-        monkeypatch, [_start(name="git_status"), _done("{}"), done, done, _completed()]
+        monkeypatch, [_start(name="repo_status"), _done("{}"), done, done, _completed()]
     )
     _assert_rejected(events)
 

@@ -1,12 +1,12 @@
-"""The create_plan tool schema. Execution lives in server/tool_router.py
+"""The Plan tool schema. Execution lives in server/tool_router.py
 (writes the markdown via server.plans.store and emits a `plan_generated`
-side-effect), mirroring create_artifact's tool -> card side-effect pattern."""
+side-effect), mirroring Artifact.create's tool -> card side-effect pattern."""
 
 from __future__ import annotations
 
 PLAN_TOOLS = [
     {
-        "name": "create_plan",
+        "name": "Plan",
         "description": (
             "Save a detailed plan as a document that opens in the side pane. Call this "
             "whenever the user asks for a plan (or you are in plan mode): put the FULL "

@@ -58,35 +58,30 @@ from server.goals.deliverables import (
 MAX_REQUEST_NUDGES = 1
 REQUEST_MARKER = "[file]"
 
-# Tools that write a real file to disk: the file tools, and the document
-# tools, which build the document and save it behind their approval card.
+# Tools that write a real file to disk. A file a Python script made counts
+# through the path the reply names (produced_a_file).
 _DISK_TOOLS = frozenset(
     {
-        "save_file",
-        "ws_write_file",
-        "ws_create_file",
-        "ws_edit_file",
-        "notebook_edit",
-        "create_docx",
-        "create_pptx",
-        "create_xlsx",
-        "create_pdf",
-        "office_script",
+        "SaveFile",
+        "Write.replace",
+        "Write.create",
+        "Edit",
+        "NotebookEdit",
     }
 )
 # Tools that may write a file again under a name the turn used before: the
 # ones that write outside the workspace, the workspace command runner (this
 # check never runs in plan mode, where it is refused), and a skill, whose
 # agent writes with tools of its own.
-_REMAKERS = OUTSIDE_WRITERS | {"ws_run_command", "skill_invoke"}
+_REMAKERS = OUTSIDE_WRITERS | {"Bash", "Skill.run"}
 # Plus the ones that hand the user something in the chat itself. Enough for
 # "make me a diagram", not for "save it to Downloads".
 _FILE_TOOLS = _DISK_TOOLS | {
-    "create_artifact",
-    "edit_artifact",
-    "create_visual",
-    "create_chart",
-    "create_program",
+    "Artifact.create",
+    "Artifact.edit",
+    "Visual.diagram",
+    "Visual.chart",
+    "Artifact.build",
 }
 
 # The user named somewhere on disk, so only a written file will do.

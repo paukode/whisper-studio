@@ -4,7 +4,7 @@
 (2) _resolve_type_globs shells out to the resolved rg binary, not bare "rg".
 (3) _atomic_write_text uses a unique temp file per call (no per-pid collision),
     so concurrent writes to the same path cannot corrupt each other.
-(4) ws_create_worktree validates the worktree name before it becomes a path
+(4) Worktree.create validates the worktree name before it becomes a path
     segment / branch component.
 """
 
@@ -103,7 +103,7 @@ def test_atomic_write_overwrite_preserves_mode(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# (4) ws_create_worktree — name validation
+# (4) Worktree.create: name validation
 # ---------------------------------------------------------------------------
 
 
@@ -121,7 +121,7 @@ def test_create_worktree_rejects_unsafe_names(tmp_path, monkeypatch):
         lambda *a, **k: (_ for _ in ()).throw(AssertionError("subprocess must not run")),
     )
     for bad in ["../evil", "a;b", "a b", "-flag", "a/../b", "foo`id`", "$(whoami)", "a|b"]:
-        r = executors._exec_ws_create_worktree({"name": bad}, "", None)
+        r = executors._exec_create_worktree({"name": bad}, "", None)
         assert "Invalid worktree name" in r, f"expected rejection for {bad!r}, got: {r}"
 
 
@@ -144,7 +144,7 @@ def test_create_worktree_accepts_clean_slug(tmp_path, monkeypatch):
 
     monkeypatch.setattr(executors.subprocess, "run", fake_run)
 
-    r = executors._exec_ws_create_worktree({"name": "feature-x"}, "", None)
+    r = executors._exec_create_worktree({"name": "feature-x"}, "", None)
     data = json.loads(r)
     assert data["created"] is True
     assert data["name"] == "feature-x"
@@ -269,19 +269,19 @@ def test_create_worktree_accepts_a_linked_worktree_workspace(tmp_path, monkeypat
     assert (linked / ".git").is_file()
     monkeypatch.setattr(executors, "get_workspace_path", lambda: str(linked))
 
-    data = json.loads(executors._exec_ws_create_worktree({"name": "feature-y"}, "", None))
+    data = json.loads(executors._exec_create_worktree({"name": "feature-y"}, "", None))
 
     assert data["created"] is True and data["branch"] == "whisper/feature-y"
 
 
 def test_create_worktree_refuses_a_folder_outside_any_repository(tmp_path, monkeypatch):
     monkeypatch.setattr(executors, "get_workspace_path", lambda: str(tmp_path))
-    out = executors._exec_ws_create_worktree({"name": "x"}, "", None)
+    out = executors._exec_create_worktree({"name": "x"}, "", None)
     assert out.startswith("Workspace is not a git repository: fatal: not a git repository")
 
 
 def test_diff_worktree_reports_a_git_failure(tmp_path, monkeypatch):
     monkeypatch.setattr(executors, "get_workspace_path", lambda: str(tmp_path))
     monkeypatch.setitem(executors._WORKTREES, "gone", {"branch": "whisper/gone"})
-    out = executors._exec_ws_diff_worktree({"name": "gone"}, "", None)
+    out = executors._exec_diff_worktree({"name": "gone"}, "", None)
     assert out.startswith("Diff error: ") and out != "Diff error: "

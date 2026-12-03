@@ -1,4 +1,4 @@
-"""aws_boto3 must use a read-only allowlist (not a write denylist), so
+"""AwsRead must use a read-only allowlist (not a write denylist), so
 read-shaped-but-mutating methods like assume_role are blocked, while genuine
 reads pass."""
 

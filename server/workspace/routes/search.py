@@ -70,7 +70,7 @@ async def ws_file_history(request: Request, limit: int = 30):
 
 
 @router.get("/grep")
-async def ws_grep_endpoint(request: Request, limit: int = 50):
+async def grep_endpoint(request: Request, limit: int = 50):
     """Content search within a scoped directory."""
     ws = get_workspace_path()
     if not ws:

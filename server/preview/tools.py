@@ -12,7 +12,7 @@ _SESSION_NAME = {
 
 READ_ONLY_TOOLS: list[dict] = [
     {
-        "name": "preview_list",
+        "name": "Preview.list",
         "description": (
             "List running preview sessions (dev server + browser) with their status: this "
             "chat's own, and other chats' as metadata you may inspect but not control."
@@ -20,7 +20,7 @@ READ_ONLY_TOOLS: list[dict] = [
         "input_schema": {"type": "object", "properties": {}, "required": []},
     },
     {
-        "name": "preview_logs",
+        "name": "Preview.logs",
         "description": "Read the dev server's stdout/stderr for a preview session.",
         "input_schema": {
             "type": "object",
@@ -40,7 +40,7 @@ READ_ONLY_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "preview_screenshot",
+        "name": "Browser.screenshot",
         "description": "Capture a screenshot of the preview session's current page. Returns an actual image you can see, downscaled and compressed. Prefer Browser (action console)/Browser (action network)/Browser (action snapshot) for precise checks; use this for visual judgment.",
         "input_schema": {
             "type": "object",
@@ -49,7 +49,7 @@ READ_ONLY_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "preview_console_logs",
+        "name": "Browser.console",
         "description": "Read the browser console output (console.log/warn/error) for a preview session.",
         "input_schema": {
             "type": "object",
@@ -68,7 +68,7 @@ READ_ONLY_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "preview_network",
+        "name": "Browser.network",
         "description": "Read network requests made by the preview session's page (method, url, status).",
         "input_schema": {
             "type": "object",
@@ -88,7 +88,7 @@ READ_ONLY_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "preview_snapshot",
+        "name": "Browser.snapshot",
         "description": "Get the accessibility tree of the current page as text: roles, names, and structure. Usually more reliable than a screenshot for confirming layout/content.",
         "input_schema": {
             "type": "object",
@@ -97,7 +97,7 @@ READ_ONLY_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "preview_inspect",
+        "name": "Browser.inspect",
         "description": "Inspect a single element by CSS selector: computed styles, bounding box, text content. Best tool for verifying exact colors, sizes, and spacing.",
         "input_schema": {
             "type": "object",
@@ -120,7 +120,7 @@ READ_ONLY_TOOLS: list[dict] = [
 
 APPROVAL_GATED_TOOLS: list[dict] = [
     {
-        "name": "preview_start",
+        "name": "Preview.start",
         "description": (
             "Start a dev server for a preview session, by name (resolved against "
             ".whisper/launch.json) or with an ad-hoc command. This is how the user SEES a "
@@ -170,7 +170,7 @@ APPROVAL_GATED_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "preview_stop",
+        "name": "Preview.stop",
         "description": (
             "Stop a preview session's dev server and close its browser. Only a preview this "
             "chat started can be stopped."
@@ -182,7 +182,7 @@ APPROVAL_GATED_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "preview_navigate",
+        "name": "Browser.navigate",
         "description": "Navigate the preview session's browser to a URL. Only http:// and https:// are allowed.",
         "input_schema": {
             "type": "object",
@@ -194,7 +194,7 @@ APPROVAL_GATED_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "preview_click",
+        "name": "Browser.click",
         "description": "Click an element on the preview session's current page, by CSS selector.",
         "input_schema": {
             "type": "object",
@@ -213,7 +213,7 @@ APPROVAL_GATED_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "preview_fill",
+        "name": "Browser.fill",
         "description": "Fill an input/textarea, or choose an option of a dropdown (select), on the preview session's current page, by CSS selector.",
         "input_schema": {
             "type": "object",
@@ -232,7 +232,7 @@ APPROVAL_GATED_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "preview_eval",
+        "name": "Browser.eval",
         "description": "Execute JavaScript in the preview session's page context and return the result. Use for debugging/inspection only; prefer Browser (action click)/Browser (action fill) for interactions.",
         "input_schema": {
             "type": "object",
@@ -251,7 +251,7 @@ APPROVAL_GATED_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "preview_resize",
+        "name": "Browser.resize",
         "description": "Resize the preview session's browser viewport, for responsive/dark-mode testing.",
         "input_schema": {
             "type": "object",

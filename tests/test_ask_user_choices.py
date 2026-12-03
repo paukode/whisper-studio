@@ -53,7 +53,7 @@ def test_the_tool_tells_the_model_the_rule_and_sets_no_upper_limit():
 def _ask(options):
     return asyncio.run(
         route_tool(
-            "ask_user_question",
+            "AskUser",
             {"question": "Which color do you like best?", "options": options},
             loop=None,
             executor=None,
@@ -70,7 +70,7 @@ def test_a_refused_call_shows_no_card_and_goes_back_to_the_model_as_an_error():
     output, side_effects = _ask(["Blue", "Green", "Other (please specify)"])
 
     assert side_effects == []
-    assert tool_outcome("ask_user_question", output).is_error
+    assert tool_outcome("AskUser", output).is_error
 
 
 def test_a_good_call_shows_the_card_and_pauses():
@@ -78,4 +78,4 @@ def test_a_good_call_shows_the_card_and_pauses():
 
     assert side_effects[0]["user_question"]["options"] == ["Blue", "Green", "Red"]
     assert {SIDE_EFFECT_PAUSE: True} in side_effects
-    assert not tool_outcome("ask_user_question", output).is_error
+    assert not tool_outcome("AskUser", output).is_error

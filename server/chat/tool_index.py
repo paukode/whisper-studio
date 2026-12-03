@@ -1,8 +1,8 @@
 """Deferred-tool index: the compact catalog the model discovers tools from.
 
 One line per deferred tool (name plus the first sentence of its description,
-truncated), headed by a short instruction: find a tool with tool_search, call
-it through the dispatcher (use_tool).
+truncated), headed by a short instruction: find a tool with ToolSearch, call
+it through the dispatcher (UseTool).
 Deferred skills are listed after the tools in a block of their own, with a
 character budget set by the model's context window
 (server.skills.build_skill_listing).
@@ -33,7 +33,7 @@ def build_deferred_index(
     none. ``window_tokens`` is the model's context window, which sets the
     budget of the skill listing (None: the fallback budget). ``dispatcher``
     says how this model calls a found tool (tool_dispatch.uses_dispatcher):
-    through use_tool, or by the tool's own name."""
+    through UseTool, or by the tool's own name."""
     if not deferred:
         return ""
     from server.skills import SKILLS, build_skill_listing

@@ -33,12 +33,12 @@ def ws(tmp_path, monkeypatch):
     return root
 
 
-# ── lsp_diagnostics on Python runs ruff ──────────────────────────────────────
+# ── Diagnostics on Python runs ruff ──────────────────────────────────────
 
 
 def test_python_diagnostics_are_ruff_findings(ws):
     (ws / "a.py").write_text(DIRTY)
-    out = lsp.execute_lsp_tool("lsp_diagnostics", {"path": "a.py"})
+    out = lsp.execute_lsp_tool("Diagnostics", {"path": "a.py"})
     # A ruff rule code with its location, not pyflakes' bare message.
     assert "a.py:1:8: F401" in out
     # --no-cache: ruff must not litter the user's project.
@@ -54,7 +54,7 @@ def test_python_diagnostics_use_the_apps_interpreter_in_the_workspace(ws, monkey
 
     monkeypatch.setattr(ruff, "run_tool", fake_run)
     (ws / "a.py").write_text("x = 1\n")
-    out = lsp.execute_lsp_tool("lsp_diagnostics", {"path": "a.py"})
+    out = lsp.execute_lsp_tool("Diagnostics", {"path": "a.py"})
     assert seen["argv"][:4] == [sys.executable, "-P", "-m", "ruff"]
     assert seen["cwd"] == str(ws)
     assert out == "ruff: no issues in a.py."
@@ -69,7 +69,7 @@ def test_a_ruff_that_cannot_run_is_reported_not_passed_off_as_clean(ws, monkeypa
         lambda argv, **kw: ToolRun(1, "", f"{sys.executable}: No module named ruff"),
     )
     (ws / "a.py").write_text("x = 1\n")
-    out = lsp.execute_lsp_tool("lsp_diagnostics", {"path": "a.py"})
+    out = lsp.execute_lsp_tool("Diagnostics", {"path": "a.py"})
     assert "ruff could not run" in out
     assert "No module named ruff" in out
     assert "no issues" not in out
@@ -117,7 +117,7 @@ def test_the_ruff_config_must_be_inside_the_workspace(tmp_path):
     )
 
 
-# ── lsp_diagnostics on JS/TS runs the workspace's ESLint ─────────────────────
+# ── Diagnostics on JS/TS runs the workspace's ESLint ─────────────────────
 
 
 def _fake_eslint(project) -> str:
@@ -157,7 +157,7 @@ def test_js_diagnostics_run_the_workspaces_eslint_with_the_apps_node(ws, monkeyp
 
     monkeypatch.setattr(eslint, "node_path", lambda: "/app/bin/node")
     monkeypatch.setattr(eslint, "run_tool", fake_run)
-    out = lsp.execute_lsp_tool("lsp_diagnostics", {"path": "src/a.ts"})
+    out = lsp.execute_lsp_tool("Diagnostics", {"path": "src/a.ts"})
     assert seen["argv"][:2] == ["/app/bin/node", os.path.realpath(entry)]
     assert seen["argv"][2:4] == ["--format", "json"]
     assert "npx" not in " ".join(seen["argv"])
@@ -168,7 +168,7 @@ def test_js_diagnostics_run_the_workspaces_eslint_with_the_apps_node(ws, monkeyp
 def test_a_workspace_without_eslint_is_a_status_not_diagnostics(ws, monkeypatch):
     monkeypatch.setattr(eslint, "run_tool", lambda *a, **k: pytest.fail("must not run anything"))
     (ws / "a.js").write_text("x = 1\n")
-    out = lsp.execute_lsp_tool("lsp_diagnostics", {"path": "a.js"})
+    out = lsp.execute_lsp_tool("Diagnostics", {"path": "a.js"})
     assert "not available" in out
     assert "not a finding about the file" in out
 
@@ -194,7 +194,7 @@ def test_an_eslint_that_fails_to_start_is_a_status_not_diagnostics(ws, monkeypat
     _fake_eslint(ws)
     (ws / "a.js").write_text("x = 1\n")
     _failing_eslint(monkeypatch, NO_FLAT_CONFIG_STDERR)
-    out = lsp.execute_lsp_tool("lsp_diagnostics", {"path": "a.js"})
+    out = lsp.execute_lsp_tool("Diagnostics", {"path": "a.js"})
     assert "could not lint a.js (exit status 2): the project has no ESLint config" in out
     assert "chat/help" not in out
     assert ".." not in out
@@ -206,7 +206,7 @@ def test_eslint_names_a_legacy_config_it_ignores(ws, monkeypatch):
     (ws / ".eslintrc.json").write_text("{}\n")
     (ws / "a.js").write_text("x = 1\n")
     _failing_eslint(monkeypatch, NO_FLAT_CONFIG_STDERR)
-    out = lsp.execute_lsp_tool("lsp_diagnostics", {"path": "a.js"})
+    out = lsp.execute_lsp_tool("Diagnostics", {"path": "a.js"})
     assert "only a legacy .eslintrc.json, which ESLint 10.2.1 ignores" in out
     assert "migrate it to eslint.config.js" in out
 
@@ -221,7 +221,7 @@ def test_eslint_with_a_config_reports_the_line_that_says_what_failed(ws, monkeyp
         "Error: Cannot find module 'eslint-plugin-gone'\nRequire stack:\n"
         f"- {ws / 'eslint.config.js'}\n",
     )
-    out = lsp.execute_lsp_tool("lsp_diagnostics", {"path": "a.js"})
+    out = lsp.execute_lsp_tool("Diagnostics", {"path": "a.js"})
     assert "(exit status 2): Error: Cannot find module 'eslint-plugin-gone'." in out
 
 

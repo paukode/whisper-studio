@@ -1,4 +1,4 @@
-"""Part 3: promote_agent_type — re-validate a session's ephemeral definition
+"""Part 3: PromoteAgentType: re-validate a session's ephemeral definition
 and write it out as a persistent .whisper/agents/<name>.md custom type; Part
 1's loader must read it back into an equivalent AgentConfig (round-trip)."""
 
@@ -20,7 +20,7 @@ def test_promote_writes_file_project_scope_and_round_trips(tmp_path, monkeypatch
         {
             "name": "log_scanner",
             "description": "Scans logs for errors",
-            "tools": ["ws_read_file", "ws_grep"],
+            "tools": ["Read", "Grep"],
             "read_only": True,
             "system_prompt": "Scan logs for ERROR/WARN lines and summarize them.",
         },
@@ -31,7 +31,7 @@ def test_promote_writes_file_project_scope_and_round_trips(tmp_path, monkeypatch
     assert out["saved"] is True
     assert out["name"] == "log_scanner"
     assert out["read_only"] is True
-    assert out["tools"] == ["ws_grep", "ws_read_file"]
+    assert out["tools"] == ["Grep", "Read"]
     path = out["path"]
     assert os.path.isfile(path)
     assert path == os.path.join(str(tmp_path / "project"), ".whisper", "agents", "log_scanner.md")
@@ -39,7 +39,7 @@ def test_promote_writes_file_project_scope_and_round_trips(tmp_path, monkeypatch
     types = load_custom_agent_types(workspace_path=str(tmp_path / "project"))
     reloaded = types["log_scanner"]
     assert reloaded.read_only is True
-    assert reloaded.allowed_tools == frozenset({"ws_read_file", "ws_grep"})
+    assert reloaded.allowed_tools == frozenset({"Read", "Grep"})
     assert "Scan logs" in reloaded.system_prompt
     # No round limit is written into the file: the type runs on Settings.
     assert reloaded.max_turns is None
@@ -99,7 +99,7 @@ def test_promote_re_strips_write_tool_even_if_stored_def_is_tampered(tmp_path, m
     session_id = "sess-tamper"
     register_ephemeral_type(
         session_id,
-        {"name": "tampered", "description": "x", "read_only": True, "tools": ["ws_write_file"]},
+        {"name": "tampered", "description": "x", "read_only": True, "tools": ["Write.replace"]},
     )
     stored = cc.get_session_ephemeral_def(session_id, "tampered")
     # Simulate a bypassed spawn-time sanitizer by directly overwriting the
@@ -107,7 +107,7 @@ def test_promote_re_strips_write_tool_even_if_stored_def_is_tampered(tmp_path, m
     corrupted = cc.EphemeralAgentDef(
         name=stored.name,
         description=stored.description,
-        tools=("ws_write_file", "ws_read_file"),
+        tools=("Write.replace", "Read"),
         read_only=True,
         model=stored.model,
         system_prompt=stored.system_prompt,
@@ -118,7 +118,7 @@ def test_promote_re_strips_write_tool_even_if_stored_def_is_tampered(tmp_path, m
     out = json.loads(execute_promote_agent_type({"name": "tampered", "scope": "user"}, session_id))
 
     assert out["saved"] is True
-    assert out["tools"] == ["ws_read_file"]  # ws_write_file stripped again at promote time
+    assert out["tools"] == ["Read"]  # Write.replace stripped again at promote time
 
 
 def test_promote_rejects_unsafe_name(tmp_path, monkeypatch):

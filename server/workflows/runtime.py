@@ -36,7 +36,7 @@ WORKFLOW_MAX_AGENTS = 1000
 DEFAULT_WORKFLOW_BUDGET_TOKENS = 600_000
 # The smallest budget a run may ask for. Below it a run with a handful of
 # agents runs out mid-run (one agent can write tens of thousands of output
-# tokens), so workflow_run refuses it up front with a message instead.
+# tokens), so Workflow.run refuses it up front with a message instead.
 MIN_WORKFLOW_BUDGET_TOKENS = 100_000
 _LINE_LIMIT = 10 * 1024 * 1024
 
@@ -90,7 +90,7 @@ def parse_workflow(source: str, *, timeout: float = 10) -> dict:
     extract+validate its ``meta`` literal WITHOUT executing it. Returns
     {name, description, phases}. Raises ValueError on a problem with the
     script and NodeNotFoundError when there is no node to run it. Safe to call
-    from a worker thread (used by the workflow_run tool for the approval
+    from a worker thread (used by the Workflow.run tool for the approval
     preview)."""
     import json
     import subprocess
@@ -342,7 +342,7 @@ class WorkflowRun:
             # The ultracode catalog: it is the full one plus the workflow
             # tools, so a script may read a workflow's status and list. A
             # script names a tool as a model does (server/tool_surface.py);
-            # from here on the call is its handler call.
+            # from here on the call has its id.
             name, args = resolve_script_call(
                 name, args, schemas_for_tools(assemble_full_catalog(ultracode=True))
             )
@@ -643,7 +643,7 @@ class WorkflowRun:
 
     def live_counters(self) -> dict:
         """The ledger as it stands mid-run. The workflow_runs row holds the
-        counters only from the run's end, so workflow_status reads these for
+        counters only from the run's end, so Workflow.status reads these for
         a live run (it showed 0 agents and $0 while agents had finished)."""
         return {
             "agents_spawned": self.agents_spawned,

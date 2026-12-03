@@ -82,8 +82,8 @@ _MAX_ENTRIES = 5000
 _NAMED_PATH_RE = re.compile(r"(?:~|/)[\w@+.~/-]*[\w@+-]|(?:[\w@+-][\w@+.-]*/)+[\w@+.-]*[\w@+-]")
 _NAMED_SCAN = 20000
 _MAX_BARE_PLACES = 400
-_SCRIPT_TOOLS = frozenset({"run_python", "run_tool_script"})
-_COMMAND_TOOLS = frozenset({"ws_run_command", "terminal_run", "terminal_send", "aws_cli"})
+_SCRIPT_TOOLS = frozenset({"Python", "ToolScript"})
+_COMMAND_TOOLS = frozenset({"Bash", "Terminal.run", "Terminal.send", "AwsCli"})
 _ACT_LABELS = {
     c.PUSH: "Pushed",
     c.COMMIT: "Committed",
@@ -854,7 +854,7 @@ def _could(claim: c.Claim, x: Call, ev: Evidence) -> bool:
         path = ev.path(claim.target).rstrip("/")
         return any(_names(p, path) or p.startswith(path + "/") for p in named)
     if claim.kind == c.ARTIFACT:
-        return x.name in ("create_artifact", "edit_artifact")
+        return x.name in ("Artifact.create", "Artifact.edit")
     return any(_meets(claim, a) for a in x.acts)
 
 

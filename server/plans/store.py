@@ -1,6 +1,6 @@
 """On-disk plan documents under data/plans/ (gitignored via the data/ rule).
 
-The create_plan tool writes the full markdown here and the chat carries only a
+The Plan tool writes the full markdown here and the chat carries only a
 summary + a card; GET /api/plans/{id} serves the markdown back to the dock's
 plan panel. Plan ids are slug-based and validated on read to prevent path
 traversal.

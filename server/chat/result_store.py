@@ -53,24 +53,24 @@ UNCAPPED = 0
 
 SHELL_TOOLS = frozenset(
     {
-        "ws_run_command",
-        "terminal_run",
-        "terminal_send",
-        "run_python",
-        "run_tool_script",
-        "aws_cli",
-        "task_output",
+        "Bash",
+        "Terminal.run",
+        "Terminal.send",
+        "Python",
+        "ToolScript",
+        "AwsCli",
+        "Job.output",
     }
 )
 SEARCH_TOOLS = frozenset(
     {
-        "ws_grep",
-        "ws_glob",
-        "tool_search",
-        "session_search",
-        "web_search",
-        "workspace_semantic_search",
-        "workspace_graph_query",
+        "Grep",
+        "Glob",
+        "ToolSearch",
+        "SessionSearch",
+        "WebSearch",
+        "SemanticSearch",
+        "GraphQuery",
     }
 )
 

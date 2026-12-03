@@ -87,14 +87,14 @@ def test_the_preview_ends_at_a_line_end_in_its_second_half():
 
 
 def test_command_runners_and_searches_have_smaller_caps_than_other_tools():
-    assert result_store.cap_for("ws_grep") < result_store.cap_for("ws_run_command")
-    assert result_store.cap_for("ws_run_command") < result_store.cap_for("some_tool")
-    for name in ("terminal_run", "run_python"):
-        assert result_store.cap_for(name) == result_store.cap_for("ws_run_command")
-    assert result_store.cap_for("ws_glob") == result_store.cap_for("ws_grep")
-    text = "m" * (result_store.cap_for("ws_run_command") + 1)
+    assert result_store.cap_for("Grep") < result_store.cap_for("Bash")
+    assert result_store.cap_for("Bash") < result_store.cap_for("some_tool")
+    for name in ("Terminal.run", "Python"):
+        assert result_store.cap_for(name) == result_store.cap_for("Bash")
+    assert result_store.cap_for("Glob") == result_store.cap_for("Grep")
+    text = "m" * (result_store.cap_for("Bash") + 1)
     assert result_store.cap_result(SID, "t7", "some_tool", text) is text
-    assert result_store.cap_result(SID, "t7", "ws_run_command", text) != text
+    assert result_store.cap_result(SID, "t7", "Bash", text) != text
 
 
 def test_a_tool_may_declare_its_own_cap(monkeypatch):
@@ -112,12 +112,12 @@ def test_a_tool_may_declare_its_own_cap(monkeypatch):
 
 def test_the_file_read_tool_is_exempt():
     huge = "r" * (result_store.DEFAULT_CAP * 3)
-    assert result_store.cap_result(SID, "t10", "ws_read_file", huge) is huge
+    assert result_store.cap_result(SID, "t10", "Read", huge) is huge
 
 
 def test_a_failed_command_keeps_its_exit_status_after_the_preview():
     out = ("noise\n" * 20000) + "last line\n(exit code 2)\n[cwd] ran in /demo"
-    block = result_store.cap_result(SID, "t11", "ws_run_command", out)
+    block = result_store.cap_result(SID, "t11", "Bash", out)
     assert block.endswith("\n(exit code 2)\n[cwd] ran in /demo")
     # Another tool's text that merely mentions an exit code keeps no tail.
     other = result_store.cap_result(SID, "t12", "some_tool", out + ("x" * 30000))
@@ -197,7 +197,7 @@ def test_the_round_cap_never_saves_a_picture_or_an_exempt_result():
     }
     blocks = [picture, read]
     before = json.dumps(blocks)
-    saved = result_store.cap_round(SID, blocks, {"p1": "preview_screenshot", "f1": "ws_read_file"})
+    saved = result_store.cap_round(SID, blocks, {"p1": "Browser.screenshot", "f1": "Read"})
     assert saved == set()
     assert json.dumps(blocks) == before
 
@@ -236,7 +236,7 @@ def _frames(sse_events):
 
 def test_the_gate_caps_a_data_result_and_its_row_says_so():
     payload = "HEAD" + ("x" * (result_store.SHELL_CAP + 5000))
-    tool_results, sse_events, _, _ = _run([_State("g1", "ws_run_command", payload)])
+    tool_results, sse_events, _, _ = _run([_State("g1", "Bash", payload)])
     content = tool_results[0]["content"]
     assert content.startswith(result_store.SAVED_PREFIX)
     with open(_saved_path(content), encoding="utf-8") as f:
@@ -273,9 +273,9 @@ def prompt_skill(monkeypatch):
 
 def test_produces_model_prompt_predicate(prompt_skill):
     assert produces_model_prompt(prompt_skill) is True
-    assert produces_model_prompt("summarize_transcript") is True
-    assert produces_model_prompt("analyze_document") is True
-    assert produces_model_prompt("ws_read_file") is False
+    assert produces_model_prompt("SummarizeTranscript") is True
+    assert produces_model_prompt("AnalyzeDocument") is True
+    assert produces_model_prompt("Read") is False
     assert produces_model_prompt("definitely_unknown_tool") is False
 
 
@@ -290,7 +290,7 @@ def test_a_prompt_skill_result_is_never_cut(prompt_skill):
 def test_a_prompt_executor_result_is_never_cut():
     payload = ("document data " * 5000) + "\n\nANALYSIS QUESTION: SENTINEL_QUESTION"
     assert len(payload) > result_store.DEFAULT_CAP
-    tool_results, _, _, _ = _run([_State("s2", "analyze_document", payload)])
+    tool_results, _, _, _ = _run([_State("s2", "AnalyzeDocument", payload)])
     assert tool_results[0]["content"] == payload
 
 
@@ -304,8 +304,8 @@ def test_an_approved_actions_output_is_capped_when_the_turn_continues():
         {
             "role": "assistant",
             "content": [
-                {"type": "tool_use", "id": "c1", "name": "ws_run_command", "input": {}},
-                {"type": "tool_use", "id": "c2", "name": "ws_run_command", "input": {}},
+                {"type": "tool_use", "id": "c1", "name": "Bash", "input": {}},
+                {"type": "tool_use", "id": "c2", "name": "Bash", "input": {}},
             ],
         },
         {

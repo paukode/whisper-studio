@@ -1,6 +1,6 @@
 """Stop one running background-task row, whatever its kind.
 
-The header's Stop (server/tasks/routes.py) and the model's task_cancel tool
+The header's Stop (server/tasks/routes.py) and the model's Job.stop tool
 (server/tasks/tools.py) share this dispatch: a shell command by its process
 group, an agent by its coroutine or its team, a workflow by its run, a CI
 watch by its cancel flag.

@@ -171,7 +171,7 @@ def test_auto_mode_classifier_asks_without_a_cloud_model(set_mode, boto_clients)
     from server.infrastructure import config as cfg_mod
 
     set_mode("local")
-    verdict = asyncio.run(auto_mode.classify_tool_call("ws_write_file", {}, cfg_mod.load_config()))
+    verdict = asyncio.run(auto_mode.classify_tool_call("Write.replace", {}, cfg_mod.load_config()))
     assert boto_clients == []
     assert verdict["decision"] == "confirm" and "Local mode" in verdict["reason"]
 
@@ -181,5 +181,5 @@ def test_permission_explainer_sends_nothing_without_a_cloud_model(set_mode, boto
     from server.security import explainer
 
     set_mode("local")
-    out = asyncio.run(explainer.explain_permission("ws_write_file", {}, [], cfg_mod.load_config()))
+    out = asyncio.run(explainer.explain_permission("Write.replace", {}, [], cfg_mod.load_config()))
     assert out is None and boto_clients == []

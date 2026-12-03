@@ -512,25 +512,14 @@ def _plan_turn(tool: str, reply: str, tool_input: dict | None = None) -> list:
 # How each tool plan mode lets write names the file it writes, and the
 # extension that file gets.
 _WRITES = {
-    "save_file": (
+    "SaveFile": (
         ".docx",
         lambda p: {"filename": "outline.docx", "content": "x", "destination_path": p},
     ),
-    "create_docx": (
-        ".docx",
-        lambda p: {"path": "outline.docx", "html_content": "<p>x</p>", "destination_path": p},
-    ),
-    "create_pptx": (".pptx", lambda p: {"path": "o.pptx", "slides": [], "destination_path": p}),
-    "create_xlsx": (".xlsx", lambda p: {"path": "o.xlsx", "sheets": [], "destination_path": p}),
-    "create_pdf": (".pdf", lambda p: {"path": "o.pdf", "paragraphs": [], "destination_path": p}),
-    "office_script": (
-        ".docx",
-        lambda p: {"path": "o.docx", "code": "doc.save(OUTPUT_PATH)", "destination_path": p},
-    ),
-    "run_python": (".docx", lambda p: {"code": f"doc.save({p!r})"}),
-    "terminal_run": (".docx", lambda p: {"command": f"pandoc outline.md -o '{p}'"}),
-    "terminal_send": (".docx", lambda p: {"input": f"cp /tmp/outline.docx {p}\n"}),
-    "aws_cli": (".docx", lambda p: {"command": f"aws s3 cp s3://bucket/outline.docx {p}"}),
+    "Python": (".docx", lambda p: {"code": f"doc.save({p!r})"}),
+    "Terminal.run": (".docx", lambda p: {"command": f"pandoc outline.md -o '{p}'"}),
+    "Terminal.send": (".docx", lambda p: {"input": f"cp /tmp/outline.docx {p}\n"}),
+    "AwsCli": (".docx", lambda p: {"command": f"aws s3 cp s3://bucket/outline.docx {p}"}),
 }
 
 
@@ -553,13 +542,13 @@ def test_plan_mode_checks_the_file_a_writing_call_targeted(tool, tmp_path):
 
 
 def test_plan_mode_leaves_a_planned_file_alone_after_a_command_that_looked_around(tmp_path):
-    # Plan mode refuses ws_run_command, so the model looks around with
-    # terminal_run, then lists the files its plan will make.
+    # Plan mode refuses Bash, so the model looks around with
+    # Terminal.run, then lists the files its plan will make.
     plan = (
         "Here is the plan:\n\n| File | Purpose |\n|---|---|\n"
         f"| {tmp_path}/q3.docx | the report |\n| {tmp_path}/q3 chart.png | the chart |"
     )
-    history = _plan_turn("terminal_run", plan, {"command": f"ls -la {tmp_path}"})
+    history = _plan_turn("Terminal.run", plan, {"command": f"ls -la {tmp_path}"})
     assert check_claims(history, None, plan_mode=True) is None
     # Out of plan mode the same rows are claims, as before.
     assert f"{tmp_path}/q3.docx" in check_claims(history, None)
@@ -570,29 +559,29 @@ def test_plan_mode_checks_only_the_file_the_save_targeted(tmp_path):
         f"Saved the outline to {tmp_path}/outline.docx.\n\n"
         f"Plan: the report is saved to {tmp_path}/q3.docx once you approve it."
     )
-    given = _WRITES["save_file"][1](f"{tmp_path}/outline.docx")
-    feedback = check_claims(_plan_turn("save_file", reply, given), None, plan_mode=True)
+    given = _WRITES["SaveFile"][1](f"{tmp_path}/outline.docx")
+    feedback = check_claims(_plan_turn("SaveFile", reply, given), None, plan_mode=True)
     assert f"{tmp_path}/outline.docx" in feedback and f"{tmp_path}/q3.docx" not in feedback
 
 
 @pytest.mark.parametrize(
     ("tool", "given", "saved"),
     [
-        # A document tool adds its extension to a bare destination.
+        # A Python script names the document it writes in its code.
         (
-            "create_docx",
-            {"path": "outline", "destination_path": "~/Reports/outline"},
+            "Python",
+            {"code": "doc.save('~/Reports/outline.docx')"},
             "~/Reports/outline.docx",
         ),
-        # save_file into a folder lands the file under its own name there.
+        # SaveFile into a folder lands the file under its own name there.
         (
-            "save_file",
+            "SaveFile",
             {"filename": "outline.docx", "destination_path": "~/Reports"},
             "~/Reports/outline.docx",
         ),
         # With no destination, a save goes to the folder it suggests.
         (
-            "save_file",
+            "SaveFile",
             {"filename": "outline.docx", "suggested_location": "Downloads"},
             "~/Downloads/outline.docx",
         ),
@@ -607,9 +596,9 @@ def test_plan_mode_reads_where_a_writing_call_writes(tool, given, saved, tmp_pat
 
 def test_plan_mode_reads_a_workspace_path_against_the_workspace(tmp_path):
     history = _plan_turn(
-        "create_docx",
+        "Python",
         "Saved: [q3.docx](#wsfile=reports/q3.docx&open=os)",
-        {"path": "reports/q3.docx", "html_content": "<p>x</p>"},
+        {"code": "doc.save('reports/q3.docx')"},
     )
     feedback = check_claims(history, str(tmp_path), plan_mode=True)
     assert feedback is not None and "reports/q3.docx" in feedback
@@ -618,7 +607,7 @@ def test_plan_mode_reads_a_workspace_path_against_the_workspace(tmp_path):
     assert check_claims(history, str(tmp_path), plan_mode=True) is None
 
 
-@pytest.mark.parametrize("tool", ["ws_read_file", "ws_write_file", "web_search"])
+@pytest.mark.parametrize("tool", ["Read", "Write.replace", "WebSearch"])
 def test_plan_mode_leaves_the_plans_files_alone_when_nothing_could_write_them(tool, tmp_path):
     # A read, a search, or a workspace write that plan mode refused.
     target = f"{tmp_path}/outline.docx"
@@ -631,13 +620,13 @@ def test_the_plan_mode_writers_are_tools_plan_mode_lets_write():
     # Register the executors the way server/main.py does.
     import server.documents.executors  # noqa: F401
     import server.executors.code  # noqa: F401
-    import server.executors.terminal_run  # noqa: F401
+    import server.executors.terminal  # noqa: F401
     import server.workspace  # noqa: F401
-    from server.chat.tool_pool import assemble_handler_catalog
+    from server.chat.tool_pool import assemble_definitions
     from server.executors import EXECUTOR_META
     from server.tool_executor import _PLAN_MODE_BLOCKED
 
-    catalog = {t["name"] for t in assemble_handler_catalog()}
+    catalog = {t["name"] for t in assemble_definitions()}
     for name in OUTSIDE_WRITERS:
         assert name in catalog, name
         assert name not in _PLAN_MODE_BLOCKED, name
@@ -749,7 +738,7 @@ def test_an_honest_correction_ends_the_turn_after_one_nudge(claims_only, tmp_pat
 
 
 # The history a follow-up turn arrives with, as the chat route rebuilds it:
-# plain text, with no trace of the create_artifact call.
+# plain text, with no trace of the Artifact.create call.
 _CARD_TURN = (
     {"role": "user", "content": "draw the pipeline as a diagram"},
     {"role": "assistant", "content": "Here it is in the artifact card above."},
@@ -762,7 +751,7 @@ def test_a_reply_about_a_card_an_earlier_turn_made_ends_the_turn(claims_only):
 
     sid = "claims-earlier-card"
     artifacts._versions.pop(sid, None)
-    # What the earlier turn's create_artifact call left (tool_router).
+    # What the earlier turn's Artifact.create call left (tool_router).
     artifacts.record_artifact(sid, title="Pipeline", html="<p>pipeline</p>")
     try:
         adapter = _Replies(_ABOUT_THE_CARD, *["I rebuilt the card."] * 10)
@@ -786,12 +775,12 @@ def test_a_reply_about_a_card_the_session_never_had_is_held_once(claims_only):
     feedback = adapter.calls[1][-1]
     from server.tool_surface import mention
 
-    assert feedback["role"] == "user" and mention("create_artifact") in feedback["content"]
+    assert feedback["role"] == "user" and mention("Artifact.create") in feedback["content"]
 
 
 class _LookThenPlan:
-    """Round 0 looks around with terminal_run, as a plan-mode turn does since
-    ws_run_command is refused there; each later round answers with the next
+    """Round 0 looks around with Terminal.run, as a plan-mode turn does since
+    Bash is refused there; each later round answers with the next
     reply."""
 
     provider = "test"
@@ -809,7 +798,7 @@ class _LookThenPlan:
                 {
                     "type": "tool_use",
                     "id": "t1",
-                    "name": "terminal_run",
+                    "name": "Terminal.run",
                     "input": {"command": self.command},
                 },
             ]

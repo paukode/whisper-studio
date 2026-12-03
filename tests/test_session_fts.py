@@ -1,4 +1,4 @@
-"""server.infrastructure.session_search (FTS5 mirror) + the session_search tool: the FTS5
+"""server.infrastructure.session_fts (FTS5 mirror) + the SessionSearch tool: the FTS5
 mirror stays in step with the sessions store, and the four tool shapes return
 real stored messages."""
 
@@ -10,7 +10,7 @@ import json
 import pytest
 
 from server.agent_tools.session_search_tool import execute_session_search
-from server.infrastructure import session_search as ss
+from server.infrastructure import session_fts as ss
 from server.infrastructure import sessions
 
 

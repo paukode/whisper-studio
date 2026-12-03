@@ -27,7 +27,7 @@ FLAG = "code_checks"
 router = APIRouter(prefix="/api/code-tools", tags=["code-tools"])
 
 # The tools that write a file the assistant names by path.
-_WRITE_TOOLS = frozenset({"ws_write_file", "ws_edit_file", "ws_create_file", "save_file"})
+_WRITE_TOOLS = frozenset({"Write.replace", "Edit", "Write.create", "SaveFile"})
 
 
 def enabled() -> bool:

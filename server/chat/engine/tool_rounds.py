@@ -300,7 +300,7 @@ async def run_tool_round(
             messages = compacted
             # Restore any attachment the summary swallowed. The REACTIVE
             # path (the prompt-too-long rescue in runner.py) deliberately
-            # does not re-inject (it must shrink; analyze_document has
+            # does not re-inject (it must shrink; AnalyzeDocument has
             # session-wide access as the fallback).
             messages = ensure_attachments_present(messages, session_id)
         outcome.messages = messages

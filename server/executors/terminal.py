@@ -1,5 +1,5 @@
 """
-terminal_run executor — let the assistant run shell commands.
+Terminal.run executor: let the assistant run shell commands.
 
 Two modes:
   - hidden (default):  spawn an ephemeral hidden PTY, run, capture, kill.
@@ -110,7 +110,7 @@ def uses_workspace_cwd(payload_cwd: str | None) -> bool:
 
 
 def binds_workspace(payload: dict) -> bool:
-    """Whether a terminal_run or terminal_send depends on the workspace
+    """Whether a Terminal.run or Terminal.send depends on the workspace
     connected when it runs: it starts there (uses_workspace_cwd). Its approval
     card is then stamped with that workspace (server/approval/bootstrap.py)."""
     return uses_workspace_cwd(payload.get("cwd"))
@@ -498,7 +498,7 @@ async def do_terminal_run(payload: dict) -> tuple[bool, str]:
 # (interrupt), Ctrl-D (end of input), Ctrl-Q (resume output a Ctrl-S paused).
 _CONTROL_KEYS = frozenset("\x03\x04\x11")
 
-# The one key terminal_send target='visible' may send (_send_keys_to_visible).
+# The one key Terminal.send target='visible' may send (_send_keys_to_visible).
 _INTERRUPT_KEY = "\x03"
 
 _WAIT_REASON_HINTS = {
@@ -587,7 +587,7 @@ async def _send_keys_to_visible(payload: dict, text: str) -> tuple[bool, str]:
     terminal is idle or runs a program the user started (their dev server,
     their own shell, which a Ctrl-D would close). The visible run itself was
     approved under the visible-terminal floor; this only interrupts it, so a
-    session approval of terminal_send cannot reach anything else in that
+    session approval of Terminal.send cannot reach anything else in that
     terminal. An unattended subagent never touches the user's terminal."""
     from server.terminal import (
         assistant_run_pending,
@@ -642,7 +642,7 @@ async def do_terminal_close(payload: dict) -> tuple[bool, str]:
     return True, "Interactive terminal closed." if closed else "No interactive terminal was open."
 
 
-@register_executor("terminal_send", read_only=False, concurrent_safe=False)
+@register_executor("Terminal.send", read_only=False, concurrent_safe=False)
 def _exec_terminal_send(tool_input, transcript, current_attachments):
     """Emit an approval request. Input reaches the PTY only after approval
     (or session-allow via 'Yes, all cli')."""
@@ -654,7 +654,7 @@ def _exec_terminal_send(tool_input, transcript, current_attachments):
         return lost
     payload = json.dumps(
         {
-            "action": "terminal_send",
+            "action": "Terminal.send",
             "input": tool_input.get("input"),
             "target": (tool_input.get("target") or "").strip(),
             "timeout": tool_input.get("timeout", 10.0),
@@ -665,14 +665,14 @@ def _exec_terminal_send(tool_input, transcript, current_attachments):
     return approval_request(payload)
 
 
-@register_executor("terminal_close", read_only=False, concurrent_safe=False)
+@register_executor("Terminal.close", read_only=False, concurrent_safe=False)
 def _exec_terminal_close(tool_input, transcript, current_attachments):
     session_id = tool_input.pop("__session_id__", "")
-    payload = json.dumps({"action": "terminal_close", "session_id": session_id})
+    payload = json.dumps({"action": "Terminal.close", "session_id": session_id})
     return approval_request(payload)
 
 
-@register_executor("terminal_run", read_only=False, concurrent_safe=False)
+@register_executor("Terminal.run", read_only=False, concurrent_safe=False)
 def _exec_terminal_run(tool_input, transcript, current_attachments):
     """Emit an approval request. Actual command runs only after approval
     (or session-allow via 'Yes, all cli')."""
@@ -686,7 +686,7 @@ def _exec_terminal_run(tool_input, transcript, current_attachments):
     mode = (tool_input.get("mode") or "hidden").strip()
     payload = json.dumps(
         {
-            "action": "terminal_run",
+            "action": "Terminal.run",
             "command": command,
             "mode": mode,
             "timeout": tool_input.get("timeout", _DEFAULT_TIMEOUT_S),

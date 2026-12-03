@@ -47,7 +47,7 @@ def test_the_rule_names_only_the_visual_tools_the_chat_always_has():
     from server.chat.tool_partition import CORE_TOOLS
     from server.tool_surface import mention, name_of
 
-    for handler in ("create_visual", "create_chart"):
+    for handler in ("Visual.diagram", "Visual.chart"):
         assert mention(handler) in VISUAL_CHOICE
         assert name_of(handler) in CORE_TOOLS
 
@@ -60,8 +60,8 @@ def test_only_diagram_and_chart_cards_are_told_to_set_no_colors():
     from server.tool_surface import mention
 
     # Both cards are one surface tool, so the sentence names it for each.
-    assert mention("create_visual") in theme.rsplit(". ", 1)[-1]
-    assert mention("create_chart") in theme.rsplit(". ", 1)[-1]
+    assert mention("Visual.diagram") in theme.rsplit(". ", 1)[-1]
+    assert mention("Visual.chart") in theme.rsplit(". ", 1)[-1]
     assert "yours to design" in rest
     assert "inherits nothing" in rest
     assert "look at it" in rest

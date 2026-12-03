@@ -106,7 +106,7 @@ def test_the_model_is_told_to_compute_from_the_file_not_the_sample(store, monkey
     assert path in body
     from server.tool_surface import mention
 
-    assert mention("run_python") in body
+    assert mention("Python") in body
     assert "never from the text above" in body
 
 

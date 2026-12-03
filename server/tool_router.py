@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 log = logging.getLogger("whisper-studio")
 
 # Side effect keys with special meaning for the executor layer
-SIDE_EFFECT_PAUSE = "_pause"  # Signals stream should pause (ask_user_question)
+SIDE_EFFECT_PAUSE = "_pause"  # Signals stream should pause (AskUser)
 
 
 def _submit(loop: asyncio.AbstractEventLoop, executor: ThreadPoolExecutor, fn):
@@ -56,7 +56,7 @@ async def route_tool(
 
     ``tool_scope`` (server.agents.tool_access.ToolScope) is the calling agent
     run's entitlement, None outside an agent. The executor already refused
-    every name outside it; here it bounds what tool_search finds and keys
+    every name outside it; here it bounds what ToolSearch finds and keys
     where its matches are recorded as found.
 
     Returns:
@@ -88,7 +88,7 @@ async def route_tool(
         return output, side_effects
 
     # --- Task tools ---
-    if tool_name in ("task_create", "task_update", "task_list", "task_get", "task_stop"):
+    if tool_name in ("Tasks.create", "Tasks.update", "Tasks.list", "Tasks.get", "Tasks.remove"):
         from server.tasks_tracker import execute_task_tool, get_session_tasks
 
         output = await _submit(
@@ -101,7 +101,7 @@ async def route_tool(
     # tracker's task_* family above) ---
     # A blocking wait runs on the loop (asyncio.sleep between reads), never on
     # a worker thread, so a long wait holds no thread.
-    if tool_name == "task_wait":
+    if tool_name == "Job.wait":
         from server.tasks.wait import execute_task_wait
 
         return await execute_task_wait(tool_input, session_id), side_effects
@@ -119,7 +119,7 @@ async def route_tool(
         return output, side_effects
 
     # --- Cron tools ---
-    if tool_name in ("cron_create", "cron_update", "cron_run", "cron_list", "cron_delete"):
+    if tool_name in ("Cron.create", "Cron.update", "Cron.run", "Cron.list", "Cron.delete"):
         from server.cron_scheduler import execute_cron_tool
 
         output = await _submit(
@@ -130,7 +130,7 @@ async def route_tool(
         return output, side_effects
 
     # --- LSP tools ---
-    if tool_name == "lsp_diagnostics":
+    if tool_name == "Diagnostics":
         from server.lsp import execute_lsp_tool
 
         output = await _submit(
@@ -139,7 +139,7 @@ async def route_tool(
         return output, side_effects
 
     # --- Sleep ---
-    if tool_name == "sleep":
+    if tool_name == "Sleep":
         secs = min(float(tool_input.get("seconds", 3)), 30)
         await asyncio.sleep(secs)
         # The runner emitted the call's skill frame and the gate emits its
@@ -148,7 +148,7 @@ async def route_tool(
         return f"Slept for {secs} seconds.", side_effects
 
     # --- Ask user question ---
-    if tool_name == "ask_user_question":
+    if tool_name == "AskUser":
         from server.ask_user import question_options_refusal
 
         question_text = tool_input.get("question", "")
@@ -169,9 +169,9 @@ async def route_tool(
         output = "[PAUSE] Waiting for user to answer the question. The user's reply will arrive as their next message."
         return output, side_effects
 
-    # --- create_artifact: emit a self-contained artifact card ---
+    # --- Artifact.create: emit a self-contained artifact card ---
     # (SSE key stays `program_artifact`: internal, decoupled from the tool name.)
-    if tool_name == "create_artifact":
+    if tool_name == "Artifact.create":
         title = tool_input.get("title", "Untitled Artifact")
         html = tool_input.get("html", "")
         description = tool_input.get("description", "")
@@ -185,7 +185,7 @@ async def route_tool(
                 }
             }
         )
-        # Remember it so read_artifact / edit_artifact can change it in place
+        # Remember it so Artifact.read / Artifact.edit can change it in place
         # later in the session instead of regenerating it (server/artifacts.py).
         from server.artifacts import record_artifact
 
@@ -199,7 +199,7 @@ async def route_tool(
         )
         return output, side_effects
 
-    if tool_name == "read_artifact":
+    if tool_name == "Artifact.read":
         from server.artifacts import execute_read_artifact
 
         output = await _submit(
@@ -207,7 +207,7 @@ async def route_tool(
         )
         return output, side_effects
 
-    if tool_name == "edit_artifact":
+    if tool_name == "Artifact.edit":
         from server.artifacts import execute_edit_artifact
 
         output, effects = await _submit(
@@ -218,17 +218,17 @@ async def route_tool(
         side_effects.extend(effects)
         return output, side_effects
 
-    # --- create_visual / create_chart: inline diagram or chart card ---
+    # --- Visual.diagram / Visual.chart: inline diagram or chart card ---
     # Both emit the same `viz_artifact` side effect (one card, two kinds) and
     # neither is approval-gated: nothing is written and nothing runs on the
     # host: the chart spec is evaluated in a sandboxed iframe.
-    if tool_name in ("create_visual", "create_chart"):
+    if tool_name in ("Visual.diagram", "Visual.chart"):
         from server.visuals import check_svg_geometry, validate_chart_spec, validate_svg
 
         title = tool_input.get("title", "Untitled")
         description = tool_input.get("description", "")
 
-        if tool_name == "create_visual":
+        if tool_name == "Visual.diagram":
             svg = tool_input.get("svg", "")
             # Geometry problems bounce at most once per session (the resubmit
             # renders regardless), so a sloppy model gets one repair round and
@@ -253,7 +253,7 @@ async def route_tool(
                 }
             }
         )
-        noun = "Diagram" if tool_name == "create_visual" else "Chart"
+        noun = "Diagram" if tool_name == "Visual.diagram" else "Chart"
         return (
             f"{noun} '{title}' is now rendered in the chat, with download and copy "
             "buttons. Do not repeat its contents; add at most a short sentence of "
@@ -261,11 +261,11 @@ async def route_tool(
             side_effects,
         )
 
-    # --- create_plan: persist a plan doc + emit a plan card ---
-    # Mirrors create_artifact: the full markdown goes to data/plans/ (not the
+    # --- Plan: persist a plan doc + emit a plan card ---
+    # Mirrors Artifact.create: the full markdown goes to data/plans/ (not the
     # chat), and a `plan_generated` side-effect renders a compact card that
     # opens the plan in the dock.
-    if tool_name == "create_plan":
+    if tool_name == "Plan":
         from server.plans.store import write_plan
 
         title = tool_input.get("title", "Plan")
@@ -293,11 +293,11 @@ async def route_tool(
         return output, side_effects
 
     # --- Workspace open folder ---
-    if tool_name == "ws_open_folder":
+    if tool_name == "OpenFolder":
         from server.approval.markers import APPROVAL, is_app_request
-        from server.workspace import execute_ws_open_folder
+        from server.workspace import execute_open_folder
 
-        result = await _submit(loop, executor, lambda ci=tool_input: execute_ws_open_folder(ci))
+        result = await _submit(loop, executor, lambda ci=tool_input: execute_open_folder(ci))
         if is_app_request(result, APPROVAL):
             return result, side_effects  # the folder_access card
         parsed = json.loads(result)
@@ -315,26 +315,26 @@ async def route_tool(
         return output, side_effects
 
     # --- Config tools ---
-    if tool_name == "config_get":
+    if tool_name == "Config.get":
         from server.agent_tools import execute_config_get
 
         output = await _submit(loop, executor, lambda ci=tool_input: execute_config_get(ci))
         return output, side_effects
 
-    if tool_name == "config_set":
+    if tool_name == "Config.set":
         from server.agent_tools import execute_config_set
 
         output = await _submit(loop, executor, lambda ci=tool_input: execute_config_set(ci))
         return output, side_effects
 
     # --- Skill list ---
-    if tool_name == "skill_list":
+    if tool_name == "Skill.list":
         from server.agent_tools import execute_skill_list
 
         output = await _submit(loop, executor, execute_skill_list)
         return output, side_effects
 
-    if tool_name == "skill_manage":
+    if tool_name == "SkillManage":
         from server.agent_tools import execute_skill_manage
 
         output = await _submit(
@@ -342,7 +342,7 @@ async def route_tool(
         )
         return output, side_effects
 
-    if tool_name == "session_search":
+    if tool_name == "SessionSearch":
         from server.agent_tools import execute_session_search
 
         output = await _submit(
@@ -351,7 +351,7 @@ async def route_tool(
         return output, side_effects
 
     # --- Skill invoke (agent-powered) ---
-    if tool_name == "skill_invoke":
+    if tool_name == "Skill.run":
         from server.agents.runtime import run_agent
 
         skill_name = tool_input.get("skill_name", "")
@@ -361,7 +361,7 @@ async def route_tool(
             agent_type="general",
             session_id=session_id,
             model_id_override=model_id,
-            # Same as spawn_agent and team_create below: the skill's agent runs
+            # Same as Agent and Team.create below: the skill's agent runs
             # at the turn's effort. Omitting it ran skills at no effort at all.
             effort_label=effort_label,
         )
@@ -369,7 +369,7 @@ async def route_tool(
         return output, side_effects
 
     # --- Tool search ---
-    if tool_name == "tool_search":
+    if tool_name == "ToolSearch":
         from server.agent_tools import execute_tool_search
         from server.chat.tool_pool import assemble_full_catalog
         from server.infrastructure.effort import is_ultracode
@@ -377,7 +377,7 @@ async def route_tool(
         # The TRUE full catalog (pre-partition): every registered tool,
         # including the plan, preview, worktree and background-task tools.
         # A match comes back with its schema, to call through the dispatcher
-        # (the executor resolves use_tool before this router is reached).
+        # (the executor resolves UseTool before this router is reached).
         # ultracode rides along so the catalog matches the
         # round's own: searching for "workflow" from an ultracode turn must not
         # come back empty for tools the very same turn can call.
@@ -393,24 +393,24 @@ async def route_tool(
         return output, side_effects
 
     # --- MCP resources ---
-    if tool_name == "list_mcp_resources":
+    if tool_name == "McpResources.list":
         from server.agent_tools import execute_list_mcp_resources
 
         output = await _submit(loop, executor, lambda ci=tool_input: execute_list_mcp_resources(ci))
         return output, side_effects
 
-    if tool_name == "read_mcp_resource":
+    if tool_name == "McpResources.read":
         from server.agent_tools import execute_read_mcp_resource
 
         output = await execute_read_mcp_resource(tool_input)
         return output, side_effects
 
     # --- Notify user ---
-    if tool_name == "notify_user":
+    if tool_name == "Notify":
         message = tool_input.get("message", "")
         side_effects.append(
             {
-                "notify_user": {
+                "notify": {
                     "message": message,
                     "status": tool_input.get("status", "normal"),
                     "title": tool_input.get("title", ""),
@@ -442,52 +442,52 @@ async def route_tool(
         return "Notification sent to user.", side_effects
 
     # --- Workflow tools (ultracode runtime) ---
-    if tool_name == "workflow_run":
+    if tool_name == "Workflow.run":
         from server.workflows.tools import execute_workflow_run
 
         output, extra = await execute_workflow_run(tool_input, session_id, model_id, effort_label)
         side_effects.extend(extra)
         return output, side_effects
 
-    if tool_name == "workflow_status":
+    if tool_name == "Workflow.status":
         from server.workflows.tools import execute_workflow_status
 
         return execute_workflow_status(tool_input, session_id), side_effects
 
-    if tool_name == "workflow_wait":
+    if tool_name == "Workflow.wait":
         from server.workflows.tools import execute_workflow_wait
 
         return await execute_workflow_wait(tool_input, session_id), side_effects
 
-    if tool_name == "workflow_save":
+    if tool_name == "Workflow.save":
         from server.workflows.tools import execute_workflow_save
 
         return await execute_workflow_save(tool_input, session_id), side_effects
 
-    if tool_name == "workflow_delete":
+    if tool_name == "Workflow.delete":
         from server.workflows.tools import execute_workflow_delete
 
         return execute_workflow_delete(tool_input), side_effects
 
-    if tool_name == "workflow_list":
+    if tool_name == "Workflow.list":
         from server.workflows.tools import execute_workflow_list
 
         return execute_workflow_list(tool_input, session_id), side_effects
 
     # --- CI tools (watch + autofix) ---
-    if tool_name == "ci_watch":
+    if tool_name == "CI.watch":
         from server.ci.tools import execute_ci_watch
 
         output, extra = await execute_ci_watch(tool_input, session_id)
         side_effects.extend(extra)
         return output, side_effects
 
-    if tool_name == "ci_status":
+    if tool_name == "CI.status":
         from server.ci.tools import execute_ci_status
 
         return await execute_ci_status(tool_input, session_id), side_effects
 
-    if tool_name == "ci_autofix":
+    if tool_name == "CI.autofix":
         from server.ci.tools import execute_ci_autofix
 
         output, extra = await execute_ci_autofix(tool_input, session_id, model_id, effort_label)
@@ -495,7 +495,7 @@ async def route_tool(
         return output, side_effects
 
     # --- Agent tools ---
-    # spawn_agent / send_message / receive_messages / complete_coordination
+    # Agent / SendMessage.agent / receive_messages / complete_coordination
     # are dispatched from an agent's OWN turn too (server.agents.runtime's
     # unattended inner loop, ported onto this shared executor). Read the
     # ambient nesting context (None outside an agent's own loop, e.g.
@@ -503,11 +503,11 @@ async def route_tool(
     # id/depth/team/event-channel through instead of behaving as a fresh,
     # unrelated top-level spawn every time.
     if tool_name in (
-        "spawn_agent",
-        "send_message",
+        "Agent",
+        "SendMessage.agent",
         "receive_messages",
         "complete_coordination",
-        "team_create",
+        "Team.create",
     ):
         from server.agents.runtime import agent_nesting_ctx
 
@@ -515,7 +515,7 @@ async def route_tool(
     else:
         _nesting = None
 
-    if tool_name == "spawn_agent":
+    if tool_name == "Agent":
         from server.agent_tools import execute_spawn_agent
 
         output = await execute_spawn_agent(
@@ -530,7 +530,7 @@ async def route_tool(
         )
         return output, side_effects
 
-    if tool_name == "send_message":
+    if tool_name == "SendMessage.agent":
         from server.agent_tools import execute_send_message
 
         output = execute_send_message(
@@ -560,25 +560,25 @@ async def route_tool(
         # turn once it has nothing further to do.
         return tool_input.get("summary", "Coordination complete."), side_effects
 
-    if tool_name == "list_agents":
+    if tool_name == "ListAgents":
         from server.agent_tools import execute_list_agents
 
         output = execute_list_agents(session_id)
         return output, side_effects
 
-    if tool_name == "list_sessions":
+    if tool_name == "ListSessions":
         from server.agent_tools import execute_list_sessions
 
         output = execute_list_sessions(session_id)
         return output, side_effects
 
-    if tool_name == "send_session_message":
+    if tool_name == "SendMessage.session":
         from server.agent_tools import execute_send_session_message
 
         output = execute_send_session_message(tool_input, session_id)
         return output, side_effects
 
-    if tool_name == "team_create":
+    if tool_name == "Team.create":
         from server.agent_tools import execute_team_create
 
         output, team_payload = await execute_team_create(
@@ -593,13 +593,13 @@ async def route_tool(
         side_effects.append({"team_results": team_payload})
         return output, side_effects
 
-    if tool_name == "team_delete":
+    if tool_name == "Team.delete":
         from server.agent_tools import execute_team_delete
 
         output = await _submit(loop, executor, lambda ci=tool_input: execute_team_delete(ci))
         return output, side_effects
 
-    if tool_name == "promote_agent_type":
+    if tool_name == "PromoteAgentType":
         from server.agent_tools import execute_promote_agent_type
 
         output = await _submit(

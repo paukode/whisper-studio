@@ -170,7 +170,7 @@ async def _write_check(content):
     """What the PreToolUse in-process hooks say about a file write."""
     from server.infrastructure import plugin_hooks
 
-    payload = {"tool_name": "ws_write_file", "tool_input": {"path": "a.py", "content": content}}
+    payload = {"tool_name": "Write.replace", "tool_input": {"path": "a.py", "content": content}}
     return await plugin_hooks.run_inprocess("PreToolUse", payload)
 
 

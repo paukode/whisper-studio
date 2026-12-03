@@ -12,7 +12,7 @@ Every key is always present, null when unknown, so the client schema
                 size), not the 2000-character preview the UI shows
   truncated     whether the output was over its cap and saved to a file
                 (server/chat/result_store.py)
-  lines         ws_read_file only: the numbered lines the full output
+  lines         Read only: the numbered lines the full output
                 carries (null for a repeat read's sentence, an error, and a
                 message that holds no file text such as "File not found")
   bytes         the size of the file after a write
@@ -31,13 +31,13 @@ from __future__ import annotations
 
 import re
 
-# One line of a ws_read_file result: a right-aligned line number, a tab, the
+# One line of a Read result: a right-aligned line number, a tab, the
 # text (server/workspace/executors.py).
 _NUMBERED_LINE_RE = re.compile(r"^ *\d+\t", re.MULTILINE)
 
 
 def read_file_lines(output: str) -> int | None:
-    """The numbered lines a ws_read_file result carries; None for a message
+    """The numbered lines a Read result carries; None for a message
     with no numbered line (a repeat read's sentence, whose lines belong to
     the earlier read, "File not found: x", "Binary file: x", "No workspace
     connected.", an outside-roots refusal, a file too large to read whole).
@@ -54,7 +54,7 @@ def result_meta(state, full_output: str, sent_output: str, *, is_error: bool) ->
     (the same string when nothing was cut)."""
     stats = getattr(state, "stats", None) or {}
     lines = None
-    if state.tool_name == "ws_read_file" and not is_error:
+    if state.tool_name == "Read" and not is_error:
         lines = read_file_lines(full_output)
     return {
         "duration_ms": getattr(state, "duration_ms", None),

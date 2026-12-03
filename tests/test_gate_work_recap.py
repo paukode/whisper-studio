@@ -34,7 +34,7 @@ def _say(text: str) -> dict:
 
 def _write_turn(ws, rel: str = REL) -> tuple[list, str]:
     """A turn whose one call wrote ``rel`` in the workspace ``ws``, with the
-    result ws_write_file gives (server/approval/executors.py _do_write), and
+    result Write.replace gives (server/approval/executors.py _do_write), and
     the link that result hands the model."""
     full = ws / rel
     full.parent.mkdir(parents=True, exist_ok=True)
@@ -54,7 +54,7 @@ def _write_turn(ws, rel: str = REL) -> tuple[list, str]:
                 {
                     "type": "tool_use",
                     "id": "w1",
-                    "name": "ws_write_file",
+                    "name": "Write.replace",
                     "input": {"path": rel, "content": body},
                 },
             ],
@@ -153,7 +153,7 @@ def test_a_row_that_removed_code_from_a_file_is_an_edit_of_it(tmp_path):
 def test_a_row_for_a_file_the_turn_deleted_passes(tmp_path, rel, change):
     # A verb of removing with an object may say the file went: read as an
     # edit alone, this true recap was held as "does not exist".
-    call = {"type": "tool_use", "id": "d1", "name": "ws_delete_file", "input": {"path": rel}}
+    call = {"type": "tool_use", "id": "d1", "name": "DeleteFile", "input": {"path": rel}}
     turn = _call_turn(call, f"Deleted {rel}")
     recap = _recap(f"| {rel} | {change} | +0 -40 |")
     assert _gate([*turn, _say(recap)], tmp_path) is None
@@ -164,7 +164,7 @@ def test_a_row_for_a_file_the_turn_moved_passes(tmp_path, change):
     (tmp_path / "lib").mkdir()
     (tmp_path / "lib/a.ts").write_text("export const a = 1;\n")
     command = "mv src/a.ts lib/a.ts"
-    call = {"type": "tool_use", "id": "m1", "name": "ws_run_command", "input": {"command": command}}
+    call = {"type": "tool_use", "id": "m1", "name": "Bash", "input": {"command": command}}
     turn = _call_turn(call, "")
     assert _gate([*turn, _say(_recap(f"| src/a.ts | {change} | +0 -0 |"))], tmp_path) is None
 
@@ -279,7 +279,7 @@ def test_a_row_whose_file_itself_went_still_claims_its_removal(tmp_path, change)
 
 def _listing_turn(ask: str, home) -> list:
     command = f"ls -lt {home}"
-    call = {"type": "tool_use", "id": "l1", "name": "terminal_run", "input": {"command": command}}
+    call = {"type": "tool_use", "id": "l1", "name": "Terminal.run", "input": {"command": command}}
     return [
         {"role": "user", "content": ask},
         {"role": "assistant", "content": [{"type": "text", "text": "Listing the folder."}, call]},

@@ -5,7 +5,7 @@ from html.parser import HTMLParser
 from tavily import TavilyClient
 
 from server.executors import register_executor
-from server.infrastructure.config import get as config_get
+from server.infrastructure.config import get as config_value
 
 log = logging.getLogger("whisper-studio")
 
@@ -109,7 +109,7 @@ class _HTMLToText(HTMLParser):
 
 
 def _is_safe_public_url(url: str) -> tuple[bool, str]:
-    """SSRF guard for web_fetch. The URL is model-controlled, so before
+    """SSRF guard for WebFetch. The URL is model-controlled, so before
     fetching we require an http(s) scheme and confirm the host resolves only to
     public (global) IP addresses — blocking localhost, private RFC1918 ranges,
     link-local (incl. the cloud-metadata address 169.254.169.254), and other
@@ -183,10 +183,10 @@ def _agentcore_browser_enabled() -> bool:
     return False
 
 
-@register_executor("web_search", read_only=True, concurrent_safe=True)
+@register_executor("WebSearch", read_only=True, concurrent_safe=True)
 def exec_web_search(tool_input, transcript, current_attachments):
     query = tool_input["query"]
-    api_key = config_get("tavily_api_key", "")
+    api_key = config_value("tavily_api_key", "")
     # Tier 1: Tavily, if a key is configured (fast, one-shot results).
     if api_key:
         try:
@@ -220,7 +220,7 @@ def exec_web_search(tool_input, transcript, current_attachments):
     )
 
 
-@register_executor("web_fetch", read_only=True, concurrent_safe=True)
+@register_executor("WebFetch", read_only=True, concurrent_safe=True)
 def exec_web_fetch(tool_input, transcript, current_attachments):
     import urllib.error
 

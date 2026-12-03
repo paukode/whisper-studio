@@ -1,4 +1,4 @@
-"""Executor for the ``session_search`` tool (see server/infrastructure/session_search.py).
+"""Executor for the ``SessionSearch`` tool (see server/infrastructure/session_fts.py).
 
 Four calling shapes, inferred from the arguments (no mode parameter):
 
@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 
-from server.infrastructure import session_search as _ss
+from server.infrastructure import session_fts as _ss
 
 _TOP_HIT_WINDOW = 3
 
@@ -23,7 +23,7 @@ _TOP_HIT_WINDOW = 3
 def _enabled() -> bool:
     from server.infrastructure.feature_flags import is_enabled
 
-    return is_enabled("session_search")
+    return is_enabled("SessionSearch")
 
 
 def _int(value, default: int | None) -> int | None:

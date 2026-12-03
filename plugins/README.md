@@ -9,7 +9,7 @@ Settings > Tools and automation > Skills and plugins > Plugins.
 
 `security_checks.py` comes with the app and is off by default, the same as
 each other plugin. When you enable it, it examines the content of each file
-write (`ws_write_file`, `ws_edit_file`, `ws_create_file`) and blocks a write
+write (`Write.replace`, `Edit`, `Write.create`) and blocks a write
 that contains a risky pattern, for example an `eval(` call, an `os.system(`
 call, an `.innerHTML =` assignment, or a secret in the code. It can block an
 ordinary edit of a web page or a script, so enable it only if you want that

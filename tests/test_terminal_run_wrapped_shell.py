@@ -3,7 +3,7 @@
 A terminal integration (``zsh (kiro-cli-term)`` in a field session) starts
 the user's real shell on a second, inner PTY. The outer PTY then always shows
 the wrapper, idle, in its foreground: a timed-out ``sleep 120`` looked over,
-so terminal_send refused the Ctrl-C that would stop it. The inner terminal's
+so Terminal.send refused the Ctrl-C that would stop it. The inner terminal's
 foreground group says what runs there.
 """
 
@@ -11,7 +11,7 @@ import subprocess
 
 import pytest
 
-from server.executors import terminal_run
+from server.executors import terminal
 
 
 def _ps(rows: list[tuple[int, int, int, int, str, str]]):
@@ -40,7 +40,7 @@ _HELPER = (105, 100, 105, 0, "??", "kiro-cli")
 )
 def test_the_inner_terminal_decides(monkeypatch, inner, expected):
     monkeypatch.setattr(subprocess, "run", _ps([_OUTER, _HELPER, *inner]))
-    assert terminal_run._wrapped_foreground(100) == expected
+    assert terminal._wrapped_foreground(100) == expected
 
 
 def test_ps_failing_reads_as_idle(monkeypatch):
@@ -48,4 +48,4 @@ def test_ps_failing_reads_as_idle(monkeypatch):
         raise OSError("no ps")
 
     monkeypatch.setattr(subprocess, "run", boom)
-    assert terminal_run._wrapped_foreground(100) is None
+    assert terminal._wrapped_foreground(100) is None

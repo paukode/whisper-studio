@@ -1,7 +1,7 @@
 """An agent's spend reaches the cost log exactly once.
 
 The turn engine records every agent round under the parent session as it
-runs. spawn_agent, team members and the /subagent stream used to add a second
+runs. Agent, team members and the /subagent stream used to add a second
 '<key>_agent' (or '_subagent') row holding the same cumulative totals when the
 agent finished, so every agent run was counted twice.
 """

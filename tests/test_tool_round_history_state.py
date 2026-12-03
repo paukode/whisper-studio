@@ -25,9 +25,7 @@ def _history():
         {"role": "user", "content": "look at the notes"},
         {
             "role": "assistant",
-            "content": [
-                {"type": "tool_use", "id": "a", "name": "ws_read_file", "input": {"path": "n.md"}}
-            ],
+            "content": [{"type": "tool_use", "id": "a", "name": "Read", "input": {"path": "n.md"}}],
         },
         {
             "role": "user",
@@ -35,9 +33,7 @@ def _history():
         },
         {
             "role": "assistant",
-            "content": [
-                {"type": "tool_use", "id": "b", "name": "ws_run_command", "input": {"command": "x"}}
-            ],
+            "content": [{"type": "tool_use", "id": "b", "name": "Bash", "input": {"command": "x"}}],
         },
     ]
 
@@ -115,7 +111,7 @@ def _many_results(count):
         messages.append(
             {
                 "role": "assistant",
-                "content": [{"type": "tool_use", "id": f"t{i}", "name": "ws_grep", "input": {}}],
+                "content": [{"type": "tool_use", "id": f"t{i}", "name": "Grep", "input": {}}],
             }
         )
         messages.append(
@@ -127,7 +123,7 @@ def _many_results(count):
     messages.append(
         {
             "role": "assistant",
-            "content": [{"type": "tool_use", "id": "card", "name": "ws_run_command", "input": {}}],
+            "content": [{"type": "tool_use", "id": "card", "name": "Bash", "input": {}}],
         }
     )
     return messages

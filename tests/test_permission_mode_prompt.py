@@ -111,7 +111,7 @@ def test_questions_before_long_work_come_before_the_keep_working_rules():
     )
     from server.tool_surface import name_of
 
-    ask = name_of("ask_user_question")
+    ask = name_of("AskUser")
     assert ask in ASK_BEFORE_LONG_WORK
     assert ask in CORE_TOOLS
 
@@ -153,7 +153,7 @@ def _decision(mode: str, category: str = "write", approvals=None, given=None) ->
     """What the approval gate does with a call in the connected workspace."""
     from server.security.permissions import resolve_static_decision
 
-    tool = {"write": "ws_write_file", "delete": "ws_delete_file"}[category]
+    tool = {"write": "Write.replace", "delete": "DeleteFile"}[category]
     return resolve_static_decision(tool, given or _IN_WORKSPACE, category, approvals or {}, mode)
 
 
@@ -270,7 +270,7 @@ def test_plan_text_names_exactly_the_tools_the_executor_refuses():
     known = {t["name"] for t in assemble_full_catalog()}
     named = set(re.findall(r"[A-Z][A-Za-z]+", text)) & known
     blocked = {name_of(handler) for handler in _PLAN_MODE_BLOCKED}
-    assert named - {name_of("create_plan")} == blocked
+    assert named - {name_of("Plan")} == blocked
     assert "'[Plan Mode]'" in text
 
 
@@ -358,10 +358,10 @@ def test_plan_mode_runs_a_read_only_command_and_refuses_a_write():
     from server.tool_executor import _PLAN_MODE_BLOCKED, plan_mode_blocks
 
     for command in ("git status --short", "git log --oneline -1", "ls -la", "grep -rn TODO ."):
-        assert not plan_mode_blocks("ws_run_command", {"command": command}), command
+        assert not plan_mode_blocks("Bash", {"command": command}), command
     for command in ("touch x", "ls README.md && touch x", "git commit -m x", "rm -rf build", ""):
-        assert plan_mode_blocks("ws_run_command", {"command": command}), command
-    assert plan_mode_blocks("ws_run_command", None)
-    for name in _PLAN_MODE_BLOCKED - {"ws_run_command"}:
+        assert plan_mode_blocks("Bash", {"command": command}), command
+    assert plan_mode_blocks("Bash", None)
+    for name in _PLAN_MODE_BLOCKED - {"Bash"}:
         assert plan_mode_blocks(name, {"path": "a"}), name
-    assert not plan_mode_blocks("ws_read_file", {"path": "a"})
+    assert not plan_mode_blocks("Read", {"path": "a"})

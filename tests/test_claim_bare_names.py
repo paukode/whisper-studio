@@ -166,9 +166,7 @@ def test_a_bare_name_holds_where_a_call_wrote_it(tmp_path):
     out = tmp_path / "data" / "notes.md"
     out.parent.mkdir()
     out.write_text("x")
-    turn = _turn(
-        ("ws_create_file", {"path": "data/notes.md", "content": "x"}, "Wrote data/notes.md")
-    )
+    turn = _turn(("Write.create", {"path": "data/notes.md", "content": "x"}, "Wrote data/notes.md"))
     verdict = check(_bare("notes.md"), _ev(turn, tmp_path))
     assert verdict.ok and verdict.receipt["target"] == str(out)
 
@@ -178,7 +176,7 @@ def test_a_bare_name_holds_where_a_call_result_names_its_path(tmp_path):
     snap = tmp_path / "planner" / "data" / "snapshots" / "snapshot-20261021T192122Z.json"
     snap.parent.mkdir(parents=True)
     snap.write_text("{}")
-    turn = _turn(("run_python", {"code": "refresh()"}, f'{{"file": "{snap}", "bytes": 2}}'))
+    turn = _turn(("Python", {"code": "refresh()"}, f'{{"file": "{snap}", "bytes": 2}}'))
     assert check(_bare(snap.name), _ev(turn, tmp_path)).ok
 
 
@@ -188,15 +186,15 @@ def test_a_bare_name_holds_in_a_folder_the_turn_listed(tmp_path):
     snap.parent.mkdir(parents=True)
     snap.write_text("{}")
     turn = _turn(
-        ("run_python", {"code": "refresh()"}, f'{{"file": "{snap.name}"}}'),
-        ("ws_list_directory", {"path": "planner/data/snapshots"}, snap.name),
+        ("Python", {"code": "refresh()"}, f'{{"file": "{snap.name}"}}'),
+        ("LS", {"path": "planner/data/snapshots"}, snap.name),
     )
     assert check(_bare(snap.name), _ev(turn, tmp_path)).ok
 
 
 def test_a_bare_name_nothing_wrote_does_not_hold(tmp_path):
     claim = _bare("inside.txt")
-    verdict = check(claim, _ev(_turn(("ws_run_command", {"command": "ls"}, "README.md")), tmp_path))
+    verdict = check(claim, _ev(_turn(("Bash", {"command": "ls"}, "README.md")), tmp_path))
     assert not verdict.ok
     assert not_done(claim, verdict) == (
         "Not saved: no `inside.txt` was found where this turn wrote or looked."
@@ -208,15 +206,13 @@ def test_a_bare_name_on_disk_from_before_the_turn_does_not_hold(tmp_path):
     old.write_text("hi")
     long_ago = time.time() - 86400
     os.utime(old, (long_ago, long_ago))
-    verdict = check(
-        _bare("inside.txt"), _ev(_turn(("ws_run_command", {"command": "ls"}, "")), tmp_path)
-    )
+    verdict = check(_bare("inside.txt"), _ev(_turn(("Bash", {"command": "ls"}, "")), tmp_path))
     assert not verdict.ok and "was not written in this turn" in verdict.note
 
 
 def test_a_command_that_wrote_the_name_makes_it_hold(tmp_path):
     (tmp_path / "inside.txt").write_text("hi\n")
-    turn = _turn(("ws_run_command", {"command": "echo hi > inside.txt"}, "(exit code 0)"))
+    turn = _turn(("Bash", {"command": "echo hi > inside.txt"}, "(exit code 0)"))
     assert check(_bare("inside.txt"), _ev(turn, tmp_path)).ok
 
 

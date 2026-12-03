@@ -1,4 +1,4 @@
-"""Memory tool executors: implementations for memory_read/write/list/delete.
+"""Memory tool executors: implementations for Memory.read/write/list/delete.
 
 Registered via @register_executor so they participate in the standard
 executor metadata system (concurrent_safe, read_only, etc.).
@@ -160,7 +160,7 @@ def _searched_tiers_label() -> str:
     return "project or global memory" if get_workspace_path() else "global memory"
 
 
-@register_executor("memory_read", read_only=True, concurrent_safe=True)
+@register_executor("Memory.read", read_only=True, concurrent_safe=True)
 def execute_memory_read(
     tool_input: dict, transcript: str = "", attachments: dict | None = None
 ) -> str:
@@ -185,7 +185,7 @@ def execute_memory_read(
         return f"Error reading {filename}: {e}"
 
 
-@register_executor("memory_write", read_only=False, concurrent_safe=False)
+@register_executor("Memory.write", read_only=False, concurrent_safe=False)
 def execute_memory_write(
     tool_input: dict, transcript: str = "", attachments: dict | None = None
 ) -> str:
@@ -215,7 +215,7 @@ def execute_memory_write(
     if err:
         return f"Error: {err}"
 
-    # Prevent overwriting MEMORY.md directly (use memory_list to view index).
+    # Prevent overwriting MEMORY.md directly (use Memory.list to view index).
     # Case-insensitive: on APFS "memory.md" IS MEMORY.md, so a cased variant
     # would silently bypass the guard.
     if os.path.basename(abs_path).lower() == ENTRYPOINT_NAME.lower():
@@ -250,7 +250,7 @@ def execute_memory_write(
     return f"Memory file saved: {filename} [scope: {scope}]"
 
 
-@register_executor("memory_list", read_only=True, concurrent_safe=True)
+@register_executor("Memory.list", read_only=True, concurrent_safe=True)
 def execute_memory_list(
     tool_input: dict, transcript: str = "", attachments: dict | None = None
 ) -> str:
@@ -280,7 +280,7 @@ def execute_memory_list(
     return "\n\n".join(parts)
 
 
-@register_executor("memory_delete", read_only=False, concurrent_safe=False)
+@register_executor("Memory.delete", read_only=False, concurrent_safe=False)
 def execute_memory_delete(
     tool_input: dict, transcript: str = "", attachments: dict | None = None
 ) -> str:

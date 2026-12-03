@@ -180,7 +180,7 @@ def test_ticked_a_skill_that_came_with_the_app_is_replaced(skills_dir, monkeypat
 
 def test_ticked_a_reserved_built_in_name_is_still_refused(skills_dir):
     res = si.import_local(
-        [("pack/tr/SKILL.md", _skill_md("terminal_run"))], ["pack/tr"], overwrite=True
+        [("pack/tr/SKILL.md", _skill_md("tool_script"))], ["pack/tr"], overwrite=True
     )
     assert res["imported"] == []
     assert "reserved" in res["errors"][0]["reason"]

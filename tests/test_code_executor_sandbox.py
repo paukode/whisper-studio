@@ -1,5 +1,5 @@
 """do_aws_cli and do_run_python must run under the OS sandbox (with ~/.aws
-allowed so AWS auth still works), and aws_cli must validate the command."""
+allowed so AWS auth still works), and AwsCli must validate the command."""
 
 import os
 import shlex

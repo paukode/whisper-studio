@@ -177,7 +177,7 @@ def test_outline_empty_for_headingless_text():
     assert sections == []
 
 
-# --- analyze_document section fetch ----------------------------------------
+# --- AnalyzeDocument section fetch ----------------------------------------
 
 
 def test_analyze_document_fetches_section():

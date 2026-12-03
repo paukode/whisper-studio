@@ -3,7 +3,7 @@
 - Destructive GitHub mutations always require explicit approval, even under
   bypass / autopilot / blanket session approval.
 - `gh` is refused in the command sandbox (its authenticated replacement is the
-  github / github_api tools).
+  github / GitHub.api_read tools).
 """
 
 from server.security.command_validator import validate_command
@@ -12,7 +12,7 @@ from server.security.permissions import MODE_BYPASS, MODE_DEFAULT, resolve_stati
 
 def _decide(category, mode=MODE_DEFAULT, approvals=None):
     return resolve_static_decision(
-        "github", {}, category, approvals or {}, mode, auto_allow_trusted=False
+        "GitHub.run", {}, category, approvals or {}, mode, auto_allow_trusted=False
     )
 
 
@@ -23,7 +23,7 @@ def test_destructive_always_asks():
     assert _decide("github-destructive", approvals={"github-destructive": "allow"}) == "ask"
     assert (
         resolve_static_decision(
-            "github", {}, "github-destructive", {}, MODE_BYPASS, auto_allow_trusted=True
+            "GitHub.run", {}, "github-destructive", {}, MODE_BYPASS, auto_allow_trusted=True
         )
         == "ask"
     )

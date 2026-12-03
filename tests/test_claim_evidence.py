@@ -67,12 +67,12 @@ def test_a_copy_that_kept_its_old_times_holds_when_a_call_named_it(tmp_path):
     target.write_text("x")
     later = time.time() + 60
     named = Evidence.of(
-        _turn(("terminal_run", {"command": f"cp -p a.md {target}"}, "exit_code: 0\n")),
+        _turn(("Terminal.run", {"command": f"cp -p a.md {target}"}, "exit_code: 0\n")),
         started_at=later,
     )
     assert check(Claim(c.FILE, str(target)), named).ok
     failed = Evidence.of(
-        _turn(("terminal_run", {"command": f"cp -p a.md {target}"}, "exit_code: 1\nno such file")),
+        _turn(("Terminal.run", {"command": f"cp -p a.md {target}"}, "exit_code: 1\nno such file")),
         started_at=later,
     )
     assert not check(Claim(c.FILE, str(target)), failed).ok
@@ -123,10 +123,10 @@ def test_a_removed_file_must_be_gone_and_removed_by_a_call(tmp_path):
     never = check(Claim(c.REMOVED, str(tmp_path / "never.md")), ev)
     assert not never.ok and "no call in this turn removed" in never.note
     gone = tmp_path / "gone.md"
-    removed = Evidence.of(_turn(("ws_run_command", {"command": f"rm {gone}"}, "Done.")))
+    removed = Evidence.of(_turn(("Bash", {"command": f"rm {gone}"}, "Done.")))
     assert check(Claim(c.REMOVED, str(gone)), removed).ok
     # Removing its folder removes it too.
-    folder = Evidence.of(_turn(("ws_run_command", {"command": f"rm -rf {tmp_path}/build"}, "")))
+    folder = Evidence.of(_turn(("Bash", {"command": f"rm -rf {tmp_path}/build"}, "")))
     assert check(Claim(c.REMOVED, str(tmp_path / "build" / "a.o")), folder).ok
 
 
@@ -144,30 +144,30 @@ def test_a_relative_path_reads_against_the_workspace(tmp_path):
 
 
 def test_a_push_holds_only_with_a_push_that_succeeded():
-    ok = _turn(("git_push", {"branch": "main"}, "Pushed main to origin"))
+    ok = _turn(("Git.push", {"branch": "main"}, "Pushed main to origin"))
     assert check(Claim(c.PUSH, "main"), Evidence.of(ok)).ok
     assert check(Claim(c.PUSH, "origin/main"), Evidence.of(ok)).ok
-    failed = _turn(("git_push", {"branch": "main"}, "Error: rejected (non-fast-forward)"))
+    failed = _turn(("Git.push", {"branch": "main"}, "Error: rejected (non-fast-forward)"))
     verdict = check(Claim(c.PUSH, "main"), Evidence.of(failed))
     assert not verdict.ok and verdict.note == "no push to `main` succeeded in this turn"
-    other = _turn(("git_push", {"branch": "dev"}, "Pushed dev to origin"))
+    other = _turn(("Git.push", {"branch": "dev"}, "Pushed dev to origin"))
     assert not check(Claim(c.PUSH, "main"), Evidence.of(other)).ok
     assert not check(Claim(c.PUSH), Evidence.of(_turn())).ok
 
 
 def test_a_shell_command_counts_by_its_exit_status():
-    ran = _turn(("ws_run_command", {"command": "git push origin fix-x"}, "To github.com:a/b\n"))
+    ran = _turn(("Bash", {"command": "git push origin fix-x"}, "To github.com:a/b\n"))
     assert check(Claim(c.PUSH, "fix-x"), Evidence.of(ran)).ok
     failed = _turn(
-        ("ws_run_command", {"command": "git push origin fix-x"}, "denied by remote\n(exit code 1)")
+        ("Bash", {"command": "git push origin fix-x"}, "denied by remote\n(exit code 1)")
     )
     assert not check(Claim(c.PUSH, "fix-x"), Evidence.of(failed)).ok
 
 
 def test_a_call_still_waiting_for_approval_did_nothing():
-    waiting = _turn(("aws_cli", {"command": "aws s3 cp a.csv s3://b/a.csv"}, "[WS_APPROVAL]{}"))
+    waiting = _turn(("AwsCli", {"command": "aws s3 cp a.csv s3://b/a.csv"}, "[WS_APPROVAL]{}"))
     assert not check(Claim(c.UPLOAD, "s3://b/a.csv"), Evidence.of(waiting)).ok
-    done = _turn(("aws_cli", {"command": "aws s3 cp a.csv s3://b/a.csv"}, "upload: ./a.csv"))
+    done = _turn(("AwsCli", {"command": "aws s3 cp a.csv s3://b/a.csv"}, "upload: ./a.csv"))
     assert check(Claim(c.UPLOAD, "s3://b/a.csv"), Evidence.of(done)).ok
 
 
@@ -183,7 +183,7 @@ def test_a_message_holds_with_a_send_that_named_the_recipient():
 def test_a_pull_request_holds_with_the_call_that_opened_it():
     opened = _turn(
         (
-            "github_api_write",
+            "GitHub.api_write",
             {"endpoint": "/repos/a/b/pulls", "method": "POST"},
             json.dumps({"number": 12, "html_url": "https://github.com/a/b/pull/12"}),
         )
@@ -194,7 +194,7 @@ def test_a_pull_request_holds_with_the_call_that_opened_it():
 
 
 def test_a_link_holds_where_a_call_made_it_or_an_earlier_reply_verified_it():
-    made = _turn(("run_python", {"code": "..."}, "(exit code 0)\nhttps://gist.github.com/a/1"))
+    made = _turn(("Python", {"code": "..."}, "(exit code 0)\nhttps://gist.github.com/a/1"))
     assert check(Claim(c.LINK, "https://gist.github.com/a/1"), Evidence.of(made)).ok
     # Named only by the user: no call made it.
     before = [
@@ -222,7 +222,7 @@ def test_an_earlier_act_holds_only_where_an_earlier_reply_verified_it():
 def test_an_artifact_card_holds_with_a_card_this_turn_or_the_sessions():
     none = Evidence.of(_turn())
     assert not check(Claim(c.ARTIFACT), none).ok
-    made = Evidence.of(_turn(("create_artifact", {"title": "x"}, "created")))
+    made = Evidence.of(_turn(("Artifact.create", {"title": "x"}, "created")))
     assert check(Claim(c.ARTIFACT), made).ok
     assert check(Claim(c.ARTIFACT), Evidence.of(_turn(), session_has_artifact=True)).ok
 
@@ -233,35 +233,35 @@ def test_an_artifact_card_holds_with_a_card_this_turn_or_the_sessions():
 @pytest.mark.parametrize(
     ("name", "result", "ok"),
     [
-        ("terminal_run", "exit_code: 0\ndone", True),
-        ("terminal_run", "exit_code: 128\nfatal: not a git repository", False),
-        ("run_python", "(exit code 1)\nTraceback (most recent call last):", False),
-        ("ws_run_command", "Everything up-to-date", True),
-        ("ws_run_command", "! [rejected]        main -> main (fetch first)", False),
-        ("save_file", "[Tool Error] disk full", False),
-        ("git_push", "Error: authentication failed", False),
-        ("ws_merge_worktree", "Failed to merge worktree: conflict", False),
-        ("github_api_write", '{"error": "Not Found"}', False),
-        ("aws_cli", "[WS_APPROVAL]{}", False),
+        ("Terminal.run", "exit_code: 0\ndone", True),
+        ("Terminal.run", "exit_code: 128\nfatal: not a git repository", False),
+        ("Python", "(exit code 1)\nTraceback (most recent call last):", False),
+        ("Bash", "Everything up-to-date", True),
+        ("Bash", "! [rejected]        main -> main (fetch first)", False),
+        ("SaveFile", "[Tool Error] disk full", False),
+        ("Git.push", "Error: authentication failed", False),
+        ("Worktree.merge", "Failed to merge worktree: conflict", False),
+        ("GitHub.api_write", '{"error": "Not Found"}', False),
+        ("AwsCli", "[WS_APPROVAL]{}", False),
         # What an approval card sends back (src/hooks/chatStream/approvalContinuation.ts).
-        ("save_file", "[User approved] save_to_path: a.md. The action succeeded.", True),
+        ("SaveFile", "[User approved] save_to_path: a.md. The action succeeded.", True),
         (
-            "save_file",
+            "SaveFile",
             "[User approved but the operation FAILED] save_to_path: a.md. Error: x",
             False,
         ),
         (
-            "save_file",
+            "SaveFile",
             "[User approved but the operation was NOT executed] save_to_path: a.md.",
             False,
         ),
         (
-            "aws_cli",
+            "AwsCli",
             "[User denied] run_aws: s3 cp. The user rejected this action; it did not run.",
             False,
         ),
-        ("save_file", "Saved to /Users/me/a.md", True),
-        ("ws_run_command", "[Background Task Started] task_id=1\nCommand: vercel deploy", False),
+        ("SaveFile", "Saved to /Users/me/a.md", True),
+        ("Bash", "[Background Task Started] task_id=1\nCommand: vercel deploy", False),
     ],
 )
 def test_a_result_says_whether_the_call_succeeded(name, result, ok):
@@ -273,7 +273,7 @@ def test_a_call_with_no_result_did_nothing():
         {"role": "user", "content": "go"},
         {
             "role": "assistant",
-            "content": [{"type": "tool_use", "id": "t1", "name": "git_push", "input": {}}],
+            "content": [{"type": "tool_use", "id": "t1", "name": "Git.push", "input": {}}],
         },
     ]
     (call,) = turn_calls(rows)
@@ -286,9 +286,9 @@ def test_a_failed_workspace_command_says_its_exit_code(tmp_path):
 
     failed = run_workspace_command('sh -c "echo nope; exit 3"', str(tmp_path))
     assert failed.text.rstrip().endswith("(exit code 3)")
-    assert not succeeded("ws_run_command", failed.text)
+    assert not succeeded("Bash", failed.text)
     done = run_workspace_command("echo fine", str(tmp_path))
-    assert "exit code" not in done.text and succeeded("ws_run_command", done.text)
+    assert "exit code" not in done.text and succeeded("Bash", done.text)
 
 
 def test_a_commit_holds_when_a_hook_printed_error_text_first():
@@ -299,10 +299,10 @@ def test_a_commit_holds_when_a_hook_printed_error_text_first():
         "Error opening log file, skipping setup: open /Users/me/Library/Logs/x.log: "
         "operation not permitted\n[fix/a 5c0e335] fix: keep details\n 27 files changed"
     )
-    ran = _turn(("ws_run_command", {"command": "git add -A && git commit -m 'fix: keep'"}, out))
-    assert succeeded("ws_run_command", out)
+    ran = _turn(("Bash", {"command": "git add -A && git commit -m 'fix: keep'"}, out))
+    assert succeeded("Bash", out)
     assert check(Claim(c.COMMIT), Evidence.of(ran)).ok
-    failed = _turn(("ws_run_command", {"command": "git commit -m x"}, out + "\n(exit code 1)"))
+    failed = _turn(("Bash", {"command": "git commit -m x"}, out + "\n(exit code 1)"))
     assert not check(Claim(c.COMMIT), Evidence.of(failed)).ok
-    refused = _turn(("ws_run_command", {"command": "git commit -m x"}, "Error: Blocked: x"))
+    refused = _turn(("Bash", {"command": "git commit -m x"}, "Error: Blocked: x"))
     assert not check(Claim(c.COMMIT), Evidence.of(refused)).ok

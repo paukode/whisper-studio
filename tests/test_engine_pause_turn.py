@@ -150,7 +150,7 @@ def test_refusal_stop_says_the_tool_calls_did_not_run(monkeypatch):
             [
                 msg_start(),
                 *text_block("Reading the file."),
-                *tool_use_block("toolu_1", "ws_read_file", {"path": "README.md"}, index=1),
+                *tool_use_block("toolu_1", "Read", {"path": "README.md"}, index=1),
                 *msg_end(stop_reason="refusal"),
             ],
         ]

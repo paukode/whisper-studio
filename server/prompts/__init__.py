@@ -124,7 +124,7 @@ def _build_no_workspace_section(
 
     A session always has a working folder (the user's rule): with no folder
     connected it is the session's own scratch folder, where the file tools
-    and ws_run_command work (server.workspace.state.work_root). What no tool
+    and Bash work (server.workspace.state.work_root). What no tool
     schema can say is how the work leaves that folder: the reply links what
     was made and offers to open it or to save it where the user wants.
     """
@@ -241,7 +241,7 @@ def _build_live_task_list(session_id: str = "default", **_) -> str:
     The fixed task-tracking rule is the cached ``task_tracking`` section; only
     this list varies per request. It is here so a resumed or continued turn
     keeps working the SAME plan instead of re-deriving it and creating
-    duplicates, and so the model never spends a round on task_list: the
+    duplicates, and so the model never spends a round on Tasks.list: the
     tracker is stored outside the chat transcript, so after a page refresh
     the model would otherwise come back blind to the tasks it already
     created. Reading the list also self-heals stray in_progress state
@@ -377,12 +377,12 @@ _registry.register(
 
 
 def _build_learning_guidance(**_) -> str:
-    """When to reach for session_search and skill_manage. Flag-gated, and the
+    """When to reach for SessionSearch and SkillManage. Flag-gated, and the
     flags are session-stable, so this sits in the cached STATIC block."""
     from server.infrastructure.feature_flags import is_enabled
 
     parts: list[str] = []
-    if is_enabled("session_search"):
+    if is_enabled("SessionSearch"):
         parts.append(
             "Past sessions are searchable with SessionSearch. Before asking the user to "
             "repeat something from an earlier session, or something from this session that "

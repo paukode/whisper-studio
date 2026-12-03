@@ -119,7 +119,7 @@ def test_tail_renders_tool_calls_and_results():
             "role": "assistant",
             "content": [
                 {"type": "text", "text": "ok"},
-                {"type": "tool_use", "id": "c1", "name": "ws_run_command", "input": {}},
+                {"type": "tool_use", "id": "c1", "name": "Bash", "input": {}},
             ],
         },
         {
@@ -129,7 +129,7 @@ def test_tail_renders_tool_calls_and_results():
         {"role": "assistant", "content": [{"type": "text", "text": "all green"}]},
     ]
     out = render_tail(msgs)
-    assert "run the tests" in out and "ok" in out and "ws_run_command" in out
+    assert "run the tests" in out and "ok" in out and "Bash" in out
     assert "42 passed" in out
     assert "all green" in out
 

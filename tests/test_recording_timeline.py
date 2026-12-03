@@ -231,7 +231,7 @@ def ws_client(monkeypatch):
         "speaker_split_turns": False,
     }
     monkeypatch.setattr(ws_mod, "get_backend", lambda name: backend)
-    monkeypatch.setattr(ws_mod, "config_get", lambda key, default=None: conf.get(key, default))
+    monkeypatch.setattr(ws_mod, "config_value", lambda key, default=None: conf.get(key, default))
     monkeypatch.setattr(diarization, "embed", lambda audio: None)
     ws_mod._chunk_counters.clear()
     ws_mod._carryover.clear()

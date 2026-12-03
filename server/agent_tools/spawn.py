@@ -20,9 +20,9 @@ log = logging.getLogger("whisper-studio")
 DETACHED_PER_SESSION_CAP = 8
 
 # Max concurrently-RUNNING live (non-detached) agents per session, counting
-# every team_create member and every blocking spawn_agent call, nested or
-# not. Without this, one team_create can fan out arbitrarily wide, and a
-# team member that itself calls team_create adds its own members to the
+# every Team.create member and every blocking Agent call, nested or
+# not. Without this, one Team.create can fan out arbitrarily wide, and a
+# team member that itself calls Team.create adds its own members to the
 # same unbounded total — the exact shape of a real incident where one
 # request queued 56 agent slots and blew a $600 cost cap.
 #
@@ -44,7 +44,7 @@ def _try_reserve_agent_slot(session_id: str) -> bool:
     Synchronous and await-free by design: asyncio only switches between
     coroutines at an ``await``, so a check-then-increment with no ``await``
     in between can't race even when many siblings are scheduled together
-    (e.g. team_create's ``asyncio.gather``). Call ``_release_agent_slot``
+    (e.g. Team.create's ``asyncio.gather``). Call ``_release_agent_slot``
     exactly once for every reservation that returns True, in a ``finally``.
     """
     running = _active_agent_counts.get(session_id, 0)
@@ -89,16 +89,16 @@ def _budget_exceeded_message(session_id: str) -> str | None:
 def _persist_agent_result(
     session_id: str, task: str, agent_type: str, model_id: str | None, result
 ) -> None:
-    """Write a finished team/spawn_agent's result into the durable task
+    """Write a finished team/Agent's result into the durable task
     registry (server/tasks/registry.py), keyed by its OWN agent_id — the same
     store a detached agent already lands in (server/tasks/agents.py), so
-    task_output/task_status can find it later exactly the same way regardless
+    Job.output/Job.status can find it later exactly the same way regardless
     of how the agent was started. Without this, a live agent's output existed
     only in the tool result the calling turn already read once: gone the
     moment it's out of context (compaction, a later round, a fresh turn) —
     which is what forced a real incident to spawn a whole EXTRA agent whose
     only job was asking already-finished siblings to repeat themselves,
-    something task_output could not do because they were never in this store.
+    something Job.output could not do because they were never in this store.
     Best-effort: a registry write failure here must never fail the agent run
     it's merely recording.
     """
@@ -279,7 +279,7 @@ async def execute_spawn_agent(
 
     ``detach: true`` runs it in the background instead: the tool returns a
     task_id immediately, progress and completion ride the unified task
-    registry (task_status/task_output + a task card + next-turn injection).
+    registry (Job.status/Job.output + a task card + next-turn injection).
 
     ``agent_definition`` (instead of a registered ``agent_type`` name) builds
     an EPHEMERAL AgentConfig at call time (server/agents/custom_config.py),
@@ -323,7 +323,7 @@ async def execute_spawn_agent(
         log.warning("Agent model override: %s", model_warning)
 
     if parent_agent_id is not None:
-        # Nested: this spawn_agent call was made FROM INSIDE another agent's
+        # Nested: this Agent call was made FROM INSIDE another agent's
         # own turn (server.tool_router.route_tool read the ambient
         # server.agents.runtime.agent_nesting_ctx). No fresh team wrapper —
         # the child's live progress nests directly under the PARENT's own
@@ -402,8 +402,8 @@ async def execute_spawn_agent(
         return out
 
     # Live (non-detached) spawns share the same session-wide concurrency cap
-    # and pre-flight budget check as team_create members — a blocking
-    # spawn_agent call is still a new agent starting, and detached agents
+    # and pre-flight budget check as Team.create members: a blocking
+    # Agent call is still a new agent starting, and detached agents
     # already have their own separate cap above, so these checks sit after
     # that branch returns.
     _budget_msg = _budget_exceeded_message(session_id)
@@ -413,13 +413,13 @@ async def execute_spawn_agent(
         return json.dumps({"status": "failed", "output": _concurrency_limit_message()})
 
     # Wrap the single agent in a one-member "team" so its live events fold
-    # into an agent row (the same view team_create gets) instead of the
+    # into an agent row (the same view Team.create gets) instead of the
     # detail-less AgentCard summary. Without a team_id the frontend fold drops
-    # every per-agent event, so a bare spawn_agent was only ever
+    # every per-agent event, so a bare Agent was only ever
     # clickable-when-done and showed no state.
     # Registering in _teams (with the run wrapped in a named task) is what lets
     # Stop in the task list or agent pane cancel it (cancel_task, then
-    # stop_team) exactly like a team_create fan-out.
+    # stop_team) exactly like a Team.create fan-out.
     import asyncio
 
     from server.agent_tools.teams import _teams

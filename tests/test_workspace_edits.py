@@ -301,10 +301,10 @@ def test_deleting_a_session_removes_the_records_of_its_calls():
             "content": "",
             # A call without a provider id is keyed by its tool name.
             "toolUse": [
-                {"toolId": "toolu_mine", "toolName": "ws_write_file"},
-                {"toolId": "ws_read_file", "toolName": "ws_read_file"},
+                {"toolId": "toolu_mine", "toolName": "Write.replace"},
+                {"toolId": "Read", "toolName": "Read"},
             ],
-            "traces": [{"id": "toolu_trace", "name": "ws_edit_file"}],
+            "traces": [{"id": "toolu_trace", "name": "Edit"}],
         },
     ]
     sid = str(uuid.uuid4())

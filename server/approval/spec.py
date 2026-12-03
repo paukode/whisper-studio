@@ -39,7 +39,7 @@ class ApprovalOutcome:
     error: str | None = None
     output: str | None = None
     # The user's Stop ended the action before it finished (an approved
-    # ws_run_command; see server/approval/executors.py).
+    # Bash; see server/approval/executors.py).
     stopped: bool = False
     # What a file write changed, computed once where the write happened
     # (server/approval/executors.py _do_write): added and removed lines
@@ -52,7 +52,7 @@ class ApprovalOutcome:
     # returns it.
     stats: dict | None = None
     # A command's own exit status, for the exit chip of its row: set by the
-    # command executors when the command finished (ws_run_command's run, an
+    # command executors when the command finished (Bash's run, an
     # aws CLI call); None for every other action and for a command that went
     # to the background or was stopped before it finished. The card's POST
     # returns it; the inline path reads the same status from the result text

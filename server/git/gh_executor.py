@@ -1,5 +1,5 @@
 """Executors for the GitHub hybrid tools: `github` (verb plane) and
-`github_api` / `github_api_write` (raw REST/GraphQL plane).
+`GitHub.api_read` / `GitHub.api_write` (raw REST/GraphQL plane).
 
 Reads run inline in the authenticated server process; mutations return the
 [WS_APPROVAL] sentinel and only execute from the approval executor (do_*),
@@ -79,7 +79,7 @@ def _read_hygiene(args: list[str]) -> list[str]:
     return out
 
 
-@register_executor("github", read_only=False, concurrent_safe=False)
+@register_executor("GitHub.run", read_only=False, concurrent_safe=False)
 def _exec_github(tool_input, transcript, current_attachments):
     cwd, err = _cwd()
     if err:
@@ -98,7 +98,7 @@ def _exec_github(tool_input, transcript, current_attachments):
     if v.is_read:
         rc, out = run_gh(_read_hygiene(args), cwd=cwd, timeout=_timeout(tool_input, args))
         return out if rc == 0 else f"Error: {out}"
-    action = "github_destructive" if v.kind == DANGER else "github"
+    action = "GitHub.run_destructive" if v.kind == DANGER else "GitHub.run"
     return approval_request({"action": action, "args": args, "session_id": session_id})
 
 
@@ -146,7 +146,7 @@ def _verify_github(args: list[str], cwd: str, mutation_out: str) -> tuple[bool, 
 
 
 # --------------------------------------------------------------------------
-# `github_api` (read) / `github_api_write` (mutation)
+# `GitHub.api_read` (read) / `GitHub.api_write` (mutation)
 # --------------------------------------------------------------------------
 
 
@@ -188,7 +188,7 @@ def _graphql_is_read(gql: str) -> bool:
     return s.startswith("{") or s.startswith("query")
 
 
-@register_executor("github_api", read_only=True, concurrent_safe=True)
+@register_executor("GitHub.api_read", read_only=True, concurrent_safe=True)
 def _exec_github_api(tool_input, transcript, current_attachments):
     cwd, err = _cwd()
     if err:
@@ -212,7 +212,7 @@ def _exec_github_api(tool_input, transcript, current_attachments):
     return out if rc == 0 else f"Error: {out}"
 
 
-@register_executor("github_api_write", read_only=False, concurrent_safe=False)
+@register_executor("GitHub.api_write", read_only=False, concurrent_safe=False)
 def _exec_github_api_write(tool_input, transcript, current_attachments):
     cwd, err = _cwd()
     if err:
@@ -233,7 +233,7 @@ def _exec_github_api_write(tool_input, transcript, current_attachments):
     v = classify_api(method or "POST", has_body=True)
     if v.is_read:
         return "Error: this looks like a read; use GitHub (action api_read)."
-    action = "github_api_write_destructive" if v.kind == DANGER else "github_api_write"
+    action = "GitHub.api_write_destructive" if v.kind == DANGER else "GitHub.api_write"
     return approval_request(
         {
             "action": action,

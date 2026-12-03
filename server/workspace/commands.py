@@ -1,4 +1,4 @@
-"""Shell-execution helpers for ws_run_command (server/workspace/executors.py)
+"""Shell-execution helpers for Bash (server/workspace/executors.py)
 and the approved command executor (server/approval/executors.py): command
 validation, stdin redirection and exit-code meanings. The size of a command's
 output is decided where it enters the history (server/chat/result_store.py).

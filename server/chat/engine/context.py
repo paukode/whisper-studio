@@ -54,7 +54,7 @@ class TurnContext:
     # ctx.model_id; the local path passes "" so the permission explainer and
     # auto-mode classifier stay offline (they gate on a truthy model id).
     tool_exec_model_id: str | None = None
-    # Model id the agents of this turn run on (spawn_agent, teams, skills,
+    # Model id the agents of this turn run on (Agent, teams, skills,
     # workflows). None means the tool-exec model id above. The local path
     # sets it because its tool-exec id is "": with an empty id every agent
     # ran on the default chat model, a cloud model in Hybrid mode.
@@ -86,7 +86,7 @@ class TurnContext:
     # True for a turn with no human attending it (agents, cron, unattended
     # headless runs). Threaded into execute_tool_batch/process_tool_results
     # so approval-gated and pause-inducing tools resolve without a human:
-    # WS_APPROVAL executes inline, WS_WORKSPACE_PROMPT and ask_user_question
+    # WS_APPROVAL executes inline, WS_WORKSPACE_PROMPT and AskUser
     # refuse instead of pausing, and every dispatched call is stamped
     # __agent__.
     unattended: bool = False

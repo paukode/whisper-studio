@@ -123,7 +123,7 @@ def save_attachment(aid: str, record: dict) -> None:
 # That sample is fine to read and useless to compute over — asked for a total,
 # a model summing 20 of 10,000 rows produces a confident wrong number. So the
 # upload's bytes are kept next to the extracted text and the path travels into
-# the prompt, which lets run_python open the real file with pandas.
+# the prompt, which lets Python open the real file with pandas.
 
 
 def source_files_dir() -> str:
@@ -181,7 +181,7 @@ def _row_to_record(row, include_binary: bool = True) -> dict:
         "sections": json.loads(row["sections"] or "[]"),
         "created": row["created"],
     }
-    # The original bytes, when we kept them. This is what lets run_python
+    # The original bytes, when we kept them. This is what lets Python
     # compute over the WHOLE file instead of the sample in the prompt.
     source = row["source_path"]
     if source and os.path.exists(source):
@@ -210,7 +210,7 @@ def load_session_attachments(session_id: str, include_binary: bool = False) -> d
     """Every attachment bound to a session, keyed by id.
 
     ``include_binary=False`` (the default) skips image base64 and video frames:
-    tool access (analyze_document) only needs text/outline/sections, and bound
+    tool access (AnalyzeDocument) only needs text/outline/sections, and bound
     images can be multiple MB each.
     """
     if not session_id:

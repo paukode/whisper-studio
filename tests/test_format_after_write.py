@@ -71,11 +71,9 @@ def _approve(out: str) -> ApprovalOutcome:
 def test_a_ruff_reformat_is_shown_to_the_model_and_the_next_edit_needs_no_reread(ws):
     (ws / "pyproject.toml").write_text(RUFF_PYPROJECT)
     (ws / "a.py").write_text(BODY + "x = 1\n")
-    _call(executors._exec_ws_read_file, path="a.py")
+    _call(executors._exec_read_file, path="a.py")
     outcome = _approve(
-        _call(
-            executors._exec_ws_edit_file, path="a.py", old_string="x = 1", new_string="x=abs( 1 )"
-        )
+        _call(executors._exec_edit_file, path="a.py", old_string="x = 1", new_string="x=abs( 1 )")
     )
     assert (ws / "a.py").read_text() == BODY + "x = abs(1)\n"
     # The row shows the write; the formatter speaks to the model only.
@@ -86,25 +84,25 @@ def test_a_ruff_reformat_is_shown_to_the_model_and_the_next_edit_needs_no_reread
     assert "v0 = 0" not in outcome.model_note  # only the changed part
     assert "re-read" not in outcome.model_note
     # The app ran the formatter, so the gate knows the file as it is now.
-    nxt = _call(executors._exec_ws_edit_file, path="a.py", old_string="abs(1)", new_string="abs(2)")
+    nxt = _call(executors._exec_edit_file, path="a.py", old_string="abs(1)", new_string="abs(2)")
     assert nxt.startswith("[WS_APPROVAL]"), nxt
 
 
 def test_a_small_file_is_shown_whole_when_that_is_shorter_than_the_diff(ws):
     (ws / "pyproject.toml").write_text(RUFF_PYPROJECT)
-    outcome = _approve(_call(executors._exec_ws_create_file, path="s.py", content="y=abs( 2 )\n"))
+    outcome = _approve(_call(executors._exec_create_file, path="s.py", content="y=abs( 2 )\n"))
     assert "the whole file now:\n```\ny = abs(2)\n```" in outcome.model_note
 
 
 def test_a_write_the_formatter_leaves_alone_has_no_change_note(ws):
     (ws / "pyproject.toml").write_text(RUFF_PYPROJECT)
-    outcome = _approve(_call(executors._exec_ws_create_file, path="b.py", content="y = 2\n"))
+    outcome = _approve(_call(executors._exec_create_file, path="b.py", content="y = 2\n"))
     assert "formatter changed" not in outcome.model_note
     assert "Remaining: no issues." in outcome.model_note
 
 
 def test_a_non_code_write_has_no_note(ws):
-    outcome = _approve(_call(executors._exec_ws_create_file, path="n.md", content="# hi\n"))
+    outcome = _approve(_call(executors._exec_create_file, path="n.md", content="# hi\n"))
     assert outcome.model_note is None
 
 
@@ -144,7 +142,7 @@ def test_js_gets_prettier_then_eslint_fix_and_the_model_sees_the_change(ws, js):
     body = "".join(f"export const v{i} = {i};\n" for i in range(40))
     state["prettier"] = body + "const a = 1;\n"
     outcome = _approve(
-        _call(executors._exec_ws_create_file, path="src/a.ts", content=body + "const a=1\n")
+        _call(executors._exec_create_file, path="src/a.ts", content=body + "const a=1\n")
     )
     assert [("--write" in r, "--fix" in r) for r in runs] == [(True, False), (False, True)]
     assert (ws / "src" / "a.ts").read_text().endswith("const a = 1;\n")
@@ -152,7 +150,7 @@ def test_js_gets_prettier_then_eslint_fix_and_the_model_sees_the_change(ws, js):
     assert "-const a=1\n+const a = 1;" in outcome.model_note
     assert "formatter" not in outcome.output
     nxt = _call(
-        executors._exec_ws_edit_file,
+        executors._exec_edit_file,
         path="src/a.ts",
         old_string="const a = 1;",
         new_string="const a = 2;",
@@ -165,7 +163,7 @@ def test_eslint_findings_it_could_not_fix_go_to_the_model(ws, js):
     found = [{"messages": [{"line": 3, "column": 7, "severity": 2, "message": "x is unused",
                             "ruleId": "no-unused-vars"}]}]  # fmt: skip
     state["eslint"] = ToolRun(1, json.dumps(found), "")
-    outcome = _approve(_call(executors._exec_ws_create_file, path="b.js", content="let x\n"))
+    outcome = _approve(_call(executors._exec_create_file, path="b.js", content="let x\n"))
     assert "[eslint] 1 issue left in b.js" in outcome.model_note
     assert "b.js:3:7: error x is unused (no-unused-vars)" in outcome.model_note
 
@@ -174,7 +172,7 @@ def test_a_file_eslint_ignores_is_not_a_finding(ws, js):
     _, state = js
     ignored = [{"messages": [{"severity": 1, "message": "File ignored because of a matching"}]}]
     state["eslint"] = ToolRun(0, json.dumps(ignored), "")
-    outcome = _approve(_call(executors._exec_ws_create_file, path="c.js", content="1\n"))
+    outcome = _approve(_call(executors._exec_create_file, path="c.js", content="1\n"))
     assert outcome.model_note is None
 
 
@@ -182,7 +180,7 @@ def test_without_a_prettier_or_eslint_config_nothing_runs(ws, js, monkeypatch):
     runs, _ = js
     monkeypatch.setattr(js_format, "workspace_prettier_config", lambda w, d: None)
     monkeypatch.setattr(js_format, "eslint_config_file", lambda i, d: None)
-    outcome = _approve(_call(executors._exec_ws_create_file, path="d.ts", content="x\n"))
+    outcome = _approve(_call(executors._exec_create_file, path="d.ts", content="x\n"))
     assert runs == []
     assert outcome.model_note is None
 
@@ -211,7 +209,7 @@ def _register(action: str, note: str):
 def test_an_inline_write_appends_the_note_to_the_tool_result_not_the_row():
     _register("test_note_inline", "[ruff] reformatted")
     payload = json.dumps({"action": "test_note_inline", "path": "a.py", "content": "x\n"})
-    state = _State("toolu_n", "ws_write_file", approval_request(payload))
+    state = _State("toolu_n", "Write.replace", approval_request(payload))
     results, sse_events, pending, _q = asyncio.run(
         te.process_tool_results(
             [state],
@@ -224,7 +222,7 @@ def test_an_inline_write_appends_the_note_to_the_tool_result_not_the_row():
     assert pending is False
     assert results[0]["content"] == "Wrote a.py (2 bytes).\n\n[ruff] reformatted"
     frame = next(
-        json.loads(e) for e in sse_events if json.loads(e).get("skill_result") == "ws_write_file"
+        json.loads(e) for e in sse_events if json.loads(e).get("skill_result") == "Write.replace"
     )
     assert frame["output"] == "Wrote a.py (2 bytes)."
 

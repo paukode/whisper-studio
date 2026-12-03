@@ -211,18 +211,18 @@ _EXECUTOR_MODULES = (
     "server.executors.web",
     "server.executors.code",
     "server.executors.content",
-    "server.executors.terminal_run",
-    "server.executors.tool_script",  # run_tool_script (programmatic tool calling)
-    "server.documents.executors",  # create_docx / create_pptx / create_xlsx / create_pdf
-    "server.prompt_tools",  # verify_change / create_program / github_actions
+    "server.executors.terminal",
+    "server.executors.tool_script",  # ToolScript (programmatic tool calling)
+    "server.documents.executors",  # InspectDocument
+    "server.prompt_tools",  # VerifyChange / Artifact.build / ActionsSetup
     "server.executors.preview",  # metadata-only — dispatch is in tool_router.py
-    "server.search",  # ws_grep / ws_glob
-    "server.index",  # workspace_semantic_search
+    "server.search",  # Grep / Glob
+    "server.index",  # SemanticSearch
     "server.git.executor",
-    "server.git.gh_executor",  # github / github_api / github_api_write
+    "server.git.gh_executor",  # github / GitHub.api_read / GitHub.api_write
     "server.memory.executor",
-    "server.rules_tools",  # rules_write (the user's rules under ~/.whisper)
-    "server.agent_tools.skill_tools",  # skill_list, for tool scripts (chat uses tool_router.py)
+    "server.rules_tools",  # Remember (the user's rules under ~/.whisper)
+    "server.agent_tools.skill_tools",  # Skill.list, for tool scripts (chat uses tool_router.py)
 )
 
 for _modname in _EXECUTOR_MODULES:
@@ -248,10 +248,10 @@ def _warm_transcription_models() -> None:
     (Whisper still loads lazily on first record).
     """
     from server.asr import get_backend, resolve_name
-    from server.infrastructure.config import get as config_get
+    from server.infrastructure.config import get as config_value
     from server.models_manager import catalog
 
-    if resolve_name(config_get("transcription_backend")) != "parakeet":
+    if resolve_name(config_value("transcription_backend")) != "parakeet":
         return
     # Warm only when the weights are already on disk. preload() would otherwise
     # trigger the 2.3 GB download at boot — on a fresh install downloading is

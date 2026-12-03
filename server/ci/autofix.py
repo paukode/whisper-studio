@@ -4,7 +4,7 @@ The autofix never writes or pushes on its own. It diagnoses the failure and
 emits a workflow *script*; that script is handed to the user through the
 same preview/approve path as any workflow (budget cap, journal, run card). On
 approval, the workflow runner drives it: a fix agent applies the minimal
-edits, then the verify_change tool proves the gate passes before the user
+edits, then the VerifyChange tool proves the gate passes before the user
 commits.
 """
 

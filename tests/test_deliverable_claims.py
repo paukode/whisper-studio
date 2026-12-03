@@ -35,7 +35,7 @@ def test_claimed_paths_dedupes_and_ignores_prose_without_paths():
 def test_turn_messages_start_after_the_last_real_user_prompt():
     msgs = [
         {"role": "user", "content": "do it"},
-        {"role": "assistant", "content": [{"type": "tool_use", "name": "ws_grep", "input": {}}]},
+        {"role": "assistant", "content": [{"type": "tool_use", "name": "Grep", "input": {}}]},
         {"role": "user", "content": [{"type": "tool_result", "content": "hits"}]},
         {"role": "assistant", "content": "partial"},
         {"role": "user", "content": "[completion gate] not yet"},
@@ -50,7 +50,7 @@ def test_artifact_created_detects_a_create_artifact_call():
         {"role": "user", "content": "make it"},
         {
             "role": "assistant",
-            "content": [{"type": "tool_use", "name": "create_artifact", "input": {}}],
+            "content": [{"type": "tool_use", "name": "Artifact.create", "input": {}}],
         },
     ]
     none = [{"role": "user", "content": "make it"}, {"role": "assistant", "content": "done"}]
@@ -99,12 +99,12 @@ def test_check_claims_flags_an_artifact_card_claim_without_a_create_artifact_cal
         {"role": "assistant", "content": "Done. The app is available in the artifact card above."},
     ]
     fb = d.check_claims(msgs, None)
-    assert fb and "artifact card" in fb and mention("create_artifact") in fb
+    assert fb and "artifact card" in fb and mention("Artifact.create") in fb
     with_call = [
         msgs[0],
         {
             "role": "assistant",
-            "content": [{"type": "tool_use", "name": "create_artifact", "input": {}}],
+            "content": [{"type": "tool_use", "name": "Artifact.create", "input": {}}],
         },
         {"role": "user", "content": [{"type": "tool_result", "content": "ok"}]},
         msgs[1],
@@ -115,7 +115,7 @@ def test_check_claims_flags_an_artifact_card_claim_without_a_create_artifact_cal
 # ── an artifact card an earlier turn made ──────────────────────────────────
 # A follow-up turn talks about the card the last one made ("the deploy stage
 # in the artifact card above is green"). The history the chat route rebuilds
-# is plain text, so the create_artifact call is not in it; the session's own
+# is plain text, so the Artifact.create call is not in it; the session's own
 # artifact list (server.artifacts) is where the card is known. Holding such a
 # reply only made the model rebuild a card that was already there.
 
@@ -134,13 +134,13 @@ def test_a_card_the_session_already_holds_meets_a_claim_about_it():
     assert d.artifact_claim_unmet(msgs) is True
     assert d.check_claims(msgs, None, session_has_artifact=True) is None
     held = d.check_claims(msgs, None)
-    assert held and "artifact card" in held and mention("create_artifact") in held
+    assert held and "artifact card" in held and mention("Artifact.create") in held
 
 
 def test_a_session_card_does_not_excuse_a_missing_file(tmp_path):
     msgs = _follow_up(f"The artifact card above is also saved to {tmp_path}/pipeline.png.")
     held = d.check_claims(msgs, None, session_has_artifact=True)
-    assert held and f"{tmp_path}/pipeline.png" in held and "create_artifact" not in held
+    assert held and f"{tmp_path}/pipeline.png" in held and "Artifact.create" not in held
 
 
 @pytest.fixture
@@ -175,7 +175,7 @@ def test_the_gate_passes_a_claim_about_a_card_an_earlier_turn_made(claim_gate, m
     monkeypatch.setattr(artifacts, "_versions", {})
     sid = "earlier-card-in-memory"
     assert claim_gate(sid, _CARD_REPLY).block is True
-    # What the earlier turn's create_artifact call recorded (tool_router).
+    # What the earlier turn's Artifact.create call recorded (tool_router).
     artifacts.record_artifact(sid, title="Pipeline", html="<p>pipeline</p>")
     assert claim_gate(sid, _CARD_REPLY).block is False
 
@@ -208,7 +208,7 @@ def test_a_claim_about_a_card_the_session_never_had_is_held(claim_gate):
     artifacts._versions.pop(sid, None)
     held = claim_gate(sid, _CARD_REPLY)
     assert held.block is True and held.source == "deliverable"
-    assert mention("create_artifact") in held.feedback
+    assert mention("Artifact.create") in held.feedback
 
 
 def test_a_lookup_that_fails_holds_the_claim(claim_gate, monkeypatch):
@@ -248,7 +248,7 @@ def _artifact_turn() -> list:
         {"role": "user", "content": "draw the pipeline as a diagram"},
         {
             "role": "assistant",
-            "content": [{"type": "tool_use", "id": "a1", "name": "create_artifact", "input": {}}],
+            "content": [{"type": "tool_use", "id": "a1", "name": "Artifact.create", "input": {}}],
         },
         {
             "role": "user",

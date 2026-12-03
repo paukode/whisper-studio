@@ -17,7 +17,7 @@ from server.goals.call_results import succeeded, turn_calls
 from server.goals.claims import read_claims
 from server.goals.evidence import Evidence, check
 
-W = "ws_run_command"
+W = "Bash"
 
 
 def _turn(*calls, prompt="go"):
@@ -70,13 +70,13 @@ def test_a_dry_run_or_a_deletion_does_nothing(command):
 
 def test_an_auto_merge_and_a_draft_release_have_done_nothing_yet():
     waiting = "✓ Pull request acme/app#12 will be automatically merged via squash"
-    assert _kinds("github", {"args": ["pr", "merge", "12", "--auto"]}, waiting) == []
-    assert _kinds("github", {"args": ["release", "create", "v2.1", "--draft"]}) == []
-    assert _kinds("github", {"args": ["release", "create", "v2.1"]}) == [(c.PUBLISH, "v2.1")]
+    assert _kinds("GitHub.run", {"args": ["pr", "merge", "12", "--auto"]}, waiting) == []
+    assert _kinds("GitHub.run", {"args": ["release", "create", "v2.1", "--draft"]}) == []
+    assert _kinds("GitHub.run", {"args": ["release", "create", "v2.1"]}) == [(c.PUBLISH, "v2.1")]
 
 
 def test_a_push_the_remote_already_had_pushed_nothing():
-    assert _kinds("git_push", {"branch": "main"}, "Everything up-to-date") == []
+    assert _kinds("Git.push", {"branch": "main"}, "Everything up-to-date") == []
     assert _kinds(W, {"command": "git push origin main"}, "Everything up-to-date") == []
 
 
@@ -170,17 +170,21 @@ def test_a_site_deploy_publishes_no_package_and_testpypi_is_not_pypi():
 
 
 def test_a_message_to_an_agent_or_a_pr_comment_is_no_email():
-    agent = ("send_message", {"to_agent_id": "a1", "content": "go"}, '{"sent": true}')
+    agent = ("SendMessage.agent", {"to_agent_id": "a1", "content": "go"}, '{"sent": true}')
     assert _holds("Emailed the report to the client.", agent) == [False]
     assert _holds("I sent the summary to the team on Slack.", agent) == [False]
-    comment = ("github", {"args": ["pr", "comment", "12", "--body", "LGTM"]}, "https://x/pull/12")
+    comment = (
+        "GitHub.run",
+        {"args": ["pr", "comment", "12", "--body", "LGTM"]},
+        "https://x/pull/12",
+    )
     assert _holds("Emailed the release notes to the stakeholders.", comment) == [False]
     assert _holds("Commented on PR #12 with the review.", comment) == [True]
 
 
 def test_a_pull_request_is_the_one_the_result_names():
     made = (
-        "git_push_pr",
+        "Git.push_pr",
         {"title": "Fix crash from #12", "body": "Closes #12"},
         "Pushed to origin/fix-crash and created PR:\n\nhttps://github.com/acme/app/pull/45",
     )
@@ -213,19 +217,19 @@ def test_an_image_push_is_no_git_push_and_names_its_registry():
 @pytest.mark.parametrize(
     "name,result",
     [
-        ("terminal_send", "wait_reason: timeout\nstill printing\n---\nWriting objects: 40%"),
-        ("terminal_run", "[User approved] ok.\n\nTIMED OUT after 120s.\nexit_code: None\n---\n"),
+        ("Terminal.send", "wait_reason: timeout\nstill printing\n---\nWriting objects: 40%"),
+        ("Terminal.run", "[User approved] ok.\n\nTIMED OUT after 120s.\nexit_code: None\n---\n"),
         (
-            "ws_run_command",
+            "Bash",
             "[User approved] " + "x" * 300 + "\n\n[Background Task Started] task_id=t1",
         ),
-        ("send_message", "Agent a1 is not running; message not delivered"),
+        ("SendMessage.agent", "Agent a1 is not running; message not delivered"),
         ("mcp__gmail__send_email", "Warning: 1 recipient rejected: bob@x.com"),
         ("mcp__github__create_pull_request", '{"message": "Not Found", "documentation_url": "x"}'),
-        ("github_api_write", '{"message": "Resource not accessible", "status": "403"}'),
-        ("github_api_write", "HTTP 422: Validation Failed"),
-        ("ws_run_command", "npm ERR! code E403\nnpm ERR! 403 Forbidden - PUT https://registry"),
-        ("ws_run_command", "unauthorized: authentication required"),
+        ("GitHub.api_write", '{"message": "Resource not accessible", "status": "403"}'),
+        ("GitHub.api_write", "HTTP 422: Validation Failed"),
+        ("Bash", "npm ERR! code E403\nnpm ERR! 403 Forbidden - PUT https://registry"),
+        ("Bash", "unauthorized: authentication required"),
     ],
 )
 def test_a_call_that_waits_runs_on_or_failed_in_words_did_not_do_it(name, result):
@@ -244,19 +248,19 @@ def test_a_background_command_counts_once_a_later_call_shows_it_finished():
     verdict = check(claim, ev)
     assert verdict.pending and "still running" in verdict.note
     done = (
-        "task_status",
+        "Job.status",
         {"task_id": "t1"},
         '{"task_id": "t1", "status": "completed", "exit_code": 0}',
     )
     assert _holds("Deployed the app to production.", started, done) == [True]
-    output = ("task_output", {"task_id": "t1"}, "[shell task t1 \N{EM DASH} failed, exit 1]\nError")
+    output = ("Job.output", {"task_id": "t1"}, "[shell task t1 \N{EM DASH} failed, exit 1]\nError")
     assert _holds("Deployed the app to production.", started, output) == [False]
     (call,) = [x for x in turn_calls(_turn(started, output)) if x.name == W]
     assert not call.ok and not call.pending
 
 
 def test_a_claim_that_names_no_channel_is_not_met_by_an_agent_message():
-    agent = ("send_message", {"to_agent_id": "a1", "content": "summary"}, '{"sent": true}')
+    agent = ("SendMessage.agent", {"to_agent_id": "a1", "content": "summary"}, '{"sent": true}')
     assert _holds("Sent the summary to Dana.", agent) == [False]
     assert _holds("Sent the summary.", agent) == [False]
     assert _holds("Sent the summary to the reviewer agent.", agent) == [True]
@@ -274,7 +278,7 @@ def test_a_git_push_claim_is_not_met_by_an_image_push():
 
 def test_a_pull_request_body_names_no_pull_request_this_call_opened():
     made = (
-        "git_push_pr",
+        "Git.push_pr",
         {"title": "Fix", "body": "Follow-up to https://github.com/acme/app/pull/12"},
         "Pushed to origin/fix and created PR",
     )

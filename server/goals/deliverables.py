@@ -8,7 +8,7 @@ reply being gated, one a pending mid-turn message kept from the gate, the
 first half of a max_tokens split), pulls out every file path they say was
 made, and checks the file exists and is non-empty (workspace-relative paths
 resolve against the workspace). An artifact-card claim is met by a
-``create_artifact`` or ``edit_artifact`` call in the same turn, or by a card
+``Artifact.create`` or ``Artifact.edit`` call in the same turn, or by a card
 the session already holds from an earlier turn, which the caller looks up
 and passes in. A miss becomes gate feedback, and the turn continues until
 the file exists or the reply is corrected, at most MAX_CLAIM_NUDGES times per
@@ -44,7 +44,7 @@ _CONTINUE_PREFIX = "Continue exactly where you left off. Do not repeat anything.
 # once it has replaced the prompt it is the best anchor left, and it quotes
 # the user verbatim.
 # The salvage round's note (runner.py) and a scheduled run's verifier row
-# (cron_run.py) carry on the turn too.
+# (cron_runner.py) carry on the turn too.
 _SALVAGE_PREFIX = "[The conversation no longer fits"
 _VERIFY_PREFIX = "[verify]"
 _ENGINE_PREFIXES = (
@@ -56,31 +56,24 @@ _ENGINE_PREFIXES = (
     _VERIFY_PREFIX,
 )
 _TOOL_RESULT_TYPES = ("tool_result",)
-_ARTIFACT_TOOLS = ("create_artifact", "edit_artifact")
+_ARTIFACT_TOOLS = ("Artifact.create", "Artifact.edit")
 
 # Tools that can write a file outside the workspace, and where a call names
 # the file it writes. Plan mode refuses only the ws_* workspace writers
 # (tool_executor._PLAN_MODE_BLOCKED) and these still run there behind their
 # approval card, so a path the reply says it saved is checked in plan mode
 # when one of these calls named it (``targeted_paths``); any other path there
-# is a file the plan will write. A document tool names its file in its
-# arguments and adds its extension to a bare one; a script or a command names
-# it somewhere in its text. The scripts can also write a file again under a
-# name the turn used before (requested_files).
-_DOCUMENT_TOOLS = {
-    "create_docx": ".docx",
-    "create_pptx": ".pptx",
-    "create_xlsx": ".xlsx",
-    "create_pdf": ".pdf",
-    "office_script": "",
-}
+# is a file the plan will write. A script or a command names its file
+# somewhere in its text (a Word, Excel, PowerPoint or PDF file is made by a
+# Python script). The scripts can also write a file again under a name the
+# turn used before (requested_files).
 _COMMAND_TEXT = {
-    "run_python": "code",
-    "terminal_run": "command",
-    "terminal_send": "input",
-    "aws_cli": "command",
+    "Python": "code",
+    "Terminal.run": "command",
+    "Terminal.send": "input",
+    "AwsCli": "command",
 }
-OUTSIDE_WRITERS = frozenset({"save_file", *_DOCUMENT_TOOLS, *_COMMAND_TEXT})
+OUTSIDE_WRITERS = frozenset({"SaveFile", *_COMMAND_TEXT})
 
 
 def _is_user_prompt(m: dict) -> bool:
@@ -295,7 +288,7 @@ def assistant_named_paths(rows: list, workspace: str | None) -> set[str]:
 
 
 def artifact_created(messages: list) -> bool:
-    """True if this turn contains a create_artifact or edit_artifact call;
+    """True if this turn contains a Artifact.create or Artifact.edit call;
     both put a card in the chat."""
     return any(name in _ARTIFACT_TOOLS for name in called_tools(turn_messages(messages)))
 
@@ -318,31 +311,19 @@ def call_input(block: dict) -> dict:
 def _write_targets(name: str, given: dict) -> list[str]:
     """The files one call of a tool in OUTSIDE_WRITERS writes, as its executor
     resolves them: a save's destination (a folder gets the file's own name) or
-    else the folder it suggests; a document tool's destination, or else its
-    workspace path or the Documents folder, with the extension the tool adds
-    to a bare name; each deliverable path in a script's code or a command's
-    text."""
+    else the folder it suggests; each deliverable path in a script's code or
+    a command's text."""
     if name in _COMMAND_TEXT:
         return claimed_paths(str(given.get(_COMMAND_TEXT[name]) or ""))
     dest = str(given.get("destination_path") or "").strip()
-    if name == "save_file":
-        filename = os.path.basename(str(given.get("filename") or "").strip())
-        if dest:
-            return [dest, os.path.join(dest, filename)] if filename else [dest]
-        folder = given.get("suggested_location")
-        folder = folder if folder in ("Documents", "Downloads") else "Documents"
-        return [f"~/{folder}/{filename}"] if filename else []
-    if name not in _DOCUMENT_TOOLS:
+    if name != "SaveFile":
         return []
-    path = str(given.get("path") or "").strip()
-    named = [dest] if dest else [path, f"~/Documents/{os.path.basename(path) or 'document'}"]
-    ext = _DOCUMENT_TOOLS[name]
-    return [
-        target
-        for p in named
-        if p
-        for target in ([p] if not ext or p.lower().endswith(ext) else [p, p + ext])
-    ]
+    filename = os.path.basename(str(given.get("filename") or "").strip())
+    if dest:
+        return [dest, os.path.join(dest, filename)] if filename else [dest]
+    folder = given.get("suggested_location")
+    folder = folder if folder in ("Documents", "Downloads") else "Documents"
+    return [f"~/{folder}/{filename}"] if filename else []
 
 
 def targeted_paths(messages: list, workspace: str | None) -> set[str]:
@@ -448,7 +429,7 @@ def check_claims(
     file the plan will write: only a path that a call this turn of a tool
     that writes outside the workspace named as its target is checked
     (``targeted_paths``), and an artifact-card claim always is. A look around
-    with terminal_run makes no planned file a claim."""
+    with Terminal.run makes no planned file a claim."""
     if not claim_nudge_allowed(messages):
         return None
     replies = reply_texts(messages)

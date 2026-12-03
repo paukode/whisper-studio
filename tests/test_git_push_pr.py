@@ -1,4 +1,4 @@
-"""git_push_pr reports a PR that was not created as a failure, and creates
+"""Git.push_pr reports a PR that was not created as a failure, and creates
 it through run_gh (the hardened gh environment and secret scrubbing)."""
 
 import pytest

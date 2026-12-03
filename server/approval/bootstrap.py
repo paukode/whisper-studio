@@ -18,7 +18,6 @@ from __future__ import annotations
 from .executors import (
     _do_aws_cli,
     _do_command,
-    _do_create_document,
     _do_delete,
     _do_enter_worktree,
     _do_exit_worktree,
@@ -32,6 +31,7 @@ from .executors import (
     _do_github_api_write,
     _do_mcp_elicit_respond,
     _do_mcp_tool_call,
+    _do_merge_worktree,
     _do_preview_click,
     _do_preview_eval,
     _do_preview_fill,
@@ -46,7 +46,6 @@ from .executors import (
     _do_terminal_run,
     _do_terminal_send,
     _do_write,
-    _do_ws_merge_worktree,
     _gh_api_render,
     _gh_api_summary,
     _gh_render,
@@ -55,7 +54,6 @@ from .executors import (
     _mcp_tool_call_summary,
     _summary_command,
     _summary_create,
-    _summary_create_document,
     _summary_delete,
     _summary_save,
     _summary_write,
@@ -70,7 +68,7 @@ from .spec import ApprovalSpec
 def register_defaults() -> None:
     """Register specs for the built-in workspace tools. Called at startup."""
     # Writes, diff preview, write category
-    for action in ("write", "ws_write_file"):
+    for action in ("Write.replace", "Edit", "NotebookEdit"):
         register(
             action,
             ApprovalSpec(
@@ -79,8 +77,8 @@ def register_defaults() -> None:
                 summary=_summary_write,
                 executor=_do_write,
                 risk_hint="low",
-                # matched_via_normalization is set only by ws_edit_file's fuzzy
-                # quote match; ws_write_file never emits it, so build_payload
+                # matched_via_normalization is set only by Edit's fuzzy
+                # quote match; Write.replace never emits it, so build_payload
                 # simply omits it there.
                 payload_fields=[
                     "path",
@@ -92,7 +90,7 @@ def register_defaults() -> None:
             ),
         )
 
-    for action in ("create", "ws_create_file"):
+    for action in ("Write.create",):
         register(
             action,
             ApprovalSpec(
@@ -105,25 +103,8 @@ def register_defaults() -> None:
             ),
         )
 
-    # create_docx/pptx/xlsx/create_pdf, same trust boundary as ws_create_file
-    # (a file inside the already-connected workspace), so it shares the
-    # "write" category and benefits from "Yes for all writes" the same way.
-    # No diff to show (binary content), so preview="text" just renders the
-    # summary line.
-    register(
-        "create_document",
-        ApprovalSpec(
-            category="write",
-            preview="text",
-            summary=_summary_create_document,
-            executor=_do_create_document,
-            risk_hint="low",
-            payload_fields=["path", "content_b64", "format", "size", "session_id"],
-        ),
-    )
-
-    # The direct-save move (save_file, ws_create_file without a workspace,
-    # document tools), its own category (not "write") so it neither
+    # The direct-save move (SaveFile, Write.create without a workspace),
+    # its own category (not "write") so it neither
     # inherits "Yes for all writes" session-memory from ordinary workspace
     # writes nor triggers the git-changes cache invalidation
     # /api/approval/execute does for the write/delete/cli categories (these
@@ -140,20 +121,13 @@ def register_defaults() -> None:
         ),
     )
 
-    # office_script, runs model-written python-docx/pptx/openpyxl code and
-    # then writes what it produced. Registered from its own module (see
-    # server/documents/approval.py) to keep this file under the size budget.
-    from server.documents.approval import register_office_script_approval
-
-    register_office_script_approval()
-
-    # rules_write, writes the user's rules under ~/.whisper with no card in
+    # Remember, writes the user's rules under ~/.whisper with no card in
     # every mode but plan, where it raises this card (server/rules_tools.py).
     from server.rules_tools import register_rules_approval
 
     register_rules_approval()
 
-    # config_set (sensitive keys) and the cron tools follow the permission mode
+    # Config.set (sensitive keys) and the cron tools follow the permission mode
     # (category "config"/"cron"): a person decides a change to the data root,
     # the permission mode or a scheduled job in every mode but bypass. Their
     # specs live with their executors to keep this file under the size budget.
@@ -182,7 +156,7 @@ def register_defaults() -> None:
     )
 
     # Deletes, text preview, delete category
-    for action in ("delete", "ws_delete_file"):
+    for action in ("DeleteFile",):
         register(
             action,
             ApprovalSpec(
@@ -196,7 +170,7 @@ def register_defaults() -> None:
         )
 
     # Commands, command preview, cli category
-    for action in ("command", "cli", "ws_run_command"):
+    for action in ("Bash",):
         register(
             action,
             ApprovalSpec(
@@ -239,7 +213,7 @@ def register_defaults() -> None:
         return f"git clone {url} {dest}"
 
     register(
-        "git_clone",
+        "Git.clone",
         ApprovalSpec(
             category="cli",
             preview="command",
@@ -262,7 +236,7 @@ def register_defaults() -> None:
         return p.get("command") or "?"
 
     register(
-        "terminal_run",
+        "Terminal.run",
         ApprovalSpec(
             category="cli",
             preview="command",
@@ -288,7 +262,7 @@ def register_defaults() -> None:
         return f"Run tool script: {first or '(empty)'}"
 
     register(
-        "run_tool_script",
+        "ToolScript",
         ApprovalSpec(
             category="cli",
             preview="command",
@@ -305,10 +279,10 @@ def register_defaults() -> None:
         if len(first) > 80:
             first = first[:77] + "..."
         where = " (visible terminal)" if p.get("target") == "visible" else ""
-        return f"terminal_send{where}: {first or '(read pending output)'}"
+        return f"Terminal.send{where}: {first or '(read pending output)'}"
 
     register(
-        "terminal_send",
+        "Terminal.send",
         ApprovalSpec(
             category="cli",
             preview="command",
@@ -320,7 +294,7 @@ def register_defaults() -> None:
         ),
     )
     register(
-        "terminal_close",
+        "Terminal.close",
         ApprovalSpec(
             category="cli",
             preview="command",
@@ -328,7 +302,7 @@ def register_defaults() -> None:
             executor=_do_terminal_close,
             risk_hint="low",
             payload_fields=["session_id"],
-            render_command=lambda p: "terminal_close",
+            render_command=lambda p: "Terminal.close",
         ),
     )
 
@@ -336,7 +310,7 @@ def register_defaults() -> None:
         return f"git commit -m {(p.get('message') or '')!r}"
 
     register(
-        "git_add_commit",
+        "Git.commit",
         ApprovalSpec(
             category="cli",
             preview="command",
@@ -348,7 +322,7 @@ def register_defaults() -> None:
         ),
     )
     register(
-        "git_push",
+        "Git.push",
         ApprovalSpec(
             category="cli",
             preview="command",
@@ -364,7 +338,7 @@ def register_defaults() -> None:
         ),
     )
     register(
-        "git_pull",
+        "Git.pull",
         ApprovalSpec(
             category="cli",
             preview="command",
@@ -382,7 +356,7 @@ def register_defaults() -> None:
         ),
     )
     register(
-        "git_push_pr",
+        "Git.push_pr",
         ApprovalSpec(
             category="cli",
             preview="command",
@@ -398,11 +372,11 @@ def register_defaults() -> None:
     # "github-destructive", a separate category so no blanket "cli" approval,
     # nor a blanket "github" approval, ever covers them.
     for _action, _cat, _exec, _summ, _rend in (
-        ("github", "github", _do_github, _gh_summary, _gh_render),
-        ("github_destructive", "github-destructive", _do_github, _gh_summary, _gh_render),
-        ("github_api_write", "github", _do_github_api_write, _gh_api_summary, _gh_api_render),
+        ("GitHub.run", "github", _do_github, _gh_summary, _gh_render),
+        ("GitHub.run_destructive", "github-destructive", _do_github, _gh_summary, _gh_render),
+        ("GitHub.api_write", "github", _do_github_api_write, _gh_api_summary, _gh_api_render),
         (
-            "github_api_write_destructive",
+            "GitHub.api_write_destructive",
             "github-destructive",
             _do_github_api_write,
             _gh_api_summary,
@@ -421,14 +395,14 @@ def register_defaults() -> None:
             ),
         )
     register(
-        "ws_merge_worktree",
+        "Worktree.merge",
         ApprovalSpec(
             category="cli",
             preview="command",
             summary=lambda p: (
                 f"Merge worktree branch {p.get('branch', '?')} into {p.get('target', '?')}"
             ),
-            executor=_do_ws_merge_worktree,
+            executor=_do_merge_worktree,
             risk_hint="medium",
             payload_fields=["name", "branch", "target", "session_id"],
             render_command=_ws_merge_render,
@@ -440,7 +414,7 @@ def register_defaults() -> None:
         return "Run Python: " + first[:80] + ("…" if len(first) > 80 else "")
 
     register(
-        "run_python",
+        "Python",
         ApprovalSpec(
             category="cli",
             preview="command",
@@ -461,7 +435,7 @@ def register_defaults() -> None:
         return cmd[:80] + ("…" if len(cmd) > 80 else "")
 
     register(
-        "aws_cli",
+        "AwsCli",
         ApprovalSpec(
             category="cli",
             preview="command",
@@ -499,7 +473,7 @@ def register_defaults() -> None:
     )
 
     # Live preview, dedicated category so users can "Yes for all preview
-    # operations" independently of cli/write. preview_eval carries the
+    # operations" independently of cli/write. Browser.eval carries the
     # highest risk_hint (arbitrary JS in a real page context); the rest
     # scale with how reversible/contained the action is.
 
@@ -535,7 +509,7 @@ def register_defaults() -> None:
     from server.preview.start_policy import PIN_KEY, trust_approved
 
     register(
-        "preview_start",
+        "Preview.start",
         ApprovalSpec(
             category="preview",
             preview="command",
@@ -562,7 +536,7 @@ def register_defaults() -> None:
     )
 
     register(
-        "preview_stop",
+        "Preview.stop",
         ApprovalSpec(
             category="preview",
             preview="text",
@@ -574,7 +548,7 @@ def register_defaults() -> None:
     )
 
     register(
-        "preview_navigate",
+        "Browser.navigate",
         ApprovalSpec(
             category="preview",
             preview="text",
@@ -592,7 +566,7 @@ def register_defaults() -> None:
         return f"Browser (action click) [{name}]: {sel}{extra}"
 
     register(
-        "preview_click",
+        "Browser.click",
         ApprovalSpec(
             category="preview",
             preview="text",
@@ -614,7 +588,7 @@ def register_defaults() -> None:
         return f"fill({p.get('selector', '?')!r}, {p.get('value', '')!r})"
 
     register(
-        "preview_fill",
+        "Browser.fill",
         ApprovalSpec(
             category="preview",
             preview="command",
@@ -632,7 +606,7 @@ def register_defaults() -> None:
         return f"Browser (action eval) [{name}]: {expr}"
 
     register(
-        "preview_eval",
+        "Browser.eval",
         ApprovalSpec(
             category="preview",
             preview="command",
@@ -652,7 +626,7 @@ def register_defaults() -> None:
         return f"Browser (action resize) [{name}]: {p.get('width')}x{p.get('height')}"
 
     register(
-        "preview_resize",
+        "Browser.resize",
         ApprovalSpec(
             category="preview",
             preview="text",
@@ -714,7 +688,7 @@ def _no_explicit_cwd(p: dict) -> bool:
 
 def _terminal_uses_workspace(p: dict) -> bool:
     # Starts in the workspace.
-    from server.executors.terminal_run import binds_workspace
+    from server.executors.terminal import binds_workspace
 
     return binds_workspace(p)
 
@@ -741,34 +715,30 @@ def _preview_uses_workspace(p: dict) -> bool:
 _WORKSPACE_BOUND = {
     **dict.fromkeys(
         (
-            "write",
-            "ws_write_file",
-            "create",
-            "ws_create_file",
-            "create_document",
-            "delete",
-            "ws_delete_file",
-            "command",
-            "cli",
-            "ws_run_command",
+            "Write.replace",
+            "Edit",
+            "NotebookEdit",
+            "Write.create",
+            "DeleteFile",
+            "Bash",
             "enter_worktree",
-            "git_add_commit",
-            "git_push",
-            "git_pull",
-            "git_push_pr",
-            "ws_merge_worktree",
-            "github",
-            "github_destructive",
-            "github_api_write",
-            "github_api_write_destructive",
-            "run_python",
-            "run_tool_script",
+            "Git.commit",
+            "Git.push",
+            "Git.pull",
+            "Git.push_pr",
+            "Worktree.merge",
+            "GitHub.run",
+            "GitHub.run_destructive",
+            "GitHub.api_write",
+            "GitHub.api_write_destructive",
+            "Python",
+            "ToolScript",
         ),
         True,
     ),
-    "terminal_run": _terminal_uses_workspace,
-    "terminal_send": _terminal_uses_workspace,
-    "preview_start": _preview_uses_workspace,
+    "Terminal.run": _terminal_uses_workspace,
+    "Terminal.send": _terminal_uses_workspace,
+    "Preview.start": _preview_uses_workspace,
 }
 
 

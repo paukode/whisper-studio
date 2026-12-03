@@ -45,8 +45,8 @@ def test_the_export_puts_the_whole_result_back(monkeypatch):
             "role": "assistant",
             "content": "",
             "toolUse": [
-                {"toolId": "t3", "toolName": "ws_run_command", "result": long[:2000] + "..."},
-                {"toolId": "t4", "toolName": "ws_read_file", "result": "short"},
+                {"toolId": "t3", "toolName": "Bash", "result": long[:2000] + "..."},
+                {"toolId": "t4", "toolName": "Read", "result": "short"},
             ],
         },
     ]

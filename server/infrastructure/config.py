@@ -163,7 +163,7 @@ DEFAULTS = {
     "bedrock_region": "us-east-1",
     # Chat-model catalog. The app-owned catalog lives in config.example.json (the
     # SYSTEM layer); the empty entry here only marks chat_models as a settable
-    # key (PUT /api/config and config_set write DEFAULTS keys). SYSTEM and USER deep-merge ADDITIVELY per key (see load_config): the shipped
+    # key (PUT /api/config and Config.set write DEFAULTS keys). SYSTEM and USER deep-merge ADDITIVELY per key (see load_config): the shipped
     # catalog always appears and a USER entry adds a key or overrides fields of a
     # shipped one. To add/change a shipped model, edit config.example.json; users
     # add their own via config.user.json. Shape {key: {id, label, ...}}.

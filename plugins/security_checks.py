@@ -1,7 +1,7 @@
 """
 Security Checks Plugin — scans file writes for dangerous code patterns.
 
-Intercepts ws_write_file, ws_edit_file, and ws_create_file tools.
+Intercepts Write.replace, Edit, and Write.create tools.
 Blocks writes that contain risky patterns and reports findings to the user.
 """
 
@@ -11,7 +11,7 @@ __version__ = "1.0.0"
 __description__ = "Scans file writes for dangerous code patterns and blocks them with warnings"
 
 # Tools that write file content
-WRITE_TOOLS = {"ws_write_file", "ws_edit_file", "ws_create_file"}
+WRITE_TOOLS = {"Write.replace", "Edit", "Write.create"}
 
 # Each pattern: (compiled regex, short description, severity)
 # Severity: "high" = almost always dangerous, "medium" = context-dependent

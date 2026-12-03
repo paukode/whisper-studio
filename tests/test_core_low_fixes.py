@@ -52,11 +52,11 @@ def _patch_mode(monkeypatch):
 
 def test_completed_sibling_keeps_real_output_on_pause(monkeypatch):
     _patch_mode(monkeypatch)
-    payload = '{"action": "ws_write_file", "path": "foo.txt", "content": "hi", "original": ""}'
-    approval = _State("tu_write", "ws_write_file", approval_request(payload), status="completed")
+    payload = '{"action": "Write.replace", "path": "foo.txt", "content": "hi", "original": ""}'
+    approval = _State("tu_write", "Write.replace", approval_request(payload), status="completed")
     real_output = "print('hello world')  # already read"
-    completed = _State("tu_read", "ws_read_file", real_output, status="completed")
-    pending = _State("tu_pending", "ws_read_file", "", status="pending")
+    completed = _State("tu_read", "Read", real_output, status="completed")
+    pending = _State("tu_pending", "Read", "", status="pending")
 
     tool_results, sse_events, has_pending_approval, has_user_question = asyncio.run(
         process_tool_results(
@@ -194,7 +194,7 @@ def test_execute_task_tool_reports_invalid_status(monkeypatch, tmp_path):
     task = tt.create_task(sid, "task Z")
 
     out = json.loads(
-        tt.execute_task_tool("task_update", {"task_id": task["id"], "status": "bogus"}, sid)
+        tt.execute_task_tool("Tasks.update", {"task_id": task["id"], "status": "bogus"}, sid)
     )
 
     assert "error" in out

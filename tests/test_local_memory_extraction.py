@@ -84,7 +84,7 @@ def _messages(n):
 class _AgentResult:
     status = "completed"
     turns_used = 1
-    tools_called = ["memory_write"]
+    tools_called = ["Memory.write"]
     output = ""
 
 
@@ -191,7 +191,7 @@ def test_hooks_skipped_on_pause_fired_on_completion(monkeypatch):
     _serve(
         monkeypatch,
         rounds=(
-            ([], [{"id": "w1", "name": "ws_write_file", "input": {}}]),
+            ([], [{"id": "w1", "name": "Write.replace", "input": {}}]),
             ([("text", "after")], []),
         ),
     )

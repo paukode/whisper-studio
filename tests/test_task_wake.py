@@ -130,7 +130,7 @@ def test_a_result_the_turn_never_read_asks_for_a_wake(out):
         (_task(meta={"cwd": "/w"}), False),  # an agent's or the user's command
         (_task(session_id=""), False),
         (_task(kind="agent"), False),
-        (_task(status="stopped", exit_code=None), True),  # Stop or task_cancel
+        (_task(status="stopped", exit_code=None), True),  # Stop or Job.stop
     ],
 )
 def test_who_wakes_nobody(out, task, stopped):
@@ -195,13 +195,13 @@ def test_a_stopped_command_is_reported_as_stopped_on_request(tmp_path, monkeypat
     assert seen == [True]
 
 
-def test_ws_run_command_marks_a_chat_command_and_not_an_agents(tmp_path, monkeypatch):
+def test_run_command_marks_a_chat_command_and_not_an_agents(tmp_path, monkeypatch):
     from server.workspace import executors
 
     monkeypatch.setattr(executors, "get_workspace_path", lambda: str(tmp_path))
     texts = {}
     for who, stamp in (("chat", {}), ("agent", {"__agent__": True})):
-        text = executors._exec_ws_run_command(
+        text = executors._exec_run_command(
             {"command": "ls", "run_in_background": True, "__session_id__": SID, **stamp}, "", []
         )
         texts[who] = text
@@ -211,9 +211,9 @@ def test_ws_run_command_marks_a_chat_command_and_not_an_agents(tmp_path, monkeyp
     assert registry.get_task(ids["chat"])["meta"].get(task_wake.WAKE_META_KEY) is True
     assert task_wake.WAKE_META_KEY not in registry.get_task(ids["agent"])["meta"]
     # The chat is told not to poll; the agent, with no wake, is told to
-    # block on task_wait for this task, never to poll.
+    # block on Job.wait for this task, never to poll.
     assert "comes back to you" in texts["chat"] and "do not poll" in texts["chat"]
-    assert mention("task_wait") in texts["agent"] and ids["agent"] in texts["agent"]
+    assert mention("Job.wait") in texts["agent"] and ids["agent"] in texts["agent"]
     assert "comes back to you" not in texts["agent"]
 
 
@@ -232,7 +232,7 @@ def test_the_row_reads_as_data_in_a_user_turn():
     assert msg["content"].startswith(task_wake.HEAD)
     assert "Result: failed, exit code 2" in msg["content"]
     assert "make release" in msg["content"] and "boom" in msg["content"]
-    assert f"{mention('task_output')} {{'task_id': 't1'}}" in msg["content"]
+    assert f"{mention('Job.output')} {{'task_id': 't1'}}" in msg["content"]
 
 
 def test_a_mid_turn_result_is_framed_as_data():
@@ -278,7 +278,7 @@ def test_the_woken_command_is_a_call_of_the_turn():
     )
     calls, began = woken_calls(_wake_turn(pushed))
     (call,) = calls
-    assert call.ok and call.name == "ws_run_command"
+    assert call.ok and call.name == "Bash"
     assert "push" in {a.kind for a in call.acts}
     assert began is not None and began < time.time()
 

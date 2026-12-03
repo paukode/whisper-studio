@@ -10,9 +10,9 @@ separately in executor.py via @register_executor.
 
 GIT_TOOLS = [
     {
-        "name": "git_clone",
+        "name": "Git.clone",
         "description": (
-            "[Git] Clone a remote repository and (by default) open it as the workspace. "
+            "Clone a remote repository and (by default) open it as the workspace. "
             "This is the ONLY git tool that does NOT require a connected workspace: "
             "use it when the user says 'clone X', 'pull this repo', 'open https://github.com/...', "
             "or 'set up <repo>'. Refuses overwriting an existing non-empty directory. "
@@ -38,9 +38,9 @@ GIT_TOOLS = [
         },
     },
     {
-        "name": "git_add_commit",
+        "name": "Git.commit",
         "description": (
-            "[Git] Stage files and create a git commit. Specify files to stage "
+            "Stage files and create a git commit. Specify files to stage "
             "or set 'all' to stage every change, new files included. Never "
             "amends. Refuses a commit whose staged changes contain a real secret "
             "(a key or password value, reported by file and line); file names "
@@ -67,9 +67,9 @@ GIT_TOOLS = [
         },
     },
     {
-        "name": "git_push",
+        "name": "Git.push",
         "description": (
-            "[Git] Push commits to the remote repository. Sets upstream tracking on first push."
+            "Push commits to the remote repository. Sets upstream tracking on first push."
         ),
         "input_schema": {
             "type": "object",
@@ -86,9 +86,9 @@ GIT_TOOLS = [
         },
     },
     {
-        "name": "git_pull",
+        "name": "Git.pull",
         "description": (
-            "[Git] Pull a branch from its remote into the working tree, fast-forward only "
+            "Pull a branch from its remote into the working tree, fast-forward only "
             "unless rebase is set. Needs the user's approval. If the branch has diverged "
             "the pull is refused with the reason instead of creating a merge commit."
         ),
@@ -112,9 +112,9 @@ GIT_TOOLS = [
         },
     },
     {
-        "name": "git_push_pr",
+        "name": "Git.push_pr",
         "description": (
-            "[Git] Push current branch and create a GitHub pull request. "
+            "Push current branch and create a GitHub pull request. "
             "Requires the 'gh' CLI to be installed and authenticated. "
             "Will suggest creating a new branch if on the default branch."
         ),

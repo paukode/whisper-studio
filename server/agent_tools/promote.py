@@ -1,7 +1,7 @@
-"""promote_agent_type executor.
+"""PromoteAgentType executor.
 
 Writes a session's ephemeral agent definition (server/agents/custom_config.py,
-registered by a prior spawn_agent call's ``agent_definition``) out as a
+registered by a prior Agent call's ``agent_definition``) out as a
 persistent ``.whisper/agents/<name>.md`` custom type — the reverse of the Part
 1 loader. The definition is RE-VALIDATED (not blindly trusted) through
 build_agent_config at promote time; see custom_config.promote_ephemeral_type.

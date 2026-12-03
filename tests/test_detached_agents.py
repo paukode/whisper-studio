@@ -1,4 +1,4 @@
-"""Detached spawn_agent: cap, read-only default, and next-turn injection."""
+"""Detached Agent: cap, read-only default, and next-turn injection."""
 
 import asyncio
 import json
@@ -42,7 +42,7 @@ def test_spawn_agent_detach_returns_task_id_immediately(monkeypatch):
     # The hint teaches waiting (completion wakes the chat), never polling.
     from server.tool_surface import mention
 
-    assert mention("task_wait") in out["hint"]
+    assert mention("Job.wait") in out["hint"]
     # safety default: detached agents run read-only, with effort inherited
     assert started["read_only"] is True
     assert started["effort_label"] == "high"
@@ -147,7 +147,7 @@ def test_run_detached_drains_final_events_into_output_file(monkeypatch, tmp_path
     async def _fake_run_agent(task, **kwargs):
         ch = kwargs["event_channel"]
         event_bus.publish(
-            ch, {"phase": "tool_call", "tool_name": "ws_grep", "tool_input_preview": "q"}
+            ch, {"phase": "tool_call", "tool_name": "Grep", "tool_input_preview": "q"}
         )
         event_bus.publish(ch, {"phase": "completed", "turns_used": 3})
         return SimpleNamespace(
@@ -161,5 +161,5 @@ def test_run_detached_drains_final_events_into_output_file(monkeypatch, tmp_path
         tagents._run_detached(tid, "task", "general", "s-drain", "model-x", out_path, None, False)
     )
     content = open(out_path).read()
-    assert "[tool_call] ws_grep q" in content
+    assert "[tool_call] Grep q" in content
     assert "[completed] turns_used=3" in content

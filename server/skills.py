@@ -68,7 +68,7 @@ def frontmatter_name(content: str) -> str:
 # Transcript-driven skills whose primary text argument can overflow the context
 # window and therefore may need map-reduce condensation (see
 # server.summarize.mapreduce). Applies only to tools loaded from the skills
-# folder; the summarize_transcript built-in takes no text argument (the server
+# folder; the SummarizeTranscript built-in takes no text argument (the server
 # passes the transcript separately, condensed upstream in routes.py).
 _TRANSCRIPT_SKILLS = {"meeting_notes"}
 
@@ -388,7 +388,7 @@ def _tool_run_skill(skill_name: str, tool_input: dict) -> str:
     body = skill["body"]
     # Folder skills: resolve ${CLAUDE_SKILL_DIR} / relative script refs to
     # absolute paths and prepend the skill's base directory so the model can
-    # run bundled scripts via terminal_run / run_python.
+    # run bundled scripts via Terminal.run / Python.
     skill_dir = skill.get("skill_dir")
     if skill_dir:
         session_id = str(tool_input.get("__session_id__", "") or "")

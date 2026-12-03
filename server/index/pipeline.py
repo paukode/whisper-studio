@@ -482,7 +482,7 @@ def _build_claimed(ws_path: str, ws_root: str, progress) -> dict:
                 else:
                     rels = relations.extract_relations(text, names, typed_engine)
                 # Node-id-keyed store (survives entity merges, assistant-queryable
-                # via workspace_graph_query). Attach a verbatim evidence line so
+                # via GraphQuery). Attach a verbatim evidence line so
                 # each fact cites the exact lines via the #wsfile &L anchor.
                 facts = []
                 for s, t, ty, sc in rels:

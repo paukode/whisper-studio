@@ -35,20 +35,20 @@ MAX_ROUNDS = 5
 # 12,000 characters still hold a whole memory-sized note or about 300 lines
 # of code, and four reads at the cap add less than 12,000 tokens to a review.
 REVIEW_READ_CAP = 12_000
-READ_TOOLS: frozenset[str] = frozenset({"ws_read_file", "ws_grep", "ws_glob"})
+READ_TOOLS: frozenset[str] = frozenset({"Read", "Grep", "Glob"})
 REVIEW_TURN_BASE = 900  # cost rows for fork rounds are numbered from here
 
 ALLOWED_TOOLS: frozenset[str] = frozenset(
     {
-        "memory_read",
-        "memory_write",
-        "memory_list",
-        "memory_delete",
-        "skill_list",
-        "skill_manage",
-        "ws_read_file",
-        "ws_grep",
-        "ws_glob",
+        "Memory.read",
+        "Memory.write",
+        "Memory.list",
+        "Memory.delete",
+        "Skill.list",
+        "SkillManage",
+        "Read",
+        "Grep",
+        "Glob",
     }
 )
 
@@ -131,7 +131,7 @@ def _bounded(fork: ReviewFork, tool_use: dict, output: str) -> str:
     name = str(tool_use.get("name") or "")
     call_id = str(tool_use.get("id") or "")
     if name in READ_TOOLS and len(output) > REVIEW_READ_CAP:
-        if name == "ws_read_file":
+        if name == "Read":
             # The file is on disk already: no copy, the model reads less of it.
             return (
                 f"[Learning review] This read is {len(output):,} characters, over the review's "
@@ -181,7 +181,7 @@ async def run_review(
     files for that message. Returns a small stats dict."""
     from server.chat.engine.events import RoundError, RoundResult
     from server.memory.prompts import build_learning_review_prompt
-    from server.tool_dispatch import resolve_calls, with_handler_schemas
+    from server.tool_dispatch import resolve_calls, with_job_schemas
     from server.tool_inputs import (
         ToolInputError,
         schemas_for_tools,
@@ -252,7 +252,7 @@ async def run_review(
         try:
             validate_call_ids(tool_uses)
             tool_uses, undispatched, _ = resolve_calls(tool_uses, tool_schemas)
-            tool_schemas = with_handler_schemas(tool_schemas)
+            tool_schemas = with_job_schemas(tool_schemas)
             for tu in tool_uses:
                 if tu["id"] in undispatched:
                     continue

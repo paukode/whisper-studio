@@ -105,7 +105,7 @@ def test_command_after_heredoc_still_validated():
 
 # ── `gh` block: the advice has to match what is actually in the tool pool ──
 #
-# github / github_api / github_api_write are always in the catalog
+# github / GitHub.api_read / GitHub.api_write are always in the catalog
 # (server/chat/tool_pool.py), but their executors refuse until a workspace
 # that is a git repo is connected. Naming them with no such workspace sent a
 # real session into ~13 shell retries before it gave up and handed the user a
@@ -127,7 +127,7 @@ def test_gh_block_names_the_tools_when_they_are_reachable(git_workspace):
     msg = check_gh_command("gh pr create --base main")
     from server.tool_surface import name_of
 
-    assert name_of("github_api_write") in msg
+    assert name_of("GitHub.api_write") in msg
     assert "connect" not in msg.lower()
 
 

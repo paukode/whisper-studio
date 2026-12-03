@@ -1,5 +1,5 @@
 """server.chat.compaction_anchors: the deterministic companions of a compaction
-summary (verbatim user messages, the regex anchor index, the session_search
+summary (verbatim user messages, the regex anchor index, the SessionSearch
 recovery pointer) and their attachment to the summary message."""
 
 from __future__ import annotations
@@ -71,7 +71,7 @@ def test_render_summary_extras_carries_pointer_only_with_a_session_id():
     with_sid = render_summary_extras(msgs, "sess-1")
     from server.tool_surface import mention
 
-    pointer = mention("session_search")
+    pointer = mention("SessionSearch")
     assert pointer in with_sid and 'session_id="sess-1"' in with_sid
     assert "keep /a/b/c.py" in with_sid and "/a/b/c.py" in with_sid
     assert pointer not in render_summary_extras(msgs, "")
@@ -94,7 +94,7 @@ def test_current_summary_appends_users_and_pointer_without_session_cache(monkeyp
     monkeypatch.setattr("server.local.runtime.is_local_model", lambda k: False)
     monkeypatch.setattr("server.infrastructure.oneshot.one_shot", lambda *a, **k: "Current summary")
     monkeypatch.setattr(
-        "server.infrastructure.feature_flags.is_enabled", lambda name: name == "session_search"
+        "server.infrastructure.feature_flags.is_enabled", lambda name: name == "SessionSearch"
     )
     msgs = []
     for i in range(6):

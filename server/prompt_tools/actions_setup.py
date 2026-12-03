@@ -1,10 +1,10 @@
-"""github_actions — the Claude-in-GitHub-Actions setup flow as a native prompt tool."""
+"""ActionsSetup: the Claude-in-GitHub-Actions setup flow as a native prompt tool."""
 
 from server.executors import register_executor
 from server.prompt_tools._render import render_prompt
 
 TOOL = {
-    "name": "github_actions",
+    "name": "ActionsSetup",
     "description": (
         "Guides the user through installing Claude into a GitHub repository's "
         "Actions CI step by step. Checks the gh CLI and its auth scopes, detects the "
@@ -247,6 +247,6 @@ workflow file(s) created, whether they were pushed (and if not, what the user st
 needs to do), and the app install link."""
 
 
-@register_executor("github_actions", read_only=True, concurrent_safe=True, emits_prompt=True)
+@register_executor("ActionsSetup", read_only=True, concurrent_safe=True, emits_prompt=True)
 def exec_github_actions(tool_input, transcript, current_attachments):
     return render_prompt(tool_input, BODY)

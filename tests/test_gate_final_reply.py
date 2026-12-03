@@ -27,7 +27,7 @@ def _reply(text: str) -> list[dict]:
     return [{"type": "text", "text": text}]
 
 
-def _history(prompt: str, tool: str = "run_python") -> list[dict]:
+def _history(prompt: str, tool: str = "Python") -> list[dict]:
     """A prompt and one tool round, so the row before the reply is a tool
     round's preamble, as in a real turn."""
     return [
@@ -89,9 +89,9 @@ def test_a_reply_pointing_at_an_artifact_card_nobody_made_is_held(gate_flags):
     assert held.block and held.source == "deliverable"
     from server.tool_surface import mention
 
-    assert mention("create_artifact") in held.feedback
+    assert mention("Artifact.create") in held.feedback
 
-    made = _history("build me a timer app", tool="create_artifact")
+    made = _history("build me a timer app", tool="Artifact.create")
     assert _decide(made, reply).block is False
 
 
@@ -161,7 +161,7 @@ class _ScriptTurn:
         if round_num == 0:
             content = [
                 {"type": "text", "text": "I'll write the report with a script."},
-                {"type": "tool_use", "id": "t1", "name": "run_python", "input": {"code": "..."}},
+                {"type": "tool_use", "id": "t1", "name": "Python", "input": {"code": "..."}},
             ]
             yield TextDelta(text=content[0]["text"])
             yield RoundResult(stop_reason="tool_use", content=content, usage=Usage())

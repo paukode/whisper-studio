@@ -14,7 +14,7 @@ from server.tool_inputs import ToolInputError
 def test_local_accumulator_rejects_invalid_objects(raw):
     calls = server_stream._CallAccumulator()
     calls.feed(
-        [{"index": 0, "id": "call", "function": {"name": "ws_write_file", "arguments": raw}}]
+        [{"index": 0, "id": "call", "function": {"name": "Write.replace", "arguments": raw}}]
     )
     with pytest.raises(ToolInputError):
         calls.finish()
@@ -24,8 +24,8 @@ def test_local_accumulator_does_not_drop_a_valid_sibling_on_parse_failure():
     calls = server_stream._CallAccumulator()
     calls.feed(
         [
-            {"index": 0, "id": "good", "function": {"name": "git_status", "arguments": "{}"}},
-            {"index": 1, "id": "bad", "function": {"name": "ws_write_file", "arguments": "{"}},
+            {"index": 0, "id": "good", "function": {"name": "repo_status", "arguments": "{}"}},
+            {"index": 1, "id": "bad", "function": {"name": "Write.replace", "arguments": "{"}},
         ]
     )
     with pytest.raises(ToolInputError):
@@ -36,8 +36,8 @@ def test_local_accumulator_rejects_duplicate_ids():
     calls = server_stream._CallAccumulator()
     calls.feed(
         [
-            {"index": 0, "id": "same", "function": {"name": "git_status", "arguments": "{}"}},
-            {"index": 1, "id": "same", "function": {"name": "git_status", "arguments": "{}"}},
+            {"index": 0, "id": "same", "function": {"name": "repo_status", "arguments": "{}"}},
+            {"index": 1, "id": "same", "function": {"name": "repo_status", "arguments": "{}"}},
         ]
     )
     with pytest.raises(ToolInputError):
@@ -46,8 +46,8 @@ def test_local_accumulator_rejects_duplicate_ids():
 
 def test_local_accumulator_preserves_legitimate_empty_calls():
     calls = server_stream._CallAccumulator()
-    calls.feed([{"index": 0, "id": "call", "function": {"name": "git_status", "arguments": "{}"}}])
-    assert calls.finish() == [{"id": "call", "name": "git_status", "input": {}}]
+    calls.feed([{"index": 0, "id": "call", "function": {"name": "repo_status", "arguments": "{}"}}])
+    assert calls.finish() == [{"id": "call", "name": "repo_status", "input": {}}]
 
 
 def test_local_accumulator_never_coerces_property_types():
@@ -75,7 +75,7 @@ def test_rejected_local_argument_round_keeps_reported_usage_and_never_retries(mo
             {
                 "calls": [],
                 "argument_error": "Malformed tool arguments.",
-                "call_names": ["ws_write_file"],
+                "call_names": ["Write.replace"],
                 "argument_chars": 17,
                 "finish_reason": reason,
                 "usage": {

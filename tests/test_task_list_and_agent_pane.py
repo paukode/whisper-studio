@@ -48,7 +48,7 @@ def _open(agent_id: str, **over) -> AgentJournal:
 
 def test_events_carry_their_line_number_as_seq():
     j = _open("a1")
-    assert j.event("tool_call", tool_name="ws_grep") == 2  # "started" was 1
+    assert j.event("tool_call", tool_name="Grep") == 2  # "started" was 1
     assert j.event("text", text="hi") == 3
     lines = [json.loads(line) for line in open(j.events_path)]
     assert [line["seq"] for line in lines] == [1, 2, 3]
@@ -116,7 +116,7 @@ def test_a_named_agent_carries_its_name_to_the_task_list(monkeypatch):
 
 def test_load_feed_returns_meta_events_and_report():
     j = _open("a3")
-    j.event("tool_call", tool_name="ws_grep")
+    j.event("tool_call", tool_name="Grep")
     j.finish(stop_reason="completed", report="FINDINGS: x", turns_used=1)
     feed = journal_mod.load_feed("a3")
     assert feed["agent_id"] == "a3"

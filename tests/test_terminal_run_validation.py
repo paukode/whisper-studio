@@ -1,9 +1,9 @@
-"""terminal_run must apply the same command validation as the workspace shell,
+"""Terminal.run must apply the same command validation as the workspace shell,
 in BOTH sandbox and visible modes — rejecting before any shell is spawned."""
 
 import asyncio
 
-from server.executors.terminal_run import do_terminal_run
+from server.executors.terminal import do_terminal_run
 
 
 def test_blocks_dangerous_command_sandbox_mode():

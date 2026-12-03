@@ -1,6 +1,6 @@
 """Persistent notification log.
 
-Writers: ``notify_user`` (server/tool_router.py, for chat turns, agent runs
+Writers: ``Notify`` (server/tool_router.py, for chat turns, agent runs
 and cron jobs alike), agent wake reports (server/agents/wake.py), background
 task results (server/tasks/events.py), unanswered mid-turn messages
 (server/chat/engine/midturn_inbox.py), startup notices about old settings,

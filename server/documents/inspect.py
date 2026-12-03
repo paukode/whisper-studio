@@ -1,7 +1,7 @@
 """Structural read-out of an existing .docx / .xlsx / .pptx.
 
-The `office_script` tool lets the model edit a real Office file, but it can
-only address what it can see: "shade the header row of the second table"
+A script of the docx, xlsx or pptx skill edits a real Office file, but it
+can only address what the model can see: "shade the header row of the second table"
 needs a table index, a row count, and a column count, not prose. The
 attachment/extraction pipeline (server/extract/) answers a different
 question — it flattens a document to markdown for reading — and throws away
@@ -207,7 +207,45 @@ def format_of(path: str) -> str:
     return ext if ext in SUPPORTED_FORMATS else ""
 
 
-def inspect_document(path: str) -> str:
+def resolve_source_path(source_path: str) -> tuple[bool, str]:
+    """Resolve `source_path` (the document to inspect) to an absolute path.
+
+    Mirrors resolve_write_destination's rules from the read side: an
+    absolute/~ path is taken as given, a bare relative path resolves against
+    a connected workspace, and with no workspace a relative path is an error
+    rather than a guess. Returns (ok, path_or_error_message)."""
+    from server.security.sensitive_paths import is_sensitive_path
+    from server.workspace.state import _ws_path_allowed, get_workspace_path
+
+    raw = os.path.expanduser(str(source_path).strip())
+    if not raw:
+        return False, "Error: path is empty."
+    if os.path.isabs(raw):
+        full = os.path.realpath(raw)
+    else:
+        ws = get_workspace_path()
+        if not ws:
+            return False, (
+                "Error: no workspace is connected, so path must be an absolute "
+                "path (~ is allowed), e.g. '~/Documents/report.docx'."
+            )
+        full = os.path.join(ws, raw)
+        if not _ws_path_allowed(full, ws):
+            return False, f"Error: path escapes the workspace: {source_path}"
+        full = os.path.realpath(full)
+    if is_sensitive_path(full):
+        return False, f"Error: refusing to read a sensitive path: {source_path}"
+    if not os.path.isfile(full):
+        return False, f"Error: no such file: {source_path}"
+    if not format_of(full):
+        return False, (
+            f"Error: path must be a .docx/.xlsx/.pptx file, got '{source_path}'. "
+            "The pre-2007 .doc/.xls/.ppt formats cannot be opened by these libraries."
+        )
+    return True, full
+
+
+def document_structure(path: str) -> str:
     """Structural report for one Office file, or an "Error: ..." string.
 
     Errors are returned rather than raised: every caller is a tool executor

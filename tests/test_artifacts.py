@@ -133,7 +133,7 @@ def test_deliverable_check_accepts_an_edit_artifact_turn():
         {"role": "user", "content": "add a title"},
         {
             "role": "assistant",
-            "content": [{"type": "tool_use", "id": "t", "name": "edit_artifact", "input": {}}],
+            "content": [{"type": "tool_use", "id": "t", "name": "Artifact.edit", "input": {}}],
         },
         {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t", "content": "ok"}]},
         {"role": "assistant", "content": "Updated the artifact card above."},
@@ -158,7 +158,7 @@ def test_router_records_created_artifacts_and_dispatches_edits():
             model_id="",
         )
         out, fx = await route_tool(
-            "create_artifact",
+            "Artifact.create",
             {"title": "Clock", "html": "<!DOCTYPE html><h1>12:00</h1>", "description": "d"},
             tool_use_id="c1",
             **common,
@@ -167,13 +167,13 @@ def test_router_records_created_artifacts_and_dispatches_edits():
         # The result names the tools for later changes and how to call them.
         from server.tool_surface import mention
 
-        assert mention("read_artifact") in out and mention("edit_artifact") in out
-        assert mention("tool_search") in out
-        read_out, _ = await route_tool("read_artifact", {}, tool_use_id="r1", **common)
+        assert mention("Artifact.read") in out and mention("Artifact.edit") in out
+        assert mention("ToolSearch") in out
+        read_out, _ = await route_tool("Artifact.read", {}, tool_use_id="r1", **common)
         read = json.loads(read_out)
         assert read["html"] == "<!DOCTYPE html><h1>12:00</h1>"
         out2, fx2 = await route_tool(
-            "edit_artifact",
+            "Artifact.edit",
             {"edits": [{"old_text": "12:00", "new_text": "13:00"}]},
             tool_use_id="e1",
             **common,
@@ -190,9 +190,9 @@ def test_router_records_created_artifacts_and_dispatches_edits():
 
 def test_tools_are_in_the_catalog():
     from server.chat.tool_pool import assemble_full_catalog
-    from server.tool_surface import to_handler
+    from server.tool_surface import resolve
 
     tools = {t["name"]: t for t in assemble_full_catalog()}
     actions = tools["Artifact"]["input_schema"]["properties"]["action"]["enum"]
-    reached = {to_handler("Artifact", {"action": a})[0] for a in actions}
-    assert {"create_artifact", "read_artifact", "edit_artifact"} <= reached
+    reached = {resolve("Artifact", {"action": a})[0] for a in actions}
+    assert {"Artifact.create", "Artifact.read", "Artifact.edit"} <= reached

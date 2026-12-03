@@ -130,12 +130,12 @@ def test_catalog_is_identical_with_and_without_a_workspace(monkeypatch):
 
     from server.tool_surface import name_of
 
-    for handler in ("ws_write_file", "ws_create_file", "ws_edit_file", "ws_delete_file"):
+    for handler in ("Write.replace", "Write.create", "Edit", "DeleteFile"):
         assert name_of(handler) in without_ws, (
             f"{handler} must be callable so the folder picker is reachable"
         )
     # Read/run/git tools stay advertised too: their executors gate at runtime.
-    for handler in ("ws_read_file", "ws_run_command", "git_add_commit", "github"):
+    for handler in ("Read", "Bash", "Git.commit", "GitHub.run"):
         assert name_of(handler) in without_ws, (
             f"{handler} must stay in the catalog without a workspace"
         )
@@ -154,18 +154,18 @@ def test_git_tools_still_load_with_a_git_workspace(tmp_path, monkeypatch):
     (repo / ".git").mkdir(parents=True)
     names = _catalog_tool_names(monkeypatch, str(repo))
 
-    from server.tool_surface import REMOVED, name_of
+    from server.tool_surface import name_of
 
-    for handler in ("git_add_commit", "git_push", "git_pull", "github"):
+    for handler in ("Git.commit", "Git.push", "Git.pull", "GitHub.run"):
         assert name_of(handler) in names, f"{handler} vanished from a git workspace catalog"
-    # Git reads and local branch work go through Bash: no tool is offered.
-    assert {"git_status", "git_diff", "git_log", "git_checkout"} <= REMOVED
-    assert not REMOVED & set(names)
+    # Git reads and local branch work go through Bash: the Git tool is the
+    # only git tool offered.
+    assert {n for n in names if n.lower().startswith("git")} == {"Git", "GitHub"}
     # And the picker-capable write tools are present exactly once.
     from server.chat.tool_pool import assemble_full_catalog
 
     catalog = [t["name"] for t in assemble_full_catalog()]
-    assert catalog.count(name_of("ws_create_file")) == 1
+    assert catalog.count(name_of("Write.create")) == 1
     assert len(catalog) == len(set(catalog))
 
 

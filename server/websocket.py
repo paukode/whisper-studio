@@ -35,7 +35,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from server import diarization
 from server.asr import get_backend, resolve_name
 from server.diarization.live import LiveLabeller, Pending
-from server.infrastructure.config import get as config_get
+from server.infrastructure.config import get as config_value
 from server.recording_timeline import RecordingTimeline
 
 log = logging.getLogger("whisper-studio")
@@ -335,7 +335,7 @@ async def websocket_endpoint(
     # ?backend= overrides the global config — the chat-input mic passes
     # backend=streaming so dictation always uses Parakeet even when the
     # meeting recorder is on Whisper. No param → follow the global config.
-    backend_name = resolve_name((backend or "").strip() or config_get("transcription_backend"))
+    backend_name = resolve_name((backend or "").strip() or config_value("transcription_backend"))
     backend_mod = get_backend(backend_name)
     # Lazily created on the first audio frame — building a session loads
     # and warms the backend's model, so an idle connection costs nothing.
@@ -362,7 +362,7 @@ async def websocket_endpoint(
     # engine; Whisper and Parakeet report them). Read once
     # per connection so a mid-recording config edit can't change the shape
     # of the stream the client is already rendering.
-    split_setting = config_get("speaker_split_turns")
+    split_setting = config_value("speaker_split_turns")
     split_turns = True if split_setting is None else bool(split_setting)
     # Chunk ids must stay monotonic across a session's connections (see
     # the _chunk_counters note above): resume from the highest id already
@@ -380,8 +380,8 @@ async def websocket_endpoint(
     # is untouched); Apple translations run on the client. The pending set
     # lets `stop` drain in-flight decodes so the last utterance's translation
     # isn't lost with the socket.
-    translate_mode = "off" if is_dictation else str(config_get("translate_mode") or "off")
-    translate_target = str(config_get("translate_target") or "en")
+    translate_mode = "off" if is_dictation else str(config_value("translate_mode") or "off")
+    translate_target = str(config_value("translate_target") or "en")
     apple_available = False
     pending_translations: set[asyncio.Task] = set()
 

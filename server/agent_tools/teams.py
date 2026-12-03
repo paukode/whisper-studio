@@ -29,7 +29,7 @@ _teams: dict[str, dict] = {}
 
 
 def stop_team(team_id: str) -> bool:
-    """Cancel a running team_create fan-out or a spawn_agent run. The
+    """Cancel a running Team.create fan-out or a Agent run. The
     cancellation propagates into every member's run_agent, which publishes a
     per-agent "stopped" event before re-raising; the tool then returns an
     honest "stopped by user" summary to the model. False when nothing with
@@ -124,12 +124,12 @@ async def execute_team_create(
 
     ``parent_agent_id``/``depth`` are set by server.tool_router.route_tool
     when this call originates from INSIDE another agent's own turn (the same
-    ambient server.agents.runtime.agent_nesting_ctx that spawn_agent already
+    ambient server.agents.runtime.agent_nesting_ctx that Agent already
     reads) — a team spawned from inside a running agent must inherit that
     agent's recursion depth so run_agent's MAX_DEPTH guard actually applies to
-    team members. Left at their defaults, every team_create call ran its
+    team members. Left at their defaults, every Team.create call ran its
     members at depth 0 regardless of how deeply nested the calling agent
-    already was, letting a team member's own team_create recurse without
+    already was, letting a team member's own Team.create recurse without
     limit — the mechanism behind a real incident where one request queued 56
     agent slots. A top-level call from interactive chat leaves both at their
     defaults, exactly as before this parameter pair existed.

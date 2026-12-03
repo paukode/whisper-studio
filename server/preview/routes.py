@@ -42,8 +42,8 @@ async def _owned_elsewhere(name: str, owner: str) -> Response:
 
 
 @router.get("/sessions")
-async def list_sessions():
-    return {"sessions": preview_manager.list_sessions()}
+async def list_preview_sessions():
+    return {"sessions": preview_manager.list_preview_sessions()}
 
 
 @router.post("/sessions")

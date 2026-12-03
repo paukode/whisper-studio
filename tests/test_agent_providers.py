@@ -73,7 +73,7 @@ def test_canonical_to_responses_items_roundtrip_shapes():
             "content": [
                 {"type": "thinking", "thinking": "hmm", "signature": "s"},
                 {"type": "text", "text": "on it"},
-                {"type": "tool_use", "id": "call_1", "name": "ws_grep", "input": {"q": "x"}},
+                {"type": "tool_use", "id": "call_1", "name": "Grep", "input": {"q": "x"}},
             ],
         },
         {

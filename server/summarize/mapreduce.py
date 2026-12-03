@@ -1,6 +1,6 @@
 """Map-reduce condensation for oversized transcripts.
 
-Transcript-driven tools and skills (the summarize_transcript built-in, plus
+Transcript-driven tools and skills (the SummarizeTranscript built-in, plus
 transcript-taking user skills) inject the whole transcript into the model's
 context so it can summarise it in one pass. That is the best quality while the transcript fits the context window.
 When it does not fit, the alternatives are to truncate it silently (a wrong

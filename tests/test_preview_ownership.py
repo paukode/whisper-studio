@@ -3,7 +3,7 @@
 Field report: one chat was building an app on a preview while another chat
 debugged with a preview; stopping the debugging chat's work stopped the app.
 Previews were one global, ownerless map keyed by a model-chosen name, the
-preview_start error told a clashing chat to "stop it first", and preview_stop
+Preview.start error told a clashing chat to "stop it first", and Preview.stop
 from any chat killed any server. Now another chat may list and inspect a
 preview but cannot stop, replace or drive it, and the refusal names the owner.
 
@@ -69,20 +69,20 @@ def _start_browser_only(previews, name: str, owner: str) -> None:
 
 
 def test_the_calling_chat_rides_in_the_payload_and_cannot_be_spoofed(previews):
-    payload = _approved("preview_stop", CHAT_B, session_name="dev", session_id=CHAT_A)
+    payload = _approved("Preview.stop", CHAT_B, session_name="dev", session_id=CHAT_A)
     assert payload["session_id"] == CHAT_B
 
 
 def test_another_chat_cannot_stop_a_preview_and_is_told_whose_it_is(previews):
     _start_browser_only(previews, "dev", CHAT_A)
 
-    outcome = _execute("preview_stop", CHAT_B, session_name="dev")
+    outcome = _execute("Preview.stop", CHAT_B, session_name="dev")
 
     assert not outcome.ok
     assert "Build the app" in outcome.error, "the refusal must name the owning chat"
     assert previews.get("dev") is not None, "chat B stopped chat A's preview"
 
-    assert _execute("preview_stop", CHAT_A, session_name="dev").ok
+    assert _execute("Preview.stop", CHAT_A, session_name="dev").ok
     assert previews.get("dev") is None
 
 
@@ -122,11 +122,11 @@ def test_a_name_clash_across_chats_never_steers_toward_stopping_it(previews):
 @pytest.mark.parametrize(
     ("tool", "extra"),
     [
-        ("preview_navigate", {"url": "http://localhost:5173"}),
-        ("preview_click", {"selector": "#go"}),
-        ("preview_fill", {"selector": "#q", "value": "x"}),
-        ("preview_eval", {"expression": "1+1"}),
-        ("preview_resize", {"preset": "mobile"}),
+        ("Browser.navigate", {"url": "http://localhost:5173"}),
+        ("Browser.click", {"selector": "#go"}),
+        ("Browser.fill", {"selector": "#q", "value": "x"}),
+        ("Browser.eval", {"expression": "1+1"}),
+        ("Browser.resize", {"preset": "mobile"}),
     ],
 )
 def test_another_chat_cannot_drive_a_preview(previews, tool, extra):
@@ -143,11 +143,11 @@ def test_preview_list_separates_this_chat_from_other_chats(previews):
     _start_browser_only(previews, "dev", CHAT_A)
     _start_browser_only(previews, "debug", CHAT_B)
 
-    seen_by_b = json.loads(_run(execute_preview_tool("preview_list", {"__session_id__": CHAT_B})))
+    seen_by_b = json.loads(_run(execute_preview_tool("Preview.list", {"__session_id__": CHAT_B})))
     assert [r["id"] for r in seen_by_b["this_chat"]] == ["debug"]
     assert [r["id"] for r in seen_by_b["other_chats"]] == ["dev"]
 
-    seen_by_a = json.loads(_run(execute_preview_tool("preview_list", {"__session_id__": CHAT_A})))
+    seen_by_a = json.loads(_run(execute_preview_tool("Preview.list", {"__session_id__": CHAT_A})))
     assert [r["id"] for r in seen_by_a["this_chat"]] == ["dev"]
 
 
@@ -258,7 +258,7 @@ def test_another_chat_cannot_restart_a_crashed_preview(previews, monkeypatch):
 
 
 def test_the_model_can_start_its_crashed_preview_again(previews, monkeypatch):
-    """preview_start for the same name used to be refused as 'already running
+    """Preview.start for the same name used to be refused as 'already running
     in this chat' while the pane said the server had stopped."""
     spawned, _old = _restart_setup(monkeypatch, previews, alive=False, owner=CHAT_A)
     ok, msg = _run(m.start_preview_session({"session_name": "web", "session_id": CHAT_A}))

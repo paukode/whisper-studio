@@ -1,4 +1,4 @@
-"""web_fetch is model-controlled, so it must refuse to fetch internal/private
+"""WebFetch is model-controlled, so it must refuse to fetch internal/private
 addresses (SSRF) — localhost, RFC1918, and the cloud-metadata IP — and reject
 non-http(s) schemes."""
 

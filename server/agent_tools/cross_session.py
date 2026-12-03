@@ -1,6 +1,6 @@
-"""Cross-session messaging: list_sessions / send_session_message.
+"""Cross-session messaging: ListSessions / SendMessage.session.
 
-Sibling to spawn.py's send_message/list_agents, which mailbox agents WITHIN
+Sibling to spawn.py's SendMessage.agent/ListAgents, which mailbox agents WITHIN
 one session. These two instead reach between independent chat sessions
 (separate tabs/threads), reusing the exact persist-and-publish path cron
 already uses (server/tasks/events.py:emit_session_event) so a message lands
@@ -47,7 +47,7 @@ def execute_list_sessions(session_id: str) -> str:
     """List the user's other chat sessions (not in-process agents).
 
     Excludes the caller's own session, the pinned cron inbox, and archived
-    sessions — none of those are sensible send_session_message targets.
+    sessions: none of those are sensible SendMessage.session targets.
     """
     from server.infrastructure.sessions import CRON_INBOX_ID, _get_conn, _row_to_summary
 
@@ -108,7 +108,7 @@ def execute_send_session_message(tool_input: dict, session_id: str) -> str:
 #
 # A user typing "use @poland_news for context" is asking to PULL another
 # session's recent conversation into THIS turn, the opposite direction from
-# send_session_message's push. Resolved server-side, before the model ever
+# SendMessage.session's push. Resolved server-side, before the model ever
 # sees the raw text, with the other @ mentions (server/chat/mentions.py),
 # keyed on a slugified session title.
 #

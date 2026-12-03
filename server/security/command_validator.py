@@ -550,7 +550,7 @@ _CMD_WRAPPERS = frozenset({"env", "command", "sudo", "nohup", "time", "exec", "b
 def _github_tools_usable() -> bool:
     """Whether the authenticated GitHub tools can run this turn.
 
-    github / github_api / github_api_write are always in the catalog
+    github / GitHub.api_read / GitHub.api_write are always in the catalog
     (server/chat/tool_pool.py); their executors refuse to run until a
     workspace that is a git repository is connected."""
     # Lazy: server.workspace pulls fastapi, and this module is imported from

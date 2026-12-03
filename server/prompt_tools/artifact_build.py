@@ -1,10 +1,10 @@
-"""create_program: the browser-app builder flow as a native prompt tool."""
+"""Artifact.build: the browser-app builder flow as a native prompt tool."""
 
 from server.executors import register_executor
 from server.prompt_tools._render import render_prompt
 
 TOOL = {
-    "name": "create_program",
+    "name": "Artifact.build",
     "description": (
         "Builds a browser-based app, game, tool, dashboard, widget, or web page in "
         "HTML/CSS/JS. Use for new requests to create or make an app when the user "
@@ -139,6 +139,6 @@ most of the file.
    one-line purpose, and how to open or serve the app."""
 
 
-@register_executor("create_program", read_only=True, concurrent_safe=True, emits_prompt=True)
+@register_executor("Artifact.build", read_only=True, concurrent_safe=True, emits_prompt=True)
 def exec_create_program(tool_input, transcript, current_attachments):
     return render_prompt(tool_input, BODY)

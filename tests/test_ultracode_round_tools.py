@@ -4,8 +4,8 @@
 test_workflow_tools_routes.py) and passed the whole time — but nothing tested
 the catalog the ENGINE builds per round, and that one dropped the flag. The
 result: an ultracode turn got a system prompt ordering it to "write a workflow
-script and run it with `workflow_run`" while `workflow_run` was not in its tools
-array at all, so the model fell back to spawn_agent and no workflow was ever
+script and run it with `Workflow.run`" while `Workflow.run` was not in its tools
+array at all, so the model fell back to Agent and no workflow was ever
 launched.
 
 These tests sit at that altitude: ``_assemble_round_tools`` is the function
@@ -19,9 +19,9 @@ from server.tool_surface import name_of, surface_names
 
 # The names a model calls these handlers by (server/tool_surface.py).
 WORKFLOW_TOOLS = set(
-    surface_names({"workflow_run", "workflow_status", "workflow_save", "workflow_list"})
+    surface_names({"Workflow.run", "Workflow.status", "Workflow.save", "Workflow.list"})
 )
-CI_TOOL = name_of("ci_autofix")
+CI_TOOL = name_of("CI.autofix")
 
 
 def _ctx(effort_label: str | None) -> TurnContext:
@@ -80,14 +80,14 @@ def test_effortless_turn_does_not_advertise_them():
 def test_ultracode_keeps_the_ordinary_tools_too():
     # The flag ADDS to the catalog; it must not displace the normal pool.
     names = _names("ultracode")
-    assert name_of("spawn_agent") in names
-    assert name_of("task_status") in names
+    assert name_of("Agent") in names
+    assert name_of("Job.status") in names
 
 
 def test_workflow_tools_are_advertised_not_deferred():
     """They are core (tool_partition), so progressive disclosure must never
-    hide them behind a tool_search round — an ultracode turn has to be able to
-    call workflow_run immediately."""
+    hide them behind a ToolSearch round: an ultracode turn has to be able to
+    call Workflow.run immediately."""
     tools, core_count = _assemble_round_tools(_ctx("ultracode"))
     if core_count is None:  # progressive_tools off — everything is advertised
         return

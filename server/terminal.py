@@ -8,10 +8,10 @@ Architecture:
   Every session has ONE canonical reader task that owns the master_fd
   reads. It appends to a per-session output buffer and notifies
   subscribers via asyncio.Event. WebSocket forwarders subscribe to
-  the event for live streaming; the terminal_run marker watcher
+  the event for live streaming; the Terminal.run marker watcher
   polls the buffer instead (no subscribe). This is what makes it
   safe to drive a single PTY from both the user (typing) and the
-  assistant (terminal_run) at the same time.
+  assistant (Terminal.run) at the same time.
 
 Endpoints:
   WebSocket /ws/terminal/{session_id}   — PTY I/O for a session (input,
@@ -84,7 +84,7 @@ class _PtySession:
         self.cols = cols
         self.rows = rows
         self.cwd = cwd
-        # `hidden` sessions are the PTYs terminal_run spawns for one-shot
+        # `hidden` sessions are the PTYs Terminal.run spawns for one-shot
         # commands. They never get a WebSocket attached.
         self.hidden = hidden
         # The sandbox-exec profile of a hidden PTY opened in a read-only
@@ -104,7 +104,7 @@ class _PtySession:
         # Total bytes ever produced. Used so a poller can record an absolute
         # offset that survives buffer trims (rare in practice but defensive).
         self.bytes_produced = 0
-        # The assistant's terminal_run that timed out here and may still run
+        # The assistant's Terminal.run that timed out here and may still run
         # in the foreground: {"marker", "script"}. Cleared once its marker
         # prints (assistant_run_pending) or the shell is idle again.
         self.pending_run: dict | None = None
@@ -220,7 +220,7 @@ def _create_pty_session(
     """Spawn a new PTY session running the user's shell.
 
     `hidden=True` flags it as the assistant's own session: omitted from the public
-    sessions list and used only by terminal_run for one-shot commands.
+    sessions list and used only by Terminal.run for one-shot commands.
     Either way, the reader task is started immediately so output capture
     works whether or not a WebSocket ever attaches.
 
@@ -329,9 +329,9 @@ def _create_pty_session(
     return session
 
 
-# --- terminal_run helpers ------------------------------------------------
+# --- Terminal.run helpers ------------------------------------------------
 #
-# Used by the terminal_run tool (server/executors/terminal.py). Two flows:
+# Used by the Terminal.run tool (server/executors/terminal.py). Two flows:
 #   run_in_session(...)  — drive an EXISTING session (visible mode)
 #   run_hidden(...)  — spawn an ephemeral hidden session, run, kill
 #
@@ -537,14 +537,14 @@ async def run_in_session(
 ) -> dict:
     """Send `command` into the session and capture stdout/stderr + exit
     code by waiting for a unique completion marker. Use for the visible
-    mode of terminal_run (driving the user's existing terminal).
+    mode of Terminal.run (driving the user's existing terminal).
 
     Caveats:
       - Non-interactive only. Commands that wait for stdin (vim, less,
         password prompts) will hang to the timeout — the caller should
         guard against those upstream.
       - The user's typing happens in parallel; if they're mid-command
-        when terminal_run fires, output interleaves. Acceptable trade-off
+        when Terminal.run fires, output interleaves. Acceptable trade-off
         for "the assistant uses my real terminal".
     """
     timeout = max(0.5, min(float(timeout), _MAX_TIMEOUT_S))
@@ -698,7 +698,7 @@ async def send_and_wait(
 
 # Persistent interactive PTYs keyed by CHAT session id. Unlike run_hidden's
 # throwaway session, these live across tool calls so a REPL's state survives
-# between terminal_send calls. Hidden (no WebSocket) — the assistant drives
+# between Terminal.send calls. Hidden (no WebSocket): the assistant drives
 # them; the user isn't watching. Bounded to one per chat session.
 _interactive_ptys: dict[str, str] = {}
 _interactive_lock = threading.Lock()
@@ -756,7 +756,7 @@ def close_interactive(chat_session_id: str) -> bool:
 
 def latest_visible_session() -> _PtySession | None:
     """Return the most-recently-created live, non-hidden session, or None.
-    Used by terminal_run(mode='visible') to pick which terminal to drive."""
+    Used by Terminal.run(mode='visible') to pick which terminal to drive."""
     with _sessions_lock:
         snapshot = list(_sessions.values())
     live = [s for s in snapshot if s.alive and not s.hidden]
@@ -776,7 +776,7 @@ _SHELL_READY_QUIET_S = 0.3
 
 
 async def open_visible_session(cwd: str) -> _PtySession:
-    """Open a visible terminal for terminal_run (mode="visible"), the same
+    """Open a visible terminal for Terminal.run (mode="visible"), the same
     kind the panel's + button opens, once its shell has printed its prompt or
     the wait ran out. Call on the event loop: the reader task needs it."""
     if not os.path.isdir(cwd):
@@ -822,7 +822,7 @@ async def run_hidden(
     secret_reads: bool = False,
 ) -> dict:
     """Spawn a fresh hidden PTY session, run `command`, kill the session.
-    Use for the default (hidden) mode of terminal_run. The session is
+    Use for the default (hidden) mode of Terminal.run. The session is
     invisible to the user and removed from `_sessions` on completion.
     ``secret_reads`` is ``wrap_pty_shell``'s (server/sandbox.py)."""
     if not cwd:

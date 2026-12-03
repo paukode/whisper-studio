@@ -883,7 +883,7 @@ def delete_sites(command: str) -> list[DeleteSite]:
     """Every statement in this shell command that deletes files, with what it
     deletes: rm and its close cousins directly, `sudo`/`env`/`nohup`/`time`/
     etc.-wrapped, piped, chained with ;/&&/||, on its own line with no
-    separator (a multi-line terminal_run/workflow script), inside a shell's
+    separator (a multi-line Terminal.run/workflow script), inside a shell's
     -c script (`sh -c "rm -rf build"`, `bash -lc '...'`) or an `eval`, or
     find's own -delete / -exec rm. A parse failure on any segment (unbalanced
     quotes, the kind of thing a disguised command produces) is a delete of

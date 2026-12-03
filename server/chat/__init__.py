@@ -5,7 +5,7 @@ The package binds two shared names before it imports any submodule:
 - ``router``: the APIRouter every ``@router.*`` decorator in the package
   registers on (server/main.py mounts it).
 - ``executor``: the ThreadPoolExecutor for the blocking tool calls of every
-  chat session (``ws_run_command``, ``web_fetch`` and the other sync
+  chat session (``Bash``, ``WebFetch`` and the other sync
   executors hold a worker for their whole run). Model calls never use it:
   each one runs on a thread of its own (server/infrastructure/own_thread.py).
   Submodules read it with ``from server.chat import executor``.

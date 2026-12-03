@@ -146,8 +146,8 @@ def test_get_bedrock_tools_dedups_sanitized_name_collisions(isolated_mcp):
             f,
         )
     mgr = MCPManager()
-    # Insertion order matters: "web-search" is registered first.
-    for original in ("web-search", "web_search"):
+    # Insertion order matters: "code-search" is registered first.
+    for original in ("code-search", "code_search"):
         key = f"mcp__s__{original}"
         mgr._tools[key] = {
             "server_name": "s",
@@ -157,9 +157,9 @@ def test_get_bedrock_tools_dedups_sanitized_name_collisions(isolated_mcp):
 
     tools = mgr.get_bedrock_tools()
     names = [t["name"] for t in tools]
-    assert names == ["mcp__s__web_search"], names  # deduped, first kept
+    assert names == ["mcp__s__code_search"], names  # deduped, first kept
     # The surviving advertised name resolves back via call_tool's fallback.
-    assert mgr._sanitize_tool_name("mcp__s__web-search") == "mcp__s__web_search"
+    assert mgr._sanitize_tool_name("mcp__s__code-search") == "mcp__s__code_search"
 
 
 def test_is_server_enabled_checks_the_persisted_flag(isolated_mcp):

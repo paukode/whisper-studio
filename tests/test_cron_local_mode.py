@@ -1,6 +1,6 @@
 """Scheduled runs and Local mode: a job that fires in Local mode is refused
 before any model is resolved (no Bedrock stream, a failed run whose text says
-why), and cron_create refuses up front. Hybrid and Cloud keep running jobs."""
+why), and Cron.create refuses up front. Hybrid and Cloud keep running jobs."""
 
 from __future__ import annotations
 
@@ -95,12 +95,12 @@ def test_cron_create_refuses_exactly_in_local_mode(monkeypatch, mode):
         "schedule": {"type": "cron", "hour": 7, "minute": 0},
     }
     if mode == "local":
-        out = json.loads(C.execute_cron_tool("cron_create", args, session_id="s"))
+        out = json.loads(C.execute_cron_tool("Cron.create", args, session_id="s"))
         assert "Local mode" in out["error"]
     else:
         # Cloud/hybrid: validation passes and the create goes to the approval
         # gate (category "cron", the app-config table) instead of running
         # inline, so _create_job is never reached here.
-        out = C.execute_cron_tool("cron_create", args, session_id="s")
+        out = C.execute_cron_tool("Cron.create", args, session_id="s")
         assert out.startswith("[WS_APPROVAL]")
-        assert json.loads(out[len("[WS_APPROVAL]") :])["action"] == "cron_create"
+        assert json.loads(out[len("[WS_APPROVAL]") :])["action"] == "Cron.create"

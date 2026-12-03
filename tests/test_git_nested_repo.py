@@ -40,7 +40,7 @@ def test_the_error_names_the_repositories_inside_the_workspace(parent):
     cwd, err = gx._get_git_cwd()
     assert cwd is None
     assert err.startswith("Workspace is not a git repository. Repositories inside it: app, site.")
-    assert f"git -C <folder> through {mention('ws_run_command')}" in err
+    assert f"git -C <folder> through {mention('Bash')}" in err
 
 
 def test_a_folder_with_no_repository_inside_says_only_that(tmp_path, monkeypatch):

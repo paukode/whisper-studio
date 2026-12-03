@@ -1,4 +1,4 @@
-"""verify_change: the project's own checks, run in order, as a native prompt tool.
+"""VerifyChange: the project's own checks, run in order, as a native prompt tool.
 
 The recipe names no fixed commands. It once listed this repository's own gate
 (ruff, pytest, tsc, vitest, eslint), and a session at work in an unrelated
@@ -9,7 +9,7 @@ from server.executors import register_executor
 from server.prompt_tools._render import render_prompt
 
 TOOL = {
-    "name": "verify_change",
+    "name": "VerifyChange",
     "description": (
         "Runs the checks the current project itself defines (its own lint, typecheck, "
         "build and test commands, found in its files) and, for UI-facing changes, drives "
@@ -119,6 +119,6 @@ environment-only failure that you could not resolve is still a FAIL with the
 reason stated: the evaluator weighs this token above any prose claim of "done"."""
 
 
-@register_executor("verify_change", read_only=True, concurrent_safe=True, emits_prompt=True)
+@register_executor("VerifyChange", read_only=True, concurrent_safe=True, emits_prompt=True)
 def exec_verify_change(tool_input, transcript, current_attachments):
     return render_prompt(tool_input, BODY)

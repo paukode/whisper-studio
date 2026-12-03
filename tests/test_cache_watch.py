@@ -497,14 +497,14 @@ def test_claude_rounds_send_a_byte_identical_prefix(monkeypatch, caplog):
         [
             [
                 msg_start(),
-                *tool_use_block("tu_1", "analyze_document", call),
+                *tool_use_block("tu_1", "AnalyzeDocument", call),
                 lambda: midturn_inbox.push("golden-session", _NOTE),
                 *msg_end(stop_reason="tool_use"),
             ],
             [
                 msg_start(),
                 *text_block("One more look."),
-                *tool_use_block("tu_2", "analyze_document", {**call, "question": "who?"}, index=1),
+                *tool_use_block("tu_2", "AnalyzeDocument", {**call, "question": "who?"}, index=1),
                 *msg_end(stop_reason="tool_use"),
             ],
             [msg_start(), *text_block("Nothing attached."), *msg_end()],
@@ -533,7 +533,7 @@ def test_gpt_rounds_send_a_byte_identical_prefix(monkeypatch, caplog):
             FakeEvent(
                 type="response.output_item.added",
                 item=FakeEvent(
-                    type="function_call", id=f"i{n}", call_id=f"c{n}", name="analyze_document"
+                    type="function_call", id=f"i{n}", call_id=f"c{n}", name="AnalyzeDocument"
                 ),
             ),
             FakeEvent(

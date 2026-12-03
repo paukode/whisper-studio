@@ -120,7 +120,7 @@ def test_unattended_ws_approval_executes_inline_with_agent_stamp(monkeypatch):
     adapter = ScriptedAdapter(
         [
             # The model calls tools by their surface names (server/tool_surface.py).
-            _tool_use_round("t1", name_of("ws_write_file"), {"path": "x.txt", "content": "hi"}),
+            _tool_use_round("t1", name_of("Write.replace"), {"path": "x.txt", "content": "hi"}),
             _text_round("Wrote the file."),
         ]
     )
@@ -147,7 +147,7 @@ def test_unattended_ws_approval_executes_inline_with_agent_stamp(monkeypatch):
     assert len(adapter.calls) == 2
 
 
-# ── unattended=True: ask_user_question resolves to a refusal, not a pause ───
+# ── unattended=True: AskUser resolves to a refusal, not a pause ───
 
 
 def test_unattended_ask_user_question_refuses_instead_of_pausing():
@@ -155,7 +155,7 @@ def test_unattended_ask_user_question_refuses_instead_of_pausing():
         [
             _tool_use_round(
                 "q1",
-                name_of("ask_user_question"),
+                name_of("AskUser"),
                 {"question": "Which color?", "options": ["Blue", "Green"]},
             ),
             _text_round("Went with blue since you're unavailable."),
@@ -188,7 +188,7 @@ def test_attended_ask_user_question_still_pauses_as_today():
         [
             _tool_use_round(
                 "q1",
-                name_of("ask_user_question"),
+                name_of("AskUser"),
                 {"question": "Which color?", "options": ["Blue", "Green"]},
             ),
             _text_round("unreachable — the turn should have paused first"),
@@ -370,7 +370,7 @@ def test_tool_result_side_calls_bill_the_chat_session_under_a_turn_scope(monkeyp
     monkeypatch.setattr("server.tool_executor.route_tool", fake_route_tool)
     monkeypatch.setattr("server.tool_executor.process_tool_results", fake_process)
     adapter = ScriptedAdapter(
-        [_tool_use_round("t1", "ws_read_file", {"path": "x.txt"}), _text_round("done")]
+        [_tool_use_round("t1", "Read", {"path": "x.txt"}), _text_round("done")]
     )
     ctx = _base_ctx(
         session_id="chat1",

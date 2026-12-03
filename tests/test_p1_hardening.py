@@ -1,10 +1,10 @@
 """P1 hardening from the write-route audit.
 
-- run_python runs an isolated script (private dir + python -P), so a planted
+- Python runs an isolated script (private dir + python -P), so a planted
   module cannot shadow the standard library.
-- office_script and shell hooks are confined to the workspace.
+- shell hooks are confined to the workspace.
 - a trusted skill auto-runs only its own scripts, matched by path token.
-- skill_manage changes only skills the assistant created.
+- SkillManage changes only skills the assistant created.
 - an MCP tool that needs approval is never run unattended.
 - a session's agent journals are removed when the session is deleted.
 """
@@ -67,7 +67,7 @@ def test_trusted_skill_matches_a_path_token_not_a_substring(monkeypatch, tmp_pat
 
 
 def test_skill_manage_changes_only_agent_created_skills(monkeypatch, tmp_path):
-    import server.agent_tools.skill_manage as sm
+    import server.agent_tools.skill_manager as sm
 
     sd = tmp_path / "s"
     sd.mkdir()

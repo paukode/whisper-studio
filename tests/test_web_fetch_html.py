@@ -1,4 +1,4 @@
-"""The HTML-to-text converter behind web_fetch promises readable markdown:
+"""The HTML-to-text converter behind WebFetch promises readable markdown:
 <a href> must come out as a balanced [text](href) link, never a stray "[",
 and anchor-only or javascript: hrefs must stay plain text."""
 

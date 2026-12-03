@@ -8,13 +8,13 @@ Decisions: "allow" | "ask" | "deny"
 Modes:
   "default"            read-only tools auto-allow; write tools ask
   "auto"               read-only auto-allow; write tools go through Haiku classifier
-  "plan"               read-only auto-allow; ws_write_file/ws_create_file/ws_edit_file/
-                        ws_delete_file/ws_run_command/ws_merge_worktree are hard-blocked
+  "plan"               read-only auto-allow; Write.replace/Write.create/Edit/
+                        DeleteFile/Bash/Worktree.merge are hard-blocked
                         pre-dispatch (see _PLAN_MODE_BLOCKED in tool_executor.py); memory
-                        writes run with no card, a rules_write raises a card; other
-                        action tools (terminal_run, git_*, aws_cli, run_python, worktree
+                        writes run with no card, a Remember raises a card; other
+                        action tools (Terminal.run, git_*, AwsCli, Python, worktree
                         enter/exit) still go through the normal approval card
-  "acceptEdits"        ws_write_file/ws_create_file auto-allow; delete+commands ask
+  "acceptEdits"        Write.replace/Write.create auto-allow; delete+commands ask
   "bypassPermissions": everything allowed, no prompts
   "dontAsk"            read-only auto-allow; write tools auto-deny silently
 
@@ -43,7 +43,7 @@ of the no-card allow, per the user's table (bypassPermissions allows, dontAsk
 denies, auto lets the classifier decide, every other mode asks), and an
 unattended run with no person to ask is refused (server/tool_approvals.py).
 
-A preview_start that names a .whisper/launch.json config whose command a person
+A Preview.start that names a .whisper/launch.json config whose command a person
 has approved once starts in every mode (server/preview/start_policy.py); a new
 or changed config, and an ad-hoc preview command, follow the mode.
 
@@ -292,9 +292,9 @@ def _floor(tool_name: str, tool_input: dict, category: str) -> str | None:
     # directory come from the call (_delete_roots), and an operand the
     # command line cannot resolve counts as outside. Checked against whatever
     # shell command the tool input actually carries, so it applies uniformly
-    # to ws_run_command, terminal_run, and any future command-shaped tool
+    # to Bash, Terminal.run, and any future command-shaped tool
     # without needing its own category or tool-name special case. A
-    # preview_start that names a launch config carries no command of its own,
+    # Preview.start that names a launch config carries no command of its own,
     # so the one .whisper/launch.json resolves it to, and the one pinned into
     # the call, are checked too (never instead of a "command" key the input
     # may also carry).
@@ -312,7 +312,7 @@ def _floor(tool_name: str, tool_input: dict, category: str) -> str | None:
         if any(deletes_beyond(command, cwd, roots) for command in commands):
             return "rm"
 
-    # A terminal_run typed into the user's visible terminal. That shell runs
+    # A Terminal.run typed into the user's visible terminal. That shell runs
     # with no OS write confinement, so outside bypassPermissions only a person
     # reading the command keeps a write outside the workspace from happening:
     # a "Yes, all cli" or the Auto classifier never runs it with no
@@ -341,9 +341,9 @@ def _floor(tool_name: str, tool_input: dict, category: str) -> str | None:
 
 
 def _visible_terminal(tool_name: str, tool_input: dict) -> bool:
-    """A terminal_run typed into the user's own visible terminal."""
+    """A Terminal.run typed into the user's own visible terminal."""
     return (
-        "terminal_run" in (tool_name, tool_input.get("action"))
+        "Terminal.run" in (tool_name, tool_input.get("action"))
         and str(tool_input.get("mode") or "").strip() == "visible"
     )
 
@@ -358,8 +358,8 @@ def _delete_roots(tool_name: str, tool_input: dict) -> tuple[str | None, list[st
     command runs in the workspace. No workspace means no working directory for
     a relative operand, so such a delete counts as outside.
 
-    A sandbox terminal_run starts where its executor puts it
-    (server.executors.terminal_run.resolve_cwd), and the floor reads that same
+    A sandbox Terminal.run starts where its executor puts it
+    (server.executors.terminal.resolve_cwd), and the floor reads that same
     folder. A visible one is typed into the user's shell, which runs wherever
     an earlier command or the user left it and ignores ``cwd``: it has no
     known working directory, so every relative delete there counts as outside.
@@ -371,8 +371,8 @@ def _delete_roots(tool_name: str, tool_input: dict) -> tuple[str | None, list[st
     roots = ([ws] if ws else []) + list(app_storage_roots())
     if _visible_terminal(tool_name, tool_input):
         return None, roots
-    if "terminal_run" in (tool_name, tool_input.get("action")):
-        from server.executors.terminal_run import resolve_cwd
+    if "Terminal.run" in (tool_name, tool_input.get("action")):
+        from server.executors.terminal import resolve_cwd
 
         return resolve_cwd(tool_input.get("cwd"), ws), roots
     cwd = tool_input.get("cwd")
@@ -417,7 +417,7 @@ def targets_app_storage(tool_input: dict) -> bool:
 # Approval categories whose payload "path" (or "destination_path") names the
 # file the action writes, saves or deletes. Only these carry a file target
 # that can land on one of the app's own config files.
-FILE_WRITE_CATEGORIES = frozenset({"write", "delete", "save", "office-script"})
+FILE_WRITE_CATEGORIES = frozenset({"write", "delete", "save"})
 
 
 def targets_app_config(tool_input: dict) -> bool:
@@ -476,8 +476,7 @@ def targets_app_config(tool_input: dict) -> bool:
 
 
 # The inputs of the command tools that hold text a shell or an interpreter
-# runs: ws_run_command and terminal_run (command), run_python and
-# office_script (code), terminal_send (input).
+# runs: Bash and Terminal.run (command), Python (code), Terminal.send (input).
 _COMMAND_TEXT_FIELDS = ("command", "code", "input")
 
 
@@ -572,7 +571,7 @@ def resolve_static_decision(
     storage (a write under ~/.whisper is allowed in every mode, a delete there
     only in bypassPermissions; see targets_app_storage) → bypassPermissions
     (allows everything left, anywhere on the machine) → trusted skill script →
-    session approvals ("yes/no for all this session") → a preview_start naming
+    session approvals ("yes/no for all this session") → a Preview.start naming
     an approved launch.json config (allow) → dontAsk → acceptEdits (write
     category only) → auto (defer) → ask.
     """
@@ -615,7 +614,7 @@ def resolve_static_decision(
     if session_approvals.get(category) == "deny":
         return "deny"
 
-    # A preview_start naming a .whisper/launch.json config whose command a
+    # A Preview.start naming a .whisper/launch.json config whose command a
     # person approved once starts whatever the mode says
     # (server/preview/start_policy.py): it stands in for the mode defaults
     # below, so the floors and session approvals above still decide first and

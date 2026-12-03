@@ -1,6 +1,6 @@
 """Artifacts the assistant built in a session: read them back, edit in place.
 
-``create_artifact`` hands the user a single-file HTML app as a card. Until
+``Artifact.create`` hands the user a single-file HTML app as a card. Until
 now that HTML left the model's context the moment the turn ended (the
 persisted history keeps assistant text, not tool-call inputs), so "add
 English to it" meant regenerating 80 KB from scratch: minutes of silence and
@@ -9,9 +9,9 @@ real session the model even searched its own past sessions for the HTML.
 
 Two tools close that gap:
 
-``read_artifact``   the current HTML of an artifact from this session (whole
+``Artifact.read``   the current HTML of an artifact from this session (whole
                     when it fits, else an outline plus a line range)
-``edit_artifact``   targeted old_text/new_text replacements applied to that
+``Artifact.edit``   targeted old_text/new_text replacements applied to that
                     HTML; the updated card replaces the previous one
 
 Versions live in memory per session (latest last) and fall back to the
@@ -253,7 +253,7 @@ def execute_edit_artifact(
     tool_input: dict, session_id: str, tool_use_id: str = ""
 ) -> tuple[str, list[dict]]:
     """Returns (tool output, side effects). A successful edit emits the same
-    ``program_artifact`` side effect ``create_artifact`` does, so the updated
+    ``program_artifact`` side effect ``Artifact.create`` does, so the updated
     card replaces the previous one in the chat."""
     title = str(tool_input.get("title") or "").strip() or None
     edits = tool_input.get("edits")
@@ -307,7 +307,7 @@ def execute_edit_artifact(
 
 
 READ_ARTIFACT_TOOL = {
-    "name": "read_artifact",
+    "name": "Artifact.read",
     "description": (
         "Read the current HTML of an artifact you created earlier in this session (the "
         "latest one, or by title). Use it before changing an existing app instead of "
@@ -326,7 +326,7 @@ READ_ARTIFACT_TOOL = {
 }
 
 EDIT_ARTIFACT_TOOL = {
-    "name": "edit_artifact",
+    "name": "Artifact.edit",
     "description": (
         "Change an artifact you created earlier in this session IN PLACE with targeted text "
         "replacements, instead of regenerating the whole HTML. Each edit replaces one unique "

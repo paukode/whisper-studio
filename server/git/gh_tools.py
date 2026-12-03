@@ -1,14 +1,14 @@
 """Tool schemas for the GitHub hybrid tools (verb plane + raw API plane).
 
-These are deferred tools (activated via tool_search), so their descriptions
+These are deferred tools (activated via ToolSearch), so their descriptions
 carry the usage contract the model needs on activation.
 """
 
 GITHUB_TOOLS = [
     {
-        "name": "github",
+        "name": "GitHub.run",
         "description": (
-            "[GitHub] Run a GitHub CLI (gh) subcommand using the server's authenticated gh. "
+            "Run a GitHub CLI (gh) subcommand using the server's authenticated gh. "
             'Pass argv WITHOUT the leading \'gh\', e.g. ["pr","list","--state","open"] or '
             '["pr","close","2"]. Covers pr, issue, run, checks, release, repo, workflow, label, '
             "gist, project, and search. For raw REST/GraphQL, use GitHub (action api_read) / GitHub (action api_write) "
@@ -35,9 +35,9 @@ GITHUB_TOOLS = [
         },
     },
     {
-        "name": "github_api",
+        "name": "GitHub.api_read",
         "description": (
-            "[GitHub] Read any GitHub REST or GraphQL resource via the server's authenticated gh "
+            "Read any GitHub REST or GraphQL resource via the server's authenticated gh "
             "(GET/HEAD only; mutations must use GitHub (action api_write)). Endpoint is a path like "
             '"repos/{owner}/{repo}/pulls" or "user"; {owner}/{repo} resolve to the connected '
             "workspace repo. For GraphQL, pass a single read query in graphql_query. Credential/"
@@ -69,9 +69,9 @@ GITHUB_TOOLS = [
         },
     },
     {
-        "name": "github_api_write",
+        "name": "GitHub.api_write",
         "description": (
-            "[GitHub] Mutate a GitHub resource via the server's authenticated gh REST/GraphQL API. "
+            "Mutate a GitHub resource via the server's authenticated gh REST/GraphQL API. "
             "Use for POST/PATCH/PUT/DELETE when no gh verb (GitHub action run) fits. Endpoint is a "
             "path; {owner}/{repo} resolve to the workspace repo. Pass the JSON request body in "
             "body. Shows the request for approval, then verifies the result (re-reads the resource; "

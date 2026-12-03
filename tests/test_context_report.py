@@ -7,7 +7,7 @@ from server.context_report import (
 )
 
 _TOOL = {
-    "name": "terminal_run",
+    "name": "Terminal.run",
     "description": (
         "Runs a one-shot non-interactive shell command and returns the exit code. "
         "Default timeout 30s, max 300s; on timeout partial output is returned."
@@ -19,14 +19,14 @@ def test_duplication_is_found_when_a_section_restates_a_tool_description():
     """The exact P2 smell: prompt prose repeating what the schema already says."""
     sections = {
         "terminal_run_guidance": (
-            "You have a terminal_run tool. Default timeout 30s, max 300s; on timeout "
+            "You have a Terminal.run tool. Default timeout 30s, max 300s; on timeout "
             "partial output is returned. Prefer it over asking the user."
         )
     }
     findings = find_duplication(sections, [_TOOL])
     assert findings, "an eight-word-plus restatement must be reported"
     assert findings[0]["section"] == "terminal_run_guidance"
-    assert findings[0]["tool"] == "terminal_run"
+    assert findings[0]["tool"] == "Terminal.run"
     assert "timeout" in findings[0]["phrase"]
 
 
@@ -50,14 +50,14 @@ def test_adjacent_matches_merge_into_one_finding():
 
 def test_missing_tool_refs_are_reported():
     """The enter_worktree failure: instructions for a tool with no schema."""
-    sections = {"git": "Call the enter_worktree tool, then use git_status to check."}
-    missing = find_missing_tool_refs(sections, {"git_status"})
+    sections = {"git": "Call the enter_worktree tool, then use repo_status to check."}
+    missing = find_missing_tool_refs(sections, {"repo_status"})
     assert missing == [{"section": "git", "tool": "enter_worktree"}]
 
 
 def test_present_tool_refs_are_not_reported():
-    sections = {"git": "Use git_status and ws_read_file."}
-    assert find_missing_tool_refs(sections, {"git_status", "ws_read_file"}) == []
+    sections = {"git": "Use repo_status and Read."}
+    assert find_missing_tool_refs(sections, {"repo_status", "Read"}) == []
 
 
 def test_paths_are_not_mistaken_for_tool_names():

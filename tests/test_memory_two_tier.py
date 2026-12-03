@@ -310,7 +310,7 @@ class _AgentResult:
     stop_reason = "completed"
     stopped_early = False
     turns_used = 1
-    tools_called = ["memory_write"]
+    tools_called = ["Memory.write"]
     output = ""
 
 
@@ -895,7 +895,7 @@ def test_extraction_publishes_memory_event(
     mem_dirs, fresh_extract_state, no_workspace, monkeypatch
 ):
     """The event reports what actually changed on disk (snapshot diff), not
-    attempted tool calls: a blocked or failed memory_write must not toast."""
+    attempted tool calls: a blocked or failed Memory.write must not toast."""
     import server.agents.runtime as RT
 
     events = []
@@ -914,7 +914,7 @@ def test_extraction_publishes_memory_event(
     class _R:
         status = "completed"
         turns_used = 2
-        tools_called = ["memory_list", "memory_write", "memory_write", "memory_delete"]
+        tools_called = ["Memory.list", "Memory.write", "Memory.write", "Memory.delete"]
         output = ""
 
     async def fake_run_agent(task, **kwargs):
@@ -962,7 +962,7 @@ def test_extraction_no_event_when_nothing_written(mem_dirs, fresh_extract_state,
     class _R:
         status = "completed"
         turns_used = 1
-        tools_called = ["memory_list"]
+        tools_called = ["Memory.list"]
         output = ""
 
     async def fake_run_agent(task, **kwargs):

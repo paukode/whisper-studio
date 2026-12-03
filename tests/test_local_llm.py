@@ -193,7 +193,7 @@ def test_local_system_prompt_notes_connected_workspace_when_tools_on(monkeypatch
     from server.tool_surface import mention
 
     assert "/Users/me/proj" in p
-    assert mention("ws_read_file") in p
+    assert mention("Read") in p
 
 
 def test_local_workspace_note_says_unnamed_code_means_the_workspace(monkeypatch):

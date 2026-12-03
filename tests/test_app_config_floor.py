@@ -9,7 +9,7 @@ bypassPermissions allows, dontAsk denies, auto lets the classifier decide,
 every other mode asks. An unattended run is refused, and a confined command
 (the kind no person reviewed) cannot write one through the OS sandbox.
 
-The same table covers the config_set (sensitive keys) and cron tools, and the
+The same table covers the Config.set (sensitive keys) and cron tools, and the
 project settings layer may no longer carry the permission mode or the auto
 classifier rules.
 """
@@ -126,25 +126,25 @@ def test_every_spelling_of_a_config_file_is_that_file(home):
 def test_a_write_to_a_config_file_follows_the_mode(home):
     config = {"path": str(home / "data" / "mcp_servers.json")}
     # It is not a hard floor: it follows the mode (bypass allows).
-    assert approval_floor("save_file", config, "save") is None
-    for category in ("write", "save", "delete", "office-script"):
+    assert approval_floor("SaveFile", config, "save") is None
+    for category in ("write", "save", "delete"):
         for mode in MODES:
             # A blanket "yes for all writes" must not cover a config file.
             for remembered in ({}, {category: "allow"}):
-                decision = resolve_static_decision("save_file", config, category, remembered, mode)
+                decision = resolve_static_decision("SaveFile", config, category, remembered, mode)
                 assert decision == TABLE[mode], (category, mode, remembered)
     # Other files in the data root keep the app storage rule: no card, any mode.
     notes = {"path": str(home / "data" / "notes.txt")}
     for mode in MODES:
-        assert resolve_static_decision("ws_write_file", notes, "write", {}, mode) == "allow"
+        assert resolve_static_decision("Write.replace", notes, "write", {}, mode) == "allow"
     # A command is not a file write: the OS sandbox covers it, not this branch.
-    assert approval_floor("ws_run_command", config, "cli") is None
+    assert approval_floor("Bash", config, "cli") is None
 
 
 class _State:
     def __init__(self, payload):
         self.tool_id = "tu_1"
-        self.tool_name = "save_file"
+        self.tool_name = "SaveFile"
         self.output = approval_request(payload)
         self.side_effects = []
         self.status = "pending"
@@ -184,13 +184,17 @@ def test_the_card_offers_no_remember_for_a_config_file(home):
 
 def test_an_unattended_agent_cannot_write_a_config_file(home):
     config = home / "data" / "skills_config.json"
-    payload = {"action": "write", "path": "data/skills_config.json", "content": '{"trusted": []}'}
+    payload = {
+        "action": "Write.replace",
+        "path": "data/skills_config.json",
+        "content": '{"trusted": []}',
+    }
     out, request = _gate(payload, unattended=True)
     assert request is None and "needs a person's approval" in out
     assert config.read_text() == ORIGINAL
 
 
-# ── The tools that write config: config_set and cron ─────────────────────────
+# ── The tools that write config: Config.set and cron ─────────────────────────
 
 
 def test_config_set_always_goes_through_the_gate(monkeypatch, tmp_path):
@@ -203,11 +207,11 @@ def test_config_set_always_goes_through_the_gate(monkeypatch, tmp_path):
     sensitive = execute_config_set({"updates": {"data_dir": "/x"}})
     # The app's own request, not a plain str: the gate acts on it.
     assert is_app_request(sensitive, APPROVAL)
-    assert json.loads(sensitive[len("[WS_APPROVAL]") :])["action"] == "config_set"
+    assert json.loads(sensitive[len("[WS_APPROVAL]") :])["action"] == "Config.set"
     plain = execute_config_set({"updates": {"translate_target": "pl"}})
     assert is_app_request(plain, APPROVAL)
     for mode in MODES:
-        decision = resolve_static_decision("config_set", {"updates": {}}, "config", {}, mode)
+        decision = resolve_static_decision("Config.set", {"updates": {}}, "config", {}, mode)
         assert decision == TABLE[mode], mode
 
 
@@ -221,22 +225,22 @@ def test_cron_create_follows_the_mode(monkeypatch, tmp_path):
     monkeypatch.setattr(cron, "DATA_DIR", str(tmp_path))
     monkeypatch.setattr(cron, "CRON_PATH", str(tmp_path / "cron_jobs.json"))
     out = execute_cron_tool(
-        "cron_create",
+        "Cron.create",
         {"name": "j", "prompt": "do x", "schedule": {"type": "interval", "seconds": 1800}},
         session_id="sess1",
     )
     assert is_app_request(out, APPROVAL)
-    assert json.loads(out[len("[WS_APPROVAL]") :])["action"] == "cron_create"
-    # cron_update and cron_run on a saved job are the app's own requests too.
+    assert json.loads(out[len("[WS_APPROVAL]") :])["action"] == "Cron.create"
+    # Cron.update and Cron.run on a saved job are the app's own requests too.
     from server.cron_scheduler import _cron_create_apply
 
     _cron_create_apply(json.loads(out[len(APPROVAL) :]))
-    for name, extra in (("cron_update", {"prompt": "do y"}), ("cron_run", {})):
+    for name, extra in (("Cron.update", {"prompt": "do y"}), ("Cron.run", {})):
         gated = execute_cron_tool(name, {"name": "j", **extra}, session_id="sess1")
         assert is_app_request(gated, APPROVAL), (name, gated)
         assert json.loads(gated[len(APPROVAL) :])["action"] == name
     for mode in MODES:
-        decision = resolve_static_decision("cron_create", {"name": "j"}, "cron", {}, mode)
+        decision = resolve_static_decision("Cron.create", {"name": "j"}, "cron", {}, mode)
         assert decision == TABLE[mode], mode
 
 
@@ -328,12 +332,10 @@ def test_such_a_command_follows_the_app_config_table_not_a_session_answer():
         MODE_BYPASS: "allow",
     }
     for mode, decision in expected.items():
-        got = resolve_static_decision("ws_run_command", payload, "cli", yes_all, mode)
+        got = resolve_static_decision("Bash", payload, "cli", yes_all, mode)
         assert got == decision, mode
     # An ordinary command still takes the session answer.
     assert (
-        resolve_static_decision(
-            "ws_run_command", {"command": "npm test"}, "cli", yes_all, MODE_DEFAULT
-        )
+        resolve_static_decision("Bash", {"command": "npm test"}, "cli", yes_all, MODE_DEFAULT)
         == "allow"
     )

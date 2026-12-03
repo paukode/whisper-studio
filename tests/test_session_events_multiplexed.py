@@ -101,7 +101,7 @@ def test_frame_helper_maps_background_events_and_agent_progress():
     # the agent pane from here, whichever channel the run publishes on. The
     # chat stream folds the same events into the turn's agent rows; the two
     # frames have two consumers, so nothing renders twice.
-    progress = {"agent_id": "a1", "phase": "tool_call", "seq": 4, "tool_name": "ws_grep"}
+    progress = {"agent_id": "a1", "phase": "tool_call", "seq": 4, "tool_name": "Grep"}
     assert _session_event_frame(progress) == {"agent_progress": progress}
     # Scaffold events carry no agent id and nothing here shows them.
     assert _session_event_frame({"phase": "team_started", "team_id": "t1"}) is None

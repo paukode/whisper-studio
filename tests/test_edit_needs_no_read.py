@@ -1,11 +1,11 @@
 """An edit needs no read first; a whole-file write still does.
 
-In field sessions the most frequent failed tool calls were ws_edit_file
+In field sessions the most frequent failed tool calls were Edit
 refused with "Only partial read recorded" and "Must read file before
 writing", and a live turn lost two calls on each edit because the model read
 the file with ``cat`` in a shell command. An edit replaces text that must
 match the file on disk exactly, so it cannot act on content the model did
-not see: it has no read gate. ws_write_file replaces the whole file, so it
+not see: it has no read gate. Write.replace replaces the whole file, so it
 keeps the gate, and an edit of a file the session never read whole does not
 open that gate.
 """
@@ -48,15 +48,15 @@ def _approve(out: str) -> str:
 
 
 def _read(**given) -> str:
-    return _call(executors._exec_ws_read_file, path="big.txt", **given)
+    return _call(executors._exec_read_file, path="big.txt", **given)
 
 
 def _edit(old: str, new: str) -> str:
-    return _call(executors._exec_ws_edit_file, path="big.txt", old_string=old, new_string=new)
+    return _call(executors._exec_edit_file, path="big.txt", old_string=old, new_string=new)
 
 
 def _write(content: str = "new\n") -> str:
-    return _call(executors._exec_ws_write_file, path="big.txt", content=content)
+    return _call(executors._exec_write_file, path="big.txt", content=content)
 
 
 def test_an_edit_of_a_file_never_read_is_not_refused(ws):

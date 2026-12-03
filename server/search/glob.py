@@ -1,4 +1,4 @@
-"""ws_glob executor — file path search powered by ripgrep.
+"""Glob executor: file path search powered by ripgrep.
 
 Finds files matching glob patterns within the connected workspace.
 Uses rg --files with --glob for fast, multi-threaded directory walking.
@@ -20,8 +20,8 @@ from server.workspace import get_workspace_path
 _DEFAULT_GLOB_LIMIT = int(os.environ.get("WHISPER_GLOB_LIMIT", 500))
 
 
-@register_executor("ws_glob", read_only=True, concurrent_safe=True)
-def exec_ws_glob(tool_input, transcript, current_attachments):
+@register_executor("Glob", read_only=True, concurrent_safe=True)
+def exec_glob(tool_input, transcript, current_attachments):
     ws = get_workspace_path()
     if not ws:
         return "No workspace connected."

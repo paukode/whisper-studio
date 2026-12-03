@@ -1,13 +1,13 @@
 """Two more guards from the same incident (see test_agent_recursion_guards.py
 for the recursion/concurrency half):
 
-1. Budget is checked BEFORE dispatching a new team/spawn_agent, not only
+1. Budget is checked BEFORE dispatching a new team/Agent, not only
    reactively inside that agent's own round loop — so agent N+1 never starts
    once agents 1..N's combined spend already cleared the cap, instead of
    every sibling spending real tokens just to find out on its own.
 2. A finished agent's result is written into the durable task registry
    (server/tasks/registry.py) keyed by its own agent_id, the same store a
-   detached agent already lands in — so task_output/task_status can find it
+   detached agent already lands in: so Job.output/Job.status can find it
    later instead of it being gone the moment it scrolls out of context.
 """
 
@@ -164,7 +164,7 @@ def test_team_member_result_lands_in_the_task_registry(monkeypatch):
     assert task["result_text"] == "the actual findings"
     assert task["session_id"] == "sess1"
 
-    # And task_output actually finds it — this is the whole point: no more
+    # And Job.output actually finds it: this is the whole point: no more
     # spawning an agent to re-ask a finished sibling for its own answer.
     from server.tasks.tools import _exec_task_output
 
@@ -178,7 +178,7 @@ def test_spawn_agent_result_lands_in_the_task_registry(monkeypatch):
     _no_budget_cap(monkeypatch)
 
     async def _fake_run_agent(task, **kwargs):
-        return _fake_result(agent_id="registry-agent-2", output="spawn_agent output")
+        return _fake_result(agent_id="registry-agent-2", output="Agent output")
 
     monkeypatch.setattr("server.agents.runtime.run_agent", _fake_run_agent)
 
@@ -187,7 +187,7 @@ def test_spawn_agent_result_lands_in_the_task_registry(monkeypatch):
     task = registry.get_task("registry-agent-2")
     assert task is not None
     assert task["status"] == "completed"
-    assert task["result_text"] == "spawn_agent output"
+    assert task["result_text"] == "Agent output"
 
 
 def test_a_refused_preflight_agent_is_not_persisted(monkeypatch):

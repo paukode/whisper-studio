@@ -1,4 +1,4 @@
-"""The GitHub tools (github, github_api, github_api_write) run when called.
+"""The GitHub tools (github, GitHub.api_read, GitHub.api_write) run when called.
 
 They were in the catalog, but their executor module was never imported at
 boot, so every call answered "Unknown tool". These tests pin that the boot
@@ -36,7 +36,7 @@ from server.tool_executor import process_tool_results
 register_defaults()
 
 REPO = Path(__file__).resolve().parent.parent
-GITHUB_TOOLS = ("github", "github_api", "github_api_write")
+GITHUB_TOOLS = ("GitHub.run", "GitHub.api_read", "GitHub.api_write")
 CARD_MODES = (MODE_DEFAULT, MODE_ACCEPT_EDITS, MODE_PLAN, MODE_AUTO)
 
 
@@ -95,10 +95,10 @@ def test_boot_imports_register_every_executor():
 
 
 def test_catalog_lists_the_github_tools():
-    from server.chat.tool_pool import assemble_full_catalog, assemble_handler_catalog
-    from server.tool_surface import name_of, to_handler
+    from server.chat.tool_pool import assemble_definitions, assemble_full_catalog
+    from server.tool_surface import name_of, resolve
 
-    handlers = [t["name"] for t in assemble_handler_catalog()]
+    handlers = [t["name"] for t in assemble_definitions()]
     for name in GITHUB_TOOLS:
         assert handlers.count(name) == 1
     # A model reaches each of them through one surface tool.
@@ -107,9 +107,9 @@ def test_catalog_lists_the_github_tools():
         tool = surface[name_of(name)]
         actions = (tool["input_schema"]["properties"].get("action") or {}).get("enum")
         reached = (
-            {to_handler(tool["name"], {"action": a})[0] for a in actions}
+            {resolve(tool["name"], {"action": a})[0] for a in actions}
             if actions
-            else {to_handler(tool["name"], {})[0]}
+            else {resolve(tool["name"], {})[0]}
         )
         assert name in reached
 
@@ -117,16 +117,16 @@ def test_catalog_lists_the_github_tools():
 def test_reads_are_read_only_and_writes_are_not():
     from server.executors import EXECUTOR_META
 
-    assert EXECUTOR_META["github_api"]["read_only"] is True
-    assert EXECUTOR_META["github"]["read_only"] is False
-    assert EXECUTOR_META["github_api_write"]["read_only"] is False
+    assert EXECUTOR_META["GitHub.api_read"]["read_only"] is True
+    assert EXECUTOR_META["GitHub.run"]["read_only"] is False
+    assert EXECUTOR_META["GitHub.api_write"]["read_only"] is False
 
 
 def test_read_only_agents_never_get_the_github_writes():
     from server.agents.config import WRITE_TOOLS
 
-    assert {"github", "github_api_write"} <= WRITE_TOOLS
-    assert "github_api" not in WRITE_TOOLS
+    assert {"GitHub.run", "GitHub.api_write"} <= WRITE_TOOLS
+    assert "GitHub.api_read" not in WRITE_TOOLS
 
 
 # -- the read path ---------------------------------------------------------------
@@ -153,10 +153,10 @@ def test_a_read_dispatches_and_runs_with_no_card(repo, monkeypatch):
         return 0, '{"login": "octo"}'
 
     monkeypatch.setattr(gx, "run_gh", fake_run_gh)
-    out = execute_tool("github_api", {"endpoint": "user"}, "", None)
+    out = execute_tool("GitHub.api_read", {"endpoint": "user"}, "", None)
     assert out == '{"login": "octo"}'
     assert calls == [(["api", "user"], False)]
-    out = execute_tool("github", {"args": ["pr", "list"]}, "", None)
+    out = execute_tool("GitHub.run", {"args": ["pr", "list"]}, "", None)
     assert not out.startswith("Unknown tool")
     assert calls[-1][0][:2] == ["pr", "list"]
 
@@ -234,9 +234,9 @@ def test_every_mode_is_covered():
 def test_api_write_card_shows_method_path_and_body(gate_env):
     root, sent = gate_env
     for mode in CARD_MODES:
-        _out, request = _gate("github_api_write", _api_write_call(), str(root), mode=mode)
+        _out, request = _gate("GitHub.api_write", _api_write_call(), str(root), mode=mode)
         assert request is not None, mode
-        assert request["action"] == "github_api_write"
+        assert request["action"] == "GitHub.api_write"
         assert request["summary"] == "GitHub API: POST repos/o/r/issues"
         command = request["payload"]["command"]
         assert command.startswith("gh api --method POST repos/o/r/issues")
@@ -246,14 +246,14 @@ def test_api_write_card_shows_method_path_and_body(gate_env):
 
 def test_api_write_runs_in_bypass(gate_env):
     root, sent = gate_env
-    _out, request = _gate("github_api_write", _api_write_call(), str(root), mode=MODE_BYPASS)
+    _out, request = _gate("GitHub.api_write", _api_write_call(), str(root), mode=MODE_BYPASS)
     assert request is None
     assert len(sent) == 1 and sent[0][:4] == ["api", "repos/o/r/issues", "--method", "POST"]
 
 
 def test_api_write_is_denied_in_dont_ask(gate_env):
     root, sent = gate_env
-    out, request = _gate("github_api_write", _api_write_call(), str(root), mode=MODE_DONT_ASK)
+    out, request = _gate("GitHub.api_write", _api_write_call(), str(root), mode=MODE_DONT_ASK)
     assert request is None and "[Denied" in out
     assert sent == []
 
@@ -262,7 +262,7 @@ def test_api_write_is_refused_unattended(gate_env):
     root, sent = gate_env
     for mode in VALID_MODES:
         out, request = _gate(
-            "github_api_write", _api_write_call(), str(root), mode=mode, unattended=True
+            "GitHub.api_write", _api_write_call(), str(root), mode=mode, unattended=True
         )
         assert request is None, mode
         assert "not permitted from an unattended subagent" in out, mode
@@ -276,19 +276,19 @@ def test_gh_verb_write_follows_the_mode(gate_env):
         return gx._exec_github({"args": ["issue", "create", "--title", "x"]}, None, None)
 
     for mode in CARD_MODES:
-        _out, request = _gate("github", call(), str(root), mode=mode)
+        _out, request = _gate("GitHub.run", call(), str(root), mode=mode)
         assert request is not None and request["payload"]["command"].startswith("gh issue create")
-    out, request = _gate("github", call(), str(root), mode=MODE_DONT_ASK)
+    out, request = _gate("GitHub.run", call(), str(root), mode=MODE_DONT_ASK)
     assert request is None and "[Denied" in out
     assert sent == []
-    _out, request = _gate("github", call(), str(root), mode=MODE_BYPASS)
+    _out, request = _gate("GitHub.run", call(), str(root), mode=MODE_BYPASS)
     assert request is None and sent == [["issue", "create", "--title", "x"]]
 
 
 def test_destructive_github_still_always_asks_in_bypass(gate_env):
     root, sent = gate_env
     out = gx._exec_github({"args": ["pr", "merge", "2"]}, None, None)
-    _out, request = _gate("github", out, str(root), mode=MODE_BYPASS)
+    _out, request = _gate("GitHub.run", out, str(root), mode=MODE_BYPASS)
     assert request is not None and request["always_asks"] is True
     assert sent == []
 
@@ -297,15 +297,15 @@ def test_destructive_github_is_denied_in_dont_ask(gate_env):
     """Don't ask never shows a card, so a call that needs a person is denied."""
     root, sent = gate_env
     merge = gx._exec_github({"args": ["pr", "merge", "2"]}, None, None)
-    out, request = _gate("github", merge, str(root), mode=MODE_DONT_ASK)
+    out, request = _gate("GitHub.run", merge, str(root), mode=MODE_DONT_ASK)
     assert request is None and "[Denied" in out
     delete = gx._exec_github_api_write(
         {"endpoint": "repos/o/r/git/refs/heads/x", "method": "DELETE"}, None, None
     )
-    out, request = _gate("github_api_write", delete, str(root), mode=MODE_DONT_ASK)
+    out, request = _gate("GitHub.api_write", delete, str(root), mode=MODE_DONT_ASK)
     assert request is None and "[Denied" in out
     # The same DELETE is a destructive call: in Bypass it still shows the card.
-    _out, request = _gate("github_api_write", delete, str(root), mode=MODE_BYPASS)
+    _out, request = _gate("GitHub.api_write", delete, str(root), mode=MODE_BYPASS)
     assert request is not None and request["always_asks"] is True
     assert sent == []
 
@@ -314,7 +314,7 @@ def test_destructive_github_asks_in_every_card_mode(gate_env):
     root, sent = gate_env
     for mode in CARD_MODES:
         merge = gx._exec_github({"args": ["pr", "merge", "2"]}, None, None)
-        _out, request = _gate("github", merge, str(root), mode=mode)
+        _out, request = _gate("GitHub.run", merge, str(root), mode=mode)
         assert request is not None and request["always_asks"] is True, mode
     assert sent == []
 
@@ -326,7 +326,7 @@ def test_destructive_github_is_denied_in_dont_ask_and_asks_otherwise(gate_env):
 
     payload = {"command": "gh pr merge 2"}
     for mode, want in ((MODE_DONT_ASK, "deny"), (MODE_BYPASS, "ask"), (MODE_DEFAULT, "ask")):
-        got = resolve_static_decision("github", payload, "github-destructive", {}, mode)
+        got = resolve_static_decision("GitHub.run", payload, "github-destructive", {}, mode)
         assert got == want, mode
 
 

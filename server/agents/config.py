@@ -31,12 +31,12 @@ log = logging.getLogger("whisper-studio")
 # Entries here therefore fall into three buckets:
 #   1. Native writes registered `read_only=False` (also caught by the backstop;
 #      listed here so the guarantee holds even before executor modules are
-#      imported, e.g. aws_cli, run_python, terminal_run, ws_write_file, git_*).
+#      imported, e.g. AwsCli, Python, Terminal.run, Write.replace, git_*).
 #   2. Tools the registry cannot see — handler-/skill-backed tools that never
 #      go through `@register_executor`, so the backstop will not catch them and
-#      they MUST be listed here (config_set, task_*, cron_*, notebook_edit,
-#      notify_user; also any future MCP write tool).
-#   3. Tools registered `read_only=True` that must still be gated. `aws_boto3`
+#      they MUST be listed here (Config.set, task_*, cron_*, NotebookEdit,
+#      Notify; also any future MCP write tool).
+#   3. Tools registered `read_only=True` that must still be gated. `AwsRead`
 #      self-limits to read-shaped AWS calls, so the registry calls it
 #      read_only, but a read_only sub-agent must not touch AWS at all — the
 #      denylist overrides the registry for it.
@@ -45,82 +45,82 @@ log = logging.getLogger("whisper-studio")
 # are covered by it, and only once their module is imported.
 WRITE_TOOLS = frozenset(
     {
-        "ws_write_file",
-        "ws_create_file",
-        "ws_edit_file",
-        "ws_delete_file",
-        "ws_run_command",
-        "ws_create_worktree",
-        "ws_merge_worktree",
-        "config_set",
-        "task_create",
-        "task_update",
-        "task_stop",
-        "cron_create",
-        "cron_delete",
-        "notebook_edit",
-        "rules_write",
+        "Write.replace",
+        "Write.create",
+        "Edit",
+        "DeleteFile",
+        "Bash",
+        "Worktree.create",
+        "Worktree.merge",
+        "Config.set",
+        "Tasks.create",
+        "Tasks.update",
+        "Tasks.remove",
+        "Cron.create",
+        "Cron.delete",
+        "NotebookEdit",
+        "Remember",
         # Writes a persistent .whisper/agents/<name>.md custom agent-type file
         # (server/agent_tools/promote.py) — dispatched directly in
-        # server/tool_router.py like config_set, so the registry never sees it.
-        "promote_agent_type",
-        "git_add_commit",
-        "git_push",
-        "git_pull",
-        "git_push_pr",
-        "git_clone",
-        "github",
-        "github_api_write",
-        "notify_user",
-        "memory_write",
-        "memory_delete",
+        # server/tool_router.py like Config.set, so the registry never sees it.
+        "PromoteAgentType",
+        "Git.commit",
+        "Git.push",
+        "Git.pull",
+        "Git.push_pr",
+        "Git.clone",
+        "GitHub.run",
+        "GitHub.api_write",
+        "Notify",
+        "Memory.write",
+        "Memory.delete",
         # Writes skill folders under ~/.whisper/skills (server/agent_tools/
-        # skill_manage.py); dispatched directly in tool_router.py.
-        "skill_manage",
-        # Execution tools. aws_cli/run_python/terminal_run are registered
+        # skill_manager.py); dispatched directly in tool_router.py.
+        "SkillManage",
+        # Execution tools. AwsCli/Python/Terminal.run are registered
         # read_only=False (so the backstop also gates them, but listing them
         # keeps the guarantee if the registry isn't populated yet) and emit the
-        # auto-approved [WS_APPROVAL] gate. aws_boto3 is registered
+        # auto-approved [WS_APPROVAL] gate. AwsRead is registered
         # read_only=True because it self-limits to read-shaped AWS calls, so the
         # backstop does NOT gate it — a read_only agent must not touch AWS at
         # all, hence the explicit override here.
-        "aws_cli",
-        "aws_boto3",
-        "run_python",
-        "terminal_run",
+        "AwsCli",
+        "AwsRead",
+        "Python",
+        "Terminal.run",
         # Dispatched directly in tool_router.py (server/workspace/tools.py),
         # so the registry never sees it either. Creates a directory on disk
         # and persists it as the connected workspace (server/workspace/
-        # executors.py::execute_ws_open_folder) — a read_only agent must not
+        # executors.py::execute_open_folder): a read_only agent must not
         # be able to redirect the workspace out from under later tools.
-        "ws_open_folder",
-        # Delegation. Each starts another agent, and spawn_agent, team_create
-        # and skill_invoke can start a general one with the full write set,
+        "OpenFolder",
+        # Delegation. Each starts another agent, and Agent, Team.create
+        # and Skill.run can start a general one with the full write set,
         # auto-approved, so a read-only agent that delegates is not read-only.
         # Claude Code keeps its agent tool away from Explore and Plan for the
         # same reason.
-        "spawn_agent",
-        "team_create",
-        "team_delete",
-        "skill_invoke",
+        "Agent",
+        "Team.create",
+        "Team.delete",
+        "Skill.run",
         # Handler-backed tools that change state outside the workspace: a
-        # scheduled job (cron_run starts one with its own tools), an artifact
+        # scheduled job (Cron.run starts one with its own tools), an artifact
         # or a plan (saved, and opened in the parent chat), or another session.
-        "cron_update",
-        "cron_run",
-        "create_artifact",
-        "edit_artifact",
-        "create_plan",
-        "send_session_message",
+        "Cron.update",
+        "Cron.run",
+        "Artifact.create",
+        "Artifact.edit",
+        "Plan",
+        "SendMessage.session",
     }
 )
 
 # Tools available to coordinators only
 COORDINATOR_TOOLS = frozenset(
     {
-        "spawn_agent",
-        "send_message",
-        "list_agents",
+        "Agent",
+        "SendMessage.agent",
+        "ListAgents",
         "complete_coordination",
     }
 )
@@ -128,29 +128,29 @@ COORDINATOR_TOOLS = frozenset(
 # Memory-agent tool pools. Extraction and consolidation both mutate the store
 # (write/merge/delete files), so they get the read+write set. The session
 # summariser only PRODUCES text that its caller writes to the session-memory
-# file, so it must stay read-only — no memory_write/memory_delete — or it would
+# file, so it must stay read-only: no Memory.write/Memory.delete: or it would
 # rewrite the two-tier store unattended (agents auto-approve the write gate).
 MEMORY_RW_TOOLS = frozenset(
     {
-        "memory_read",
-        "memory_write",
-        "memory_list",
-        "memory_delete",
+        "Memory.read",
+        "Memory.write",
+        "Memory.list",
+        "Memory.delete",
         # The learning review may also encode a corrected workflow as a skill.
-        "skill_list",
-        "skill_manage",
-        "ws_read_file",
-        "ws_grep",
-        "ws_glob",
+        "Skill.list",
+        "SkillManage",
+        "Read",
+        "Grep",
+        "Glob",
     }
 )
 MEMORY_RO_TOOLS = frozenset(
     {
-        "memory_read",
-        "memory_list",
-        "ws_read_file",
-        "ws_grep",
-        "ws_glob",
+        "Memory.read",
+        "Memory.list",
+        "Read",
+        "Grep",
+        "Glob",
     }
 )
 
@@ -293,7 +293,7 @@ AGENT_TYPES: dict[str, AgentConfig] = {
     ),
     # Session summariser: distils one conversation into a fixed-section markdown
     # file. The caller writes that file from the agent's returned text, so the
-    # agent itself is READ-ONLY (no memory_write/memory_delete) and runs under
+    # agent itself is READ-ONLY (no Memory.write/Memory.delete) and runs under
     # the summary prompt, not the extraction prompt.
     "session_summarizer": AgentConfig(
         agent_type="session_summarizer",
@@ -367,7 +367,7 @@ class UnknownAgentType(ValueError):
 def get_agent_config(agent_type: str) -> AgentConfig:
     """Resolve an agent type's config with its round and time limits.
 
-    Custom types (.whisper/agents/*.md) and ephemeral inline spawn_agent
+    Custom types (.whisper/agents/*.md) and ephemeral inline Agent
     definitions are checked BEFORE the built-in AGENT_TYPES table (see
     _resolve_base_config), so a custom file or an inline definition can use
     any type name, including one that shadows a built-in preset name.
@@ -402,7 +402,7 @@ def _is_write_tool(name: str) -> bool:
     Three layers, all fail toward denial:
       1. Explicit denylist (WRITE_TOOLS) — always wins. Covers skill-/handler-/
          MCP-backed tools the executor registry never sees, plus tools that are
-         registered read_only but must still be gated (e.g. aws_boto3).
+         registered read_only but must still be gated (e.g. AwsRead).
       2. Registry backstop — any tool a native executor registered with
          `read_only=False` is a write, even if nobody remembered to add it to
          WRITE_TOOLS. This keeps future native executors gated by default.
@@ -430,7 +430,9 @@ def filter_tools_for_agent(all_tools: list[dict], config: AgentConfig) -> list[d
     """Filter a tool pool based on agent configuration.
 
     Applies in order:
-    1. allowed_tools whitelist (if set, only these tools pass)
+    1. allowed_tools whitelist (if set, only these tools pass). A name is a
+       tool id (``Read``, ``Cron.list``) or a merged tool (``Cron``), which
+       stands for every job of that tool.
     2. read_only filter (removes any write/execute-capable tool — see
        _is_write_tool for the denylist + registry-backstop logic)
 
@@ -447,7 +449,13 @@ def filter_tools_for_agent(all_tools: list[dict], config: AgentConfig) -> list[d
     tools = list(all_tools)
 
     if config.allowed_tools is not None:
-        tools = [t for t in tools if t["name"] in config.allowed_tools]
+        from server.tool_surface import name_of
+
+        tools = [
+            t
+            for t in tools
+            if t["name"] in config.allowed_tools or name_of(t["name"]) in config.allowed_tools
+        ]
         if config.read_only:
             tools = [t for t in tools if not _is_write_tool(t["name"])]
         return tools

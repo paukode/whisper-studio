@@ -152,7 +152,7 @@ def _assemble_round_tools(ctx: TurnContext) -> tuple[list, int | None]:
     """The tools array of a chat turn: the core set, the same for the whole
     session. The routes wrap this in ``tool_pool.fixed_for_turn``, so it is
     built once and every round of the turn sends the same array. A tool that
-    tool_search finds is called through the dispatcher
+    ToolSearch finds is called through the dispatcher
     (server/tool_dispatch.py) and never joins the array."""
     from server.chat.tool_partition import partition_pool
     from server.chat.tool_pool import assemble_full_catalog
@@ -162,11 +162,11 @@ def _assemble_round_tools(ctx: TurnContext) -> tuple[list, int | None]:
     catalog = assemble_full_catalog(
         # The workflow runtime + CI tools live behind this one flag (the only
         # ultracode gate in tool_pool). THIS catalog becomes the request's
-        # tools array, so omitting the flag here kept workflow_run off the wire
+        # tools array, so omitting the flag here kept Workflow.run off the wire
         # on every interactive round: an ultracode turn was handed a system
         # prompt ordering it to "write a workflow script and run it with
-        # workflow_run" (server/prompts/ultracode.py) while the tool itself was
-        # never advertised, leaving spawn_agent as the only orchestration it
+        # Workflow.run" (server/prompts/ultracode.py) while the tool itself was
+        # never advertised, leaving Agent as the only orchestration it
         # could actually call. The route builds its own ultracode-aware pool,
         # but only for the deferred index and the SSE counts, never for this.
         # Callers that supply their own tool_catalog (cron, agents, headless)
@@ -525,9 +525,9 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                         # each round's calls as an activity group of their
                         # own (src/components/chat/AgentCard.tsx).
                         _f = {
-                            # The handler name where the tool has one handler; a
-                            # merged tool shows its own name until its input
-                            # says which handler runs (the skill_input frame).
+                            # The tool's id where it has one job; a merged
+                            # tool shows its own name until its input says
+                            # which job runs (the skill_input frame).
                             "skill": start_name(ev.name),
                             "input": {},
                             "tool_use_id": ev.id,

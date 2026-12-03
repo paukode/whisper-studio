@@ -1,6 +1,6 @@
 """The environment a PTY shell starts with.
 
-A hidden PTY (terminal_run's sandbox mode and terminal_send's persistent
+A hidden PTY (Terminal.run's sandbox mode and Terminal.send's persistent
 interactive shell) is driven by the assistant, so it gets the run_shell
 environment: no GitHub tokens (a prompt-injected `curl "...?t=$GH_TOKEN"`
 finds nothing) and the scratch package caches of a confined run. A visible PTY is the

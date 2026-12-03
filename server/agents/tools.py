@@ -2,12 +2,12 @@
 Agent-specific tool definitions — tools available inside the agent runtime.
 
 These tools are added to the agent's tool pool and handled inline by the runtime.
-They are NOT added to the main chat tool pool (except spawn_agent and send_message
+They are NOT added to the main chat tool pool (except Agent and SendMessage.agent
 which are also exposed at the top level).
 """
 
 SPAWN_AGENT_TOOL = {
-    "name": "spawn_agent",
+    "name": "Agent",
     "description": (
         "Spawn a child agent to handle a subtask. The child agent has full tool access "
         "based on its type. Available types: general (full tools), explore (read-only, fast), "
@@ -41,7 +41,7 @@ SPAWN_AGENT_TOOL = {
 }
 
 SEND_MESSAGE_TOOL = {
-    "name": "send_message",
+    "name": "SendMessage.agent",
     "description": (
         "Send a message to another agent by ID. Use broadcast=true to send to all agents. "
         "Messages are delivered to the agent's mailbox and read at the start of their next turn."
@@ -67,7 +67,7 @@ SEND_MESSAGE_TOOL = {
 }
 
 LIST_AGENTS_TOOL = {
-    "name": "list_agents",
+    "name": "ListAgents",
     "description": "List all active agents in the current session with their IDs, types, and status.",
     "input_schema": {
         "type": "object",
@@ -121,7 +121,7 @@ def get_agent_runtime_tools(agent_id: str, depth: int) -> list[dict]:
 # Tool names that let an agent delegate to further agents. Both are also
 # top-level chat tools, so they arrive in a fresh agent's base pool
 # unconditionally, before get_agent_runtime_tools' own depth<4 gate ever runs.
-DELEGATION_TOOL_NAMES = ("spawn_agent", "team_create")
+DELEGATION_TOOL_NAMES = ("Agent", "Team.create")
 
 
 def strip_delegation_tools_at_depth_limit(tools: list[dict], depth: int) -> list[dict]:
@@ -130,7 +130,7 @@ def strip_delegation_tools_at_depth_limit(tools: list[dict], depth: int) -> list
     get_agent_runtime_tools already omits SPAWN_AGENT_TOOL past depth 4, but
     that only stops it being ADDED — a tool already present in the base pool
     (assembled from the same catalog interactive chat uses, which carries
-    spawn_agent and team_create unconditionally) stays there regardless. This
+    Agent and Team.create unconditionally) stays there regardless. This
     is the actual enforcement: strip both once depth is at the limit, so a
     deeply-nested agent doesn't see delegation as an option at all. run_agent's
     MAX_DEPTH check still hard-fails a call that gets through some other way.

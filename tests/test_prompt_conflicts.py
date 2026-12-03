@@ -94,7 +94,7 @@ def test_two_texts_on_the_same_side_are_not_a_conflict():
 @pytest.mark.parametrize(
     "demand",
     [
-        "Call task_update immediately when a step is done.",
+        "Call Tasks.update immediately when a step is done.",
         "Verify with a screenshot after every change.",
     ],
 )
@@ -182,13 +182,13 @@ def test_task_tool_descriptions_agree_with_the_task_tracking_rule():
     texts["prompt"] = TASK_TRACKING
     assert find_conflicts(texts) == []
     by_name = {t["name"]: t["description"] for t in TASK_TOOLS}
-    for name in ("task_create", "task_update", "task_stop"):
+    for name in ("Tasks.create", "Tasks.update", "Tasks.remove"):
         assert "same round" in by_name[name] or "one round" in by_name[name], name
-    assert "do not call this" in by_name["task_list"]
+    assert "do not call this" in by_name["Tasks.list"]
 
 
 def test_the_live_task_list_is_per_request_and_the_rule_is_not(monkeypatch):
-    """The model is told not to call task_list to re-read its own tasks, so
+    """The model is told not to call Tasks.list to re-read its own tasks, so
     the list has to reach it another way: the state block of the turn's
     message. The system prompt holds the rule and never the list."""
     from server.prompts import build_turn_state
@@ -212,11 +212,11 @@ def test_the_deck_skill_has_one_deliverable_path(bundled_skills):
     body = skill["body"]
     from server.tool_surface import name_of
 
-    assert name_of("ws_create_file") in body and name_of("ws_edit_file") in body
+    assert name_of("Write.create") in body and name_of("Edit") in body
     for text in (body, skill["description"]):
         # The tool, not the word: the skill may say "no artifact card".
-        assert f"`{name_of('create_artifact')}`" not in text
-        assert f"{name_of('create_artifact')} tool" not in text
+        assert f"`{name_of('Artifact.create')}`" not in text
+        assert f"{name_of('Artifact.create')} tool" not in text
     assert find_conflicts({"prompt": FILE_DELIVERY, "skill": body}) == []
 
 
@@ -232,7 +232,7 @@ def test_heavy_visual_checks_go_to_an_agent_that_can_run_them():
     from server.preview.tools import PREVIEW_TOOL_NAMES
     from server.tool_surface import mention
 
-    assert mention("spawn_agent") in VERIFICATION
+    assert mention("Agent") in VERIFICATION
     general = AGENT_TYPES["general"]
     assert not general.read_only
     assert general.allowed_tools is None or set(PREVIEW_TOOL_NAMES) <= general.allowed_tools

@@ -252,7 +252,7 @@ def _skill_call_hint(skill: str, ultracode: bool, model_key: str) -> str:
     """How the model calls the skill a /skill-name request asked for. A skill
     is not in the tools array (server/chat/tool_partition.py). For a model
     that uses the dispatcher the hint carries the schema; a Claude model
-    loads the skill with tool_search and calls it by its name."""
+    loads the skill with ToolSearch and calls it by its name."""
     from server.chat.tool_partition import core_names
     from server.chat.tool_pool import assemble_full_catalog
     from server.tool_dispatch import call_now_hint, uses_dispatcher
@@ -267,7 +267,7 @@ async def _record_turn_workspace(session_id: str, latch) -> None:
     a session begun from the empty composer creates its row in the same
     instant as its first turn. It is read through the turn's workspace latch,
     as the turn's own tools see it, so a folder the turn connected itself
-    (git_clone) counts, while a turn whose folder the user let go of mid-turn
+    (Git.clone) counts, while a turn whose folder the user let go of mid-turn
     (a disconnect, or another folder connected from the UI, perhaps for
     another session) records nothing. A turn with no folder keeps the last."""
     token = set_turn_latch(latch)
@@ -1367,7 +1367,7 @@ async def chat_endpoint(request: Request):
         if approved_tool_result:
             # Continuation turn. `approved_tool_result` accepts two shapes:
             #   1. A single dict {tool_use_id, content}     — approval flow,
-            #                                                 single ask_user_question
+            #                                                 single AskUser
             #   2. A list of those dicts                     — multi-question batch
             #                                                 submit (tabbed card)
             if isinstance(approved_tool_result, list):
@@ -1612,7 +1612,7 @@ async def chat_endpoint(request: Request):
         # provider split happens at adapter selection, and the compaction
         # summarizer routes through one_shot with the session's own model.
 
-        # Tool access (analyze_document) covers EVERY attachment bound to this
+        # Tool access (AnalyzeDocument) covers EVERY attachment bound to this
         # session, not just this turn's ids — the durable store is the source of
         # truth (text/outline only; image bytes stay out of the tool dict), with
         # this turn's hot in-memory records overlaid.

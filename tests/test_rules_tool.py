@@ -1,10 +1,10 @@
-"""rules_write: the assistant records the user's rules under ~/.whisper.
+"""Remember: the assistant records the user's rules under ~/.whisper.
 
 "Remember this" appends one imperative line to the project's rules.md (global
 rules.md when the user says always or no workspace is connected); a fact the
 user asks to have noted goes to the matching WHISPER.md. Writes land in the
 user's own folder, so they go through no approval; the tool is always in the
-catalog and core in chat so the request is never deferred behind tool_search.
+catalog and core in chat so the request is never deferred behind ToolSearch.
 """
 
 import os
@@ -26,8 +26,8 @@ def _read(path):
 
 
 def test_tool_is_always_core_and_counted_as_a_write():
-    assert name_of("rules_write") in CORE_TOOLS
-    assert "rules_write" in WRITE_TOOLS
+    assert name_of("Remember") in CORE_TOOLS
+    assert "Remember" in WRITE_TOOLS
     assert RULES_TOOLS[0]["input_schema"]["required"] == ["target", "content"]
 
 
@@ -139,7 +139,7 @@ def test_plan_mode_raises_a_card_showing_the_file_as_it_would_be(monkeypatch):
     payload = _approval(
         _in_plan_mode(execute_rules_write, {"target": "global_rules", "content": "Never guess"})
     )
-    assert payload["action"] == "rules_write"
+    assert payload["action"] == "Remember"
     assert payload["original"] == "- Keep it short\n"
     assert payload["content"] == "- Keep it short\n- Never guess\n"
     assert payload["added"] == 1 and payload["mode"] == "append"
@@ -156,11 +156,11 @@ def test_plan_mode_card_asks_and_other_modes_write_directly(monkeypatch):
     payload = _approval(
         _in_plan_mode(execute_rules_write, {"target": "global_rules", "content": "Never guess"})
     )
-    assert resolve_static_decision("rules_write", payload, "write", {}, MODE_PLAN) == "ask"
+    assert resolve_static_decision("Remember", payload, "write", {}, MODE_PLAN) == "ask"
     out = execute_rules_write({"target": "global_rules", "content": "Never guess"})
     assert out.startswith("Added 1 rule"), out
     assert (
-        resolve_static_decision("ws_write_file", {"path": "a"}, "write", {}, MODE_DEFAULT) == "ask"
+        resolve_static_decision("Write.replace", {"path": "a"}, "write", {}, MODE_DEFAULT) == "ask"
     )
 
 
@@ -172,7 +172,7 @@ def test_the_cards_yes_writes_what_the_card_showed(monkeypatch):
     from server.rules_tools import _do_rules_write
 
     register_defaults()
-    spec = registry.get("rules_write")
+    spec = registry.get("Remember")
     assert spec is not None and spec.category == "write" and spec.preview == "diff"
     payload = _approval(
         _in_plan_mode(execute_rules_write, {"target": "global_rules", "content": "Never guess"})

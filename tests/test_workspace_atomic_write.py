@@ -34,7 +34,7 @@ def test_does_not_leave_temp_file_on_success():
         assert siblings == []
 
 
-# ── _atomic_write_bytes (save_file's binary counterpart) ──────────────
+# ── _atomic_write_bytes (SaveFile's binary counterpart) ──────────────
 
 
 def test_bytes_creates_new_file_with_parents():

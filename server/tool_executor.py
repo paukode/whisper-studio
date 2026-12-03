@@ -41,7 +41,7 @@ from server.tool_meta import result_meta
 from server.tool_router import SIDE_EFFECT_PAUSE, route_tool
 from server.utils import ndjson_dumps
 
-# What a paused ask_user_question's tool_result says until the answer arrives,
+# What a paused AskUser's tool_result says until the answer arrives,
 # and what the continuation puts there when it brought no answer for it
 # (server/chat/resume.resume_messages).
 ASK_PAUSE_MARKER = "[ASK_USER_PAUSE] Awaiting answer; will be replaced on continuation."
@@ -56,19 +56,19 @@ WS_PROMPT_NOT_RUN = "[Not executed] No workspace was connected, so this call did
 log = logging.getLogger("whisper-studio")
 
 # Tools whose errors cascade to subsequent writes
-_COMMAND_TOOLS = {"ws_run_command", "run_python"}
+_COMMAND_TOOLS = {"Bash", "Python"}
 
 # Write tools blocked in plan mode. The app's own folder is not the
-# workspace: memory_write and memory_delete keep running in plan mode with no
-# card (the user's rule), and rules_write runs there behind an approval card
+# workspace: Memory.write and Memory.delete keep running in plan mode with no
+# card (the user's rule), and Remember runs there behind an approval card
 # it raises itself (server/rules_tools.py), so neither is listed.
 _PLAN_MODE_BLOCKED = {
-    "ws_write_file",
-    "ws_create_file",
-    "ws_edit_file",
-    "ws_delete_file",
-    "ws_run_command",
-    "ws_merge_worktree",
+    "Write.replace",
+    "Write.create",
+    "Edit",
+    "DeleteFile",
+    "Bash",
+    "Worktree.merge",
 }
 
 
@@ -80,7 +80,7 @@ def plan_mode_blocks(tool_name: str, tool_input) -> bool:
     is refused like the write tools."""
     if tool_name not in _PLAN_MODE_BLOCKED:
         return False
-    if tool_name != "ws_run_command":
+    if tool_name != "Bash":
         return True
     from server.workspace.read_only import _is_read_only_command
 
@@ -111,7 +111,7 @@ _ERROR_PREFIXES = (
     "[Loop guard]",
     "[Not executed]",
 )
-# A finished ws_run_command run returns what the command printed, and that can
+# A finished Bash run returns what the command printed, and that can
 # open with any word: a git hook's "Error opening log file" on a commit that
 # succeeded. Its executor and the gate say a run failed with "Error:" or a
 # bracketed marker in front, or with the exit code at the end, never with the
@@ -119,7 +119,7 @@ _ERROR_PREFIXES = (
 _RUN_ERROR_PREFIXES = tuple(p for p in _ERROR_PREFIXES if p not in ("Error ", "error:"))
 # Where a command tool writes its own exit status, one fixed place each, so a
 # file, a diff or a log that merely mentions an exit code is never read as
-# one. ws_run_command (server/workspace/executors.py run_workspace_command)
+# one. Bash (server/workspace/executors.py run_workspace_command)
 # ends a finished run that failed with "(exit code N)" or "(exit code N:
 # meaning)" on a line of its own, followed at most by its one-line notes on
 # that run: a "[sandbox]" hint, the "[cwd]" folder it ran in, the "[Left
@@ -127,11 +127,11 @@ _RUN_ERROR_PREFIXES = tuple(p for p in _ERROR_PREFIXES if p not in ("Error ", "e
 _RUN_EXIT_RE = re.compile(
     r"\n\(exit code (-?\d+)(?::[^\n]*)?\)(?:\n\[(?:sandbox|cwd|Left running)\][^\n]*)*\Z"
 )
-# A ws_run_command that never finished in the foreground has no exit status:
+# A Bash that never finished in the foreground has no exit status:
 # a background start or handoff, no workspace (or one the user let go of),
 # no command.
 _RUN_UNFINISHED = ("[Background Task Started]", "No workspace connected", "No command provided")
-# aws_cli (server/executors/code.py do_aws_cli) opens a failure with its exit
+# AwsCli (server/executors/code.py do_aws_cli) opens a failure with its exit
 # status, after the gate's "Error: " when the gate ran it inline.
 _AWS_EXIT_RE = re.compile(r"(?:Error: )?\(exit code (-?\d+)\)")
 # What the gate appends after a tool returned: a PostToolUse hook's context
@@ -140,11 +140,11 @@ _HOOK_NOTE = "\n\n[Hook] "
 _LOOP_NOTE_RE = re.compile(r"\n\n\[Loop guard note: [^\n]*\]\Z")
 
 
-def _surface_mention(handler: str) -> str:
+def _surface_mention(tool_id: str) -> str:
     """How a refusal names the tool to the model (server/tool_surface.py)."""
     from server.tool_surface import mention
 
-    return mention(handler)
+    return mention(tool_id)
 
 
 class ToolOutcome(NamedTuple):
@@ -168,23 +168,23 @@ def tool_outcome(tool_name: str, output) -> ToolOutcome:
     Read on the FULL output, never a preview. ``is_error`` is true when the
     output opens with one of the gate's error markers or reports a non-zero
     exit code. Only a command tool reports an exit code, read where its
-    executor writes it and nowhere else: ws_run_command's last line (0 when
+    executor writes it and nowhere else: Bash's last line (0 when
     a finished run has none and no error marker, since its executor only
     says so on failure; None when it never finished in the foreground) and
-    aws_cli's first line on a failure. Every other tool's code is None, and
+    AwsCli's first line on a failure. Every other tool's code is None, and
     its content never makes it an error. The loop guard and the skill_result
     frame share this one rule."""
     text = output if isinstance(output, str) else str(output)
-    markers = _RUN_ERROR_PREFIXES if tool_name == "ws_run_command" else _ERROR_PREFIXES
+    markers = _RUN_ERROR_PREFIXES if tool_name == "Bash" else _ERROR_PREFIXES
     prefixed = text.startswith(markers)
     exit_code: int | None = None
-    if tool_name == "ws_run_command":
+    if tool_name == "Bash":
         found = _RUN_EXIT_RE.search(_executor_text(text))
         if found:
             exit_code = int(found.group(1))
         elif not prefixed and not text.startswith(_RUN_UNFINISHED):
             exit_code = 0
-    elif tool_name == "aws_cli":
+    elif tool_name == "AwsCli":
         found = _AWS_EXIT_RE.match(text)
         if found:
             exit_code = int(found.group(1))
@@ -401,12 +401,12 @@ async def execute_tool_batch(
     # for here, before every other step: the scope, the hooks, plan mode, the
     # approvals, the loop guard, the batching and the result frame below all
     # see the real tool name and input, as for a direct call.
-    from server.tool_dispatch import resolve_calls, schema_hint, with_handler_schemas
+    from server.tool_dispatch import resolve_calls, schema_hint, with_job_schemas
 
     tool_uses, undispatched, dispatched = resolve_calls(tool_uses, tool_schemas)
-    # From here on a call is its handler call (server/tool_surface.py), so it
-    # is checked against the handler's own schema.
-    tool_schemas = with_handler_schemas(tool_schemas)
+    # From here on a call has its id (server/tool_surface.py), so a job of a
+    # merged tool is checked against the schema of that job.
+    tool_schemas = with_job_schemas(tool_schemas)
     states = [ToolState(tool_use=tu) for tu in tool_uses]
     state_by_id = {s.tool_id: s for s in states}
     # A call whose arguments fail the check never runs; the other calls of the
@@ -424,7 +424,7 @@ async def execute_tool_batch(
         except ToolInputError as exc:
             invalid[state.tool_id] = str(exc)
             if state.tool_id in dispatched:
-                # The model has this schema only from a tool_search result.
+                # The model has this schema only from a ToolSearch result.
                 invalid[state.tool_id] += " " + schema_hint(state.tool_name, tool_schemas)
 
     # Shared abort flag, set when a command tool fails.
@@ -578,10 +578,10 @@ async def execute_tool_batch(
         _ro_token = read_only_scope.set(plan_mode or read_only_scope.get())
         # An agent waiting on agents it started is not using its own time:
         # each of them has its own limits (ToolScope.waited).
-        # A task_wait on a shell command is the agent's own work
+        # A Job.wait on a shell command is the agent's own work
         # (server/tasks/wait.py::waits_on_agents).
         _waits = tool_scope is not None and tool_name in WAITS_ON_AGENTS
-        if _waits and tool_name in ("task_wait", "workflow_wait"):
+        if _waits and tool_name in ("Job.wait", "Workflow.wait"):
             from server.tasks.wait import waits_on_agents
 
             _waits = waits_on_agents(tool_name, call_input)
@@ -760,7 +760,7 @@ async def process_tool_results(
             pause-inducing outcome resolves to a refusal instead of a pause:
             [WS_APPROVAL] executes immediately (agent=True, unconditional:
             no category gate, no classifier), [WS_WORKSPACE_PROMPT] and any
-            ask_user_question-style pause (SIDE_EFFECT_PAUSE) become a plain
+            AskUser-style pause (SIDE_EFFECT_PAUSE) become a plain
             error tool_result. has_pending_approval/has_user_question stay
             False in this mode by construction: there is nothing to resume,
             since no continuation turn from a human is coming.
@@ -849,7 +849,7 @@ async def _process_tool_results(
         model_note = ""
 
         # Unattended (agent) turns: a tool that signaled SIDE_EFFECT_PAUSE
-        # (ask_user_question, or any future pause-inducing tool) has no human
+        # (AskUser, or any future pause-inducing tool) has no human
         # to actually answer it. Replace its "[PAUSE] ..." placeholder output
         # with a refusal so the model can adapt and keep working instead of
         # stalling forever waiting for a reply that will never arrive.
@@ -924,7 +924,7 @@ async def _process_tool_results(
             tool_output = step.text
             model_note = step.model_note
 
-        # Preview screenshot detection: preview_screenshot's executor returns
+        # Preview screenshot detection: Browser.screenshot's executor returns
         # a sentinel carrying base64 JPEG bytes + a caption. Unlike every
         # other tool (whose content is a plain string), this ONE tool_result
         # must be a list of Anthropic content blocks (an image block plus a
@@ -1009,7 +1009,7 @@ async def _process_tool_results(
 
     # Bedrock requires a tool_result for every tool_use in the preceding
     # assistant message. When we break early on pending approval OR when
-    # ask_user_question pauses the stream, any remaining states must still
+    # AskUser pauses the stream, any remaining states must still
     # get a placeholder result so the next request's messages array stays
     # well-formed. The placeholder is later overwritten with the real
     # answer / approval outcome on the continuation turn.
@@ -1074,9 +1074,9 @@ async def _process_tool_results(
         if prompt_frame:
             sse_events.append(prompt_frame)
     elif has_user_question:
-        # For ask_user_question: the tool's output is already "[PAUSE] …"
+        # For AskUser: the tool's output is already "[PAUSE] …"
         # text appended to tool_results, but Bedrock hasn't seen the user's
-        # actual answer yet. Replace each ask_user_question placeholder with
+        # actual answer yet. Replace each AskUser placeholder with
         # an explicit "awaiting answer" marker that the resume path will
         # rewrite when the user submits.
         # The runner logs nothing for a paused round, so this is the one line

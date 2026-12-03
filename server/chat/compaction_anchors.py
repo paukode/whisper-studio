@@ -16,7 +16,7 @@ A summary paraphrases. Two kinds of content must never be paraphrased:
 Both blocks are appended to whatever summary message compaction produces
 (the LLM summary or the session-memory shortcut), together with a recovery
 pointer: the persisted session history still holds every message, and the
-``session_search`` tool can pull any of them back verbatim.
+``SessionSearch`` tool can pull any of them back verbatim.
 """
 
 from __future__ import annotations
