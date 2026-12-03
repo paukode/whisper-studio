@@ -104,6 +104,8 @@ export const SSEEventDataSchema = z.object({
     card_id: z.string(),
     tool_use_id: z.string(),
     action: z.string(),
+    /** The name the model calls this tool by, for the text it reads. */
+    tool: z.string().optional(),
     category: z.string(),
     preview: z.enum(['diff', 'command', 'text']),
     summary: z.string(),

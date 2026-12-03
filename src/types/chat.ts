@@ -463,6 +463,8 @@ export interface ApprovalRequest {
   card_id: string;
   tool_use_id: string;
   action: string;
+  /** The name the model calls this tool by (server/tool_surface.py). */
+  tool?: string;
   category: string;
   preview: PreviewKind;
   summary: string;

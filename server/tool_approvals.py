@@ -171,6 +171,18 @@ def _settle_secret_access(spec, ws_parsed: dict, mode: str) -> str | None:
     return secret_reads.decision(mode)
 
 
+def tool_name_for_model(action: str) -> str:
+    """How the text a model reads names the approval action ``action``.
+
+    An action is a tool id (``Python``, ``Git.commit``), a card of its own for
+    the destructive calls of one (``GitHub.run_destructive``), or an action
+    that is no tool (``save_to_path``). A tool id is named as a model calls
+    it (server/tool_surface.py); any other action keeps its name."""
+    from server.tool_surface import mention
+
+    return mention(action.removesuffix("_destructive"))
+
+
 async def gate_approval(
     state,
     tool_output: str,
@@ -388,6 +400,9 @@ async def gate_approval(
             "card_id": card_id,
             "tool_use_id": state.tool_id,
             "action": action,
+            # What the model calls this tool. The UI puts it in the text the
+            # model reads when the person answers the card.
+            "tool": tool_name_for_model(action),
             "category": category,
             "preview": spec.preview,
             "summary": summary,

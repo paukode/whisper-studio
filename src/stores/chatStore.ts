@@ -44,6 +44,9 @@ export interface PendingApproval {
   cardId: string;
   toolUseId: string;
   action: string;
+  /** The name the model calls this tool by. Text the model reads uses it
+   *  (approvalName); the action stays the id the app works with. */
+  tool?: string;
   category: string;
   preview: PreviewKind;
   summary: string;

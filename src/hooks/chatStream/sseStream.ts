@@ -582,6 +582,7 @@ export async function readSSEStream(
               cardId: req.card_id,
               toolUseId: req.tool_use_id,
               action: req.action,
+              tool: req.tool,
               category: req.category,
               preview: req.preview,
               summary: req.summary,

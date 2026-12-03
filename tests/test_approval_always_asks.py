@@ -107,3 +107,19 @@ def test_an_ordinary_card_offers_the_session_choice():
     )
     assert req is not None
     assert req["always_asks"] is False
+
+
+def test_a_card_names_its_tool_the_way_the_model_calls_it():
+    """The UI puts this name in the text the model reads when the person
+    answers the card, so it must be a name the model has, not an id."""
+    from server.tool_approvals import tool_name_for_model
+    from server.tool_surface import mention
+
+    assert tool_name_for_model("Python") == "Python"
+    assert tool_name_for_model("Git.commit") == mention("Git.commit")
+    assert "." not in tool_name_for_model("Git.commit")
+    assert tool_name_for_model("Write.replace") == "Write"
+    # The destructive calls of a tool have a card of their own, not a name.
+    assert tool_name_for_model("GitHub.run_destructive") == mention("GitHub.run")
+    # An action that is no tool keeps its name.
+    assert tool_name_for_model("save_to_path") == "save_to_path"

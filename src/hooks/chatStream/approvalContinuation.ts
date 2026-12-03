@@ -24,6 +24,13 @@ import { emptyResponseFallback } from './emptyResponse';
 import { buildHistoryPayload } from './history';
 import { committedToolUse, readSSEStream } from './sseStream';
 
+/** The name of the approved tool in text the model reads: the name the model
+ *  calls it by, as the server sent it. A card from before that field has
+ *  only its action id. */
+export function approvalName(approval: PendingApproval): string {
+  return approval.tool ?? approval.action;
+}
+
 /** What an approval acts on, for the text the model (and the transcript)
  *  reads: the path, else the command, else the card's summary. */
 export function approvalTarget(approval: PendingApproval): string {
@@ -76,18 +83,18 @@ export async function sendApprovalContinuation(
   // outcome.
   let content: string;
   if (!accepted) {
-    content = `[User denied] ${approval.action}: ${target}. The user rejected this action; it did not run.`;
+    content = `[User denied] ${approvalName(approval)}: ${target}. The user rejected this action; it did not run.`;
   } else if (outcome) {
     if (outcome.ok) {
       const detail = [outcome.output, outcome.model_note]
         .filter(Boolean)
         .map((part) => `\n\n${part}`)
         .join('');
-      content = `[User approved] ${approval.action}: ${target}. The action succeeded.${detail}`;
+      content = `[User approved] ${approvalName(approval)}: ${target}. The action succeeded.${detail}`;
     } else {
       // A command that ran and failed carries its output next to the exit code.
       const detail = [outcome.error, outcome.output].filter(Boolean).join('\n\n') || 'unknown error';
-      content = `[User approved but the operation FAILED] ${approval.action}: ${target}. Error: ${detail}`;
+      content = `[User approved but the operation FAILED] ${approvalName(approval)}: ${target}. Error: ${detail}`;
     }
   } else {
     // Every accept call site executes the action first and passes its
@@ -95,7 +102,7 @@ export async function sendApprovalContinuation(
     // throw). Reaching here is a caller bug: fail safe rather than tell
     // the model a write happened that nobody performed.
     console.error('sendApprovalContinuation: accepted without an execution outcome');
-    content = `[User approved but the operation was NOT executed] ${approval.action}: ${target}. Treat this action as not performed.`;
+    content = `[User approved but the operation was NOT executed] ${approvalName(approval)}: ${target}. Treat this action as not performed.`;
   }
 
   // Edit sets this flag when the old_string matched only after quote
