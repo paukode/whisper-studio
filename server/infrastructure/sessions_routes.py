@@ -495,7 +495,7 @@ def _session_export_lines(session_id: str, session) -> tuple[str, list[str]]:
 async def export_session(session_id: str):
     """Stream a session as a portable JSONL artifact: one export_meta line,
     then one line per transcript segment, then one line per chat_history
-    message — the same content /branch copies into a forked session,
+    message: the same content /branch copies into a forked session,
     serialized for a bug report or an external backup.
 
     Round-trips through POST /api/sessions/import-transcript.

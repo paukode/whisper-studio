@@ -14,7 +14,7 @@ Two roots, split by who edits what:
   everything a person browses, edits, or deletes by hand: models/, skills/,
   plugins/, agents/, the config layer (config.user.json, pricing.json,
   WHISPER.md, rules/), and data/ (memory, sessions, projects, workflows,
-  attachments, …) — one visible, predictable place, the way
+  attachments, …): one visible, predictable place, the way
   ~/.claude works for Claude Code. In a dev checkout (WHISPER_HOME unset)
   it is the repo root, so dev layout is unchanged. ``WHISPER_USER_DIR``
   overrides it for tests and relocation.
