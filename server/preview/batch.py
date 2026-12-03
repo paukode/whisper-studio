@@ -252,7 +252,7 @@ async def gate_batch(state, parsed: dict, sse_events: list, *, gate_step, unatte
                 TOOL,
                 {"steps": steps, "session_id": session_id},
                 f"Step 1 of {total}. " if total > 1 else "",
-                " The other steps of the call do not run with it: each step is checked on its own."
+                " (the other steps of the call do not run with it: each step is checked on its own)"
                 if rest
                 else "",
             )
