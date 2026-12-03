@@ -18,6 +18,7 @@ import uuid
 import pytest
 
 import server.infrastructure.sessions as S
+from tests.session_helpers import history_of, seed, set_history
 
 
 @pytest.fixture
@@ -35,11 +36,7 @@ def temp_sessions_db(monkeypatch):
 
 
 def _seed_session(session_id: str) -> None:
-    with S._get_conn() as conn:
-        conn.execute(
-            "INSERT INTO sessions (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
-            (session_id, "test", "now", "now"),
-        )
+    seed(session_id, title="test")
 
 
 def test_visible_chat_history_filters_cron_event():
@@ -97,9 +94,7 @@ def test_append_message_concurrent_no_clobber(temp_sessions_db):
 
     n = asyncio.run(_go())
 
-    with S._get_conn() as conn:
-        row = conn.execute("SELECT chat_history FROM sessions WHERE id = ?", (sid,)).fetchone()
-    history = json.loads(row["chat_history"])
+    history = history_of(sid)
     cron_rows = [m for m in history if m.get("role") == "cron_event"]
     # All N appends landed and are distinct (no clobbering under contention).
     assert len(cron_rows) == n
@@ -124,18 +119,12 @@ def test_append_message_upserts_missing_session(temp_sessions_db):
     assert result is True
 
     # And the row actually landed in chat_history of the upserted session.
-    import json
 
-    with S._get_conn() as conn:
-        row = conn.execute(
-            "SELECT chat_history, title FROM sessions WHERE id = ?",
-            ("does-not-exist",),
-        ).fetchone()
-    assert row is not None
-    history = json.loads(row["chat_history"])
+    assert S.load_session("does-not-exist") is not None
+    history = history_of("does-not-exist")
     assert any(m.get("role") == "cron_event" for m in history)
     # Placeholder title — next session save will replace this.
-    assert row["title"] == "New Session"
+    assert S.load_session("does-not-exist").title == "New Session"
 
 
 def test_upsert_session_preserves_backend_cron_events(temp_sessions_db):
@@ -150,11 +139,7 @@ def test_upsert_session_preserves_backend_cron_events(temp_sessions_db):
         {"role": "cron_event", "event_type": "cron_fired", "cron_name": "x", "timestamp": f"t{i}"}
         for i in range(5)
     ]
-    with S._get_conn() as conn:
-        conn.execute(
-            "UPDATE sessions SET chat_history = ? WHERE id = ?",
-            (json.dumps(cron_rows), sid),
-        )
+    set_history(sid, cron_rows)
 
     # Now the frontend saves with prompt-only history (cron_events not yet
     # hydrated into its local store).
@@ -169,14 +154,12 @@ def test_upsert_session_preserves_backend_cron_events(temp_sessions_db):
         generated_title=0,
         created_at="now",
         updated_at="now",
-        segments=json.dumps([]),
+        segments=[],
         chat_history_frontend=frontend_history,
-        speaker_names=json.dumps({}),
+        speaker_names={},
     )
 
-    with S._get_conn() as conn:
-        row = conn.execute("SELECT chat_history FROM sessions WHERE id = ?", (sid,)).fetchone()
-    merged = json.loads(row["chat_history"])
+    merged = history_of(sid)
     cron_after = [m for m in merged if m.get("role") == "cron_event"]
     assert len(cron_after) == 5, "cron_events were clobbered by frontend save"
     # Frontend's prompt rows still come first.
@@ -243,9 +226,7 @@ def test_emit_cron_event_writes_nested_payload(temp_sessions_db, monkeypatch):
     deadline = time.time() + 5.0
     cron_rows: list = []
     while time.time() < deadline:
-        with S._get_conn() as conn:
-            row = conn.execute("SELECT chat_history FROM sessions WHERE id = ?", (sid,)).fetchone()
-        history = json.loads(row["chat_history"]) if row else []
+        history = history_of(sid)
         cron_rows = [m for m in history if m.get("role") == "cron_event"]
         if cron_rows:
             break
@@ -293,11 +274,7 @@ def test_upsert_session_deduplicates_already_known_rows(temp_sessions_db):
         "cron_name": "y",
         "timestamp": "backend-only-ts",
     }
-    with S._get_conn() as conn:
-        conn.execute(
-            "UPDATE sessions SET chat_history = ? WHERE id = ?",
-            (json.dumps([shared, backend_only]), sid),
-        )
+    set_history(sid, [shared, backend_only])
 
     # Frontend re-sends `shared` (it already knows about it) plus prompt rows.
     frontend_history = [
@@ -312,14 +289,12 @@ def test_upsert_session_deduplicates_already_known_rows(temp_sessions_db):
         generated_title=0,
         created_at="now",
         updated_at="now",
-        segments=json.dumps([]),
+        segments=[],
         chat_history_frontend=frontend_history,
-        speaker_names=json.dumps({}),
+        speaker_names={},
     )
 
-    with S._get_conn() as conn:
-        row = conn.execute("SELECT chat_history FROM sessions WHERE id = ?", (sid,)).fetchone()
-    merged = json.loads(row["chat_history"])
+    merged = history_of(sid)
     cron_rows = [m for m in merged if m.get("role") == "cron_event"]
     # Exactly two: the shared one (from frontend) and the backend-only one.
     timestamps = sorted(m["timestamp"] for m in cron_rows)

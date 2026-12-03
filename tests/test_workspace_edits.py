@@ -22,6 +22,7 @@ from fastapi.testclient import TestClient
 from server.infrastructure.paths import data_root
 from server.workspace import edits
 from server.workspace import router as ws_router
+from tests.session_helpers import seed
 
 
 @pytest.fixture(autouse=True)
@@ -308,12 +309,7 @@ def test_deleting_a_session_removes_the_records_of_its_calls():
         },
     ]
     sid = str(uuid.uuid4())
-    with _get_conn() as conn:
-        conn.execute(
-            "INSERT INTO sessions (id, title, created_at, updated_at, chat_history)"
-            " VALUES (?, ?, ?, ?, ?)",
-            (sid, "t", "2026-10-18", "2026-10-18", json.dumps(history)),
-        )
+    seed(sid, history=history)
     assert edits.call_ids(history) == {"toolu_mine", "toolu_trace"}
     _delete_session_sync(sid)
     assert edits.read_edit("toolu_mine") is None

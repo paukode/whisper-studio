@@ -21,7 +21,6 @@ _DB_MODULES = (
     "server.infrastructure.sessions",
     "server.infrastructure.grounding_store",
     "server.tasks.registry",
-    "server.tasks_tracker",
     "server.attachment_store",
     "server.costs.tracker",
     "server.cron_history",

@@ -23,10 +23,14 @@ from server.infrastructure.sessions import (
     _delete_session_sync,
     _get_conn,
     _lock_for,
-    _row_to_dict,
     _upsert_session,
     list_session_summaries,
+    load_session,
+    new_session,
     router,
+    session_to_dict,
+    store_session,
+    update_session,
 )
 
 
@@ -82,13 +86,16 @@ async def search_sessions(q: str = "", limit: int = 50):
 
 
 def _load_session(session_id: str) -> dict | None:
-    with _get_conn() as conn:
-        row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
-    if not row:
+    session = load_session(session_id)
+    if session is None:
         return None
+    from server.goals.store import get_goal
     from server.tasks_tracker import get_session_tasks
 
-    data = _row_to_dict(row)
+    data = session_to_dict(session)
+    goal = get_goal(session_id)
+    data["goal"] = goal["goal"]
+    data["goalState"] = goal["state"]
     data["tasks"] = get_session_tasks(session_id)
     return data
 
@@ -269,16 +276,16 @@ async def _save_session_body(session_id: str, body: dict) -> None:
     A workspacePath in the body is ignored: the server records the folder
     itself when a chat turn ends (record_session_workspace)."""
     title = body.get("title", "Untitled Session")
-    custom_title = 1 if body.get("customTitle") else 0
-    generated_title = 1 if body.get("generatedTitle") else 0
+    custom_title = bool(body.get("customTitle"))
+    generated_title = bool(body.get("generatedTitle"))
     # The frontend sends `updatedAt` (per the Session type). If absent, fall
     # back to "now" so the row is at least sortable.
     _now = datetime.now(UTC).isoformat()
     created_at = body.get("createdAt") or _now
     updated_at = body.get("updatedAt") or _now
-    segments = json.dumps(body.get("segments", []))
-    chat_history_frontend = body.get("chatHistory", [])
-    speaker_names = json.dumps(body.get("speakerNames", {}))
+    segments = body.get("segments") or []
+    chat_history_frontend = body.get("chatHistory") or []
+    speaker_names = body.get("speakerNames") or {}
 
     async with _lock_for(session_id):
         await asyncio.get_event_loop().run_in_executor(
@@ -307,29 +314,21 @@ async def save_session(session_id: str, request: Request):
 async def patch_session_title(session_id: str, request: Request):
     body = await request.json()
     title = body.get("title", "")
-    custom_title = 1 if body.get("customTitle") else 0
-    generated_title = 1 if body.get("generatedTitle") else 0
+    custom_title = bool(body.get("customTitle"))
+    generated_title = bool(body.get("generatedTitle"))
+
     # A rename is an edit, so it moves updated_at; the full save the client
     # sends after it then finds the title stored and keeps this time. The
     # same title again changes nothing and moves nothing.
-    with _get_conn() as conn:
-        conn.execute(
-            """
-            UPDATE sessions
-            SET title = :title, custom_title = :custom, generated_title = :generated,
-                updated_at = :now
-            WHERE id = :id
-              AND (title IS NOT :title OR custom_title IS NOT :custom
-                   OR generated_title IS NOT :generated)
-            """,
-            {
-                "title": title,
-                "custom": custom_title,
-                "generated": generated_title,
-                "now": datetime.now(UTC).isoformat(),
-                "id": session_id,
-            },
-        )
+    def rename(session):
+        new = (title, custom_title, generated_title)
+        if (session.title, session.custom_title, session.generated_title) == new:
+            return False
+        session.title, session.custom_title, session.generated_title = new
+        session.updated_at = datetime.now(UTC).isoformat()
+        return True
+
+    await asyncio.to_thread(update_session, session_id, rename)
     return {"ok": True}
 
 
@@ -338,20 +337,22 @@ async def patch_session_flags(session_id: str, request: Request):
     """Update pinned/archived flags. Only fields present in the body change,
     so a pin toggle can't clobber a concurrent archive and vice versa."""
     body = await request.json()
-    sets, params = [], []
-    for field in ("pinned", "archived"):
-        if field in body:
-            sets.append(f"{field}=?")
-            params.append(1 if body[field] else 0)
-    if not sets:
+    flags = {f: bool(body[f]) for f in ("pinned", "archived") if f in body}
+    if not flags:
         return JSONResponse({"error": "no flags provided"}, status_code=400)
-    params.append(session_id)
-    with _get_conn() as conn:
-        conn.execute(f"UPDATE sessions SET {', '.join(sets)} WHERE id=?", params)
+
+    def set_flags(session):
+        if all(getattr(session, name) == value for name, value in flags.items()):
+            return False
+        for name, value in flags.items():
+            setattr(session, name, value)
+        return True
+
+    await asyncio.to_thread(update_session, session_id, set_flags)
     return {"ok": True}
 
 
-# App allowlist for open-workspace. The workspace path comes from the DB,
+# App allowlist for open-workspace. The workspace path comes from the index,
 # never the client; the client only picks one of these names.
 _OPEN_WORKSPACE_APPS = ("vscode", "kiro", "finder")
 
@@ -374,7 +375,9 @@ async def open_session_workspace(session_id: str, request: Request):
     if app not in _OPEN_WORKSPACE_APPS:
         return JSONResponse({"error": f"unknown app: {app or '(none)'}"}, status_code=400)
     with _get_conn() as conn:
-        row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        row = conn.execute(
+            "SELECT workspace_path FROM sessions WHERE id = ?", (session_id,)
+        ).fetchone()
     if row is None:
         return JSONResponse({"error": "not found"}, status_code=404)
     path = row["workspace_path"]
@@ -407,39 +410,24 @@ async def beacon_save_session(session_id: str, request: Request):
 async def branch_session(session_id: str):
     """Fork the current session into a new session with the same history."""
     import uuid
-    from datetime import datetime
 
+    source = await asyncio.to_thread(load_session, session_id)
+    if source is None:
+        return JSONResponse(status_code=404, content={"error": "not found"})
+    base_title = source.title
+    # Pick a unique branch name
     with _get_conn() as conn:
-        row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
-        if not row:
-            return JSONResponse(status_code=404, content={"error": "not found"})
-        base_title = row["title"]
-        # Pick a unique branch name
         existing = conn.execute(
             "SELECT title FROM sessions WHERE title LIKE ?", (base_title + " (branch%",)
         ).fetchall()
-        branch_num = len(existing) + 1
-        new_title = base_title + (" (branch)" if branch_num == 1 else f" (branch {branch_num})")
-        new_id = str(uuid.uuid4())
-        now = datetime.now(UTC).isoformat()
-        conn.execute(
-            """
-            INSERT INTO sessions (id, title, custom_title, generated_title, created_at, updated_at, segments, chat_history, speaker_names)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-            (
-                new_id,
-                new_title,
-                0,
-                0,
-                now,
-                now,
-                row["segments"],
-                row["chat_history"],
-                row["speaker_names"],
-            ),
-        )
-    return {"new_session_id": new_id, "name": new_title}
+    branch_num = len(existing) + 1
+    new_title = base_title + (" (branch)" if branch_num == 1 else f" (branch {branch_num})")
+    branch = new_session(str(uuid.uuid4()), title=new_title)
+    branch.segments = source.segments
+    branch.chat_history = source.chat_history
+    branch.speaker_names = source.speaker_names
+    await asyncio.to_thread(store_session, branch)
+    return {"new_session_id": branch.id, "name": new_title}
 
 
 def _export_slug(text: str) -> str:
@@ -478,19 +466,17 @@ def _with_whole_tool_results(session_id: str, chat_history: list) -> list:
     return whole
 
 
-def _session_export_lines(session_id: str, row) -> tuple[str, list[str]]:
+def _session_export_lines(session_id: str, session) -> tuple[str, list[str]]:
     """Build one session's export as (title, jsonl lines) — one export_meta
     line, then one per transcript segment, then one per chat_history message.
     Shared by the single-session streaming export and the bulk zip export so
     both produce byte-identical per-session content."""
     from server.utils import ndjson_dumps
 
-    # A column that does not parse raises: an export is never silently empty.
-    segments = json.loads(row["segments"]) or []
-    chat_history = json.loads(row["chat_history"]) or []
-    speaker_names = json.loads(row["speaker_names"]) or {}
-    title = row["title"]
-    chat_history = _with_whole_tool_results(session_id, chat_history)
+    segments = session.segments
+    speaker_names = session.speaker_names
+    title = session.title
+    chat_history = _with_whole_tool_results(session_id, session.chat_history)
 
     lines = [
         ndjson_dumps(
@@ -514,17 +500,16 @@ def _session_export_lines(session_id: str, row) -> tuple[str, list[str]]:
 async def export_session(session_id: str):
     """Stream a session as a portable JSONL artifact: one export_meta line,
     then one line per transcript segment, then one line per chat_history
-    message — the same content /branch copies into a forked session, just
-    serialized for a bug report or external backup instead of a DB row.
+    message — the same content /branch copies into a forked session,
+    serialized for a bug report or an external backup.
 
     Round-trips through POST /api/sessions/import-transcript.
     """
-    with _get_conn() as conn:
-        row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
-    if not row:
+    session = await asyncio.to_thread(load_session, session_id)
+    if session is None:
         return JSONResponse(status_code=404, content={"error": "not found"})
 
-    title, lines = _session_export_lines(session_id, row)
+    title, lines = _session_export_lines(session_id, session)
 
     def stream():
         for line in lines:
@@ -562,12 +547,12 @@ async def bulk_export_sessions(request: Request):
 
     buf = io.BytesIO()
     used_names: set[str] = set()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf, _get_conn() as conn:
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for session_id in dict.fromkeys(ids):
-            row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
-            if not row:
+            session = load_session(session_id)
+            if session is None:
                 continue
-            title, lines = _session_export_lines(session_id, row)
+            title, lines = _session_export_lines(session_id, session)
             slug = _export_slug(title)
             name = f"{slug}.jsonl"
             n = 2
@@ -674,31 +659,16 @@ async def import_session(request: Request):
 def _insert_imported_session(
     title: str, segments: list, chat_history: list, speaker_names: dict
 ) -> str:
-    """Insert one new session row from parsed export data, returning its id.
+    """Store one new session from parsed export data, returning its id.
     Shared by the single-file and bulk import routes."""
     import uuid
 
-    new_id = str(uuid.uuid4())
-    now = datetime.now(UTC).isoformat()
-    with _get_conn() as conn:
-        conn.execute(
-            """
-            INSERT INTO sessions (id, title, custom_title, generated_title, created_at, updated_at, segments, chat_history, speaker_names)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-            (
-                new_id,
-                title,
-                0,
-                0,
-                now,
-                now,
-                json.dumps(segments),
-                json.dumps(chat_history),
-                json.dumps(speaker_names),
-            ),
-        )
-    return new_id
+    session = new_session(str(uuid.uuid4()), title=title)
+    session.segments = segments
+    session.chat_history = chat_history
+    session.speaker_names = speaker_names
+    store_session(session)
+    return session.id
 
 
 @router.post("/api/sessions/bulk-import")

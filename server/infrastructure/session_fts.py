@@ -117,11 +117,6 @@ def ensure_fts(conn: sqlite3.Connection) -> None:
 
 
 def _segment_texts(segments) -> list[str]:
-    if isinstance(segments, str):
-        try:
-            segments = json.loads(segments) or []
-        except (TypeError, ValueError):
-            segments = []
     out: list[str] = []
     for seg in segments or []:
         text = seg.get("text") if isinstance(seg, dict) else None
@@ -205,12 +200,10 @@ def reindex_session(
     session_id: str,
     history: list | None,
     *,
-    segments=None,
-    title: str | None = None,
+    segments,
+    title: str | None,
 ) -> None:
-    """Bring the mirror rows of one session up to date. ``segments`` and
-    ``title`` default to the values on the sessions row (the append path only
-    has the history in hand).
+    """Bring the mirror rows of one session up to date.
 
     Incremental: the last indexed state (per-message and per-segment
     signatures plus the title) is kept next to the session's slot, and only
@@ -221,15 +214,6 @@ def reindex_session(
     the user's messages are stored even when the search mirror is not."""
     try:
         ensure_fts(conn)
-        if segments is None or title is None:
-            row = conn.execute(
-                "SELECT title, segments FROM sessions WHERE id = ?", (session_id,)
-            ).fetchone()
-            if row is not None:
-                if title is None:
-                    title = row["title"]
-                if segments is None:
-                    segments = row["segments"]
         title = str(title).strip() if title and str(title).strip() else ""
         seq, prev = _state(conn, session_id)
         msg_rows, msg_sigs = _message_rows(session_id, history)
@@ -303,21 +287,12 @@ def drop_session(conn: sqlite3.Connection, session_id: str) -> None:
         log.warning("session search drop failed for %s: %s", session_id, e)
 
 
-def rebuild_all(conn: sqlite3.Connection) -> int:
-    """Re-mirror every session from scratch. Returns the number indexed."""
+def clear(conn: sqlite3.Connection) -> None:
+    """Empty the mirror. The sessions store fills it again from the session
+    files (server/infrastructure/sessions.py rebuild_index)."""
     ensure_fts(conn)
     conn.execute(f"DELETE FROM {FTS_TABLE}")
     conn.execute(f"DELETE FROM {STATE_TABLE}")
-    rows = conn.execute("SELECT id, title, segments, chat_history FROM sessions").fetchall()
-    n = 0
-    for row in rows:
-        try:
-            history = json.loads(row["chat_history"]) or []
-        except (TypeError, ValueError):
-            history = []
-        reindex_session(conn, row["id"], history, segments=row["segments"], title=row["title"])
-        n += 1
-    return n
 
 
 _TOKEN_RE = re.compile(r"[\w\-]+", re.UNICODE)
@@ -438,18 +413,13 @@ def read_window(
 ) -> dict | None:
     """Scroll or read: the prompt-role messages of one session around an
     index (or its head and tail when no index is given)."""
-    from server.infrastructure.sessions import _get_conn
+    from server.infrastructure.sessions import load_session
 
-    with _get_conn() as conn:
-        row = conn.execute(
-            "SELECT title, updated_at, chat_history FROM sessions WHERE id = ?", (session_id,)
-        ).fetchone()
-    if not row:
+    stored = load_session(session_id)
+    if stored is None:
         return None
-    try:
-        history = json.loads(row["chat_history"]) or []
-    except (TypeError, ValueError):
-        history = []
+    row = {"title": stored.title, "updated_at": stored.updated_at}
+    history = stored.chat_history
     visible = [
         {"index": i, "role": m.get("role"), "text": _flatten(m.get("content")).strip()}
         for i, m in enumerate(history)
@@ -492,12 +462,12 @@ def read_window(
 
 def browse(*, limit: int = 10, exclude_session: str | None = None) -> list[dict]:
     """Recent sessions, newest first, with a one-line preview."""
-    from server.infrastructure.sessions import CRON_INBOX_ID, _get_conn
+    from server.infrastructure.sessions import CRON_INBOX_ID, _get_conn, load_session
 
     limit = max(1, min(int(limit or 10), 50))
     with _get_conn() as conn:
         rows = conn.execute(
-            "SELECT id, title, updated_at, chat_history FROM sessions "
+            "SELECT id, title, updated_at FROM sessions "
             "WHERE archived = 0 ORDER BY updated_at DESC LIMIT ?",
             (limit + 2,),
         ).fetchall()
@@ -506,9 +476,10 @@ def browse(*, limit: int = 10, exclude_session: str | None = None) -> list[dict]
         if r["id"] in (exclude_session, CRON_INBOX_ID):
             continue
         try:
-            history = json.loads(r["chat_history"]) or []
-        except (TypeError, ValueError):
-            history = []
+            stored = load_session(r["id"])
+        except ValueError:
+            stored = None
+        history = stored.chat_history if stored else []
         first = next(
             (
                 _flatten(m.get("content")).strip()
@@ -545,7 +516,7 @@ __all__ = [
     "drop_session",
     "ensure_fts",
     "read_window",
-    "rebuild_all",
+    "clear",
     "reindex_session",
     "search",
 ]

@@ -10,6 +10,8 @@ import os
 
 import pytest
 
+from tests.session_helpers import seed
+
 
 @pytest.fixture(autouse=True)
 def _isolate(tmp_path, monkeypatch):
@@ -30,11 +32,7 @@ def _mk_session(session_id="s1"):
     from server.infrastructure import sessions
 
     sessions._ensure_db()
-    with sessions._get_conn() as conn:
-        conn.execute(
-            "INSERT INTO sessions (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
-            (session_id, "t", "2026-01-01", "2026-01-01"),
-        )
+    seed(session_id)
     return session_id
 
 
@@ -45,21 +43,21 @@ def _run(coro):
 # ── store ────────────────────────────────────────────────────────────────────
 
 
-def test_goal_columns_migrate_on_old_db(tmp_path, monkeypatch):
-    # A sessions table created WITHOUT the goal columns must gain them on
-    # _ensure_db replay (additive-migration contract).
-    from server.infrastructure import sessions
+def test_the_goal_is_a_file_in_the_session_folder():
+    import json
+    import os
 
-    with sessions._get_conn() as conn:
-        conn.execute(
-            "CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT, custom_title INT DEFAULT 0, "
-            "generated_title INT DEFAULT 0, created_at TEXT, updated_at TEXT, "
-            "segments TEXT DEFAULT '[]', chat_history TEXT DEFAULT '[]', speaker_names TEXT DEFAULT '{}')"
-        )
-    sessions._ensure_db()
-    with sessions._get_conn() as conn:
-        cols = {r["name"] for r in conn.execute("PRAGMA table_info(sessions)").fetchall()}
-    assert "goal" in cols and "goal_state" in cols
+    from server.goals import store
+    from server.infrastructure import session_paths
+
+    sid = _mk_session("goal-file")
+    assert store.get_goal(sid) == {"goal": "", "state": dict(store._EMPTY_STATE)}
+    assert not os.path.exists(os.path.join(session_paths.session_dir(sid), store.GOAL_FILE))
+    store.set_goal(sid, "ship it", set_at="2026-01-01T00:00:00Z")
+    with open(os.path.join(session_paths.session_dir(sid), store.GOAL_FILE)) as f:
+        assert json.load(f)["goal"] == "ship it"
+    session_paths.forget(sid)
+    assert store.get_goal(sid)["goal"] == ""
 
 
 def test_store_set_get_clear():
@@ -381,8 +379,8 @@ def test_gate_cap_forces_allow(monkeypatch):
 
 def test_store_set_goal_on_session_row_that_does_not_exist_yet():
     """/goal on a brand-new session lands before the frontend's first save
-    creates the row. The UPDATE matched nothing and the goal was silently lost
-    while the route still said ok; now a placeholder row is inserted."""
+    stores it. The goal was silently lost while the route still said ok; now
+    the session's folder is made for it and the goal is kept."""
     from server.goals import store
     from server.infrastructure import sessions
 
@@ -393,11 +391,9 @@ def test_store_set_goal_on_session_row_that_does_not_exist_yet():
     got = store.get_goal("fresh-sess")
     assert got["goal"] == "fix the CI"
     assert got["state"]["active"] is True
-    with sessions._get_conn() as conn:
-        row = conn.execute(
-            "SELECT title, chat_history FROM sessions WHERE id=?", ("fresh-sess",)
-        ).fetchone()
-    assert row is not None and row["title"] == "New Session" and row["chat_history"] == "[]"
+    # The first client save then stores the session and the goal stays.
+    seed("fresh-sess", title="First save")
+    assert store.get_goal("fresh-sess")["goal"] == "fix the CI"
 
 
 def _set_mode(monkeypatch, mode):

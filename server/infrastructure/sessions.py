@@ -1,5 +1,4 @@
 import asyncio
-import json
 import logging
 import os
 import sqlite3
@@ -8,7 +7,9 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter
 
+from server.infrastructure import session_paths, session_store
 from server.infrastructure.paths import storage_root
+from server.infrastructure.session_store import Session
 
 log = logging.getLogger("whisper-studio")
 
@@ -61,17 +62,18 @@ def _lock_for(session_id: str) -> asyncio.Lock:
     return _session_locks.setdefault(session_id, asyncio.Lock())
 
 
-# Columns bolted onto the base sessions schema by later migrations. Tests
-# (and any other importer) reach this module without the app's migration
-# runner, so _ensure_db must produce the full current schema itself; the
-# migrations stay the upgrade path for databases the app owns and tolerate
-# these columns already existing.
-_MIGRATED_SESSION_COLUMNS = (
-    ("workspace_path", "TEXT DEFAULT ''"),  # migration 002
-    ("pinned", "INTEGER DEFAULT 0"),  # migration 005
-    ("archived", "INTEGER DEFAULT 0"),  # migration 005
-    ("goal", "TEXT DEFAULT ''"),  # migration 009 (WS-E goal loop)
-    ("goal_state", "TEXT DEFAULT '{}'"),  # migration 009 (WS-E goal loop)
+# The sessions table is an index of the session files
+# (server/infrastructure/session_store.py): what the session list and the
+# search need, and nothing a file does not hold. Columns added after the base
+# table are replayed in _ensure_db, so a table made by an older checkout ends
+# up with the current shape; migration 028 moved the sessions to files and
+# dropped the content columns the table had before.
+_INDEX_COLUMNS = (
+    ("workspace_path", "TEXT DEFAULT ''"),
+    ("pinned", "INTEGER DEFAULT 0"),
+    ("archived", "INTEGER DEFAULT 0"),
+    ("segment_count", "INTEGER DEFAULT 0"),
+    ("chat_count", "INTEGER DEFAULT 0"),
 )
 
 
@@ -85,24 +87,18 @@ def _ensure_db():
                 custom_title INTEGER NOT NULL DEFAULT 0,
                 generated_title INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL,
-                segments TEXT NOT NULL DEFAULT '[]',
-                chat_history TEXT NOT NULL DEFAULT '[]',
-                speaker_names TEXT NOT NULL DEFAULT '{}'
+                updated_at TEXT NOT NULL
             )
         """)
-        # Replay the additive column migrations so a table created by an
-        # older checkout (or by the CREATE above on a fresh database) ends
-        # up with the current schema either way.
         present = {row["name"] for row in conn.execute("PRAGMA table_info(sessions)").fetchall()}
-        for col, typedef in _MIGRATED_SESSION_COLUMNS:
+        for col, typedef in _INDEX_COLUMNS:
             if col not in present:
                 conn.execute(f"ALTER TABLE sessions ADD COLUMN {col} {typedef}")
         conn.execute("""
             CREATE INDEX IF NOT EXISTS idx_sessions_updated
             ON sessions(updated_at DESC)
         """)
-        # Full-text mirror of session messages (migration 019 backfills it).
+        # Full-text mirror of the session files.
         from server.infrastructure.session_fts import ensure_fts
 
         ensure_fts(conn)
@@ -127,69 +123,141 @@ def _get_conn():
         conn.close()
 
 
-def _stored_history(session_id: str, raw) -> list:
-    """A session's stored chat_history as a list. A value that does not parse
-    raises ValueError naming the session, so a write never replaces a history
-    it could not read."""
-    try:
-        history = json.loads(raw or "[]")
-    except (TypeError, ValueError) as e:
-        raise ValueError(
-            f"Session {session_id}: stored chat history is not valid JSON ({e})."
-        ) from e
-    if not isinstance(history, list):
-        raise ValueError(f"Session {session_id}: stored chat history is not a list.")
-    return history
+# ── the session files and their index ────────────────────────────────────────
 
 
-def _row_to_dict(row):
+def load_session(session_id: str) -> Session | None:
+    """The stored session, read from its file, or None."""
+    return session_store.load(session_id) if session_id else None
+
+
+def _index_row(conn, session: Session) -> None:
+    """Write the index row and the search rows of ``session``."""
+    conn.execute(
+        """
+        INSERT INTO sessions (id, title, custom_title, generated_title, created_at,
+                              updated_at, workspace_path, pinned, archived,
+                              segment_count, chat_count)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+            title=excluded.title, custom_title=excluded.custom_title,
+            generated_title=excluded.generated_title, created_at=excluded.created_at,
+            updated_at=excluded.updated_at, workspace_path=excluded.workspace_path,
+            pinned=excluded.pinned, archived=excluded.archived,
+            segment_count=excluded.segment_count, chat_count=excluded.chat_count
+        """,
+        (
+            session.id,
+            session.title,
+            int(session.custom_title),
+            int(session.generated_title),
+            session.created_at,
+            session.updated_at,
+            session.workspace_path,
+            int(session.pinned),
+            int(session.archived),
+            len(session.segments),
+            len(session.chat_history),
+        ),
+    )
+    from server.infrastructure.session_fts import reindex_session
+
+    reindex_session(
+        conn, session.id, session.chat_history, segments=session.segments, title=session.title
+    )
+
+
+def store_session(session: Session) -> None:
+    """Write ``session`` to its file, then to the index. The file is written
+    first: it is the session, and the index can be built from it again."""
+    session_store.save(session)
+    with _get_conn() as conn:
+        _index_row(conn, session)
+
+
+def new_session(session_id: str, *, title: str = "New Session", now: str = "") -> Session:
+    """A session that is not stored yet."""
+    now = now or datetime.now(UTC).isoformat()
+    return Session(id=session_id, title=title, created_at=now, updated_at=now)
+
+
+def rebuild_index() -> int:
+    """Build the index again from the session files: every row and every
+    search row. Returns the number of sessions. A file that cannot be read
+    is logged and left out; it stays on disk."""
+    sessions: list[Session] = []
+    for name, path in session_store.stored():
+        try:
+            sessions.append(session_store.read_file(path, name))
+        except (OSError, ValueError) as e:
+            log.error("session index: %s is not readable and is left out (%s)", path, e)
+    with _get_conn() as conn:
+        from server.infrastructure.session_fts import clear as _clear_fts
+
+        _clear_fts(conn)
+        conn.execute("DELETE FROM sessions")
+        for session in sessions:
+            _index_row(conn, session)
+    return len(sessions)
+
+
+def sync_index() -> tuple[int, int]:
+    """Make the index agree with the files that are on disk now: a file with
+    no row gets one, and a row with no file goes. Returns (added, removed).
+    Run at startup, so a file that was copied in, restored or deleted while
+    the app was closed shows in the session list."""
+    on_disk = dict(session_store.stored())
+    with _get_conn() as conn:
+        indexed = {row["id"] for row in conn.execute("SELECT id FROM sessions").fetchall()}
+    known = {session_paths.safe_id(i): i for i in indexed}
+    added = removed = 0
+    for name, path in on_disk.items():
+        if name in known:
+            continue
+        try:
+            session = session_store.read_file(path, name)
+        except (OSError, ValueError) as e:
+            log.error("session index: %s is not readable and is left out (%s)", path, e)
+            continue
+        with _get_conn() as conn:
+            _index_row(conn, session)
+        added += 1
+    gone = [session_id for name, session_id in known.items() if name not in on_disk]
+    if gone:
+        from server.infrastructure.session_fts import drop_session as _drop_fts
+
+        with _get_conn() as conn:
+            for session_id in gone:
+                conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
+                _drop_fts(conn, session_id)
+        removed = len(gone)
+    return added, removed
+
+
+def session_to_dict(session: Session) -> dict:
+    """A session as the client reads it."""
     return {
-        "id": row["id"],
-        "title": row["title"],
-        "customTitle": bool(row["custom_title"]),
-        "generatedTitle": bool(row["generated_title"]),
-        "createdAt": row["created_at"],
-        "date": row["updated_at"],
-        "segments": json.loads(row["segments"]),
-        "chatHistory": json.loads(row["chat_history"]),
-        "speakerNames": json.loads(row["speaker_names"]),
-        "workspacePath": row["workspace_path"],
-        "goal": row["goal"],
-        "goalState": json.loads(row["goal_state"] or "{}"),
-    }
-
-
-def _row_to_summary(row):
-    return {
-        "id": row["id"],
-        "title": row["title"],
-        "customTitle": bool(row["custom_title"]),
-        "generatedTitle": bool(row["generated_title"]),
-        "createdAt": row["created_at"],
-        "date": row["updated_at"],
-        "segmentCount": len(json.loads(row["segments"])),
-        "chatCount": len(json.loads(row["chat_history"])),
-        "workspacePath": row["workspace_path"],
-        "pinned": bool(row["pinned"]),
-        "archived": bool(row["archived"]),
+        "id": session.id,
+        "title": session.title,
+        "customTitle": session.custom_title,
+        "generatedTitle": session.generated_title,
+        "createdAt": session.created_at,
+        "date": session.updated_at,
+        "segments": session.segments,
+        "chatHistory": session.chat_history,
+        "speakerNames": session.speaker_names,
+        "workspacePath": session.workspace_path,
     }
 
 
 def list_session_summaries() -> list[dict]:
-    """Sidebar rows for every session, cheapest first.
-
-    The summary needs only counts from the two JSON columns, so they are
-    measured in SQL instead of parsing every session's full chat history and
-    transcript just to take len()."""
+    """Sidebar rows for every session, newest first, from the index alone:
+    no session file is opened for the list."""
     with _get_conn() as conn:
         rows = conn.execute(
             """
             SELECT id, title, custom_title, generated_title, created_at, updated_at,
-                   workspace_path, pinned, archived,
-                   CASE WHEN json_valid(segments) THEN json_array_length(segments) ELSE 0 END
-                       AS segment_count,
-                   CASE WHEN json_valid(chat_history) THEN json_array_length(chat_history)
-                        ELSE 0 END AS chat_count
+                   workspace_path, pinned, archived, segment_count, chat_count
             FROM sessions ORDER BY updated_at DESC
             """
         ).fetchall()
@@ -397,45 +465,16 @@ async def append_message(session_id: str, message: dict) -> bool:
 
 def _append_message_sync(session_id: str, message: dict) -> bool:
     now = datetime.now(UTC).isoformat()
-    with _get_conn() as conn:
-        row = conn.execute(
-            "SELECT chat_history FROM sessions WHERE id = ?", (session_id,)
-        ).fetchone()
-        if not row:
-            # Race-safe upsert: the frontend dispatches session
-            # creation fire-and-forget, so an out-of-band writer
-            # (cron scheduler firing into a freshly created session,
-            # for example) can land here before the session row
-            # exists. Insert a placeholder row so the message lands. The next
-            # session save will fill in title / metadata.
-            try:
-                conn.execute(
-                    "INSERT INTO sessions (id, title, custom_title, generated_title, "
-                    "created_at, updated_at, segments, chat_history, speaker_names) "
-                    "VALUES (?, 'New Session', 0, 0, ?, ?, '[]', '[]', '{}')",
-                    (session_id, now, now),
-                )
-                history: list = []
-            except sqlite3.IntegrityError:
-                # Another writer inserted in the gap; re-read.
-                row = conn.execute(
-                    "SELECT chat_history FROM sessions WHERE id = ?", (session_id,)
-                ).fetchone()
-                if not row:
-                    log.warning("append_message: session %s vanished mid-insert", session_id)
-                    return False
-                history = _stored_history(session_id, row["chat_history"])
-        else:
-            history = _stored_history(session_id, row["chat_history"])
-        history.append(message)
-        history = _enforce_backend_row_caps(history)
-        conn.execute(
-            "UPDATE sessions SET chat_history = ?, updated_at = ? WHERE id = ?",
-            (json.dumps(history), now, session_id),
-        )
-        from server.infrastructure.session_fts import reindex_session
-
-        reindex_session(conn, session_id, history)
+    with session_store.locked(session_id):
+        # The frontend dispatches session creation fire-and-forget, so an
+        # out-of-band writer (the cron scheduler firing into a session that
+        # was just made) can land here before the session is stored. It is
+        # stored now so the message lands; the next client save fills in the
+        # title.
+        session = load_session(session_id) or new_session(session_id, now=now)
+        session.chat_history = _enforce_backend_row_caps([*session.chat_history, message])
+        session.updated_at = now
+        store_session(session)
     return True
 
 
@@ -448,7 +487,9 @@ def get_session_meta(session_id: str) -> dict | None:
     if not session_id:
         return None
     with _get_conn() as conn:
-        row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        row = conn.execute(
+            "SELECT title, archived FROM sessions WHERE id = ?", (session_id,)
+        ).fetchone()
     if not row:
         return None
     return {"title": row["title"], "archived": bool(row["archived"])}
@@ -457,100 +498,78 @@ def get_session_meta(session_id: str) -> dict | None:
 def ensure_cron_inbox() -> str:
     """Create (idempotently) the pinned Scheduled Reports inbox session and
     return its id. Cron routes orphaned/archived firings here."""
-    now = datetime.now(UTC).isoformat()
-    with _get_conn() as conn:
-        row = conn.execute("SELECT id FROM sessions WHERE id = ?", (CRON_INBOX_ID,)).fetchone()
-        if row is None:
-            try:
-                conn.execute(
-                    "INSERT INTO sessions (id, title, custom_title, generated_title, "
-                    "created_at, updated_at, segments, chat_history, speaker_names) "
-                    "VALUES (?, ?, 1, 0, ?, ?, '[]', '[]', '{}')",
-                    (CRON_INBOX_ID, CRON_INBOX_TITLE, now, now),
-                )
-            except sqlite3.IntegrityError:
-                pass
-        # Pin it so it floats to the top of the sidebar.
-        conn.execute("UPDATE sessions SET pinned = 1 WHERE id = ?", (CRON_INBOX_ID,))
+    with session_store.locked(CRON_INBOX_ID):
+        session = load_session(CRON_INBOX_ID)
+        if session is None:
+            session = new_session(CRON_INBOX_ID, title=CRON_INBOX_TITLE)
+            session.custom_title = True
+        elif session.pinned:
+            return CRON_INBOX_ID
+        # Pinned, so it floats to the top of the sidebar.
+        session.pinned = True
+        store_session(session)
     return CRON_INBOX_ID
 
 
 def record_session_workspace(session_id: str, path: str) -> None:
     """Remember the folder a session's chat turn ran in, which the sidebar's
-    "Open workspace in" opens. This is the column's only writer: client saves
+    "Open workspace in" opens. This is the field's only writer: client saves
     never touch it. It writes only on a change, leaves updated_at alone, and
-    never adds a row, so an id with no session row records nothing."""
-    with _get_conn() as conn:
-        conn.execute(
-            "UPDATE sessions SET workspace_path = ? WHERE id = ? AND workspace_path IS NOT ?",
-            (path, session_id, path),
-        )
+    never stores a session, so an id with no stored session records nothing.
+    The session's home folder does not move with it
+    (server/infrastructure/session_paths.py)."""
+    with session_store.locked(session_id):
+        session = load_session(session_id)
+        if session is None or session.workspace_path == path:
+            return
+        session.workspace_path = path
+        store_session(session)
 
 
-def _same_json(stored, text: str) -> bool:
-    """Whether a stored JSON column holds the same data as ``text``. Compared
-    as data when the text differs: the browser re-serializes what it loaded,
-    so a float stored as 1.0 comes back as 1 and is still the same value."""
-    if stored == text:
-        return True
-    try:
-        return json.loads(stored) == json.loads(text)
-    except (TypeError, ValueError):
-        return False
-
-
-def _saves_nothing(row, stored_history: list, history: list, **columns) -> bool:
-    """Whether writing ``columns`` over ``row`` leaves the session as it is.
-    ``stored_history`` and ``history`` are the parsed chat histories, so the
-    largest column compares as data without being parsed a second time."""
-    for column, value in columns.items():
-        stored = row[column]
-        if stored == value:
-            continue
-        if column == "chat_history" and stored_history == history:
-            continue
-        if column in ("segments", "speaker_names") and _same_json(stored, value):
-            continue
-        return False
-    return True
+def update_session(session_id: str, change) -> Session | None:
+    """Read the stored session, apply ``change(session)`` and store it.
+    Returns the stored session, or None when there is none. ``change`` may
+    return False to say it changed nothing: the session is then not written."""
+    with session_store.locked(session_id):
+        session = load_session(session_id)
+        if session is None:
+            return None
+        if change(session) is not False:
+            store_session(session)
+        return session
 
 
 def _upsert_session(
     session_id: str,
     *,
     title: str,
-    custom_title: int,
-    generated_title: int,
+    custom_title: bool,
+    generated_title: bool,
     created_at: str,
     updated_at: str,
-    segments: str,
+    segments: list,
     chat_history_frontend: list,
-    speaker_names: str,
+    speaker_names: dict,
 ) -> None:
-    """UPSERT a session, merging backend-owned UI-only chat_history rows
+    """Store a client save, merging backend-owned UI-only chat_history rows
     (e.g. cron_event entries appended by the cron daemon) into the
     frontend's submitted chat history so they survive the save.
 
-    Only the client's own columns are written. The rest of the row is the
-    server's (the folder record_session_workspace keeps, the goal, the
-    sidebar flags) and stays as stored; a new row gets the table defaults.
+    Only the client's own fields are written. The rest of the session is the
+    server's (the folder record_session_workspace keeps, the sidebar flags)
+    and stays as stored.
 
-    ``updated_at`` is taken only when the save changes the row. The client
-    re-saves every open session with its clock as updatedAt (on a timer, on
-    switch, eviction and unload), so storing it unconditionally moved an
-    untouched old session into Today just for being opened.
+    ``updated_at`` is taken only when the save changes the session. The
+    client re-saves every open session with its clock as updatedAt (on a
+    timer, on switch, eviction and unload), so storing it unconditionally
+    moved an untouched old session into Today just for being opened. A save
+    that changes nothing writes nothing.
     """
-    with _get_conn() as conn:
-        existing_row = conn.execute(
-            "SELECT title, custom_title, generated_title, segments, chat_history, "
-            "speaker_names, updated_at FROM sessions WHERE id = ?",
-            (session_id,),
-        ).fetchone()
+    with session_store.locked(session_id):
+        stored = load_session(session_id)
         merged_history = chat_history_frontend
-        existing: list = []
-        if existing_row is not None:
-            existing = _stored_history(session_id, existing_row["chat_history"])
-            backend_owned = _ui_only_rows(existing)
+        if stored is not None:
+            backend_owned = _ui_only_rows(stored.chat_history)
             if backend_owned:
                 # Append all backend-owned rows that aren't already in
                 # the frontend payload (frontend will start including
@@ -564,40 +583,30 @@ def _upsert_session(
                     m for m in backend_owned if m.get("timestamp") not in seen_ts
                 ]
         merged_history = _enforce_backend_row_caps(merged_history)
-        # The columns this save writes. The same dict decides whether the
-        # save changes anything and builds the statement, so a column is
-        # compared exactly when it is written.
         written = {
             "title": title,
-            "custom_title": custom_title,
-            "generated_title": generated_title,
+            "custom_title": bool(custom_title),
+            "generated_title": bool(generated_title),
             "segments": segments,
-            "chat_history": json.dumps(merged_history),
+            "chat_history": merged_history,
             "speaker_names": speaker_names,
         }
-        if existing_row is not None and _saves_nothing(
-            existing_row, existing, merged_history, **written
-        ):
-            updated_at = existing_row["updated_at"] or updated_at
-        names = ", ".join(written)
-        marks = ", ".join("?" for _ in written)
-        updates = ", ".join(f"{name}=excluded.{name}" for name in written)
-        conn.execute(
-            f"""
-            INSERT INTO sessions (id, created_at, updated_at, {names})
-            VALUES (?, ?, ?, {marks})
-            ON CONFLICT(id) DO UPDATE SET updated_at=excluded.updated_at, {updates}
-            """,
-            (session_id, created_at, updated_at, *written.values()),
-        )
-        from server.infrastructure.session_fts import reindex_session
-
-        reindex_session(conn, session_id, merged_history, segments=segments, title=title)
+        if stored is None:
+            session = new_session(session_id, now=created_at)
+        elif all(getattr(stored, name) == value for name, value in written.items()):
+            return
+        else:
+            session = stored
+        for name, value in written.items():
+            setattr(session, name, value)
+        session.updated_at = updated_at
+        store_session(session)
 
 
 def _delete_session_sync(session_id: str) -> None:
-    """Remove every trace of a session: the parent row, all child rows,
-    the on-disk speaker profile, and the per-session in-memory caches. The
+    """Remove every trace of a session: its file and folder, its index row,
+    all child rows, the on-disk speaker profile, and the per-session
+    in-memory caches. The
     one exception is its cost rows: spend that was billed stays in the cost
     log (shown as "Deleted session"), so range totals keep matching the bill.
 
@@ -614,11 +623,13 @@ def _delete_session_sync(session_id: str) -> None:
     from server.tasks_tracker import clear_session_tasks
     from server.workflows.launch_policy import drop_session_grants
 
+    # The transcript names the calls whose stored edits go with it.
+    stored = None
+    try:
+        stored = load_session(session_id)
+    except ValueError:
+        log.warning("session delete: the file of %s is not readable", session_id, exc_info=True)
     with _get_conn() as conn:
-        # The transcript names the calls whose stored edits go with it.
-        history_row = conn.execute(
-            "SELECT chat_history FROM sessions WHERE id = ?", (session_id,)
-        ).fetchone()
         conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
         from server.infrastructure.session_fts import drop_session as _drop_fts
 
@@ -634,17 +645,15 @@ def _delete_session_sync(session_id: str) -> None:
     try:
         from server.workspace.edits import forget_session_edits
 
-        forget_session_edits(json.loads(history_row["chat_history"] or "[]") if history_row else [])
+        forget_session_edits(stored.chat_history if stored else [])
     except Exception:
         log.warning("session delete: edit records cleanup failed for %s", session_id, exc_info=True)
 
-    # The session's own folder goes with it: its scratch files, the journals
-    # of its agents, the tool results kept for the export and for their
-    # size, and its request snapshots.
+    # The session's file and its own folder go: its scratch files, the
+    # journals of its agents, the tool results kept for the export and for
+    # their size, and its request snapshots.
     try:
-        from server.infrastructure import session_paths
-
-        session_paths.forget(session_id)
+        session_store.delete(session_id)
     except Exception:
         log.warning("session delete: folder cleanup failed for %s", session_id, exc_info=True)
 

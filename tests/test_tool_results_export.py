@@ -50,13 +50,10 @@ def test_the_export_puts_the_whole_result_back(monkeypatch):
             ],
         },
     ]
-    row = {
-        "segments": "[]",
-        "chat_history": json.dumps(history),
-        "speaker_names": "{}",
-        "title": "Export me",
-    }
-    _title, lines = sessions_routes._session_export_lines(SID, row)
+    from server.infrastructure.session_store import Session
+
+    stored = Session(id=SID, title="Export me", chat_history=history)
+    _title, lines = sessions_routes._session_export_lines(SID, stored)
     messages = [json.loads(line) for line in lines if json.loads(line)["type"] == "message"]
     cut, short = messages[1]["toolUse"]
     assert cut["result"] == long

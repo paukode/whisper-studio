@@ -79,13 +79,10 @@ def _history_artifacts(session_id: str) -> list[dict]:
     """Artifacts the frontend persisted on assistant messages, oldest first."""
     if not session_id:
         return []
-    from server.infrastructure.sessions import _get_conn
+    from server.infrastructure.sessions import load_session
 
-    with _get_conn() as conn:
-        row = conn.execute(
-            "SELECT chat_history FROM sessions WHERE id = ?", (session_id,)
-        ).fetchone()
-    history = json.loads(row["chat_history"]) if row and row["chat_history"] else []
+    stored = load_session(session_id)
+    history = stored.chat_history if stored else []
     out: list[dict] = []
     for msg in history or []:
         if not isinstance(msg, dict) or msg.get("role") != "assistant":

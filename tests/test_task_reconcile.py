@@ -7,8 +7,7 @@ import server.tasks_tracker as tt
 
 @pytest.fixture
 def sid(monkeypatch, tmp_path):
-    monkeypatch.setattr(tt, "_STORAGE_DIR", str(tmp_path))
-    monkeypatch.setattr(tt, "_DB_PATH", str(tmp_path / "tasks.db"))
+    monkeypatch.setenv("WHISPER_DATA_DIR", str(tmp_path))
     tt._task_store.pop("sess", None)
     yield "sess"
     tt._task_store.pop("sess", None)
@@ -29,7 +28,7 @@ def test_a_call_replaces_the_whole_list(sid):
     assert _view(tt.get_session_tasks(sid)) == [("A", "completed"), ("C", "in_progress")]
 
 
-def test_the_list_is_read_back_from_the_database_in_order(sid):
+def test_the_list_is_read_back_from_its_file_in_order(sid):
     tt.set_session_tasks(sid, _items(("A", "completed"), ("B", "in_progress"), ("C", "pending")))
     tt._task_store.pop(sid)
 

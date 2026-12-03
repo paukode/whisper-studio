@@ -395,6 +395,14 @@ async def lifespan(app):
     # scanned/older PDFs during folder indexing. Harmless; keep ERROR+ only.
     logging.getLogger("pdfminer").setLevel(logging.ERROR)
     run_migrations()
+    # The session files are the sessions; the table is their index. A file
+    # that was copied in, restored or removed while the app was closed shows
+    # in the session list from this start on.
+    from server.infrastructure.sessions import sync_index
+
+    _added, _removed = sync_index()
+    if _added or _removed:
+        log.info("Session index: %d added, %d removed to match the files", _added, _removed)
     _seed_bundled_models()
     # Close any compaction bracket a crash left open, so the per-session
     # compaction logs never claim an in-flight compaction that died silently.

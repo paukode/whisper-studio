@@ -1,17 +1,19 @@
 """
 The task list of a session: the steps of a multi-step request, shown to the
 user. A model writes the whole list in one Tasks call, which replaces the
-list of the session. The list is stored in SQLite and cached in memory.
+list of the session. The list is the file tasks.json in the session's folder
+(server/infrastructure/session_paths.py) and is cached in memory; it goes
+with the folder when the session is deleted.
 """
 
+import json
 import logging
 import os
-import sqlite3
 import time
 
 from fastapi import APIRouter
 
-from server.infrastructure.paths import storage_root
+from server.infrastructure import session_paths
 
 log = logging.getLogger("whisper-studio")
 
@@ -22,46 +24,35 @@ _task_store: dict[str, list[dict]] = {}
 
 TASK_STATUSES = ("pending", "in_progress", "completed")
 MAX_ITEMS = 100
-
-# Use the same DB as sessions
-_STORAGE_DIR = storage_root()
-_DB_PATH = os.path.join(_STORAGE_DIR, "sessions.db")
+TASKS_FILE = "tasks.json"
 
 
-def _get_conn():
-    os.makedirs(_STORAGE_DIR, exist_ok=True)
-    conn = sqlite3.connect(_DB_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS tasks (
-            id TEXT NOT NULL,
-            session_id TEXT NOT NULL,
-            subject TEXT NOT NULL,
-            description TEXT DEFAULT '',
-            status TEXT DEFAULT 'pending',
-            created_at REAL,
-            updated_at REAL,
-            PRIMARY KEY (id, session_id)
-        )
-    """)
-    conn.commit()
-    return conn
+def _load(session_id: str) -> list[dict]:
+    """The stored list. A session with no file has none; a file that cannot
+    be read raises (and nothing is cached), never an empty list."""
+    folder = session_paths.existing(session_id, "")
+    path = os.path.join(folder, TASKS_FILE) if folder else ""
+    if not path or not os.path.isfile(path):
+        return []
+    with open(path, encoding="utf-8") as f:
+        tasks = json.load(f)
+    if not isinstance(tasks, list):
+        raise ValueError(f"{path} does not hold a task list.")
+    return tasks
 
 
-def _load_from_db(session_id: str) -> list[dict]:
-    """A read error raises (and nothing is cached), never an empty list."""
-    with _get_conn() as conn:
-        rows = conn.execute(
-            "SELECT id, subject, status, created_at, updated_at FROM tasks "
-            "WHERE session_id = ? ORDER BY created_at ASC, rowid ASC",
-            (session_id,),
-        ).fetchall()
-    return [dict(r) for r in rows]
+def _save(session_id: str, tasks: list[dict]) -> None:
+    """A write error raises, so no caller reports a list it did not save."""
+    path = os.path.join(session_paths.session_dir(session_id), TASKS_FILE)
+    tmp = f"{path}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(tasks, f, indent=2)
+    os.replace(tmp, path)
 
 
 def get_session_tasks(session_id: str) -> list[dict]:
     if session_id not in _task_store:
-        _task_store[session_id] = _load_from_db(session_id)
+        _task_store[session_id] = _load(session_id)
     return list(_task_store[session_id])
 
 
@@ -119,23 +110,14 @@ def set_session_tasks(session_id: str, items) -> list[dict]:
         }
         for number, (content, status) in enumerate(pairs, start=1)
     ]
-    with _get_conn() as conn:
-        conn.execute("DELETE FROM tasks WHERE session_id = ?", (session_id,))
-        conn.executemany(
-            "INSERT INTO tasks (id, session_id, subject, status, created_at, updated_at) "
-            "VALUES (:id, :session_id, :subject, :status, :created_at, :updated_at)",
-            [{**t, "session_id": session_id} for t in tasks],
-        )
-        conn.commit()
+    _save(session_id, tasks)
     _task_store[session_id] = tasks
     return list(tasks)
 
 
 def clear_session_tasks(session_id: str):
+    """Drop the cached list of a session (its folder holds the file)."""
     _task_store.pop(session_id, None)
-    with _get_conn() as conn:
-        conn.execute("DELETE FROM tasks WHERE session_id = ?", (session_id,))
-        conn.commit()
 
 
 TASKS_TOOL_NAME = "Tasks"

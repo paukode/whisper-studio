@@ -158,14 +158,13 @@ def test_reader_closes_fd_on_shutdown_flag():
 # ── The task list: a read error raises ────────────────────────────────────────
 
 
-def test_a_task_db_read_error_raises_and_caches_nothing(monkeypatch):
-    import sqlite3
+def test_a_task_file_that_cannot_be_read_raises_and_caches_nothing():
+    from server.infrastructure import session_paths
 
-    def broken():
-        raise sqlite3.OperationalError("database is locked")
-
-    monkeypatch.setattr(tt, "_get_conn", broken)
-    tt._task_store.pop("sess-db-error", None)
-    with pytest.raises(sqlite3.OperationalError):
-        tt.get_session_tasks("sess-db-error")
-    assert "sess-db-error" not in tt._task_store
+    sid = "sess-read-error"
+    with open(os.path.join(session_paths.session_dir(sid), tt.TASKS_FILE), "w") as f:
+        f.write("{not json")
+    tt._task_store.pop(sid, None)
+    with pytest.raises(ValueError):
+        tt.get_session_tasks(sid)
+    assert sid not in tt._task_store

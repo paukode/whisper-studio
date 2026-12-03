@@ -16,6 +16,10 @@ DESCRIPTION = "sessions: drop task_event rows from chat_history"
 
 
 def migrate(conn: sqlite3.Connection) -> None:
+    # A database made after the sessions moved to files (migration 028) has
+    # no chat_history column: there is nothing to rewrite.
+    if "chat_history" not in {row[1] for row in conn.execute("PRAGMA table_info(sessions)")}:
+        return
     rows = conn.execute(
         "SELECT id, chat_history FROM sessions WHERE chat_history LIKE '%task_event%'"
     ).fetchall()

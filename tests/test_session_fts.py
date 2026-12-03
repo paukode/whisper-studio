@@ -12,6 +12,7 @@ import pytest
 from server.agent_tools.session_search_tool import execute_session_search
 from server.infrastructure import session_fts as ss
 from server.infrastructure import sessions
+from tests.session_helpers import history_of
 
 
 @pytest.fixture(autouse=True)
@@ -40,9 +41,8 @@ def _seed():
     sessions._append_message_sync(
         "py", {"role": "assistant", "content": "A dataclass generates init and repr."}
     )
-    with sessions._get_conn() as conn:
-        conn.execute("UPDATE sessions SET title = 'K8s rollback' WHERE id = 'kube'")
-        conn.execute("UPDATE sessions SET title = 'Dataclasses' WHERE id = 'py'")
+    for session_id, title in (("kube", "K8s rollback"), ("py", "Dataclasses")):
+        sessions.update_session(session_id, lambda s, title=title: setattr(s, "title", title))
 
 
 def test_fts_mirrors_appends():
@@ -94,9 +94,9 @@ def test_upsert_reindexes_and_delete_drops_rows():
         generated_title=0,
         created_at="a",
         updated_at="b",
-        segments="[]",
+        segments=[],
         chat_history_frontend=[{"role": "user", "content": "now about terraform state"}],
-        speaker_names="{}",
+        speaker_names={},
     )
     assert [h["session_id"] for h in ss.search("terraform")] == ["kube"]
     assert [h["session_id"] for h in ss.search("rollback")] == ["kube"]  # title row
@@ -160,10 +160,7 @@ def test_reindex_is_incremental_and_edits_reindex_from_the_change():
     assert 3 in after
     assert [h["session_id"] for h in ss.search("rollback command")] == ["kube"]
 
-    with sessions._get_conn() as conn:
-        history = json.loads(
-            conn.execute("SELECT chat_history FROM sessions WHERE id = 'kube'").fetchone()[0]
-        )
+    history = history_of("kube")
     history[0] = {"role": "user", "content": "How do I undo a deployment on openshift?"}
     sessions._upsert_session(
         "kube",
@@ -172,9 +169,9 @@ def test_reindex_is_incremental_and_edits_reindex_from_the_change():
         generated_title=0,
         created_at="a",
         updated_at="b",
-        segments="[]",
+        segments=[],
         chat_history_frontend=history,
-        speaker_names="{}",
+        speaker_names={},
     )
     assert [h["session_id"] for h in ss.search("openshift")] == ["kube"]
     assert ss.search("kubernetes") == []
@@ -187,7 +184,7 @@ def test_reindex_is_incremental_and_edits_reindex_from_the_change():
     assert all(seq * ss._SPAN <= rid < (seq + 1) * ss._SPAN for rid in rows().values())
 
 
-def _save(session_id: str, history: list, segments: str = "[]") -> None:
+def _save(session_id: str, history: list, segments: list | None = None) -> None:
     sessions._upsert_session(
         session_id,
         title="Pets",
@@ -195,9 +192,9 @@ def _save(session_id: str, history: list, segments: str = "[]") -> None:
         generated_title=0,
         created_at="a",
         updated_at="b",
-        segments=segments,
+        segments=segments or [],
         chat_history_frontend=history,
-        speaker_names="{}",
+        speaker_names={},
     )
 
 
@@ -217,7 +214,7 @@ def test_an_edit_that_keeps_the_length_reindexes_the_message():
 
 def test_a_transcript_edit_that_keeps_the_length_reindexes_the_segment():
     sessions._ensure_db()
-    seg = lambda t: json.dumps([{"speaker": "A", "text": t}])  # noqa: E731
+    seg = lambda t: [{"speaker": "A", "text": t}]  # noqa: E731
     _save("talk", [], segments=seg("budget for lisbon"))
     assert [h["session_id"] for h in ss.search("lisbon")] == ["talk"]
     _save("talk", [], segments=seg("budget for oporto"))
@@ -225,19 +222,28 @@ def test_a_transcript_edit_that_keeps_the_length_reindexes_the_segment():
     assert [h["session_id"] for h in ss.search("oporto")] == ["talk"]
 
 
-def test_migration_025_rebuilds_the_mirror():
-    import importlib
-
+def test_the_index_is_built_again_from_the_session_files():
+    """The search mirror and the session list are an index of the files: an
+    empty index is filled from them, and a row with no file goes."""
     from server.migrations.runner import _discover_migrations
 
     _seed()
     with sessions._get_conn() as conn:
-        conn.execute(f"DELETE FROM {ss.FTS_TABLE}")
-    assert ss.search("kubernetes") == []
-    with sessions._get_conn() as conn:
-        importlib.import_module("server.migrations.025_session_search_content_digests").migrate(
-            conn
+        ss.clear(conn)
+        conn.execute("DELETE FROM sessions")
+        conn.execute(
+            "INSERT INTO sessions (id, title, created_at, updated_at) "
+            "VALUES ('ghost', 'No file', 'a', 'b')"
         )
+    assert ss.search("kubernetes") == []
+    assert sessions.sync_index() == (2, 1)
     assert [h["session_id"] for h in ss.search("kubernetes")] == ["kube"]
+    assert sorted(s["id"] for s in sessions.list_session_summaries()) == ["kube", "py"]
+    assert sessions.sync_index() == (0, 0)
+
+    with sessions._get_conn() as conn:
+        conn.execute("DELETE FROM sessions")
+    assert sessions.rebuild_index() == 2
+    assert [h["session_id"] for h in ss.search("dataclasses")] == ["py"]
     versions = [m["version"] for m in _discover_migrations()]
     assert 25 in versions and versions == sorted(versions)

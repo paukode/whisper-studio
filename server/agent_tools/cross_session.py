@@ -49,11 +49,9 @@ def execute_list_sessions(session_id: str) -> str:
     Excludes the caller's own session, the pinned cron inbox, and archived
     sessions: none of those are sensible SendMessage.session targets.
     """
-    from server.infrastructure.sessions import CRON_INBOX_ID, _get_conn, _row_to_summary
+    from server.infrastructure.sessions import CRON_INBOX_ID, list_session_summaries
 
-    with _get_conn() as conn:
-        rows = conn.execute("SELECT * FROM sessions ORDER BY updated_at DESC").fetchall()
-    summaries = (_row_to_summary(r) for r in rows)
+    summaries = list_session_summaries()
     sessions = [
         {"session_id": s["id"], "title": s["title"], "last_active": s["date"]}
         for s in summaries
@@ -132,20 +130,16 @@ def _session_context_slug(title: str) -> str:
 
 
 def _render_session_excerpt(session_id: str, title: str) -> str:
-    from server.infrastructure.sessions import _get_conn, visible_chat_history
+    from server.infrastructure.sessions import load_session, visible_chat_history
     from server.infrastructure.sessions_routes import _message_text
 
-    with _get_conn() as conn:
-        row = conn.execute(
-            "SELECT chat_history FROM sessions WHERE id = ?", (session_id,)
-        ).fetchone()
-    if not row:
-        return f'[Session "{title}": no longer exists]'
     try:
-        history = json.loads(row["chat_history"]) or []
-    except (TypeError, ValueError):
-        history = []
-    turns = visible_chat_history(history)[-_AT_SESSION_CONTEXT_MAX_MESSAGES:]
+        stored = load_session(session_id)
+    except ValueError:
+        stored = None
+    if stored is None:
+        return f'[Session "{title}": no longer exists]'
+    turns = visible_chat_history(stored.chat_history)[-_AT_SESSION_CONTEXT_MAX_MESSAGES:]
     if not turns:
         return f'[Session "{title}": no messages yet]'
     lines = [f"{t.get('role')}: {_message_text(t.get('content'))}" for t in turns]
@@ -164,13 +158,10 @@ def resolve_at_session_mentions(question: str, current_session_id: str) -> str:
     if "@" not in question:
         return question
 
-    from server.infrastructure.sessions import CRON_INBOX_ID, _get_conn, _row_to_summary
+    from server.infrastructure.sessions import CRON_INBOX_ID, list_session_summaries
 
-    with _get_conn() as conn:
-        rows = conn.execute("SELECT * FROM sessions ORDER BY updated_at DESC").fetchall()
     by_slug: dict[str, dict] = {}
-    for r in rows:
-        s = _row_to_summary(r)
+    for s in list_session_summaries():
         if s["id"] in (current_session_id, CRON_INBOX_ID) or s["archived"]:
             continue
         # Most-recently-updated session wins a slug collision (query order).

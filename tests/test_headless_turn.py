@@ -15,6 +15,7 @@ import json
 from server.approval.markers import approval_request
 from server.exec.headless import run_headless_turn
 from tests.golden_harness import FakeBedrockClient, msg_end, msg_start, text_block, tool_use_block
+from tests.session_helpers import history_of
 
 CHAT_MODELS_CFG = {
     "chat_models": {"sonnet": "test-model"},
@@ -276,11 +277,7 @@ def test_headless_non_ephemeral_writes_sessions_db(monkeypatch, tmp_path):
     meta = sessions.get_session_meta("sess-persisted-run")
     assert meta is not None, "ephemeral=False must create/append to a sessions.db row"
 
-    with sessions._get_conn() as conn:
-        row = conn.execute(
-            "SELECT chat_history FROM sessions WHERE id = ?", ("sess-persisted-run",)
-        ).fetchone()
-    history = json.loads(row["chat_history"])
+    history = history_of("sess-persisted-run")
     assert len(history) == 2
     assert history[0]["role"] == "user"
     assert history[0]["content"] == "what is 2+2"

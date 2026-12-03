@@ -22,6 +22,7 @@ from server.agent_tools.cross_session import (
     execute_send_session_message,
     resolve_at_session_mentions,
 )
+from tests.session_helpers import history_of, seed, set_history
 
 
 @pytest.fixture
@@ -41,13 +42,7 @@ def _clear_dedupe_cache():
 
 
 def _seed_session(sid: str, *, title: str = "t", archived: int = 0) -> None:
-    with S._get_conn() as conn:
-        conn.execute(
-            "INSERT INTO sessions (id, title, created_at, updated_at, segments, "
-            "chat_history, speaker_names, archived) VALUES (?, ?, '2026-01-01', "
-            "'2026-01-01', '[]', '[]', '{}', ?)",
-            (sid, title, archived),
-        )
+    seed(sid, title=title, archived=bool(archived))
 
 
 def _run_with_thread_loop(monkeypatch, fn) -> None:
@@ -154,9 +149,7 @@ def test_send_persists_row_and_publishes(temp_sessions_db, monkeypatch):
     assert payload["from_title"] == "Sender Session"
     assert payload["content"] == "the migration is done"
 
-    with S._get_conn() as conn:
-        row = conn.execute("SELECT chat_history FROM sessions WHERE id = ?", (target,)).fetchone()
-    history = json.loads(row["chat_history"])
+    history = history_of(target)
     rows = [m for m in history if m.get("role") == "session_message"]
     assert len(rows) == 1
     assert rows[0]["content"] == ""
@@ -198,13 +191,11 @@ def test_a_client_save_keeps_one_copy_of_a_session_message(temp_sessions_db, mon
         generated_title=0,
         created_at="2026-01-01",
         updated_at="2026-01-02",
-        segments="[]",
+        segments=[],
         chat_history_frontend=[live, user],
-        speaker_names="{}",
+        speaker_names={},
     )
-    with S._get_conn() as conn:
-        row = conn.execute("SELECT chat_history FROM sessions WHERE id = ?", (target,)).fetchone()
-    history = json.loads(row["chat_history"])
+    history = history_of(target)
     assert [m["role"] for m in history] == ["session_message", "user"]
 
 
@@ -292,19 +283,13 @@ def test_resolve_at_session_mentions_inlines_recent_conversation(temp_sessions_d
     other = str(uuid.uuid4())
     _seed_session(me, title="Mine")
     _seed_session(other, title="Poland News Summary")
-    with S._get_conn() as conn:
-        conn.execute(
-            "UPDATE sessions SET chat_history = ? WHERE id = ?",
-            (
-                json.dumps(
-                    [
-                        {"role": "user", "content": "what's happening in Krakow?"},
-                        {"role": "assistant", "content": "Here is the latest report."},
-                    ]
-                ),
-                other,
-            ),
-        )
+    set_history(
+        other,
+        [
+            {"role": "user", "content": "what's happening in Krakow?"},
+            {"role": "assistant", "content": "Here is the latest report."},
+        ],
+    )
 
     result = resolve_at_session_mentions("use @poland_news_summary for additional context", me)
     assert "@poland_news_summary" in result  # literal mention stays visible

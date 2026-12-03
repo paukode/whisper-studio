@@ -7,7 +7,8 @@ other request while a turn streamed. The mirror now assigns each session a
 numeric slot (session_fts_state) and derives every row's rowid from that slot
 and the message index, so a save touches only the rows that changed and the
 old rows are deleted by rowid range instead of a table scan. Existing rows
-carry arbitrary rowids, so the mirror is rebuilt once here.
+carry arbitrary rowids, so the mirror is rebuilt once: migration 028 empties
+it and fills it from the session files.
 """
 
 import sqlite3
@@ -17,7 +18,6 @@ DESCRIPTION = "Rebuild the session search mirror with per-session rowid ranges"
 
 
 def migrate(conn: sqlite3.Connection) -> None:
-    from server.infrastructure.session_fts import ensure_fts, rebuild_all
+    from server.infrastructure.session_fts import ensure_fts
 
     ensure_fts(conn)
-    rebuild_all(conn)
