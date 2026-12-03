@@ -499,6 +499,13 @@ export function describeCall(tool: ToolUseEvent): CallDesc {
     const subject = target ? RULE_TARGETS[target] ?? target.replace(/_/g, ' ') : null;
     return make({ kind: 'memory', verb: 'saved', base: 'save', subject, line: subject ?? '', noun: 'rule', nounPlural: 'rules' });
   }
+  if (name === 'Browser') {
+    // The row names the actions of the call: "Ran browser navigate, click".
+    const steps = Array.isArray(input.actions) ? input.actions : [];
+    const actions = unique(steps.map((s) => str((s as Record<string, unknown> | null)?.action)).filter((a): a is string => Boolean(a)));
+    const subject = actions.length ? `browser ${actions.join(', ')}` : 'browser';
+    return make({ kind: 'other', verb: 'ran', base: 'run', subject, line: summariseTool(tool) || subject });
+  }
   const friendly = plainName(name);
   return make({ kind: 'other', verb: 'ran', base: 'run', subject: friendly, line: summariseTool(tool) || friendly });
 }

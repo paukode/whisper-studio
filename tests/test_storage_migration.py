@@ -75,6 +75,7 @@ def old(tmp_path, monkeypatch):
                     "result": f"[Output too large: saved to {saved}/t2.txt]",
                 },
             ],
+            "traces": [{"id": "t1", "name": "Browser.screenshot"}, {"id": "t2", "name": "Bash"}],
         },
     ]
     rows = [
@@ -173,6 +174,8 @@ def test_stored_tool_rows_get_the_shapes_the_app_reads_now(old):
     ]
     assert "previewImage" not in shot
     assert command["toolName"] == "Bash"
+    traces = session_store.load("in-project").chat_history[1]["traces"]
+    assert [t["name"] for t in traces] == ["Browser", "Bash"]
 
 
 def test_the_folders_of_a_session_move_and_its_transcript_names_the_new_paths(old):

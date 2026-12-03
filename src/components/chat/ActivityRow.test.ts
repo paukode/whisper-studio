@@ -302,6 +302,10 @@ describe('a Browser call', () => {
     expect(summariseTool(browser())).toBe('navigate http://localhost:5173, click #go, screenshot');
   });
 
+  it('names its actions on the collapsed row', () => {
+    expect(describeGroup([browser()]).label).toBe('Ran browser navigate, click, screenshot');
+  });
+
   it('names the step that runs now while the call runs', () => {
     const running = browser({ status: 'running', step: { name: 'Browser.click', step: 2, total: 3, input: { selector: '#go' } } });
     expect(summariseTool(running)).toBe('step 2 of 3: click #go');

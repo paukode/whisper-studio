@@ -121,6 +121,9 @@ def _one_step(tool: dict) -> None:
         step.update({k: v for k, v in given.items() if k != "session_name"})
         tool["toolName"] = "Browser"
         tool["input"] = {"session_name": given.get("session_name", ""), "actions": [step]}
+    # A trace row names its call by ``name`` and holds no input.
+    if isinstance(tool.get("name"), str) and tool["name"].startswith("Browser."):
+        tool["name"] = "Browser"
     shot = tool.pop("previewImage", None)
     if isinstance(shot, dict) and "previewImages" not in tool:
         tool["previewImages"] = [{**shot, "caption": tool.get("result") or "Screenshot"}]
