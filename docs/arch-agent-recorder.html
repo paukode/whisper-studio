@@ -37,18 +37,21 @@
     </figure>
 
     <h2 id="the-journal">The journal directory</h2>
-    <p>Each run gets a directory under the app's storage root, keyed by session and agent id:</p>
-    <div class="code-block"><pre><code>&lt;storage&gt;/agents/&lt;session_id&gt;/&lt;agent_id&gt;/
+    <p>Each run gets a directory in the <code class="path">subagents/</code> folder of its
+      session, with the agent id as its name:</p>
+    <div class="code-block"><pre><code>&lt;session folder&gt;/subagents/&lt;agent_id&gt;/
     meta.json       the whole task, type, model, workflow run, budgets,
                     status, stop reason, usage
     events.jsonl    every progress event as it happened
     messages.json   the API message list, rewritten at every round start
     report.md       the final report: the model's own, or a salvage one</code></pre></div>
-    <p>Storage lives under the app home's <code class="path">storage/</code> folder
-      (<code class="path">~/Library/Application Support/WhisperStudio/storage</code> in the Mac app,
-      the checkout's <code class="path">storage/</code> in a source install), not
-      <code class="path">~/.whisper</code>, so a hand-edit in the user directory cannot destroy it. See
-      <a href="arch-persistence.html">Sessions &amp; persistence</a>.</p>
+    <p>The folder of a session is next to its session file, under the data root
+      (<code class="path">~/.whisper/data</code> for the Mac app, <code class="path">data/</code>
+      in the checkout for a source install): in the project folder of its workspace, or in
+      <code class="path">sessions/</code> for a session with no workspace.
+      <code class="path">server/infrastructure/session_paths.py</code> gives the path. When you
+      delete the session, the app deletes the journals with the folder. See
+      <a href="arch-persistence.html#project-folders">Sessions &amp; persistence</a>.</p>
 
     <h3 id="when-written">What is written, and when</h3>
     <div class="table-wrap"><table>
@@ -291,7 +294,7 @@
         <a href="tut-subagents.html">Sub-agents &amp; teams</a> for what all of this looks like in the
         chat, <a href="arch-costs.html">Cost tracking &amp; budgets</a> for the caps that reserve the
         final round, and <a href="arch-persistence.html">Sessions &amp; persistence</a> for where the
-        rows and the storage root live.</p></div>
+        rows and the session folders are.</p></div>
     </div>
   </main>
 

@@ -45,8 +45,8 @@ WSDiagram.mount("overview-diagram", {
     { id: "ex_web", group: "tools", col: 5, row: 0, label: "web", sub: "search · fetch", desc: "Web search and fetch executors; reach Tavily when a key is configured." },
     { id: "ex_code", group: "tools", col: 5, row: 1, label: "code", sub: "Python", desc: "Runs a Python script for calculation, parsing, and Office or PDF files. The script runs with no OS sandbox outside a read-only scope." },
     { id: "ex_term", group: "tools", col: 5, row: 2, label: "terminal", sub: "PTY run", desc: "The hidden Terminal.run path: a real PTY. The command rules examine the command before it runs." },
-    { id: "ex_git", group: "tools", col: 5, row: 3, label: "git", sub: "commit · push · pull", desc: "The Git tool: commit, push, pull, push_pr and clone on the workspace repo. All other git commands go through Bash." },
-    { id: "ex_mem", group: "tools", col: 5, row: 4, label: "memory", sub: "recall · write", desc: "Reads and writes the cross-session memory store. content, search, and other executors sit alongside these." },
+    { id: "ex_git", group: "tools", col: 5, row: 3, label: "shell", sub: "Bash · git · gh", desc: "Bash runs shell commands. git and gh run here too, with your own credentials: there is no Git tool and no GitHub tool. The permission mode decides each command." },
+    { id: "ex_mem", group: "tools", col: 5, row: 4, label: "files", sub: "Read · Write · Edit", desc: "The file tools read and change the workspace files. They also read and write the memory fact files: there is no memory tool. content, search, and other executors sit alongside these." },
 
     { id: "validator", group: "security", col: 6, row: 0, label: "command validator", sub: "deny-list", desc: "The command rules, applied before a command starts: they find rm -rf /, mkfs, sensitive reads, hidden command substitution and in-place edits. A command that deletes outside the workspace and the app's own folders always raises an approval card; a delete inside them follows the permission mode." },
     { id: "apprReg", group: "security", col: 6, row: 1, label: "approval registry", sub: "action to executor", desc: "Maps each approval action name to its ApprovalSpec and executor. The executor re-validates the payload at execute time, since the endpoint could in principle be POSTed directly." },
@@ -58,12 +58,12 @@ WSDiagram.mount("overview-diagram", {
     { id: "sched", group: "local", col: 6, row: 6, label: "APScheduler", sub: "cron jobs", desc: "Fires scheduled jobs, which run a chat turn in the background." },
     { id: "localchat", group: "local", col: 6, row: 7, label: "On-device chat model", sub: "llama-server / MLX", desc: "In local mode, chat runs entirely on your machine through the same turn engine: GGUF weights through llama-server, or an MLX model through mlx-lm. No Bedrock call at all." },
 
-    { id: "db", group: "persist", kind: "store", col: 7, row: 0, label: "SQLite (WAL)", sub: "sessions · costs · cron", desc: "sessions.db holds sessions, the cost log, and cron runs. Each indexed workspace has its own index database." },
+    { id: "db", group: "persist", kind: "store", col: 7, row: 0, label: "SQLite (WAL)", sub: "index · costs · cron", desc: "sessions.db holds the index of the session files, the search mirror, the cost log, and cron runs. The sessions are .jsonl files in project folders under the data root. Each indexed workspace has its own index database." },
     { id: "wsfs", group: "persist", kind: "store", col: 7, row: 1, label: "Workspace files", sub: "+ WHISPER.md", desc: "Your connected project files and the project WHISPER.md." },
     { id: "cfg", group: "persist", kind: "store", col: 7, row: 2, label: "config.user.json", sub: "+ env overlay", desc: "Your settings, over the shipped config.example.json defaults: in ~/.whisper for the Mac app, at the checkout root for a source install, with the TAVILY_API_KEY env overlay on top." },
-    { id: "memdir", group: "persist", kind: "store", col: 7, row: 3, label: "memory store", sub: "data/memory + global_memory", desc: "The two-tier memory store: project memory in data/memory, global memory in data/global_memory, injected into later prompts." },
+    { id: "memdir", group: "persist", kind: "store", col: 7, row: 3, label: "memory files", sub: "memory/ + projects/*/memory/", desc: "Memory as plain files: global memory in data/memory, project memory in data/projects/&lt;project&gt;/memory. Each folder has one file for each fact and the MEMORY.md index. Only the indexes go into later prompts." },
 
-    { id: "bedrock", group: "external", kind: "external", col: 7, row: 4, label: "Amazon Bedrock", sub: "Claude · GPT", desc: "The only cloud LLM. Called for chat turns on cloud models and for background work (memory recall, titles, captions, the goal judge, CI diagnosis, cron runs, cloud-mode indexing), never in Local mode. Bedrock hosts the Claude and GPT models in the picker." },
+    { id: "bedrock", group: "external", kind: "external", col: 7, row: 4, label: "Amazon Bedrock", sub: "Claude · GPT", desc: "The only cloud LLM. Called for chat turns on cloud models and for background work (titles, captions, the goal judge, CI diagnosis, cron runs, cloud-mode indexing), never in Local mode. Bedrock hosts the Claude and GPT models in the picker." },
     { id: "mcp", group: "external", kind: "external", col: 7, row: 5, label: "MCP servers", sub: "stdio or HTTP, optional", desc: "External tool providers: local child processes over stdio, or remote HTTP servers you explicitly configure (URL plus optional bearer-token env var). Per-server approval_mode and tool allow/deny lists gate what they expose." },
     { id: "tavily", group: "external", kind: "external", col: 7, row: 6, label: "Tavily", sub: "web search", desc: "Optional web-search provider for the research tools." }
   ],
@@ -96,6 +96,7 @@ WSDiagram.mount("overview-diagram", {
     { from: "apprReg", to: "sandbox", label: "approved" },
     { from: "ex_code", to: "validator" },
     { from: "ex_term", to: "validator" },
+    { from: "ex_git", to: "validator" },
     { from: "validator", to: "sandbox" },
     { from: "ws", to: "whisper", label: "audio" },
     { from: "whisper", to: "diarize" },

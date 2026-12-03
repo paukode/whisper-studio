@@ -41,7 +41,7 @@
         <tr><td>Python</td><td>None. CPython 3.13 ships inside the bundle.</td><td>None by hand. The script installs Python 3.13 from Homebrew.</td></tr>
         <tr><td>Homebrew</td><td>Not needed.</td><td>Needed. The script installs Python, Git, and the AWS CLI through it.</td></tr>
         <tr><td>Xcode Command Line Tools</td><td>Not needed.</td><td>Needed, to build the capture helper.</td></tr>
-        <tr><td>Git</td><td>Optional. Needed on the host only for the Git and GitHub tools.</td><td>Needed to clone (the script installs it if missing).</td></tr>
+        <tr><td>Git</td><td>Optional. Needed on the host only for the <code>git</code> commands that the assistant runs and for the Git panel.</td><td>Needed to clone (the script installs it if missing).</td></tr>
         <tr><td>AWS CLI and credentials</td><td>Needed for cloud chat (Hybrid or Cloud mode).</td><td>Same. The script installs the CLI; you still run <code>aws configure</code>.</td></tr>
         <tr><td>Gatekeeper step</td><td>No. Release DMGs are signed with a Developer ID and notarized.</td><td>No.</td></tr>
       </tbody>

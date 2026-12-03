@@ -47,8 +47,7 @@
     <p><code>run_agent()</code> is the entry point. The agent loop <em>is</em> the unified turn
       engine: <code>_run_agent_loop</code> runs <code>run_turn</code>
       (<code class="path">server/chat/engine/runner.py</code>) under a per-run
-      <code>TurnPolicy</code> (the Settings round and time limits, with the memory presets keeping
-      their own round caps,
+      <code>TurnPolicy</code> (the Settings round and time limits,
       <code>completion_gate=False</code> so a child can never trip the parent turn's goal gate,
       <code>unattended=True</code>, and a <code>turn_scope_id</code> of
       <code>agent:&lt;id&gt;</code>), and drains the engine's SSE frames into progress events.
@@ -249,12 +248,8 @@
     </table></div>
     <p>The coordinator's whitelist is exactly <code>Agent</code>, <code>SendMessage.agent</code>,
       <code>ListAgents</code>, and <code>complete_coordination</code>. It cannot touch files by design.
-      Three further types back the memory subsystem (<code>memory_extractor</code>,
-      <code>memory_consolidator</code>, and <code>session_summarizer</code>) and are not ones
-      you spawn directly. They are marked <code>internal</code>: each keeps its own small round cap
-      (5, 8 and 5 rounds) instead of the Settings round limit, since a background job that finishes
-      in a few rounds must not get the budget of the agents you spawn, and each takes the Settings
-      time limit. See <a href="arch-memory.html">Memory system</a>.</p>
+      The app has no internal agent types for memory: no background agent writes memory (see
+      <a href="arch-memory.html">Memory system</a>).</p>
     <p>Each user-facing type shares a common working method appended to its system prompt: restate the
       task, list steps, gather evidence per claim, then run a short self-check before the final answer.
       That self-check is emitted as a <code>text</code> event, so it shows up in the live log.</p>
@@ -265,7 +260,7 @@
       set</em>, so a custom type cannot whitelist a write tool past its own read-only flag. With
       <code>read_only</code> set, every tool in the <code>WRITE_TOOLS</code> set is removed. That set
       covers the obvious writers (<code>Write.replace</code>, <code>Edit</code>,
-      <code>Bash</code>, the actions of <code>Git</code>, <code>Config.set</code>, <code>Memory.write</code>,
+      <code>Bash</code>, <code>Worktree.merge</code>, <code>Config.set</code>, <code>Tasks</code>,
       <code>Cron.create</code>, and more), and a registry backstop catches the rest: any native
       executor registered <code>read_only=False</code> counts as a write even when absent from
       <code>WRITE_TOOLS</code>. Delegation counts as a write too: <code>Agent</code>,
@@ -278,11 +273,9 @@
       not the tools array, is what makes read-only hold: an <code>explore</code> or
       <code>plan</code> agent cannot mutate your project. An agent runs read-only whatever its type
       when it is started from a plan-mode turn or by a read-only agent (a resume through
-      <code>SendMessage.agent</code> included), and a detached one keeps it. That holds for the app's
-      own memory agents too, since <code>SendMessage.agent</code> can resume one by id. When the app
+      <code>SendMessage.agent</code> included), and a detached one keeps it. When the app
       is in plan mode, every other agent starts read-only (for example, the agents of a workflow
-      approved from its card). The memory agents keep their tools for their own runs after the
-      turn. A read-only agent
+      approved from its card). A read-only agent
       runs an MCP tool only when it is marked read-only: by the server's <code>readOnlyHint</code>
       annotation, or in <code>mcp_servers.json</code> (<code>"read_only": true</code> for a whole
       server, <code>"read_only_tools"</code> for some of its tools, <code>"read_only": false</code> to
@@ -454,9 +447,9 @@
       subscribes to the session channel and drains it in a tight loop, re-emitting each event as a <code>team_progress</code> SSE frame.
       Draining happens <em>during</em> the batch, so a long-running <code>Team.create</code> streams
       activity in real time instead of arriving in one burst when the tool finally returns.</p>
-    <p>Eight event types are filtered out here (<code>_route_event</code>): <code>cron_event</code>, <code>memory_event</code>,
+    <p>Eight event types are filtered out here (<code>_route_event</code>): <code>cron_event</code>,
       <code>task_event</code>, <code>cron_progress</code>, <code>ci_progress</code>,
-      <code>ci_result</code>, <code>session_message</code>, and <code>workflow_event</code> are skipped,
+      <code>ci_result</code>, <code>session_message</code>, <code>agent_report</code>, and <code>workflow_event</code> are skipped,
       because a separate long-lived stream, <code>/api/sessions/events</code> (one multiplexed stream
       that carries every session's frames with a <code>session_id</code> field), delivers those
       (<code>task_event</code> is the unified background-task lifecycle frame, and a workflow run also has

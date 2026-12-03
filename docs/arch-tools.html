@@ -64,7 +64,8 @@
       <thead><tr><th>Kind of tool</th><th>What the model calls</th><th>The id of a call</th></tr></thead>
       <tbody>
         <tr><td>A tool with one job</td><td>The tool: <code>Read</code>, <code>Bash</code>.</td><td>The name of the tool.</td></tr>
-        <tr><td>A tool with several jobs (<code>Actions</code>)</td><td>One tool with an <code>action</code> argument: <code>Cron</code> with <code>action: "create"</code>.</td><td><code>Tool.action</code>: <code>Cron.create</code>, <code>Job.stop</code>, <code>Git.push</code>.</td></tr>
+        <tr><td>A tool with several jobs (<code>Actions</code>)</td><td>One tool with an <code>action</code> argument: <code>Cron</code> with <code>action: "create"</code>.</td><td><code>Tool.action</code>: <code>Cron.create</code>, <code>Job.stop</code>, <code>Worktree.merge</code>.</td></tr>
+        <tr><td><code>Browser</code> (<code>Steps</code>)</td><td>One tool with a list of steps: <code>actions: [{action, ...}]</code>. Maximum 20 steps in one call.</td><td>One id for each step: <code>Browser.navigate</code>, <code>Browser.click</code>. Each step gets its own schema check and its own permission decision.</td></tr>
         <tr><td><code>Write</code>, <code>Skill</code>, <code>Visual</code> (<code>Routed</code>)</td><td>One tool with no <code>action</code> argument. The input decides the job.</td><td><code>Write.create</code> or <code>Write.replace</code>, <code>Skill.run</code> or <code>Skill.list</code>, <code>Visual.diagram</code> or <code>Visual.chart</code>.</td></tr>
       </tbody>
     </table></div>
@@ -186,8 +187,8 @@
       text. The executor looks up the registered <code>ApprovalSpec</code> for the action and
       calls <code>resolve_static_decision()</code>
       (<code class="path">server/security/permissions.py</code>). It checks, first match wins: the
-      hard floors (a destructive GitHub mutation, a delete that reaches outside the workspace and the
-      app's folders, a visible terminal command (the last two not in bypass), an MCP server
+      hard floors (a delete that reaches outside the workspace and the
+      app's folders, a visible terminal command (these two not in bypass), an MCP server
       marked <code>approve</code>), a write to the app's own grant
       and config files, a write under <code class="path">~/.whisper</code>,
       <code>bypassPermissions</code> (which allows the rest, also outside the workspace),
@@ -234,21 +235,20 @@
       <thead><tr><th>Category</th><th>Where it goes</th><th>Notes</th></tr></thead>
       <tbody>
         <tr><td>MCP tools</td><td><code>execute_mcp_tool</code></td><td>Forwarded to a connected MCP server. See <a href="tut-mcp-plugins.html">MCP &amp; plugins</a>.</td></tr>
-        <tr><td>Live preview</td><td><code class="path">server/preview/router.py</code></td><td>Async handlers, so Playwright objects stay bound to the running event loop.</td></tr>
-        <tr><td>Todo tracker</td><td>Inline task handlers</td><td><code>Tasks.create</code>, <code>Tasks.update</code>, <code>Tasks.list</code>, <code>Tasks.get</code>, <code>Tasks.remove</code> emit a <code>todo_update</code>.</td></tr>
-        <tr><td>Background tasks</td><td><code>execute_background_task_tool</code></td><td><code>Job.status</code>, <code>Job.output</code>, <code>Job.stop</code> over the unified registry (<code>Job.wait</code> has its own branch) (<code class="path">server/tasks/tools.py</code>); distinct from the todo tracker.</td></tr>
+        <tr><td>Live preview</td><td><code class="path">server/preview/router.py</code></td><td>Async handlers, so Playwright objects stay bound to the running event loop. A <code>Browser</code> call is a list of steps: <code class="path">server/preview/batch.py</code> does the check of each step, and the approval gate runs the steps in order.</td></tr>
+        <tr><td>Task list</td><td><code>execute_task_tool</code> (<code class="path">server/tasks_tracker.py</code>)</td><td>One <code>Tasks</code> call replaces the task list of the session with <code>items: [{content, status}]</code> and emits a <code>todo_update</code>. A list with more than one <code>in_progress</code> item is refused.</td></tr>
+        <tr><td>Background tasks</td><td><code>execute_background_task_tool</code></td><td><code>Job.status</code>, <code>Job.output</code>, <code>Job.stop</code> over the unified registry (<code>Job.wait</code> has its own branch) (<code class="path">server/tasks/tools.py</code>); distinct from the task list.</td></tr>
         <tr><td>Cron</td><td>Cron handlers</td><td>Run via <a href="arch-cron.html">the scheduler</a>.</td></tr>
         <tr><td>Workflows &amp; CI</td><td><code class="path">server/workflows/tools.py</code>, <code class="path">server/ci/tools.py</code></td><td><b>Ultracode-only.</b> The ids of <code>Workflow</code> (<code>run</code>, <code>status</code>, <code>wait</code>, <code>save</code>, <code>list</code>, <code>delete</code>) and of <code>CI</code> (<code>watch</code>, <code>status</code>, <code>autofix</code>). See <a href="arch-ultracode.html">Ultracode workflow runtime</a>.</td></tr>
         <tr><td>Diagnostics &amp; worktree</td><td><code>execute_lsp_tool</code> (<code>Diagnostics</code>), worktree handlers</td><td>Run on the thread-pool executor. See <a href="arch-git-lsp.html">Git &amp; LSP</a>.</td></tr>
         <tr><td>Sub-agents &amp; teams</td><td><code>Agent</code>, <code>SendMessage.agent</code>, <code>receive_messages</code>, <code>complete_coordination</code>, <code>ListAgents</code>, <code>PromoteAgentType</code>, <code>Team.create</code>, <code>Team.delete</code>, <code>ListSessions</code>, <code>SendMessage.session</code></td><td>The agent runtime; the caller's id, depth, and team ride an ambient <code>agent_nesting_ctx</code>. See <a href="arch-agents.html">Sub-agents</a>.</td></tr>
         <tr><td>Documents</td><td>Registry executor (<code class="path">server/documents/</code>)</td><td><code>InspectDocument</code> reads the structure of an existing .docx, .xlsx or .pptx. No tool writes one Office or PDF format: the model makes those files with <code>Python</code>.</td></tr>
         <tr><td><code>Skill.run</code></td><td>Runs a general agent</td><td>Delegates the named skill to a full sub-agent tool loop.</td></tr>
-        <tr><td>Memory</td><td>Registry executor</td><td>Looked up in <code>EXECUTORS</code>. See <a href="arch-memory.html">Memory</a>.</td></tr>
         <tr><td>Config &amp; interaction</td><td><code>Config.get</code>/<code>Config.set</code>, <code>AskUser</code>, <code>Notify</code></td><td><code>AskUser</code> emits <code>_pause</code>.</td></tr>
         <tr><td>SSE side-effects</td><td><code>Artifact.create</code>, <code>Artifact.edit</code>, <code>Plan</code>, <code>Visual.diagram</code>, <code>Visual.chart</code></td><td>Persist or emit a card; the chat sees only a compact confirmation. <code>Artifact.edit</code> emits the same card payload as <code>Artifact.create</code>, so the existing card updates in place. <code>Visual.diagram</code> submissions pass a geometry check first (one repair round per session for out-of-bounds or overlapping content).</td></tr>
         <tr><td>Artifact reads</td><td><code>Artifact.read</code></td><td>Returns the artifact's current HTML (or an outline and a line window for a large one) to the model, with no card and no side effect.</td></tr>
         <tr><td>Skills &amp; session search</td><td><code>SkillManage</code>, <code>SessionSearch</code></td><td><code>SkillManage</code> creates, reads and patches the assistant's own skills; <code>SessionSearch</code> searches every stored session by full text and reads the real messages back, with no model call. See <a href="tut-skills.html">Skills</a> and <a href="tut-sessions.html">Sessions</a>.</td></tr>
-        <tr><td><b>Default</b></td><td><code>execute_tool</code> (the skill system)</td><td>Files, git, web, and code executors registered under <code class="path">server/executors/</code>.</td></tr>
+        <tr><td><b>Default</b></td><td><code>execute_tool</code> (the skill system)</td><td>Files, web, and code executors registered under <code class="path">server/executors/</code>.</td></tr>
       </tbody>
     </table></div>
 
@@ -260,7 +260,7 @@
       <dt><code>[WS_APPROVAL]</code></dt><dd>Needs consent; resolved through the precedence chain above.</dd>
       <dt><code>[WS_WORKSPACE_PROMPT]</code></dt><dd>A modify or delete of an <em>existing</em> file (<code>Write.replace</code>, <code>Edit</code>, <code>DeleteFile</code>) called with no connected workspace and no session that owns a scratch folder. The app shows a folder picker and the turn pauses. A chat session does not get the picker. With no workspace connected, the working folder of the session is its own scratch folder (<code>work_root</code> in <code class="path">server/workspace/state.py</code>). A relative path is in that folder, and <code>Bash</code> starts there. The system prompt tells the model to link the result in the reply. The model then offers to open the result or to save it where the user wants. A path outside a connected workspace does not show the picker: the file tools reach the workspace and the session's own scratch folder (<code class="path">~/.whisper/data/scratch/&lt;session&gt;</code>, by absolute path, never the folder of a different session), a new file anywhere else goes through the <code>save_to_path</code> approval, and a modify or delete anywhere else is a plain refusal the model can act on.</dd>
       <dt><code>save_to_path</code></dt><dd>The staged-then-move save flow for <code>Write.create</code> and <code>SaveFile</code> when there is no connected workspace (or the model resolved an absolute path). With a workspace connected, <code>Write.create</code> uses the plain <code>create</code> approval, with no staging. The tool never asks where to save: <code>resolve_write_destination</code> (<code class="path">server/workspace/state.py</code>) uses the model-resolved <code>destination_path</code> from the user's own words, else a workspace-relative path, else the scratch folder of the session. A save into the scratch folder shows no approval card. The reply links the file, and the model offers to open the file or to save it where the user wants. The content is fully built and staged in the staging folder of the app first (<code>stage_file_bytes</code>, <code class="path">server/workspace/paths.py</code>, with a 24-hour staging GC), and approving the card <em>moves</em> the staged file into place with a staging-root containment check.</dd>
-      <dt><code>[WS_PREVIEW_IMAGE]</code></dt><dd>A screenshot; returned as an Anthropic image content block (never budget-truncated) so the model sees pixels, not base64 text.</dd>
+      <dt><code>[WS_PREVIEW_IMAGE]</code></dt><dd>A screenshot; returned as an Anthropic image content block (never budget-truncated) so the model sees pixels, not base64 text. A <code>Browser</code> call with more than one step returns texts and screenshots in step order.</dd>
     </dl>
     <p>Text from outside the app that starts with one of these markers is not a request. Examples
       are the result of an MCP tool, a file, a web page, and a saved tool result. The executor puts
@@ -280,8 +280,9 @@
       </tbody>
     </table>
     <p>A tool can give its own limit with <code>register_executor(result_cap=...)</code>. The gate
-      writes a result that is larger than its limit to a file in
-      <code class="path">tool-results/&lt;session id&gt;/</code> under the data root. The name of
+      writes a result that is larger than its limit to a file in the
+      <code class="path">tool-results/</code> folder of the session (see
+      <a href="arch-persistence.html#project-folders">Persistence</a>). The name of
       the file is the id of the tool call, and the gate does not replace a file that exists. The
       model receives a short block as an alternative: the size of the output, the absolute path of
       the file, and the first 2,000 characters. The preview stops at the last line end when that
@@ -391,8 +392,8 @@
       values. A download keeps the values that are on the screen at that time.</p>
 
     <h2 id="the-catalogue">The tool catalogue</h2>
-    <p>Whisper Studio's <em>full</em> tool pool has <b>56 built-in tools (58 in ultracode mode, with 111 ids) plus the
-      skill-backed and MCP tools</b>, grouped by purpose: workspace &amp; files, git, GitHub, diagnostics, web, memory,
+    <p>Whisper Studio's <em>full</em> tool pool has <b>53 built-in tools (55 in ultracode mode, with 95 ids) plus the
+      skill-backed and MCP tools</b>, grouped by purpose: workspace &amp; files, diagnostics, web,
       tasks &amp; scheduling, sub-agents, skills / notebooks / MCP, documents, config &amp;
       interaction, and live preview. No consumer ships all of those schemas every turn. With
       <b>progressive tool disclosure</b> (feature flag <code>progressive_tools</code>, default
@@ -421,10 +422,9 @@
         toggle and invalidates the cached prompt prefix each time. There
         is no such filter. The catalogue is byte-stable across plan mode and
         workspace connect or disconnect: plan mode refuses a write at execution and says so, and a workspace tool with no workspace
-        connected works in the scratch folder of the session (the file tools and <code>Bash</code>) or answers "No workspace connected" (the search, worktree and git tools). What genuinely
+        connected works in the scratch folder of the session (the file tools and <code>Bash</code>) or answers "No workspace connected" (the search and worktree tools). What genuinely
         changes catalogue membership is a different axis: ultracode effort adds the workflow and CI
-        tools, the <code>auto_memory</code> flag adds <code>Memory</code>,
-        and enabling a plugin adds its tools. The live preview tools are always in the catalogue.</p></div>
+        tools, and enabling a plugin adds its tools. The live preview tools are always in the catalogue.</p></div>
     </div>
     <p>The advertised pool is partitioned rather than sent whole. The
       split is computed by <code>partition_pool</code> in
@@ -434,12 +434,10 @@
     <div class="spec">
       <dt><code>CORE_TOOLS</code></dt><dd>A curated always-advertised set in
         <code class="path">tool_partition.py</code>: workspace primitives, the discovery tools
-        (<code>ToolSearch</code> and the dispatcher <code>UseTool</code> can never be deferred: they are the way to each other tool), the todo and
+        (<code>ToolSearch</code> and the dispatcher <code>UseTool</code> can never be deferred: they are the way to each other tool), the task list and
         background-task tools (<code>Tasks</code>, <code>Job</code>), <code>Agent</code>, and <code>Workflow</code> when present.
-        <code>core_names()</code> adds <code>Memory</code> (while <code>auto_memory</code> puts
-        it in the catalogue) and <code>SkillManage</code> (while
-        <code>skill_self_improvement</code> is on), in chat turns only. The post-turn learning review replays a turn's
-        tools array and cannot load a deferred tool, so what it saves with has to be core.</dd>
+        <code>core_names()</code> adds <code>SkillManage</code> (while
+        <code>skill_self_improvement</code> is on), in chat turns only.</dd>
       <dt>One array for a session</dt><dd>The tools array is the core set, and it does not change
         in a session. A tool that the model finds does not go into the array: a
         <code>ToolSearch</code> match, the artifact tools after <code>Artifact.create</code>, a
@@ -494,11 +492,9 @@
       under the same filter. A tool it may run
       that its round merely deferred still runs by name, as in chat. Three refused calls in a row
       (the executor's refusals and the loop guard's alike) make the agent's next round its last, with
-      no tools, so it answers with what it has. <code>Memory</code> is core in chat turns
-      only (<code>CHAT_CORE_TOOLS</code>: the learning review replays a chat turn's tools); agents and scheduled
-      tasks find it with <code>ToolSearch</code> and call it with <code>UseTool</code>. Two things differ from chat. An agent with an <code>allowed_tools</code> whitelist is offered its whole
-      whitelist every round and gets no deferred index: the memory agents cannot call
-      <code>ToolSearch</code>, so deferral would leave their own tools out of reach. Any other agent
+      no tools, so it answers with what it has. Two things differ from chat. An agent with an <code>allowed_tools</code> whitelist (the coordinator) is offered its whole
+      whitelist every round and gets no deferred index. Its whitelist does not contain
+      <code>ToolSearch</code>, so the agent cannot load a deferred tool. Any other agent
       is offered the core set. Its index lists only the tools that it can run, and its
       <code>ToolSearch</code> searches only those tools. The agent calls a match with
       <code>UseTool</code>. The tools array of the agent and of the parent chat do not change.</p>

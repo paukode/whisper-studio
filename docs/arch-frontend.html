@@ -290,7 +290,8 @@
       <tbody>
         <tr><td><code>text</code></td><td>Appended to the streaming buffer via <code>appendStreamToken</code>.</td></tr>
         <tr><td><code>thinking</code> / <code>thinking_start</code> / <code>thinking_stop</code></td><td>Drives the adaptive thinking block and its elapsed timer.</td></tr>
-        <tr><td><code>skill</code> / <code>skill_input</code> / <code>skill_result</code></td><td>Starts, fills, and completes a live tool trace; also refreshes the Git panel and file tree after mutating tools. The trace keeps the <code>round</code> of the <code>skill</code> frame. The trace takes its tool name from <code>skill_input</code>, which names the tool that runs: a call through <code>UseTool</code> shows as the tool it named.</td></tr>
+        <tr><td><code>skill</code> / <code>skill_input</code> / <code>skill_result</code></td><td>Starts, fills, and completes a live tool trace; also refreshes the Git panel and file tree after mutating tools. The trace keeps the <code>round</code> of the <code>skill</code> frame. The trace takes its tool name from <code>skill_input</code>, which names the tool that runs: a call through <code>UseTool</code> shows as the tool it named. The <code>skill_result</code> of a <code>Browser</code> call carries <code>preview_images</code>, a list of screenshots in step order.</td></tr>
+        <tr><td><code>tool_step</code></td><td>Sets the current step on the live trace of a <code>Browser</code> call (the step number, the total, the id and the input of the step), so the trace shows which step runs now.</td></tr>
         <tr><td><code>approval_request</code></td><td>Enqueues a <a href="arch-approval.html">pending approval</a>, or auto-accepts/denies it from session memory.</td></tr>
         <tr><td><code>ws_workspace_prompt</code></td><td>Enqueues the <code>WorkspacePromptCard</code>: a workspace-connect-only prompt, shown when a workspace-write tool has no working folder: no workspace is connected and the call has no session that owns a scratch folder. Save-anywhere requests never reach it; see the callout below.</td></tr>
         <tr><td><code>ws_auto_applied</code></td><td>Refreshes the workspace tree and marks the affected file dirty in an open editor tab for a pre-approved action the server already executed.</td></tr>
@@ -340,7 +341,7 @@
       (<code>/api/sessions/events</code>, routed by <code>session_id</code>), so they reach a session
       you are not looking at:
       <code>cron_event</code>, <code>task_event</code> (the header's task list, global across
-      sessions), <code>agent_progress</code> (the dock's agent pane), <code>memory_event</code>,
+      sessions), <code>agent_progress</code> (the dock's agent pane),
       <code>session_message</code>, <code>team_progress</code>, <code>ci_progress</code>,
       <code>ci_result</code>, and the frames below. A frame that does not parse as
       JSON is dropped, which is how the channel's own heartbeats are ignored.</p>
@@ -523,9 +524,9 @@
         measuring actual overflow so short text never shows a toggle it does not need.</li>
       <li><b>The feature-flags panel.</b> <code class="path">src/components/settings/FeatureFlagsPanel.tsx</code>
         lists every backend feature flag from <code>GET /api/feature-flags</code> with its default and
-        source (config or default), and flips one with <code>PUT /api/feature-flags/{name}</code>; the
-        one exception is <code>auto_memory</code>, which is also mirrored in the toolbar, so it routes
-        through the settings store setter instead of a direct PUT to keep both in sync.</li>
+        source (config or default), and flips one with <code>PUT /api/feature-flags/{name}</code>.
+        Memory is not a feature flag: the "Memory" row of the More menu writes the
+        <code>memory</code> config key through the settings store.</li>
     </ul>
 
     <h2 id="key-files">Key files</h2>

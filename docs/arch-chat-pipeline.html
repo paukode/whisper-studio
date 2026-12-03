@@ -86,14 +86,14 @@
         Settings changes never disrupt an in-flight conversation. The model and effort you pick in the
         composer travel with each turn.</li>
       <li><b>Assemble the system prompt.</b> Base rules, the user's instructions and rules from <code class="path">~/.whisper</code>,
-        selected <a href="arch-memory.html">memories</a>, and per-session memory are registered as
+        and the <a href="arch-memory.html">memory</a> instructions are registered as
         named sections on a <code>PromptLayer</code>
         (<code class="path">server/prompts/__init__.py</code>): <code>IDENTITY</code>,
         <code>MODE</code>, <code>WORKSPACE</code>, <code>DYNAMIC</code>,
         <code>TOOL_GUIDANCE</code>, <code>EXTENSION</code>. The split is exactly one line:
         everything at or below <code>WORKSPACE</code> is the <b>static</b>, cacheable block;
         everything above it is the per-request tail. So anything that varies within a session (live
-        git status, recalled memory, tool guidance) must sit on <code>DYNAMIC</code> or later, and
+        git status, the memory indexes, tool guidance) must sit on <code>DYNAMIC</code> or later, and
         session-stable text parked on a dynamic layer is re-billed on every round. Plan mode rides
         <code>DYNAMIC</code> on purpose: it is about a hundred fixed tokens in the uncached tail,
         against invalidating the whole cached prefix twice per planning session. The plan text is
@@ -213,7 +213,8 @@
         runs the <b>completion gate</b> (see below).</p></li>
     </ol>
     <p>Every round also writes a request snapshot (the exact tools, messages, and provider envelope
-      it sent) through <code class="path">server/chat/request_snapshots.py</code>, so any past
+      it sent) through <code class="path">server/chat/request_snapshots.py</code>, in the
+      <code class="path">requests/</code> folder of the session, so any past
       request is reconstructable from disk.</p>
 
     <h3 id="completion-gate">The completion gate</h3>
@@ -315,7 +316,8 @@
       <tbody>
         <tr><td><code>text</code></td><td>A streamed text chunk.</td></tr>
         <tr><td><code>thinking</code> / <code>thinking_start</code> / <code>thinking_stop</code></td><td>An adaptive thinking block and its boundaries (all providers; the local path routes its reasoning here too).</td></tr>
-        <tr><td><code>skill</code> / <code>skill_input</code> / <code>skill_result</code></td><td>A tool call started, its parsed input, and a truncated preview of its output. The <code>skill</code> frame also gives <code>round</code>, the number of the model round that made the call. The first round of each request is 0. A request that continues a turn after an approval or an answer also starts at 0. For a call that the model sent through <code>UseTool</code>, <code>skill_input</code> and <code>skill_result</code> carry the name and the input of the tool that ran.</td></tr>
+        <tr><td><code>skill</code> / <code>skill_input</code> / <code>skill_result</code></td><td>A tool call started, its parsed input, and a truncated preview of its output. The <code>skill</code> frame also gives <code>round</code>, the number of the model round that made the call. The first round of each request is 0. A request that continues a turn after an approval or an answer also starts at 0. For a call that the model sent through <code>UseTool</code>, <code>skill_input</code> and <code>skill_result</code> carry the name and the input of the tool that ran. The <code>skill_result</code> of a <code>Browser</code> call carries <code>preview_images</code>, the list of its screenshots in step order.</td></tr>
+        <tr><td><code>tool_step</code></td><td>The step of a <code>Browser</code> call that starts now: <code>tool_use_id</code>, the id of the step in <code>name</code> (for example <code>Browser.click</code>), <code>step</code>, <code>total</code>, and the <code>input</code> of the step.</td></tr>
         <tr><td><code>skill_progress</code></td><td>How many characters of a still-streaming tool call's arguments have arrived. A whole HTML app can take minutes to stream, so the running step shows the size so far next to its spinner. The frame also carries the file name or the title in <code>input</code> when that argument is complete, and the headline of the reply then reads <code>Writing report.html…</code> in place of <code>Thinking…</code>.</td></tr>
         <tr><td><code>usage</code></td><td>Token counters, cost estimate, and remaining context (<code>context_used</code>/<code>context_max</code>).</td></tr>
         <tr><td><code>midturn_read</code></td><td>The server added a message that you sent during the turn to the model input. The frame gives the <code>text</code> of the message. The client closes the answer before this point and shows the message below it.</td></tr>
@@ -344,7 +346,7 @@
         on the <a href="arch-frontend.html#routing-events">frontend page</a>.</p></div>
     </div>
     <p>Some session-scoped frames never ride the chat stream at all. Cron runs, background-task
-      lifecycle events, memory writes, and agent reports that arrive with no live turn are published
+      lifecycle events, and agent reports that arrive with no live turn are published
       on the app's one multiplexed event channel (<code>/api/sessions/events</code>). Each frame
       carries its <code>session_id</code> and is routed to that session, so it reaches a session you
       are not currently watching. See <a href="arch-frontend.html">Frontend architecture</a>.</p>

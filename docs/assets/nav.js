@@ -60,13 +60,13 @@ window.WS_NAV = [
       { t: "Transcript summarization", h: "arch-summarization.html", d: "Map-reduce condensation of huge transcripts; the summary skills." },
       { t: "Attachment extraction", h: "arch-extraction.html", d: "Type-aware file to Markdown, OCR, vision sizing." },
       { t: "Index / GraphRAG & search", h: "arch-index.html", d: "Embeddings, reranker, entities, sqlite-vec, grounding." },
-      { t: "Memory system", h: "arch-memory.html", d: "Session memory, global and project memory, WHISPER.md and rules, and prompt injection." },
+      { t: "Memory system", h: "arch-memory.html", d: "Global and project memory as plain files, WHISPER.md and rules, and where each enters the prompt." },
       { t: "Cron / scheduled tasks", h: "arch-cron.html", d: "Wall-clock scheduling, run history, cron events." },
       { t: "Model backends & modes", h: "arch-backends.html", d: "Anthropic, OpenAI on Bedrock, and on-device models (llama-server or MLX)." },
       { t: "Live preview & browser", h: "arch-preview.html", d: "Dev-server spawn, Playwright, screenshots." },
       { t: "Cost tracking & budgets", h: "arch-costs.html", d: "Per-call logging, read-time pricing, spend caps." },
-      { t: "Git integration & LSP", h: "arch-git-lsp.html", d: "Git wrappers + watcher, LSP proxy." },
-      { t: "Persistence", h: "arch-persistence.html", d: "SQLite (WAL) schema, session latch, migrations." },
+      { t: "Git integration & LSP", h: "arch-git-lsp.html", d: "Git through Bash, the watcher, LSP proxy." },
+      { t: "Persistence", h: "arch-persistence.html", d: "Session files in project folders, the SQLite index, session latch, migrations." },
       { t: "Frontend architecture", h: "arch-frontend.html", d: "SPA shell, runtimes, Zustand stores, SSE hooks." }
     ]
   },

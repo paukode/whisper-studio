@@ -141,8 +141,8 @@
         <code>agent_report</code>, and a <code>task_report</code> (a background command's result) become
         user turns, and an <code>agent_answer</code> becomes the assistant's own previous message.</li>
       <li><b>Assemble the system prompt.</b> <code>resolve_system_prompt()</code> composes base
-        rules, the user's instructions and rules from <code class="path">~/.whisper</code>, selected
-        <a href="arch-memory.html">memories</a>, and per-session memory, split into cache-aligned
+        rules, the user's instructions and rules from <code class="path">~/.whisper</code>, and the
+        <a href="arch-memory.html">memory</a> instructions, split into cache-aligned
         static and dynamic parts when prompt caching is on.</li>
       <li><b>Resolve the <code>@</code> mentions and the attachments</b> into the user message.
         <code class="path">server/chat/mentions.py</code> puts the text of each
@@ -158,7 +158,7 @@
       <li><b>Build the tool catalogue.</b> <code>assemble_partitioned_pool</code> divides the pool
         into the advertised core set and a deferred index. The index is in the cached system block.
         The tools array and the index stay the same for the full session.
-        Memory, git status and the task list are not in the system prompt. The route puts them
+        The memory indexes, git status and the task list are not in the system prompt. The route puts them
         into the user message of the turn (<code class="path">server/chat/turn_state.py</code>),
         thus a change to them does not change the cached part of the request. See
         <a href="arch-tools.html#progressive-disclosure">progressive tool disclosure</a>.</li>

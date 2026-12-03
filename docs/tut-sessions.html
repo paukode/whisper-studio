@@ -18,7 +18,7 @@
     <p class="subtitle">Each conversation is a session. You can export a session to a portable file,
       import the file on a different Mac, or fork the session in place with Branch.</p>
 
-    <p class="lead">A session is a row in the local database. The row contains the chat history and
+    <p class="lead">A session is one file on this Mac, in the folder of its project. The file contains the chat history and
       the recorded transcript, if there is one. The session stays on this Mac until you move it. This
       tutorial shows three procedures: export and import one session, export and import many sessions,
       and fork a session with Branch.</p>
@@ -48,7 +48,7 @@
       the session ID, the title, the export time, and the speaker names. Then there is one
       <code>segment</code> line for each transcript segment. Then there is one <code>message</code>
       line for each chat message. <a href="#branch">Branch</a> copies the same content, but into a
-      database row. The app does not shorten or summarize the content.</p>
+      new session of the app. The app does not shorten or summarize the content.</p>
     <p>The export contains all the rows of the conversation. This includes the cards that the app
       writes into the conversation, for example scheduled task results, agent reports, and messages
       from other sessions. The export does not contain these items:</p>
@@ -170,7 +170,7 @@
           does not change the other session. If you delete one session, the other session stays.</p>
       </li>
     </ol>
-    <p>Branch copies the database row directly. Branch does not write or download a file, so it is
+    <p>Branch copies the stored session directly to a new session. Branch does not download a file, so it is
       fast also for a long session. The content is the same as the content of an export.</p>
 
     <div class="card-grid">

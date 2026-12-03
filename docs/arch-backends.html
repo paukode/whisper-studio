@@ -209,7 +209,7 @@
       <dt><code class="path">server/local/server_stream.py</code></dt>
       <dd>llama-server protocol helpers the LocalAdapter builds on: the
         <code>/v1/chat/completions</code> SSE parser, the streamed <code>tool_calls</code> accumulator,
-        loose-argument coercion, tool-result message rendering, and the local post-turn memory hooks.
+        loose-argument coercion, and tool-result message rendering.
         The agentic loop itself lives in the unified engine.</dd>
       <dt><code class="path">server/local/registry.py</code></dt>
       <dd>The effective model registry: every <code>is_local</code> entry in config's

@@ -138,7 +138,7 @@
           <td><code>WHISPER_HOME</code></td>
           <td>the repo root</td>
           <td>The app home. It holds <code class="path">storage/</code> (the databases:
-            <code class="path">sessions.db</code> and the workspace indexes) and
+            <code class="path">sessions.db</code>, which is the index of the sessions, and the workspace indexes) and
             <code class="path">logs/</code>. The Mac app sets it to
             <code class="path">~/Library/Application Support/WhisperStudio</code>, and when it is set the
             user root moves to <code class="path">~/.whisper</code>.</td>
@@ -154,7 +154,8 @@
         <tr>
           <td><code>WHISPER_DATA_DIR</code></td>
           <td><code class="path">&lt;user root&gt;/data</code></td>
-          <td>Where app data lives: the saved tool results, the JSON stores,
+          <td>Where app data lives: the session files and their folders (in
+            <code class="path">sessions/</code> and <code class="path">projects/</code>), the JSON stores,
             <code class="path">permissions.json</code>, <code class="path">voiceprints.json</code>, memory
             and workflows. Wins over the <code>data_dir</code> config key, which is the other way to set
             the same thing.</td>

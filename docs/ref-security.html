@@ -65,13 +65,13 @@
         before moving it - so even a forged approval payload sent directly to
         <code>POST /api/approval/execute</code> cannot "move" an arbitrary readable file into a
         user-visible folder.</li>
-      <li><b>Two things always ask, whatever the mode says.</b> Destructive GitHub actions (repo or
-        ref deletion, a PR merge, an archive or rename, a raw API DELETE, carried under the
-        <code>github-destructive</code> category), and any call to an MCP server or tool set to
-        <code>approval_mode: "approve"</code>. Each is a hard floor: no permission mode, category
+      <li><b>One floor always asks, whatever the mode says.</b> A call to an MCP server or tool
+        set to <code>approval_mode: "approve"</code> is a hard floor: no permission mode, category
         override, bypass mode, trusted skill, or blanket session approval can skip it
-        (<code class="path">server/security/permissions.py</code>). In Don't ask, a destructive GitHub
-        action is denied instead, because that mode never shows a card.</li>
+        (<code class="path">server/security/permissions.py</code>). A read of the content of a
+        credential store also shows a card in every mode. There is no floor for GitHub:
+        <code>gh</code> runs through <code>Bash</code>, and the permission mode decides each
+        command.</li>
       <li><b>Two more floors ask in every mode except Bypass.</b> Any <code>rm</code>-class
         command that deletes outside the connected workspace and the app's own folder, or whose
         operands the command line cannot resolve
@@ -129,11 +129,13 @@
         (<code class="path">server/approval/markers.py</code>). Text from outside the app that starts
         with a marker stays text, in all permission modes and in an unattended run. An example is the
         result of an MCP tool. The Auto mode classifier does not examine that text.</li>
-      <li><b>Pulling from a remote asks first.</b> <code>Git.pull</code> changes the working tree, so it goes
-        through the approval card, is fast-forward only unless you asked for a rebase, and explains
-        the situation rather than guessing when the branch has diverged. It runs with your own git
-        credentials. Other git steps (for example <code>git fetch</code> or <code>git merge</code>)
-        are commands in <code>Bash</code>, and the rules for commands apply to them.</li>
+      <li><b>Git and GitHub are commands.</b> The app has no git tool and no GitHub tool. The
+        model runs <code>git</code> and <code>gh</code> through <code>Bash</code> with your own
+        credentials, and the permission mode decides each command. The rules of the prompt tell
+        the model to commit or push only when you ask. They tell it to keep files that likely
+        hold secrets out of a commit. They tell it to close, merge or delete on GitHub only when
+        you ask for that exact step. These rules are prompt text: the app does no secret scan of a commit and does not
+        classify a <code>gh</code> command. In Bypass, such a command runs with no card.</li>
       <li><b>Auto mode has a built-in circuit breaker.</b> The <code>auto</code> classifier judges one
         tool call in isolation and can drift over a long turn, so a per-session tracker trips the
         effective mode back to asking after 3 consecutive denials or 5 in the last 10 calls, with an
@@ -306,8 +308,7 @@
         </tr>
         <tr>
           <td>The approval floors</td>
-          <td><code>github-destructive</code> (repo/ref deletion, PR merge, archive/rename, raw API
-            DELETE) and any call to an MCP server or tool set to
+          <td>Any call to an MCP server or tool set to
             <code>approval_mode: "approve"</code>, in every mode. Outside
             <code>bypassPermissions</code>, also any <code>rm</code>-class command that goes outside
             the workspace and the app's own folder, and a command typed into your visible
@@ -434,13 +435,12 @@
       <dd>Removes <code>GH_TOKEN</code>, <code>GITHUB_TOKEN</code>, and <code>GH_ENTERPRISE_TOKEN</code>
         from the environment of every command, so a command cannot send a GitHub token that the
         app's process holds to a different host. <code>git</code> and <code>gh</code> read your own
-        credential helper or Keychain entry. The cloud keys stay in the environment. MCP children get the
+        credential helper, Keychain entry or <code>gh</code> sign-in. The cloud keys stay in the environment. MCP children get the
         <a href="#headlines">wider scrub</a> instead.</dd>
     </dl>
 
     <h3 id="write-modes">The read-only profile</h3>
-    <p>A read-only scope is plan mode, or a read-only agent (for example an Explore agent or a
-      memory agent). Only in this scope, a command runs under a <code>sandbox-exec</code>
+    <p>A read-only scope is plan mode, or a read-only agent (for example an Explore agent). Only in this scope, a command runs under a <code>sandbox-exec</code>
       profile:</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Rule</th><th>Effect</th></tr></thead>
@@ -557,7 +557,7 @@
       <li><code>prompt</code>: every call follows the permission mode.</li>
       <li><code>writes</code>: a tool whose name looks read-only runs; the others follow the
         permission mode.</li>
-      <li><code>approve</code>: a hard floor exactly like <code>github-destructive</code>. Every call
+      <li><code>approve</code>: a hard floor. Every call
         asks, and no bypass mode, trusted skill, or blanket session approval can skip it. An unknown
         tier value gates as <code>approve</code>.</li>
     </ul>
@@ -588,8 +588,8 @@
         <tr><td>Does an MCP server see my AWS or GitHub credentials?</td><td>Not the listed AWS key and GitHub token variables, unless you forwarded one to that server yourself through its <code>env</code>. A Bedrock API key (<code>AWS_BEARER_TOKEN_BEDROCK</code>) and files such as <code class="path">~/.aws</code> are not hidden from it.</td></tr>
         <tr><td>What leaves the machine?</td><td>Your conversation to Bedrock, indexed text to Bedrock in cloud or hybrid mode, search queries to Tavily, pages you fetch, calls to remote MCP servers you added, Discover searches and model-weight downloads, and whatever a command you approved sends. No telemetry. See <a href="#what-leaves">What leaves the machine</a>.</td></tr>
         <tr><td>How is TLS verified?</td><td>Against the macOS keychain plus the bundled certifi CA list. A certificate still has to chain to a root you trust. If this cannot be set up, the server does not start.</td></tr>
-        <tr><td>Can a GitHub deletion or an "approve"-tier MCP call skip the approval prompt?</td><td>No. Both are floors in every mode. An <code>rm</code> outside the workspace and a command in your visible terminal are floors in every mode except Bypass.</td></tr>
-        <tr><td>Does <code>Git.pull</code> run on its own?</td><td>No, it asks.</td></tr>
+        <tr><td>Can an "approve"-tier MCP call skip the approval prompt?</td><td>No. It is a floor in every mode. An <code>rm</code> outside the workspace and a command in your visible terminal are floors in every mode except Bypass.</td></tr>
+        <tr><td>Does a <code>git push</code> or a <code>gh pr merge</code> ask first?</td><td>It is a <code>Bash</code> command, so the permission mode decides. A mode that asks shows the command on a card. Bypass runs it with no card. There is no floor for GitHub.</td></tr>
         <tr><td>Does an MCP tool ask before it runs?</td><td>Only when its server or tool has an <code>approval_mode</code> other than <code>auto</code>, the default. See <a href="#mcp-trust">The MCP trust surface</a>.</td></tr>
         <tr><td>Are direct-saved files exposed before I approve them?</td><td>No. They are built and staged inside a folder of the app first; approving only moves the already-staged file.</td></tr>
       </tbody>

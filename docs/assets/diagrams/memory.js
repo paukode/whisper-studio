@@ -1,26 +1,26 @@
-/* Architecture: the memory system (session, global and project memory, WHISPER.md and rules) */
+/* Architecture: the memory system (global and project memory as plain files, WHISPER.md and rules) */
 WSDiagram.mount("memory-diagram", {
-  title: "How memory is built and injected",
+  title: "How memory is written and read",
   grid: { nodeW: 168, nodeH: 62, gapX: 54, gapY: 42 },
   groups: {
-    server: { label: "Chat turn" }, persist: { label: "Memory stores" }
+    server: { label: "Chat turn" }, persist: { label: "Files on disk" }
   },
   nodes: [
-    { id: "turn", group: "server", col: 0, row: 0, label: "Chat turn", sub: "one request", desc: "A chat turn ends. Post-query hooks fire as fire-and-forget background tasks." },
-    { id: "thresh", group: "server", col: 1, row: 0, label: "Threshold?", sub: "tokens / tool calls", desc: "Characters and tool calls since the last update are counted; an update only runs once a threshold is crossed." },
-    { id: "extract", group: "server", col: 2, row: 0, label: "Summarize", sub: "background agent", desc: "The read-only session_summarizer agent (or the local model itself) summarizes recent messages into structured sections." },
-    { id: "sess", group: "persist", kind: "store", col: 3, row: 0, label: "Session memory", sub: "Goals/Decisions/Context/Blockers", desc: "A per-session markdown file with four fixed sections, injected as <session-memory>." },
-    { id: "wsmem", group: "persist", kind: "store", col: 3, row: 1, label: "Global + project memory", sub: "MEMORY.md + topics", desc: "Two tiers, same file shape: data/global_memory/ (always, even with no workspace open) and data/memory/<slug>/ (per workspace), each a MEMORY.md index plus per-topic markdown with YAML frontmatter. Injected as <memory-context>." },
-    { id: "whmd", group: "persist", kind: "store", col: 3, row: 2, label: "WHISPER.md + rules", sub: "~/.whisper", desc: "The project WHISPER.md and rule files in ~/.whisper/rules/<project-slug>/, the global ~/.whisper/WHISPER.md and rules/global/ layer, and AGENTS.md read from the workspace root. Editable in the app." },
-    { id: "inject", group: "server", col: 4, row: 1, label: "Inject into system prompt", sub: "before the model call", desc: "Selected memories, session memory, and WHISPER.md are composed into the system prompt before the model is invoked." }
+    { id: "turn", group: "server", col: 0, row: 0, label: "Chat turn", sub: "one request", desc: "The model works on the request. The memory instructions tell it when to save a fact and how." },
+    { id: "tools", group: "server", col: 1, row: 0, label: "File tools", sub: "Read, Write, Edit, DeleteFile", desc: "The model writes a fact file with Write and adds its line to MEMORY.md with Edit. A write or a delete in a memory folder needs no approval card and also works in plan mode. There is no memory tool and no background writer." },
+    { id: "scan", group: "server", col: 2, row: 0, label: "Secret scan", sub: "secret_scanner.py", desc: "A write to a memory folder that contains a password, a key or a token is refused. The message gives the rule and the line, not the value." },
+    { id: "wsmem", group: "persist", kind: "store", col: 3, row: 0, label: "Global + project memory", sub: "MEMORY.md + fact files", desc: "Two folders with the same layout: data/memory/ (in each turn, also with no workspace) and data/projects/&lt;project&gt;/memory/ (one for each workspace). Each holds one markdown file for each fact, with a header (name, description, type), and the MEMORY.md index." },
+    { id: "whmd", group: "persist", kind: "store", col: 3, row: 2, label: "WHISPER.md + rules", sub: "~/.whisper", desc: "The project WHISPER.md and rule files in ~/.whisper/rules/&lt;project-slug&gt;/, the global ~/.whisper/WHISPER.md and rules/global/ layer, and AGENTS.md read from the workspace root. Editable in the app. The Remember tool writes the rules that the user states." },
+    { id: "index", group: "server", col: 4, row: 0, label: "Indexes in the turn state", sub: "user message", desc: "While the Memory switch is on, the two MEMORY.md indexes go into the turn state of the user message. Only the indexes go in. The model reads a fact file with Read when a line applies to the task." },
+    { id: "inject", group: "server", col: 4, row: 1, label: "System prompt", sub: "before the model call", desc: "The memory instructions (dynamic layer, only while the Memory switch is on), the project WHISPER.md and rules (cached workspace layer), and the global profile and rules (cached static prefix)." }
   ],
   edges: [
-    { from: "turn", to: "thresh" },
-    { from: "thresh", to: "extract", label: "exceeded" },
-    { from: "extract", to: "sess" },
-    { from: "sess", to: "inject" },
-    { from: "wsmem", to: "inject" },
+    { from: "turn", to: "tools" },
+    { from: "tools", to: "scan", label: "write" },
+    { from: "scan", to: "wsmem", label: "clean" },
+    { from: "wsmem", to: "index", label: "MEMORY.md" },
     { from: "whmd", to: "inject" },
+    { from: "index", to: "turn", label: "next turn" },
     { from: "inject", to: "turn", label: "next turn" }
   ]
 });

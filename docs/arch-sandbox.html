@@ -60,8 +60,7 @@
       scope, and with the read-only profile inside one.</p>
 
     <h2 id="read-only-scope">The read-only scope keeps a profile</h2>
-    <p>A read-only scope is plan mode, or a read-only agent (for example an Explore agent or a
-      memory agent). The scope is set in <code class="path">server/agents/tool_access.py</code>.
+    <p>A read-only scope is plan mode, or a read-only agent (for example an Explore agent). The scope is set in <code class="path">server/agents/tool_access.py</code>.
       In this scope, a command runs under macOS <code>sandbox-exec</code> with a profile that
       <code class="path">server/sandbox.py</code> writes to a temporary <code>.sb</code> file.</p>
     <div class="table-wrap"><table>
@@ -161,8 +160,9 @@
       <li><b>Commands</b> get the GitHub set removed. <code>command_env</code> in
         <code class="path">server/sandbox.py</code> builds the environment of each command and
         drops <code>GITHUB_ENV_VARS</code>. A command that prompt injection wrote cannot send
-        such a token to a different host. <code>git</code> does not need the variables: it reads
-        your credential helper or your Keychain entry. The cloud keys stay in the
+        such a token to a different host. <code>git</code> and <code>gh</code> do not need the
+        variables: they read your credential helper, your Keychain entry or the sign-in of
+        <code>gh</code>. The cloud keys stay in the
         environment.</li>
     </ul>
 
@@ -223,9 +223,6 @@
         use <code>Write</code>.</li>
       <li><b>A subcommand cap</b> - a command with more than <code>MAX_SUBCOMMANDS</code> (50)
         chained parts is refused.</li>
-      <li><b>The <code>gh</code> CLI</b> - <code>gh</code> does not run through the shell. The
-        message tells the model to use the <code>GitHub</code> tool, which puts the destructive
-        calls on a card.</li>
     </ul>
     <p>The rule for credential paths removes quote <em>characters</em>, not quoted
       <em>contents</em>, so <code>cat '/etc/shadow'</code> is still found.</p>
@@ -271,7 +268,7 @@
     <p>The same module also owns the <b>save-flow staging area</b>. New standalone files (the direct
       save flow) intentionally land outside any workspace, so they bypass the workspace-root check
       via a separately audited path: <code>stage_file_bytes</code> writes the finished bytes into
-      <code class="path">~/.whisper/data/scratch/_staging</code> (each entry in its own random subdirectory,
+      <code class="path">~/.whisper/data/staging</code> (each entry in its own random subdirectory,
       garbage-collected after 24 hours), and the approval executor <code>_do_save_to_path</code>
       refuses any <code>staged_path</code> that fails the <code>is_staged_path</code> containment
       check - the path must resolve inside the staging root, or a forged approval payload could

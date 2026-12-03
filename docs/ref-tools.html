@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Agent tools - Whisper Studio Docs</title>
-  <meta name="description" content="Every tool the Whisper Studio assistant can call, grouped by area: workspace and files, documents, git and GitHub, LSP, web, memory, tasks and scheduling, sub-agents, skills, MCP, and interaction.">
+  <meta name="description" content="Every tool the Whisper Studio assistant can call, grouped by area: workspace and files, documents, git through Bash, LSP, web, memory files, tasks and scheduling, sub-agents, skills, MCP, and interaction.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23c4841d'/%3E%3Cg stroke='white' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M7 16h1'/%3E%3Cpath d='M12 11v10'/%3E%3Cpath d='M16 7v18'/%3E%3Cpath d='M20 11v10'/%3E%3Cpath d='M24 16h1'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="stylesheet" href="assets/theme.css">
   <link rel="stylesheet" href="assets/site.css">
@@ -25,9 +25,9 @@
       index. The model finds it with <code>ToolSearch</code>. A Claude model then calls it by its
       name. A GPT model or an on-device model calls it with <code>UseTool</code>. The tool list
       stays the same for the full session. The same partition applies uniformly
-      to interactive chat, sub-agents, cron runs, and headless turns. Tools that write your files, run commands, or
-      change git or GitHub state pause for your approval before they take effect; read-only tools run
-      without prompting. A default install has 56 tools, plus the tools that your
+      to interactive chat, sub-agents, cron runs, and headless turns. Tools that write your files or run
+      commands pause for your approval before they take effect, as the permission mode
+      says. Read-only tools run without prompting. A default install has 53 tools, plus the tools that your
       enabled skills, plugins, and MCP servers add.</p>
 
     <h2 id="tool-names">Tool names</h2>
@@ -38,14 +38,15 @@
       <thead><tr><th>Kind of tool</th><th>What the model calls</th><th>The id of a call</th></tr></thead>
       <tbody>
         <tr><td>A tool with one job</td><td>The tool, by its PascalCase name: <code>Read</code>, <code>Bash</code>, <code>AskUser</code>.</td><td>The name of the tool: <code>Read</code>.</td></tr>
-        <tr><td>A tool with several jobs</td><td>One tool with an <code>action</code> argument: <code>Cron</code> with <code>action: "create"</code>.</td><td><code>Tool.action</code>: <code>Cron.create</code>, <code>Job.stop</code>, <code>Git.push</code>, <code>Browser.click</code>.</td></tr>
+        <tr><td>A tool with several jobs</td><td>One tool with an <code>action</code> argument: <code>Cron</code> with <code>action: "create"</code>.</td><td><code>Tool.action</code>: <code>Cron.create</code>, <code>Job.stop</code>, <code>Worktree.merge</code>.</td></tr>
+        <tr><td><code>Browser</code></td><td>One tool with a list of steps: <code>actions: [{action, ...}]</code>. The steps run in order.</td><td>One id for each step: <code>Browser.navigate</code>, <code>Browser.click</code>.</td></tr>
         <tr><td><code>Write</code>, <code>Skill</code>, <code>Visual</code></td><td>One tool with no <code>action</code> argument. The input decides the job.</td><td><code>Write.create</code> or <code>Write.replace</code>, <code>Skill.run</code> or <code>Skill.list</code>, <code>Visual.diagram</code> or <code>Visual.chart</code>.</td></tr>
       </tbody>
     </table></div>
     <p>The jobs of one tool differ in what they do: one reads, one writes, one asks you. Thus each
       job is defined and approved under its own id. The tables on this page have one row for each
       id, because the approval can be different for each id. With the ultracode tools included, the
-      58 tools have 111 ids.</p>
+      55 tools have 95 ids.</p>
 
     <h2 id="how-tools-work">How tools reach the model</h2>
     <p>Tool definitions are part of the input that the model reads before your message. With
@@ -69,7 +70,7 @@
       <code>Bash</code> command that the read-only classifier does not accept. The refusal tells the
       model to design the plan and call <code>Plan</code>. On a grounded turn, the injected
       grounding block tells the model to answer from the retrieved passages rather than re-crawl
-      files. Workspace, worktree, git, GitHub, and document tools stay advertised with or without a
+      files. Workspace, worktree, and document tools stay advertised with or without a
       connected workspace: register always, refuse at execution. With no workspace connected, the
       file tools and <code>Bash</code> work in the scratch folder of
       the session. The other tools answer "no workspace connected" or "not a git repo".</p>
@@ -97,13 +98,13 @@
       </div>
       <div class="card">
         <h3><span class="badge badge--muted">no prompt</span> Changes state, no card</h3>
-        <p>A few tools change something (a memory file, a skill, a worktree, a running agent)
+        <p>A few tools change something (a skill, a worktree, a running agent)
           without pausing. They write inside the app's own storage or start
           work you can stop, so they report what they did instead of asking first.</p>
       </div>
       <div class="card">
         <h3><span class="badge">approval</span> Pauses for consent</h3>
-        <p>Tools that write your files, run commands, or change git or GitHub state pause the turn on
+        <p>Tools that write your files or run commands pause the turn on
           the server and wait for you to confirm. An executor asks by returning an approval payload,
           so the card you see is built from that tool's own registered spec. The same gate applies to
           cloud and on-device models alike.</p>
@@ -112,8 +113,7 @@
     <p id="agent-refusals">One more rule applies only to <b>unattended</b> runs. A sub-agent approves
       its own cards, because nobody is watching them, so the highest-blast-radius executors refuse
       outright when the call carries the agent stamp (<code>refuse_if_agent</code> in
-      <code class="path">server/approval/spec.py</code>): GitHub mutations through <code>GitHub.run</code>
-      and <code>GitHub.api_write</code>, granting access to a new folder (<code>OpenFolder</code>),
+      <code class="path">server/approval/spec.py</code>): granting access to a new folder (<code>OpenFolder</code>),
       scheduling, changing or running a cron job, any <code>Config.set</code> write, a worktree
       merge, a read of the content of a credential store, an MCP tool call that its approval tier
       sends to a card, answering an MCP elicitation, a write to the app's own config and grant files, and any <code>rm</code>-class
@@ -187,36 +187,16 @@
     </table></div>
 
     <h2 id="git">Git &amp; GitHub</h2>
-    <p>The <code>Git</code> tool has the git steps that show an approval card or do a secret scan:
-      commit, push, pull, push_pr and clone. All other git work (status, diff, log, branch, switch,
-      merge, stash, fetch) is a <code>git</code> command through <code>Bash</code>, with the rules
-      for commands. The <code>GitHub</code> tool uses the authenticated <code>gh</code> CLI.
+    <p>The app has no <code>Git</code> tool and no <code>GitHub</code> tool. The model runs
+      <code>git</code> and the GitHub CLI (<code>gh</code>) as commands through <code>Bash</code>,
+      with the rules for commands. The permission mode decides each command. The prompt rules tell
+      the model to commit or push only when you ask, and to make a branch first on the default
+      branch. They tell it to keep files that likely hold secrets out of a commit, and to use
+      <code>gh</code> for pull requests, issues, releases and the API. The model must not close, merge or delete on GitHub
+      unless you ask for that exact step. The app does no secret scan of a commit and does not
+      classify a <code>gh</code> command. The <code>Worktree</code> tool (above) and, in ultracode
+      mode, the <code>CI</code> tool (below) are still tools.
       See <a href="arch-git-lsp.html">Git integration &amp; LSP</a>.</p>
-    <div class="table-wrap"><table>
-      <thead><tr><th>Tool</th><th>What it does</th><th>Approval</th></tr></thead>
-      <tbody>
-        <tr><td><code>Git.commit</code></td><td>Stage files and create a git commit.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>Git.push</code></td><td>Push commits to the remote repository.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>Git.pull</code></td><td>Pull a branch from its remote into the working tree, fast-forward only unless <code>rebase</code> is set. If the branch diverged, the pull is refused and the result says so. It makes no merge commit.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>Git.push_pr</code></td><td>Push the current branch and open a GitHub pull request.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>Git.clone</code></td><td>Clone a remote repository and, by default, open it as the workspace.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>GitHub.run</code></td><td>Run a GitHub CLI (<code>gh</code>) subcommand through the server's authenticated <code>gh</code>: pr, issue, run, checks, release, repo, workflow, label, gist, project, and search. Reads run immediately; mutations show the exact command for approval.</td><td><span class="badge">approval</span></td></tr>
-        <tr><td><code>GitHub.api_read</code></td><td>Read any GitHub REST or GraphQL resource (GET/HEAD only); <code>{owner}/{repo}</code> resolve to the connected workspace repo. Credential and secret endpoints are blocked.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>GitHub.api_write</code></td><td>Mutate a GitHub resource via the raw REST/GraphQL API when no <code>gh</code> verb fits. Shows the request for approval, then verifies the result by re-reading the resource.</td><td><span class="badge">approval</span></td></tr>
-      </tbody>
-    </table></div>
-    <div class="callout callout--warn">
-      <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg></span>
-      <div class="callout__body"><p>The <code>Git</code> and <code>GitHub</code> tools stay in the catalogue whatever is connected;
-        the executor is what refuses, with "No workspace connected" or "Workspace is not a git
-        repository". The one exception by design is <code>Git.clone</code>, which works from a fresh
-        state because it creates the workspace. Destructive
-        GitHub mutations (repo or ref deletion, PR merge, archive or rename, raw API DELETE) carry the
-        <code>github-destructive</code> approval category and <b>always ask</b>: no permission mode,
-        bypass, category override, or blanket session approval can cover them. In Don't ask they are
-        denied, because that mode never shows a card
-        (<code class="path">server/security/permissions.py</code>).</p></div>
-    </div>
 
     <h2 id="code-intelligence">Code diagnostics</h2>
     <p>One read-only tool gives the lint results of a file. To find the definition or the usages of
@@ -269,25 +249,18 @@
     </table></div>
 
     <h2 id="memory">Memory</h2>
-    <p>Read and write the workspace memory store, which the assistant injects into the system prompt on
-      later turns. The <code>Memory</code> tool has four actions. It is in the catalogue only while the <code>auto_memory</code> feature
-      flag is on (its default). It is core in chat turns, so the post-turn learning
-      review can call them, and deferred behind <code>ToolSearch</code> in agent, cron and headless
-      runs. See <a href="arch-memory.html">Memory system</a> and
+    <p>There is no <code>Memory</code> tool. Memory is a set of plain files: one file for each
+      fact, and a <code>MEMORY.md</code> index in each memory folder. The model reads and writes
+      these files with <code>Read</code>, <code>Write</code>, <code>Edit</code> and
+      <code>DeleteFile</code>. A write or a delete in a memory folder shows no approval card in
+      each permission mode, and it also works in plan mode. A write that contains a secret is
+      refused. A rule that you state goes to <code>Remember</code>, not to memory. See
+      <a href="arch-memory.html">Memory system</a> and
       <a href="tut-memory.html">Memory &amp; WHISPER.md</a>.</p>
-    <div class="table-wrap"><table>
-      <thead><tr><th>Tool</th><th>What it does</th><th>Approval</th></tr></thead>
-      <tbody>
-        <tr><td><code>Memory.read</code> <span class="badge">★ Core in chat</span></td><td>Read a memory file from the workspace memory store.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>Memory.write</code> <span class="badge">★ Core in chat</span></td><td>Write a memory file, creating or overwriting it. Writes route by scope: portable facts about you go to the global tier, repo-specific ones to the project tier.</td><td><span class="badge badge--muted">no prompt</span></td></tr>
-        <tr><td><code>Memory.list</code> <span class="badge">★ Core in chat</span></td><td>List all memory files with their type and metadata.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>Memory.delete</code> <span class="badge">★ Core in chat</span></td><td>Delete a memory file from the store. Without a scope it searches the project tier first, then the global one.</td><td><span class="badge badge--muted">no prompt</span></td></tr>
-      </tbody>
-    </table></div>
 
     <h2 id="tasks-scheduling">Tasks &amp; scheduling</h2>
-    <p>Three related families. The <em>todo tracker</em> (the <code>Tasks</code> tool) tracks the steps of a
-      multi-step workflow within a single turn or session; the <em>background-task registry</em>
+    <p>Three related families. The <em>task list</em> (the <code>Tasks</code> tool) shows the steps of a
+      multi-step request of a session; the <em>background-task registry</em>
       (the <code>Job</code> tool) checks and stops
       detached shell commands, agents, and workflow/CI runs; <em>cron</em> jobs schedule prompts to
       run later, whose output streams back into the chat that created them. See
@@ -296,15 +269,11 @@
     <div class="table-wrap"><table>
       <thead><tr><th>Tool</th><th>What it does</th><th>Approval</th></tr></thead>
       <tbody>
-        <tr><td><code>Tasks.create</code> <span class="badge">★ Core</span></td><td>Create a task to track a step in a multi-step workflow.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>Tasks.update</code> <span class="badge">★ Core</span></td><td>Update a task's status (in_progress, completed).</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>Tasks.list</code> <span class="badge">★ Core</span></td><td>List all tasks in the session to review progress.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>Tasks.get</code> <span class="badge">★ Core</span></td><td>Get full details of a specific task by its ID.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>Tasks.remove</code> <span class="badge">★ Core</span></td><td>Cancel and remove a task that is no longer needed.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Tasks</code> <span class="badge">★ Core</span></td><td>Write the task list that you see for a multi-step request. One call sends the whole list as <code>items: [{content, status}]</code> and replaces the task list of the session. The status is <code>pending</code>, <code>in_progress</code> or <code>completed</code>. An empty list clears the task list. A list with more than one <code>in_progress</code> item, or with more than 100 items, is refused and the list does not change. There is no read call: the app shows the list to the model in the turn state of each round. The list is stored as <code>tasks.json</code> in the folder of the session.</td><td><span class="badge badge--muted">read</span></td></tr>
         <tr><td><code>Job.status</code> <span class="badge">★ Core</span></td><td>Check background tasks (shell commands, detached agents, or workflow/CI runs, not the todo list). No id lists them; with an id, full status.</td><td><span class="badge badge--muted">read</span></td></tr>
         <tr><td><code>Job.output</code> <span class="badge">★ Core</span></td><td>Read a background task's output tail: shell output, or an agent's journaled progress. An agent's registry row and its on-disk journal share one id, so <code>Job.output &lt;agent id&gt;</code> reads that run's events even after it finished or the app restarted. Defaults to the last 200 lines; an output over the size limit goes to a file, and the result gives the path and a preview.</td><td><span class="badge badge--muted">read</span></td></tr>
         <tr><td><code>Job.wait</code> <span class="badge">★ Core</span></td><td>Wait until background tasks finish, then return their status and result. Mode <code>all</code> (the default) waits for every task. Mode <code>any</code> returns when the first task finishes. One call waits for 600 seconds by default and 1800 seconds at most, then returns <code>timed_out: true</code>. Use it instead of <code>Sleep</code> and repeated <code>Job.status</code> calls. When an agent waits only on agents or workflows, the time does not count against its time limit. When it waits on a shell command, the time counts, and the wait stops at the time limit. When you send a message during the wait, the wait stops and returns <code>interrupted: "user_message"</code>.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>Job.stop</code> <span class="badge">★ Core</span></td><td>Stop a running background task. Mutating, and distinct from the todo tracker's <code>Tasks.remove</code>. It can only touch this session's own tasks.</td><td><span class="badge badge--muted">no prompt</span></td></tr>
+        <tr><td><code>Job.stop</code> <span class="badge">★ Core</span></td><td>Stop a running background task. Mutating, and not related to the task list of <code>Tasks</code>. It can only touch this session's own tasks.</td><td><span class="badge badge--muted">no prompt</span></td></tr>
         <tr><td><code>Cron.create</code></td><td>Schedule a recurring or one-time task that runs a prompt on a schedule (wall-clock times included, for example daily at 9am). Follows the permission mode (category <code>cron</code>); an unattended run cannot schedule a job.</td><td><span class="badge">approval</span></td></tr>
         <tr><td><code>Cron.list</code></td><td>List all scheduled cron jobs with their schedules and next run.</td><td><span class="badge badge--muted">read</span></td></tr>
         <tr><td><code>Cron.delete</code></td><td>Delete a scheduled cron job by name.</td><td><span class="badge badge--muted">no prompt</span></td></tr>
@@ -484,7 +453,7 @@
 
     <h2 id="preview">Live preview &amp; browser</h2>
     <p>A dev-server-plus-headless-browser session for building and checking web UIs. Two tools
-      are always in the catalogue, <code>Preview</code> (the dev server, 4 actions) and <code>Browser</code> (the page, 10 actions): <code>setup.sh</code> installs Playwright and Chromium, and
+      are always in the catalogue, <code>Preview</code> (the dev server, 4 actions) and <code>Browser</code> (the page, a list of steps with 10 kinds of step): <code>setup.sh</code> installs Playwright and Chromium, and
       the Mac app includes them. If the browser is missing, each action returns the repair step
       (run <code>setup.sh</code> again, or install the app again). The read-only
       actions (logs, snapshots, inspection) run freely; anything that starts a server or drives the page
@@ -492,6 +461,18 @@
       config whose command you approved once starts without asking (see <code>Preview.start</code>
       below). <code>Browser.eval</code> runs arbitrary page JavaScript, so it follows the permission
       mode like the other actions that drive the page. See <a href="arch-preview.html">Live preview &amp; browser</a>.</p>
+    <p>One <code>Browser</code> call takes a list of steps:
+      <code>{session_name, actions: [{action, ...arguments}]}</code>. The steps run in order, and
+      one step is a list of one. One call has maximum 20 steps. Before a step runs, the app does
+      a check of each step against the schema of its own action. The call stops at the first step
+      that fails. The result gives the name of that step and the steps that did not run. Each
+      step that changes the page (navigate, click, fill, eval, resize) gets its own permission
+      decision under its own id. The read steps (screenshot, snapshot, console, network, inspect)
+      need none. A step that needs your approval stops the call. If it is the first step, the
+      app shows one approval card for that step, and "Yes" runs that one step. If it is a later
+      step, the app shows no card. The model gets the results of the earlier steps and sends the
+      remaining steps in a new call. In the table below, each <code>Browser</code> row is one
+      kind of step.</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Tool</th><th>What it does</th><th>Approval</th></tr></thead>
       <tbody>
@@ -516,7 +497,7 @@
     <p>In ultracode mode the assistant gains a deterministic workflow runtime and a CI watch/autofix
       surface. The <code>Workflow</code> and <code>CI</code> tools are not in the catalogue of the other modes: the app adds them
       only when ultracode is active (<code>assemble_full_catalog(ultracode=True)</code>). The
-      count of 56 tools above does not include them. <code>Workflow</code> is then in the core set.
+      count of 53 tools above does not include them. <code>Workflow</code> is then in the core set.
       <code>CI</code> is deferred behind <code>ToolSearch</code>.
       A new, untrusted script from <code>Workflow.run</code> follows the <code>workflow</code> category
       mode: a preview card, a launch with no card (<code>bypassPermissions</code>, or <code>auto</code>
@@ -555,11 +536,10 @@
       <dt><code class="path">server/infrastructure/session_fts.py</code></dt><dd>The SQLite FTS5 index behind <code>SessionSearch</code> and the sidebar's content search.</dd>
       <dt><code class="path">server/workspace/tools.py</code></dt><dd>The workspace and file tools (<code>Read</code>, <code>Write</code>, <code>Edit</code>, <code>Bash</code> and the others), plus <code>SaveFile</code>.</dd>
       <dt><code class="path">server/documents/tools.py</code></dt><dd>The <code>InspectDocument</code> tool.</dd>
-      <dt><code class="path">server/git/tools.py</code></dt><dd>The definitions of the <code>Git</code> actions.</dd>
-      <dt><code class="path">server/git/gh_tools.py</code></dt><dd>The definitions of the <code>GitHub</code> actions: <code>GitHub.run</code>, <code>GitHub.api_read</code>, and <code>GitHub.api_write</code>.</dd>
+      <dt><code class="path">server/git/prompts.py</code></dt><dd>The git and GitHub rules of the prompt. <code>git</code> and <code>gh</code> run through <code>Bash</code>.</dd>
       <dt><code class="path">server/executors/tools.py</code></dt><dd><code>CORE_EXECUTOR_TOOLS</code>: command, code, AWS, web, and content tools shipped as native built-ins.</dd>
-      <dt><code class="path">server/memory/tools.py</code></dt><dd>The definitions of the <code>Memory</code> actions.</dd>
-      <dt><code class="path">server/preview/tools.py</code></dt><dd>The definitions of the <code>Preview</code> (dev server) and <code>Browser</code> (page) actions.</dd>
+      <dt><code class="path">server/tasks_tracker.py</code></dt><dd>The <code>Tasks</code> tool and the task list of a session (<code>tasks.json</code> in the folder of the session).</dd>
+      <dt><code class="path">server/preview/tools.py</code></dt><dd>The definitions of the <code>Preview</code> (dev server) actions and of the <code>Browser</code> (page) steps. <code class="path">server/preview/batch.py</code> runs the steps of one <code>Browser</code> call.</dd>
       <dt><code class="path">server/executors/__init__.py</code></dt><dd>The executor registry and per-tool safety metadata (<code>read_only</code>, <code>concurrent_safe</code>).</dd>
     </div>
 

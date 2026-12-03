@@ -126,7 +126,7 @@
       more rounds, click "Extend +20" in the agent pane.</p>
     <p>The app enforces the read-only types. It removes each write tool from the tools of an
       <code>explore</code> or <code>plan</code> agent. Examples are file writes,
-      <code>Bash</code>, git commits, <code>Config.set</code>, and memory writes. If the
+      <code>Bash</code> (thus also git commits) and <code>Config.set</code>. If the
       model calls a removed tool, the app refuses the call. A coordinator has only four tools:
       <code>Agent</code>, <code>SendMessage.agent</code>, <code>ListAgents</code>, and
       <code>complete_coordination</code>. Thus, it cannot change your files.</p>

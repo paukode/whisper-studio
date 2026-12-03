@@ -36,7 +36,7 @@
         <tr>
           <td>agent journal (flight recorder)</td>
           <td>The on-disk record every agent run writes while it is alive, from its first round:
-            <code class="path">&lt;storage&gt;/agents/&lt;session&gt;/&lt;agent&gt;/</code> holding
+            <code class="path">subagents/&lt;agent&gt;/</code> in the folder of the session, holding
             <code class="path">meta.json</code> (task, type, model, budgets, status, stop reason,
             usage), <code class="path">events.jsonl</code> (every progress event as it happened),
             <code class="path">messages.json</code> (the message list, rewritten each round) and
@@ -80,9 +80,8 @@
         <tr>
           <td>auxiliary models</td>
           <td>The map that names which model runs each side task the assistant does on your behalf:
-            memory recall, the goal evaluator, session titling, the auto-mode classifier, the
-            permission explainer, query rewriting, CI diagnosis, the activity captions, compaction and
-            the post-turn learning review. Values are <code>chat_models</code> keys, and
+            the goal evaluator, session titling, the auto-mode classifier, the
+            permission explainer, query rewriting, CI diagnosis and compaction. Values are <code>chat_models</code> keys, and
             <code>"main"</code> means the session's own model. An empty map (the default) runs every
             task on its default model. See <a href="ref-settings.html#auxiliary">Settings &amp; config keys</a>.</td>
         </tr>
@@ -474,11 +473,10 @@
             ask), <code>auto</code> (a classifier decides per call), <code>plan</code> (workspace
             writes hard-blocked, a proposal comes back), <code>acceptEdits</code> (edits auto-approve),
             <code>bypassPermissions</code> (no prompts), or <code>dontAsk</code> (reads allow, writes
-            silently deny). It is the only permission setting. These ask no matter what: destructive GitHub actions, an
+            silently deny). It is the only permission setting. These ask no matter what: an
             <code>rm</code>-class command that deletes outside the workspace and the app's own folders
             (Bypass does not ask for it), a read of the content of a credential store, and a call to
-            an MCP server marked <code>approve</code>. In <code>dontAsk</code>, a destructive GitHub
-            action and a read of a credential store are denied
+            an MCP server marked <code>approve</code>. In <code>dontAsk</code>, a read of a credential store is denied
             instead. A command typed into your visible terminal asks in every mode except
             Bypass. See <a href="tut-permissions.html">Permissions &amp; approvals</a>.</td>
         </tr>
@@ -756,7 +754,7 @@
         </tr>
         <tr>
           <td><code>WAL</code></td>
-          <td>Write-Ahead Logging, the SQLite journaling mode Whisper Studio runs sessions in. It lets
+          <td>Write-Ahead Logging, the SQLite journaling mode of the app database (the index of the sessions, costs, cron runs). It lets
             reads and writes proceed concurrently, which matters when a background cron daemon appends
             rows while the frontend saves. See <a href="arch-persistence.html">Persistence</a>.</td>
         </tr>
@@ -810,7 +808,7 @@
         </tr>
         <tr>
           <td>worktree harvest</td>
-          <td>How a worktree-isolated agent's work comes back. An agent has git tools, so it may leave
+          <td>How a worktree-isolated agent's work comes back. An agent can run git commands, so it may leave
             its work committed, uncommitted, or a mix; the harvest materializes the whole delta since
             the branch point into the originating working tree, <em>uncommitted</em>, so
             <code>git status</code> shows it for normal review. It works file by file off the git

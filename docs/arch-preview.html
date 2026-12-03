@@ -105,6 +105,27 @@
     <h2 id="actions">Actions on the page</h2>
     <p>Once a browser exists, the assistant drives it with a small vocabulary. Actions that change state or
       spawn work are <b>approval-gated</b>; pure inspection is read-only and runs freely.</p>
+    <p>The model sees two tools. <code>Preview</code> takes one <code>action</code> for the dev
+      server. <code>Browser</code> takes a list of steps for the page:
+      <code>{session_name, actions: [{action, ...arguments}]}</code>. The steps run in order, and
+      one step is a list of one. One call has maximum 20 steps
+      (<code class="path">server/preview/batch.py</code>):</p>
+    <ul>
+      <li>Before a step runs, the app does a check of each step against the schema of its own
+        action. If one step is wrong, no step runs.</li>
+      <li>Each step that changes the page (<code>navigate</code>, <code>click</code>,
+        <code>fill</code>, <code>eval</code>, <code>resize</code>) gets its own permission decision
+        under its own id, for example <code>Browser.click</code>. The read steps need none.</li>
+      <li>The call stops at the first step that fails. The result gives the name of that step and
+        the steps that did not run.</li>
+      <li>A step that needs your approval stops the call. If it is the first step, the app shows
+        one approval card for that step, and "Yes" runs that one step. If it is a later step, the
+        app shows no card. The model gets the results of the earlier steps and sends the
+        remaining steps in a new call.</li>
+      <li>While the call runs, a <code>tool_step</code> stream frame tells the UI which step runs
+        now.</li>
+    </ul>
+    <p>In the table, each <code>Browser</code> row is one kind of step.</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Tool</th><th>Gate</th><th>What it does</th></tr></thead>
       <tbody>
@@ -124,7 +145,7 @@
         <tr><td><code>Preview.list</code></td><td><span class="badge badge--muted">read</span></td><td>Running sessions, split in two: <code>this_chat</code> with full status, and <code>other_chats</code> as metadata only (id, url, port, <code>process_alive</code>) with a note that those can be inspected but never stopped or driven from here.</td></tr>
       </tbody>
     </table></div>
-    <p>That is 14 tools in all: 7 approval-gated and 7 read-only. They are dispatched from an async branch
+    <p>That is 2 tools with 14 ids: 7 approval-gated and 7 read-only. They are dispatched from an async branch
       in <code class="path">server/tool_router.py</code> rather than the usual sync executor path, because
       Playwright's async API must stay bound to the single running event loop. See
       <a href="arch-tools.html">Tool dispatch &amp; executors</a> for how that split works. The read-only
@@ -141,7 +162,9 @@
       marker is not an image.</p>
     <p>The <a href="arch-chat-pipeline.html">tool executor</a> finds that sentinel and changes it into
       an Anthropic <code>image</code> content block. The model receives the pixels of the image in
-      the tool result, not base64 text.</p>
+      the tool result, not base64 text. The result of a <code>Browser</code> call is one text, or
+      texts and screenshots in step order. The <code>skill_result</code> frame of the call carries
+      the screenshots as <code>preview_images</code> (a list).</p>
     <div class="callout callout--tip">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1h6c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2Z"/></svg></span>
       <div class="callout__body"><p>The tool description nudges the model to prefer <code>Browser.console</code>,

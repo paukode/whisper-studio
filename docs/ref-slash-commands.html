@@ -47,7 +47,7 @@
         <tr><td><code>/model &lt;name&gt;</code></td><td>Switch the chat model for the rest of the session.</td></tr>
         <tr><td><code>/effort &lt;level&gt;</code></td><td>Set thinking depth for models that support it.</td></tr>
         <tr><td><code>/plan</code></td><td>Toggle plan mode (a read-only, research-first assistant).</td></tr>
-        <tr><td><code>/memory on|off|status</code></td><td>Toggle cross-session memory, or report its state.</td></tr>
+        <tr><td><code>/memory on|off|status</code></td><td>Set memory to on or off (the same switch as the "Memory" row of the More menu), or report its state.</td></tr>
         <tr><td><code>/goal &lt;text&gt;</code></td><td>Set a session goal, send it as the first message, and work toward it.</td></tr>
         <tr><td><code>/goal clear</code></td><td>End the active goal.</td></tr>
         <tr><td><code>/goal gate [add|remove|clear]</code></td><td>List or edit the shell commands that must pass before the goal counts as done.</td></tr>
@@ -125,10 +125,13 @@
       an approval card once you leave plan mode.</p>
 
     <h3 id="memory">/memory</h3>
-    <p><code>/memory on</code> and <code>/memory off</code> flip cross-session memory, and
-      <code>/memory status</code> reports whether it is currently on. Memory is what lets the assistant carry
-      durable facts between conversations; see the <a href="tut-memory.html">Memory &amp; WHISPER.md</a>
-      guide for what gets remembered and how to curate it.</p>
+    <p><code>/memory on</code> and <code>/memory off</code> set the memory switch, and
+      <code>/memory status</code> reports its state. It is the same switch as the "Memory" row of
+      the More menu (config key <code>memory</code>). While memory is on, the prompt contains the
+      memory instructions and the indexes of the memory files, and the assistant saves facts as
+      plain files. While memory is off, the prompt contains neither, and the files stay on disk.
+      See the <a href="tut-memory.html">Memory &amp; WHISPER.md</a>
+      guide for what the assistant saves and how to edit it.</p>
 
     <h3 id="goal">/goal</h3>
     <p><code>/goal &lt;text&gt;</code> sets a <b>session goal</b> that the goal loop keeps working toward:

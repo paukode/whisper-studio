@@ -316,12 +316,14 @@
       limits: it needs the preview tools available, and parallel UI checks each spin their own dev server).</p>
 
     <h2 id="store">Where the goal lives</h2>
-    <p>The goal is stored on the session itself. The <code>sessions</code> table carries two
-      additive columns, <code>goal</code> (the text) and
-      <code>goal_state</code> (JSON: whether the goal is active, the consecutive-block counter, the total
-      evaluation count, the last verdict and feedback, when it was set, and the quality gates with their
-      failure counts). <code class="path">server/goals/store.py</code> reads and writes them. See
-      <a href="arch-persistence.html">Persistence</a>.</p>
+    <p>The goal is stored with the session, in the file <code class="path">goal.json</code> in
+      the folder of the session. The file holds the goal text and a small state: whether the goal
+      is active, the consecutive-block counter, the total
+      evaluation count, the last verdict and feedback, when it was set, and the quality gates
+      with their failure counts.
+      <code class="path">server/goals/store.py</code> reads and writes the file. When you delete
+      the session, the app deletes the file with the folder. See
+      <a href="arch-persistence.html#project-folders">Persistence</a>.</p>
     <p>The store keys on whatever id it is handed, and the engine hands it
       <code>turn_scope_id</code> when a caller set one. That is what keeps a sub-agent's inner turn (scoped
       <code>agent:&lt;id&gt;</code>) or a cron run (<code>cron:&lt;job&gt;</code>) from resetting the parent

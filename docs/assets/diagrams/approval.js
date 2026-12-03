@@ -8,14 +8,14 @@ WSDiagram.mount("approval-diagram", {
   },
   nodes: [
     { id: "tool", group: "server", col: 0, row: 1, label: "Tool needs to run", sub: "from the tool loop", desc: "The model asked for a tool. Before dispatch, execute_tool_batch resolves a decision for it." },
-    { id: "eval", group: "security", col: 1, row: 1, label: "Evaluate the mode", sub: "permissions.py", desc: "resolve_static_decision walks the hard floors (github-destructive, a delete outside the workspace and the visible terminal outside bypass, the MCP approve tier), the app config files, the app storage, bypass, trusted skills, session approvals, an approved launch.json preview, then the mode. Returns allow / ask / deny, or None to defer to the auto classifier." },
+    { id: "eval", group: "security", col: 1, row: 1, label: "Evaluate the mode", sub: "permissions.py", desc: "resolve_static_decision walks the hard floors (a delete outside the workspace and the visible terminal outside bypass, the MCP approve tier), the app config files, the app storage, bypass, trusted skills, session approvals, an approved launch.json preview, then the mode. Returns allow / ask / deny, or None to defer to the auto classifier." },
     { id: "allow", group: "tools", col: 2, row: 0, label: "Auto-allow", sub: "reads", desc: "Read-only tools and anything the mode or rules resolved to allow run immediately, no card." },
     { id: "pause", group: "security", col: 2, row: 1, label: "Pause the turn", sub: "paused_sessions", desc: "An ask decision stashes the in-flight turn state in paused_sessions (server/chat/engine/pause.py) and ends the stream instead of running the tool." },
     { id: "deny", group: "security", col: 2, row: 2, label: "Deny", sub: "blocked", desc: "A deny decision returns a denied tool_result to the model without running anything." },
     { id: "card", group: "transport", col: 3, row: 1, label: "SSE approval_request", sub: "approval card", desc: "An approval_request event carries the action, category, summary, preview, payload, risk hint, risk explanation, and always_asks flag to the SPA, which renders an approval card." },
     { id: "user", group: "browser", col: 4, row: 1, label: "User approves", sub: "clicks Yes", desc: "The person reads the diff or command and decides. Nothing executes while the turn sits paused on the server." },
     { id: "exec", group: "server", col: 4, row: 2, label: "POST /approval/execute", sub: "{card_id}", desc: "The client posts the id of the card. The server takes the action and the payload that it stored for that card, looks the action up in the approval registry and runs the executor of that spec. Only registered ApprovalSpecs can run." },
-    { id: "spec", group: "tools", col: 3, row: 2, label: "Approval spec runs", sub: "executor", desc: "registry.get(action).executor(payload) performs the write, delete, command, save, or git action and returns an outcome. The turn resumes via a new /api/chat turn carrying approved_tool_result." }
+    { id: "spec", group: "tools", col: 3, row: 2, label: "Approval spec runs", sub: "executor", desc: "registry.get(action).executor(payload) performs the write, delete, command or save action and returns an outcome. The turn resumes via a new /api/chat turn carrying approved_tool_result." }
   ],
   edges: [
     { from: "tool", to: "eval" },

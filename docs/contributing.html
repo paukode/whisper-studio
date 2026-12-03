@@ -68,7 +68,7 @@ npm run build                       # production build</code></pre></div>
 │   ├── agent_tools/        agent, team, config, skill and search tool schemas
 │   ├── executors/          pluggable tool implementations
 │   ├── goals/              completion gate: Stop hooks, deliverables, gates, evaluator
-│   ├── memory/             two-tier memory, extraction, dream consolidation, review fork
+│   ├── memory/             memory as plain files: folders, index, secret scan, viewer API
 │   ├── agents/             subagent runtime, event bus, journal.py, wake.py, extensions.py
 │   ├── tasks/              background-task registry (shell, agent, workflow, ci)
 │   ├── costs/              per-turn cost tracking + budgets
@@ -79,7 +79,7 @@ npm run build                       # production build</code></pre></div>
 │   ├── security/           command validator, permission modes
 │   ├── index/ · search/    GraphRAG indexing + semantic search
 │   ├── extract/            attachment to Markdown extraction
-│   ├── git/                Git command wrappers, worktree session + harvest, gh tools
+│   ├── git/                git status and diff helpers, prompt rules, watcher, worktrees
 │   ├── preview/            dev-server spawn + Playwright + screenshots
 │   ├── local/              on-device model runtime (llama-server and MLX)
 │   ├── model_browser/      Discover: local-model catalog + memory-fit grading

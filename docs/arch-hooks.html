@@ -150,7 +150,7 @@
       every turn; the on-device policy sets <code>gate_requires_goal</code>, so local chat runs it only
       while the session has an active goal, and plain local chat still ends when the model stops. On a
       local turn the Stop payload's <code>model_id</code> is the model's <code>local:...</code>
-      chat_models id, the same id the local memory hooks receive; on a cloud turn it is the provider's
+      chat_models id; on a cloud turn it is the provider's
       model id. <a href="arch-agents.html">Sub-agents</a> force the gate off so a child can never trip
       the parent turn's evaluator, and <a href="arch-cron.html">cron</a> and headless turns run with it
       off too. Cron instead verifies its own runs with a separate <code>cron_verify</code> step; see

@@ -81,7 +81,7 @@
           <td><code>bypassPermissions</code></td>
           <td>Bypass</td>
           <td>Auto-allow</td>
-          <td>Every action runs with no card, inside the workspace and outside it (the user's decision of 2026-11-02). Only the github-destructive and MCP-approve floors and a read of the content of a credential store ask.</td>
+          <td>Every action runs with no card, inside the workspace and outside it (the user's decision of 2026-11-02). Only the MCP-approve floor and a read of the content of a credential store ask.</td>
         </tr>
         <tr>
           <td><code>dontAsk</code></td>
@@ -101,8 +101,8 @@
     <div class="callout callout--warn">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg></span>
       <div class="callout__body"><p><b>Two of these modes are irreversible by design.</b>
-        <code>bypassPermissions</code> runs every action with no prompt (only a destructive GitHub
-        action, an MCP-approve tool and a read of the content of a credential store still ask), and <code>dontAsk</code>
+        <code>bypassPermissions</code> runs every action with no prompt (only an MCP-approve tool
+        and a read of the content of a credential store still ask), and <code>dontAsk</code>
         silently drops almost every gated action. Both are deliberate opt-ins for trusted or hands-off sessions.
         Do not use them as the default for exploratory work. A command has no OS sandbox in any
         mode, so in <code>bypassPermissions</code> only the command rules and these floors
@@ -163,11 +163,6 @@
       <code>auto</code> mode and means "nothing static resolved this; hand it to the classifier."
       The checks run in this order, first match wins:</p>
     <ol class="steps">
-      <li><h4>github-destructive</h4><p>A destructive GitHub mutation (repo or ref delete, PR merge,
-        archive or rename, API DELETE) always returns ask. No mode, session approval, trusted skill,
-        or category override can cover it, given the irreversibility and remote blast radius. In
-        <code>dontAsk</code> (the global mode or the category's own row) it returns deny instead,
-        because that mode never shows a card.</p></li>
       <li><h4>An rm-class command reaching outside the workspace</h4><p>A command that deletes
         anything beyond the connected workspace and the app's own folder returns ask in every mode
         except <code>bypassPermissions</code>, where it runs with no card (the user's decision of
@@ -231,7 +226,10 @@
       <li><h4>The app's own storage</h4><p>A write under <code class="path">~/.whisper</code>
         (rules, profile, scratch, memory, data) runs with no card in every mode. A delete there is
         silent only in <code>bypassPermissions</code>; other modes apply their normal delete
-        rule.</p></li>
+        rule. A delete of a file in a memory folder of the turn (the global folder, and the project
+        folder of the connected workspace) is the exception: it runs with no card in every mode,
+        because the assistant keeps the fact files itself. See
+        <a href="arch-memory.html#file-tools">Memory system</a>.</p></li>
       <li><h4>bypassPermissions</h4><p>If the mode is <code>bypassPermissions</code>,
         allow. This includes a save to a path the user named (<code>save</code>) and a folder
         outside the workspace (<code>folder-access</code>). The file tools and the write
@@ -363,7 +361,7 @@
       And <b>unattended turns never pause</b>: subagent, cron, and headless runs dispatch with
       <code>unattended=True</code>, which executes a <code>[WS_APPROVAL]</code> action inline
       automatically instead of waiting for a human who is not there. The payload is stamped
-      <code>__agent__</code> so high-blast-radius executors (GitHub mutations, MCP elicitation
+      <code>__agent__</code> so high-blast-radius executors (a worktree merge, MCP elicitation
       answers) can still refuse to run unattended via <code>refuse_if_agent</code>.</p>
 
     <h2 id="approval-specs">Approval specs</h2>
@@ -383,9 +381,9 @@
       and in unattended runs. The folder picker (<code>workspace_prompt</code>) and the preview image
       (<code>preview_image</code>) use the same rule.</p>
     <div class="spec">
-      <dt><code class="path">category</code></dt><dd>The session-memory bucket - <code>write</code>, <code>delete</code>, <code>cli</code>, <code>save</code>, <code>folder-access</code>, <code>worktree</code>, <code>preview</code>, <code>mcp</code>, <code>mcp-elicit</code>, <code>github</code>, <code>github-destructive</code>, <code>config</code> (sensitive <code>Config.set</code> keys), <code>cron</code> (scheduled-job tools), or <code>secret-read</code>. "Yes, all cli" stores <code>allow</code> here so it also covers commits, pushes and pulls, which all share the <code>cli</code> category.</dd>
+      <dt><code class="path">category</code></dt><dd>The session-memory bucket - <code>write</code>, <code>delete</code>, <code>cli</code>, <code>save</code>, <code>folder-access</code>, <code>worktree</code>, <code>preview</code>, <code>mcp</code>, <code>mcp-elicit</code>, <code>config</code> (sensitive <code>Config.set</code> keys), <code>cron</code> (scheduled-job tools), or <code>secret-read</code>. "Yes, all cli" stores <code>allow</code> here, so it also covers <code>git</code> and <code>gh</code> commands, which are commands of the <code>cli</code> category.</dd>
       <dt><code class="path">preview</code></dt><dd>Which of the three frontend renderers shows the action: <code>diff</code> (file changes), <code>command</code> (shell), or <code>text</code> (free-form).</dd>
-      <dt><code class="path">summary</code></dt><dd>A one-line label - a constant string or a callable over the tool input (for example <code>Commit 3 files: fix parser</code>).</dd>
+      <dt><code class="path">summary</code></dt><dd>A one-line label - a constant string or a callable over the tool input (for example <code>Delete src/old.py</code>).</dd>
       <dt><code class="path">executor</code></dt><dd>The async function that runs on Yes. Sync functions are wrapped at registration so the registry always exposes an awaitable.</dd>
       <dt><code class="path">risk_hint</code></dt><dd>An advisory <code>low</code> / <code>medium</code> / <code>high</code> tint. For example <code>Browser.eval</code> (arbitrary JS in a live page) is <code>high</code>.</dd>
       <dt><code class="path">payload_fields</code></dt><dd>Which input fields are forwarded to the card's preview and later replayed to the executor.</dd>
@@ -411,7 +409,7 @@
       the workspace) build their <em>full content at tool-call time</em> and stage the finished
       bytes in a folder of the app via <code>stage_file_bytes</code>
       (<code class="path">server/workspace/paths.py</code>, under
-      <code class="path">~/.whisper/data/scratch/_staging</code>). By the time the approval card appears, the
+      <code class="path">~/.whisper/data/staging</code>). By the time the approval card appears, the
       file already exists and cannot fail to build; approving just <b>moves</b> the staged file to
       the destination path.</p>
     <p>The executor, <code>_do_save_to_path</code> in
@@ -451,33 +449,41 @@
       (a later write, an edit by the user, a move), so two writes to one file undo in order. A
       restart, a workspace change, or more than 64 MB of copies (oldest first) drops them.</p>
 
-    <h2 id="git-pull">A worked spec: Git.pull</h2>
-    <p><code>Git.pull</code> is a good example of what a spec buys you, because a pull is the one git
-      read that writes. It fetches from a remote and then moves your working tree, using your own git
-      credentials, so it is registered in the <code>cli</code> category with a
-      <code>command</code> preview and a <code>medium</code> risk hint.</p>
-    <ul>
-      <li>The <b>summary</b> is generated from the input, so the card says
-        <code>Pull origin/main (fast-forward only)</code> or <code>Pull origin/main with rebase</code>
-        rather than a generic label.</li>
-      <li>The <b>preview</b> uses <code>render_command</code> to show the literal command the
-        executor will run - <code>git pull --ff-only origin main</code>, or
-        <code>git pull --rebase ...</code> when you asked for a rebase - so you approve the exact
-        thing.</li>
-      <li>The <b>payload fields</b> carried to the card and replayed to the executor are
-        <code>remote</code>, <code>branch</code>, <code>rebase</code>, and <code>session_id</code>;
-        both refs are re-validated as safe ref names at execute time.</li>
-      <li><b>Divergence never becomes a merge commit.</b> Without <code>rebase</code> the pull runs
-        <code>--ff-only</code>. If the branch has moved apart, the pull fails and the result explains
-        it: your local commits diverge from the remote, so pull again with <code>rebase</code> or
-        merge the remote branch. The decision stays yours.</li>
-    </ul>
-    <p>The <code>Git</code> tool has only the actions commit, push, pull, push_pr, and clone. The
-      other git steps (status, diff, log, fetch, merge, stash) are commands in <code>Bash</code>,
-      and the rules for commands apply to them.</p>
+    <h2 id="git-pull">Git and gh commands</h2>
+    <p>There is no approval spec for a git step or a GitHub step. The model runs <code>git</code>
+      and <code>gh</code> through <code>Bash</code>, so each of these commands is a command of the
+      <code>cli</code> category. A command that the read-only classifier accepts (for example
+      <code>git status</code> or <code>git log</code>) runs with no card. Each other command
+      follows the mode: the card shows the exact command, Bypass runs it with no card, and
+      <code>dontAsk</code> denies it. The rm-class floor and the command rules apply to these
+      commands as to each other command. No floor is specific to GitHub: a <code>gh pr merge</code>
+      or a <code>gh repo delete</code> follows the mode. The rules of the prompt tell the model to
+      do such a step only when the user asks for that exact step
+      (<code class="path">server/git/prompts.py</code>). See
+      <a href="arch-git-lsp.html#git-tools">Git integration &amp; LSP</a>.</p>
 
-    <h2 id="mcp-github">MCP and GitHub categories</h2>
-    <p>Two tool families get categories with extra teeth. For <b>MCP</b>, the <code>mcp</code>
+    <h2 id="browser-steps">A call with steps: Browser</h2>
+    <p>One <code>Browser</code> call is a list of steps
+      (<code class="path">server/preview/batch.py</code>). Before a step runs, the app does a
+      check of each step against the schema of its own action. The approval gate then runs the
+      steps in order:</p>
+    <ul>
+      <li>A read step (<code>screenshot</code>, <code>snapshot</code>, <code>console</code>,
+        <code>network</code>, <code>inspect</code>) runs with no decision.</li>
+      <li>A step that changes the page (<code>navigate</code>, <code>click</code>,
+        <code>fill</code>, <code>eval</code>, <code>resize</code>) gets its own permission
+        decision under its own id, for example <code>Browser.click</code>.</li>
+      <li>The call stops at the first step that fails. The result gives the name of that step
+        and the steps that did not run.</li>
+      <li>A step that a person must approve stops the call. If it is the first step, the gate
+        shows one card for that step, and "Yes" runs that one step. If it is a later step, the
+        gate shows no card. The model gets the results of the earlier steps, and it sends the
+        remaining steps in a new call. Thus no result of an earlier step is lost behind a
+        card.</li>
+    </ul>
+
+    <h2 id="mcp-github">MCP categories</h2>
+    <p>One tool family has categories with more rules. For <b>MCP</b>, the <code>mcp</code>
       category carries the per-server hard floor described in the decision order: a server or tool
       marked <code>approval_mode: "approve"</code> always asks. The companion
       <code>mcp-elicit</code> category (action <code>mcp_elicit_respond</code>) answers a server's
@@ -487,12 +493,8 @@
       card, and no mode applies, so the answer is always your own decision and never
       something the model invents. Its spec is marked <code>refuse_if_agent</code>, so an
       unattended agent can never answer an elicitation on your behalf.</p>
-    <p>For <b>GitHub</b>, ordinary mutations live in the <code>github</code> category and follow the
-      normal mode pipeline, while <code>github-destructive</code> (deletes, merges,
-      archive or rename, raw API DELETE) always asks, as the very first check in the decision order
-      (in <code>dontAsk</code> it is denied).
-      <code>refuse_if_agent</code> (<code class="path">server/approval/spec.py</code>) additionally
-      refuses agent-originated executions of the high-blast-radius actions outright.</p>
+    <p><code>refuse_if_agent</code> (<code class="path">server/approval/spec.py</code>) also
+      refuses agent-originated executions of the other high-blast-radius actions.</p>
 
     <div class="callout callout--tip">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg></span>
@@ -521,7 +523,6 @@
         <tr><td>Obfuscation</td><td>Hex/octal escapes, ANSI-C quoting, control characters, zero-width or NBSP-style unicode whitespace, and a backslash in a word outside quotes (<code>r\m</code> runs <code>rm</code>). A backslash in quotes stays in the word. Thus, a regex in <code>node -e "..."</code> is permitted.</td></tr>
         <tr><td>Sensitive paths</td><td>Access to credential files and key types - <code>.pem</code>, <code>id_rsa</code>, <code>.env.production</code>, <code>credentials.json</code>, and the shared list of credential stores. A command that fails only this check gets the card for a <a href="#secret-reads">read of a credential store</a>. A listing of a credential folder passes.</td></tr>
         <tr><td>In-place edits</td><td><code>sed -i</code> in any form. The message tells the model to use <code>Write</code>, where the user can preview and revert the edit.</td></tr>
-        <tr><td>GitHub CLI</td><td><code>gh</code> in any form. The message tells the model to use the <code>GitHub</code> tool (action <code>run</code>, <code>api_read</code>, or <code>api_write</code>), which puts the destructive calls on a card.</td></tr>
         <tr><td>Chain cap</td><td>More than <code>MAX_SUBCOMMANDS</code> (50) chained segments, to prevent CPU-starvation via deeply nested pipelines.</td></tr>
       </tbody>
     </table></div>

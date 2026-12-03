@@ -229,7 +229,7 @@ with WorkspacePanel.tsx</code></pre></div>
         <tr><td>Auto (<code>auto</code>)</td><td>A classifier approves each write and command, or asks you.</td></tr>
         <tr><td>Plan (<code>plan</code>)</td><td>Read-only. The assistant reads and gives a plan. It does not write. It runs only read-only commands.</td></tr>
         <tr><td>Accept edits (<code>acceptEdits</code>)</td><td>File writes run without a question. Deletes and commands ask.</td></tr>
-        <tr><td>Bypass (<code>bypassPermissions</code>)</td><td>No questions, in the workspace and outside it. Only a destructive GitHub action, a read of the content of a credential store, and a tool of an MCP server that you marked for approval ask.</td></tr>
+        <tr><td>Bypass (<code>bypassPermissions</code>)</td><td>No questions, in the workspace and outside it. Only a read of the content of a credential store and a tool of an MCP server that you marked for approval ask.</td></tr>
         <tr><td>"Don't ask" (<code>dontAsk</code>)</td><td>Only read-only tools run. The app refuses writes and does not ask.</td></tr>
       </tbody>
     </table></div>
@@ -255,15 +255,16 @@ with WorkspacePanel.tsx</code></pre></div>
     <p>After a change, you can see it in two places. The Monaco tab of the file shows the new
       content, or the file opens as a diff. The <b>Git Changes panel</b> below the tree also shows the
       change. From the panel, you can open a diff and edit more. Then ask the assistant to commit and
-      push, or to open a pull request, with the <code>Git</code> tool.</p>
+      push, or to open a pull request. The assistant runs <code>git</code> and <code>gh</code> commands for these steps.</p>
     <ol class="steps">
       <li><h4>Examine the diff</h4><p>Open the changed file from the Git Changes panel. The change is
         not committed yet.</p></li>
       <li><h4>Change the result if necessary</h4><p>Edit the file in Monaco, or ask the assistant for
         a new change. An automatic refresh does not overwrite your unsaved edits.</p></li>
-      <li><h4>Commit and push</h4><p>Ask the assistant to stage and commit with
-        <code>Git.commit</code>. Then ask it to push or to open a PR. Each of these actions can
-        show an approval card for the commit message and the push.</p></li>
+      <li><h4>Commit and push</h4><p>Ask the assistant to stage and commit. Then ask it to push
+        or to open a PR. The assistant runs each step as a <code>git</code> or <code>gh</code>
+        command. Each command can show an approval card, as the permission mode says. The
+        assistant commits or pushes only when you ask.</p></li>
     </ol>
 
     <h2 id="disconnect">Disconnect</h2>

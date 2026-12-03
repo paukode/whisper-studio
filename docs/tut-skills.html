@@ -187,28 +187,21 @@ under Blockers even if it was not labelled that way. Keep it terse.</code></pre>
 
     <h2 id="self-maintained">Skills that Claude writes</h2>
     <p>Skills are also the procedures of Claude: how to do a type of task in the way that you
-      like. Thus, Claude writes and changes skills. After a turn, a review in the background
-      examines the turn. It asks: did the user correct the work procedure, or did a procedure occur
-      that a new session can use again? If yes, the review writes it with
-      <code>SkillManage</code>.</p>
-    <p>The same review writes the memories. Refer to
-      <a href="tut-memory.html#learning-review">Memory &amp; WHISPER.md</a>. A memory is a fact for
-      all sessions. A skill shows how to do one type of task.</p>
-    <div class="callout callout--warn">
-      <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg></span>
-      <div class="callout__body"><p>The review runs only in the Hybrid and Cloud model modes. It
-        does not run in Local mode, which is the mode of a new install.</p></div>
-    </div>
-    <p>The review changes a skill before it makes a new skill. It uses this sequence:</p>
+      like. Thus, Claude writes and changes skills. Claude does this during a turn, with the
+      <code>SkillManage</code> tool. It does this when you ask it to remember a work procedure, or
+      when you correct a procedure of many steps that Claude will use again. No review in the
+      background writes skills.</p>
+    <p>A skill is different from a memory. A memory is a fact for all sessions. A skill shows how
+      to do one type of task. Refer to
+      <a href="tut-memory.html">Memory &amp; WHISPER.md</a>.</p>
+    <p>Claude changes a skill before it makes a new skill. Its instructions give this
+      sequence:</p>
     <ol class="steps">
-      <li><h4>Change a skill that ran in this turn</h4><p>If a skill ran and you corrected its
-        output, the review corrects that skill. It reads the current text first, and then replaces
-        an exact passage.</p></li>
-      <li><h4>Change a skill for that type of task</h4><p>If a skill for the task is available, the
-        review changes it, also when it did not run in this turn.</p></li>
-      <li><h4>Add a reference file</h4><p>Long text goes into a file in the
-        <code class="path">references/</code> folder of the skill.</p></li>
-      <li><h4>Make a new skill</h4><p>The review makes a new skill only when no skill matches. The
+      <li><h4>Read the related skill</h4><p>Claude reads the current text of the skill
+        first.</p></li>
+      <li><h4>Change a skill for that type of task</h4><p>If a skill for the task is available,
+        Claude changes it. It replaces an exact passage.</p></li>
+      <li><h4>Make a new skill</h4><p>Claude makes a new skill only when no skill matches. The
         name describes a type of work, for example <code>deploy_staging</code> or
         <code>weekly_report</code>.</p></li>
     </ol>
@@ -225,9 +218,8 @@ under Blockers even if it was not labelled that way. Keep it terse.</code></pre>
       <li>Each change is a file on disk. Open the skills panel to read, edit, or disable the
         skill.</li>
     </ul>
-    <p>A toast tells you of each change, for example "Skills updated: 1 skill updated". To stop
-      these changes, disable the <code>skill_self_improvement</code> feature flag in "Settings".
-      Then <code>SkillManage</code> refuses each change, and the review writes only memory.</p>
+    <p>To stop these changes, disable the <code>skill_self_improvement</code> feature flag in
+      "Settings". Then <code>SkillManage</code> refuses each change.</p>
 
     <h2 id="safety">Guardrails</h2>
     <p>The tools that a skill uses have the same protections as all tools. Two built-in tools

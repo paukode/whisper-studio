@@ -48,7 +48,7 @@
         The signed request goes straight from the local process to
         <code>bedrock-runtime.&lt;region&gt;.amazonaws.com</code> (Claude, Cohere) or
         <code>bedrock-mantle.&lt;region&gt;.api.aws</code> (GPT) and back. In Hybrid and Cloud modes
-        the app also calls Bedrock in the background (session titles, memory, compaction, the index);
+        the app also calls Bedrock in the background (session titles, compaction, the index);
         Local mode makes no Bedrock calls.</p></div>
       <div class="card"><h3>MCP servers are explicit</h3><p>Either local child processes spawned by
         <code>server/mcp.py</code> over stdio, or remote HTTP servers you configure by URL (with an
