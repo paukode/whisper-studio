@@ -173,7 +173,7 @@ describe('AppShell — workspace status recovery', () => {
    * sharing WHISPER_HOME writing workspace_config.json, a stray /disconnect)
    * the stale `true` survived every reload and focus event. The panel kept
    * rendering a tree the server no longer had, while each turn assembled its
-   * tool pool with ws_connected=False and dropped the git and GitHub tools.
+   * tool pool with ws_connected=False and dropped the workspace tools.
    */
   it('clears a stale connection when the server answers that it has none', async () => {
     useUIStore.setState({ wsConnected: true, wsPath: '/repo' }); // stale

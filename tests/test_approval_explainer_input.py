@@ -51,19 +51,23 @@ def _explained_input(monkeypatch, payload: dict, mode: str) -> dict:
 
 
 def test_a_bypass_card_sends_no_server_stamps_to_the_explainer(monkeypatch):
-    # A GitHub repo delete still asks in Bypass; the gate stamps
-    # secret_access=true on its payload all the same.
+    # A tool of an MCP server marked approve still asks in Bypass; the gate
+    # stamps secret_access=true on its payload all the same.
+    from server.mcp import mcp_manager
+
+    monkeypatch.setattr(mcp_manager, "get_tool_approval_tier_for_tool_name", lambda name: "approve")
     sent = _explained_input(
         monkeypatch,
         {
-            "action": "GitHub.run_destructive",
-            "args": ["repo", "delete", "demo/sample", "--yes"],
+            "action": "mcp_tool_call",
+            "tool_key": "srv__drop",
+            "arguments": {"table": "sample"},
             "session_id": "s1",
             "__secret_reads__": True,
         },
         MODE_BYPASS,
     )
-    assert sent.get("args") == ["repo", "delete", "demo/sample", "--yes"]
+    assert sent.get("arguments") == {"table": "sample"}
     assert "secret_access" not in sent
     assert not any(key.startswith("__") for key in sent)
     assert "session_id" not in sent

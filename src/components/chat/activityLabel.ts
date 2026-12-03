@@ -12,7 +12,7 @@ import { notRunReason } from '@/hooks/chatStream/notRun';
 
 export type GroupState = 'running' | 'error' | 'stopped' | 'unchecked' | 'done';
 
-export type CallKind = 'file' | 'command' | 'search' | 'list' | 'fetch' | 'git' | 'memory' | 'other' | 'card';
+export type CallKind = 'file' | 'command' | 'search' | 'list' | 'fetch' | 'memory' | 'other' | 'card';
 
 /** One call, reduced to the words the row needs. */
 export interface CallDesc {
@@ -81,16 +81,6 @@ const COMMAND_TOOLS = new Set([
   'Bash', 'Terminal.run', 'Terminal.send', 'Python', 'ToolScript',
 ]);
 const FETCH_TOOLS = new Set(['WebFetch']);
-
-/** Git tools that change something, with the input key that names the
- *  subject when one does. */
-const GIT_VERBS: Record<string, [verb: string, base: string, subjectKey: string | null]> = {
-  'Git.commit': ['committed', 'commit', null],
-  'Git.push': ['pushed', 'push', null],
-  'Git.push_pr': ['pushed', 'push', null],
-  'Git.pull': ['pulled', 'pull', null],
-  'Git.clone': ['cloned', 'clone', null],
-};
 
 const MEMORY_VERBS: Record<string, [verb: string, base: string]> = {
   'Memory.write': ['remembered', 'remember'],
@@ -498,12 +488,6 @@ export function describeCall(tool: ToolUseEvent): CallDesc {
   if (FETCH_TOOLS.has(name)) {
     const url = str(input.url);
     return make({ kind: 'fetch', verb: 'fetched', base: 'fetch', subject: url ? hostOf(url) : null, line: url ?? '' });
-  }
-  if (name in GIT_VERBS) {
-    const [verb, base, key] = GIT_VERBS[name];
-    const subject = key ? str(input[key]) : null;
-    const message = str(input.message);
-    return make({ kind: 'git', verb, base, subject, line: subject ?? (message ? head(message, 80) : '') });
   }
   if (name in MEMORY_VERBS) {
     const [verb, base] = MEMORY_VERBS[name];

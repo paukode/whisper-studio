@@ -59,8 +59,8 @@ async def _execute_ws_approval_inline(
 
     `agent=True` marks the call as originating from a subagent's UNCONDITIONAL
     auto-approve path (server/agents/runtime.py): no human, no category gate.
-    It stamps `__agent__` onto the payload so high-blast-radius executors (e.g.
-    GitHub mutations) can refuse to run unattended. The chat/auto-mode caller
+    It stamps `__agent__` onto the payload so an executor can tell an
+    unattended run. The chat/auto-mode caller
     leaves this False, because there a mode, a session answer, a rule or the
     auto-mode classifier authorised the action; every payload through here is
     stamped `__unreviewed__` (server.approval.spec.UNREVIEWED_KEY), since no
@@ -183,8 +183,7 @@ def skill_refusal(name: str, why: str) -> str:
 def tool_name_for_model(action: str) -> str:
     """How the text a model reads names the approval action ``action``.
 
-    An action is a tool id (``Python``, ``Git.commit``), a card of its own for
-    the destructive calls of one (``GitHub.run_destructive``), or an action
+    An action is a tool id (``Python``, ``Cron.create``) or an action
     that is no tool (``save_to_path``). A tool id is named as a model calls
     it (server/tool_surface.py); any other action keeps its name."""
     from server.tool_surface import mention
@@ -294,7 +293,7 @@ async def gate_approval(
         ws_parsed.get("command", "")
     )
 
-    # Precedence: the hard floors (github-destructive, MCP-approve, and
+    # Precedence: the hard floors (MCP-approve, and
     # outside bypass a delete outside the workspace, sandbox escalation, a
     # visible terminal run), app storage, bypassPermissions (allows the rest,
     # anywhere), trusted skill, session approvals, approved launch.json
@@ -368,8 +367,7 @@ async def gate_approval(
         outcome = await _run_inline(state, ws_parsed)
         # Auto-applied event keeps the file tree / editor in sync.
         sse_events.append(ndjson_dumps({"ws_auto_applied": ws_parsed}))
-        # If the action switched the workspace (e.g. Git.clone with
-        # open=true), tell the frontend to open the panel. Detected by
+        # If the action switched the workspace (OpenFolder), tell the frontend to open the panel. Detected by
         # diffing the connected path, the same generic signal the
         # manual approval route uses, so no per-action branch here.
         ws_after = get_workspace_path()

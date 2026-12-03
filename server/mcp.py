@@ -92,8 +92,7 @@ _LAUNCH_KEYS = ("command", "args", "env", "url", "bearer_token_env_var")
 #   writes:  tool calls that look read-only (name starts with get_/list_/
 #            search_/etc.) auto-execute; anything else goes through the
 #            normal approval pipeline like "prompt".
-#   approve: every call always asks, and (like the "github-destructive"
-#            category) this floor cannot be bypassed by bypassPermissions,
+#   approve: every call always asks, and this floor cannot be bypassed by bypassPermissions,
 #            a blanket session "yes for all MCP tools", or any other global
 #            setting. For a server the user does not fully trust. An
 #            unknown tier gates as approve (effective_approval_mode).

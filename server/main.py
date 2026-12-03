@@ -218,8 +218,6 @@ _EXECUTOR_MODULES = (
     "server.executors.preview",  # metadata-only — dispatch is in tool_router.py
     "server.search",  # Grep / Glob
     "server.index",  # SemanticSearch
-    "server.git.executor",
-    "server.git.gh_executor",  # github / GitHub.api_read / GitHub.api_write
     "server.memory.executor",
     "server.rules_tools",  # Remember (the user's rules under ~/.whisper)
     "server.agent_tools.skill_tools",  # Skill.list, for tool scripts (chat uses tool_router.py)

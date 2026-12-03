@@ -95,7 +95,7 @@ async def _execute(action: str, payload: dict) -> dict:
         raise HTTPException(status_code=404, detail=f"Unknown approval action: {action}")
 
     # Snapshot the connected workspace so we can tell the frontend to switch
-    # panels if this action changed it (e.g. Git.clone with open=true). We
+    # panels if this action changed it (OpenFolder). We
     # detect the switch generically by diffing the path instead of teaching
     # this hub about specific actions, connect_workspace is the only thing
     # that mutates it, so a changed value is an unambiguous "open" signal.

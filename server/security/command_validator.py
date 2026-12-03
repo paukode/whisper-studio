@@ -8,7 +8,6 @@ validate_command() runs all validators against each subcommand after
 splitting compound commands on ;, &&, ||.
 """
 
-import os
 import re
 
 from server.security.sensitive_paths import validator_path_patterns
@@ -547,55 +546,6 @@ _ENV_ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _CMD_WRAPPERS = frozenset({"env", "command", "sudo", "nohup", "time", "exec", "builtin"})
 
 
-def _github_tools_usable() -> bool:
-    """Whether the authenticated GitHub tools can run this turn.
-
-    github / GitHub.api_read / GitHub.api_write are always in the catalog
-    (server/chat/tool_pool.py); their executors refuse to run until a
-    workspace that is a git repository is connected."""
-    # Lazy: server.workspace pulls fastapi, and this module is imported from
-    # places that must stay cheap to import.
-    from server.workspace.state import get_workspace_path
-
-    ws = get_workspace_path()
-    return bool(ws) and os.path.exists(os.path.join(ws, ".git"))
-
-
-def check_gh_command(command: str) -> str | None:
-    """Refuse the GitHub CLI typed into a shell command.
-
-    GitHub work goes through the GitHub tool: it classifies each gh call and
-    puts the destructive ones (close, delete, merge) on a card that no
-    session answer covers. A `gh` typed into the shell would skip that, and
-    the app's own GitHub tokens are not in a command's environment
-    (server/sandbox.py), so its result could mislead: this is the path
-    behind the false 'closed the PR' incident.
-
-    When the GitHub tool cannot run (no git workspace is connected), naming
-    it is a dead end: the model retries `gh` through the shell and hands the
-    user a link to click. Say what would actually unblock it instead."""
-    toks = command.strip().split()
-    i = 0
-    while i < len(toks) and (_ENV_ASSIGN.match(toks[i]) or toks[i] in _CMD_WRAPPERS):
-        i += 1
-    if i < len(toks):
-        prog = toks[i].rsplit("/", 1)[-1]
-        if prog == "gh":
-            if _github_tools_usable():
-                return (
-                    "`gh` does not run through the shell here. Use the "
-                    "GitHub tool (action run, api_read or api_write); it runs gh authenticated."
-                )
-            return (
-                "`gh` does not run through the shell here, and the "
-                "authenticated GitHub tool refuses to run until a workspace that is a "
-                "git repository is connected. Do not retry "
-                "`gh` through the shell. Ask the user to connect the repository as the "
-                "workspace, then use the GitHub tool."
-            )
-    return None
-
-
 _VALIDATORS: list[callable] = [
     check_subcommand_cap,
     check_dangerous_patterns,
@@ -605,7 +555,6 @@ _VALIDATORS: list[callable] = [
     check_obfuscated_flags,
     check_sensitive_paths,
     check_sed_inplace,
-    check_gh_command,
 ]
 
 

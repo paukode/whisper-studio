@@ -65,9 +65,6 @@ def test_inline_auto_approved_command_does_not_block_the_loop(workspace_dir):
 @pytest.mark.parametrize(
     ("executor_name", "module", "sync_name"),
     [
-        ("_do_git_push", "server.git.executor", "do_git_push"),
-        ("_do_git_clone", "server.git.executor", "do_git_clone"),
-        ("_do_github", "server.git.gh_executor", "do_github"),
         ("_do_run_python", "server.executors.code", "do_run_python"),
         ("_do_aws_cli", "server.executors.code", "do_aws_cli"),
     ],

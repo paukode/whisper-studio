@@ -22,7 +22,6 @@ from server.cron_scheduler import CRON_TOOLS
 from server.documents.tools import DOCUMENT_TOOLS
 from server.executors import is_concurrent_safe as _executor_concurrent_safe
 from server.executors.tools import CORE_EXECUTOR_TOOLS
-from server.git.tools import get_git_tools
 from server.lsp import LSP_TOOLS
 from server.mcp import mcp_manager
 from server.notebook import NOTEBOOK_TOOLS
@@ -161,29 +160,16 @@ def assemble_definitions(*, ultracode: bool = False) -> list[dict]:
     builtin_tools += CORE_EXECUTOR_TOOLS
     builtin_tools += PROMPT_TOOLS
     builtin_tools += get_global_workspace_tools()
-    # Git.clone is the one git tool that works WITHOUT a connected workspace
-    # (by design, it creates one). Always include it so the assistant can
-    # respond to "clone this repo" from a fresh state.
-    from server.git.tools import GIT_TOOLS
-
-    for t in GIT_TOOLS:
-        if t["name"] == "Git.clone":
-            builtin_tools.append(t)
-            break
-    # Workspace, worktree, git, and GitHub tools are in the catalog
+    # Workspace and worktree tools are in the catalog
     # UNCONDITIONALLY: the catalog is deliberately independent of whether a
     # workspace is connected right now. Their executors gate at execution
-    # ("No workspace connected", "not a git repo", or a folder picker), so a
+    # ("No workspace connected", or a folder picker), so a
     # mid-session connect/disconnect no longer rewrites the tools array and
     # invalidates the prompt-prefix cache (register always, refuse at
     # execution). The write-tool variants come last so the workspace schemas
     # win the dedup on shared names.
     builtin_tools += get_workspace_tools()
     builtin_tools += get_worktree_tools()
-    builtin_tools += get_git_tools()
-    from server.git.gh_tools import get_github_tools
-
-    builtin_tools += get_github_tools()
     builtin_tools += get_workspace_write_tools()
     # InspectDocument is advertised with or without a connected workspace,
     # like the write tools above.

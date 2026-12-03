@@ -22,13 +22,6 @@ from .executors import (
     _do_enter_worktree,
     _do_exit_worktree,
     _do_folder_access,
-    _do_git_add_commit,
-    _do_git_clone,
-    _do_git_pull,
-    _do_git_push,
-    _do_git_push_pr,
-    _do_github,
-    _do_github_api_write,
     _do_mcp_elicit_respond,
     _do_mcp_tool_call,
     _do_merge_worktree,
@@ -46,10 +39,6 @@ from .executors import (
     _do_terminal_run,
     _do_terminal_send,
     _do_write,
-    _gh_api_render,
-    _gh_api_summary,
-    _gh_render,
-    _gh_summary,
     _mcp_elicit_summary,
     _mcp_tool_call_summary,
     _summary_command,
@@ -185,46 +174,6 @@ def register_defaults() -> None:
             ),
         )
 
-    # Git writes, under the cli category so "Yes for all commands" also
-    # covers commits/pushes. The summary is a short verb-phrase; the
-    # rendered command lives in payload.command so CommandPreview can
-    # show it without duplicating the title.
-    def _commit_summary(p: dict) -> str:
-        msg = (p.get("message") or "").split("\n", 1)[0]
-        if len(msg) > 60:
-            msg = msg[:57] + "…"
-        files = p.get("files") or []
-        if p.get("all"):
-            scope = "all changes, new files included"
-        elif files:
-            scope = f"{len(files)} file{'s' if len(files) != 1 else ''}"
-        else:
-            scope = "staged changes"
-        return f"Commit {scope}: {msg}"
-
-    def _clone_summary(p: dict) -> str:
-        url = p.get("url") or "?"
-        dest = p.get("dest") or "<auto>"
-        return f"git clone {url} → {dest}"
-
-    def _clone_command(p: dict) -> str:
-        url = p.get("url") or "?"
-        dest = p.get("dest") or "<auto>"
-        return f"git clone {url} {dest}"
-
-    register(
-        "Git.clone",
-        ApprovalSpec(
-            category="cli",
-            preview="command",
-            summary=_clone_summary,
-            executor=_do_git_clone,
-            risk_hint="low",
-            payload_fields=["url", "dest", "open", "session_id"],
-            render_command=_clone_command,
-        ),
-    )
-
     def _terminal_run_summary(p: dict) -> str:
         cmd = (p.get("command") or "?").splitlines()[0]
         if len(cmd) > 80:
@@ -306,94 +255,6 @@ def register_defaults() -> None:
         ),
     )
 
-    def _commit_command(p: dict) -> str:
-        return f"git commit -m {(p.get('message') or '')!r}"
-
-    register(
-        "Git.commit",
-        ApprovalSpec(
-            category="cli",
-            preview="command",
-            summary=_commit_summary,
-            executor=_do_git_add_commit,
-            risk_hint="medium",
-            payload_fields=["message", "files", "all", "session_id"],
-            render_command=_commit_command,
-        ),
-    )
-    register(
-        "Git.push",
-        ApprovalSpec(
-            category="cli",
-            preview="command",
-            summary=lambda p: f"Push branch {p.get('branch') or '(current)'} to origin",
-            executor=_do_git_push,
-            risk_hint="medium",
-            payload_fields=["branch", "set_upstream", "session_id"],
-            render_command=lambda p: (
-                f"git push -u origin {p.get('branch') or '(current)'}"
-                if p.get("set_upstream", True)
-                else f"git push origin {p.get('branch') or '(current)'}"
-            ),
-        ),
-    )
-    register(
-        "Git.pull",
-        ApprovalSpec(
-            category="cli",
-            preview="command",
-            summary=lambda p: (
-                f"Pull {p.get('remote') or 'origin'}/{p.get('branch') or '(current)'}"
-                + (" with rebase" if p.get("rebase") else " (fast-forward only)")
-            ),
-            executor=_do_git_pull,
-            risk_hint="medium",
-            payload_fields=["remote", "branch", "rebase", "session_id"],
-            render_command=lambda p: (
-                f"git pull {'--rebase' if p.get('rebase') else '--ff-only'} "
-                f"{p.get('remote') or 'origin'} {p.get('branch') or '(current)'}"
-            ),
-        ),
-    )
-    register(
-        "Git.push_pr",
-        ApprovalSpec(
-            category="cli",
-            preview="command",
-            summary=lambda p: f"Push + open PR: {p.get('title') or '?'}",
-            executor=_do_git_push_pr,
-            risk_hint="medium",
-            payload_fields=["title", "body", "base", "session_id"],
-            render_command=lambda p: f"git push && gh pr create --title {(p.get('title') or '')!r}",
-        ),
-    )
-    # GitHub hybrid tools. Routine writes use the ask-by-default "github"
-    # category; destructive verbs (merge/delete/rename/archive, API DELETE) use
-    # "github-destructive", a separate category so no blanket "cli" approval,
-    # nor a blanket "github" approval, ever covers them.
-    for _action, _cat, _exec, _summ, _rend in (
-        ("GitHub.run", "github", _do_github, _gh_summary, _gh_render),
-        ("GitHub.run_destructive", "github-destructive", _do_github, _gh_summary, _gh_render),
-        ("GitHub.api_write", "github", _do_github_api_write, _gh_api_summary, _gh_api_render),
-        (
-            "GitHub.api_write_destructive",
-            "github-destructive",
-            _do_github_api_write,
-            _gh_api_summary,
-            _gh_api_render,
-        ),
-    ):
-        register(
-            _action,
-            ApprovalSpec(
-                category=_cat,
-                preview="command",
-                summary=_summ,
-                executor=_exec,
-                risk_hint="high" if _cat == "github-destructive" else "medium",
-                render_command=_rend,
-            ),
-        )
     register(
         "Worktree.merge",
         ApprovalSpec(
@@ -703,7 +564,7 @@ def _preview_uses_workspace(p: dict) -> bool:
 
 # Actions whose executor resolves against the workspace connected when the
 # user clicks Yes: workspace-relative writes and deletes, workspace commands,
-# a worktree, git and gh calls in its repo, and code that runs in it. Their
+# a worktree, and code that runs in it. Their
 # cards carry the root they were raised in, and a Yes after that workspace
 # was disconnected or replaced is refused instead of acting on the new one
 # (server/approval/spec.py::stale_workspace_refusal). A terminal send is
@@ -722,15 +583,7 @@ _WORKSPACE_BOUND = {
             "DeleteFile",
             "Bash",
             "enter_worktree",
-            "Git.commit",
-            "Git.push",
-            "Git.pull",
-            "Git.push_pr",
             "Worktree.merge",
-            "GitHub.run",
-            "GitHub.run_destructive",
-            "GitHub.api_write",
-            "GitHub.api_write_destructive",
             "Python",
             "ToolScript",
         ),

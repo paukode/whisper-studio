@@ -225,29 +225,6 @@ def test_classifier_and_explainer_bill_the_chat_session_not_the_turn_scope(monke
 # ── permissions.json ─────────────────────────────────────────────────────────
 
 
-def test_a_destructive_gh_command_asks_even_in_bypass():
-    # The one invariant that must never break: bypass cannot loosen it.
-    decision = resolve_static_decision(
-        "GitHub.run_destructive",
-        {"args": ["repo", "delete", "foo/bar"]},
-        category="github-destructive",
-        session_approvals={},
-        mode=MODE_BYPASS,
-    )
-    assert decision == "ask"
-
-
-def test_a_destructive_gh_command_is_denied_in_dont_ask():
-    decision = resolve_static_decision(
-        "GitHub.run_destructive",
-        {"args": ["repo", "delete", "foo/bar"]},
-        category="github-destructive",
-        session_approvals={},
-        mode=MODE_DONT_ASK,
-    )
-    assert decision == "deny"
-
-
 def test_an_older_file_loads_only_its_mode_and_a_save_drops_the_rest(tmp_path, monkeypatch):
     """A permissions.json written by an older version can hold rules, category
     rows and a network policy. Only the mode is read, and the next save of the

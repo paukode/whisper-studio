@@ -76,8 +76,8 @@ export async function sendApprovalContinuation(
 
   const target = approvalTarget(approval);
   // Nouns stay action-neutral: this text is what the MODEL reasons from, and
-  // the approval registry covers far more than writes: Git.push, Terminal.run,
-  // GitHub API writes, workspace connects. Calling every one of them a
+  // the approval registry covers far more than writes: Terminal.run,
+  // Cron jobs, workspace connects. Calling every one of them a
   // "filesystem operation" (or a "change") misdescribed the tool it is
   // answering. The action name is already in the string; the verb carries the
   // outcome.

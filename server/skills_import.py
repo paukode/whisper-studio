@@ -3,7 +3,7 @@
 Fetches selected skill folders (``<dir>/SKILL.md`` + ``scripts/`` / ``references/``
 / ``assets/``) from a git URL into the user's skills folder (``~/.whisper/skills``),
 using a shallow, blobless, sparse checkout so a 300-skill mono-repo does not
-download everything. Reuses the clone hygiene from ``server/git/executor.py``.
+download everything.
 
 Two entry points:
   - ``preview(url)``  — cheap tree scan listing candidate skills (no blob fetch)
@@ -20,12 +20,15 @@ import subprocess
 import tempfile
 
 from server import folder_skills
-from server.git.executor import _GIT_URL_RE
 from server.infrastructure.paths import skills_root
 
 log = logging.getLogger("whisper-studio")
 
 SKILLS_DIR = skills_root()
+
+# Accepted git remote URL forms: no shell metacharacters, spaces or quotes,
+# and no file:// (a local path is not a remote).
+_GIT_URL_RE = re.compile(r"^(https?://|ssh://|git@)[\w./@:_-]+$")
 
 _CLONE_TIMEOUT_S = 300
 _GIT_OP_TIMEOUT_S = 120

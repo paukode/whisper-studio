@@ -267,7 +267,7 @@ async def _record_turn_workspace(session_id: str, latch) -> None:
     a session begun from the empty composer creates its row in the same
     instant as its first turn. It is read through the turn's workspace latch,
     as the turn's own tools see it, so a folder the turn connected itself
-    (Git.clone) counts, while a turn whose folder the user let go of mid-turn
+    (OpenFolder) counts, while a turn whose folder the user let go of mid-turn
     (a disconnect, or another folder connected from the UI, perhaps for
     another session) records nothing. A turn with no folder keeps the last."""
     token = set_turn_latch(latch)

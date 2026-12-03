@@ -144,7 +144,7 @@ const AppShell: React.FC = () => {
   // /disconnect from a second backend sharing WHISPER_HOME): the tree, the
   // git panel and the chip all kept rendering a workspace the server no
   // longer had, while every turn assembled its tool pool with
-  // ws_connected=False and silently dropped the git and GitHub tools.
+  // ws_connected=False and silently dropped the workspace tools.
   //
   // Authoritative, but not retroactive: an answer requested before the user
   // last connected or disconnected is dropped (syncWorkspaceStatus). Focus

@@ -3,7 +3,7 @@
 Bypass works like Claude Code's bypass: a delete outside the workspace, a
 sandbox escalation, a save outside the workspace, reach into a new folder, and
 a ws_* file change anywhere on the machine run with no card. What still asks
-or refuses in Bypass: a destructive GitHub action, a tool of an MCP server
+or refuses in Bypass: a tool of an MCP server
 marked approval_mode "approve", a category row of the user's that names
 another mode, and the rm -rf / hard block. Every other mode keeps its rule.
 """
@@ -69,21 +69,6 @@ def outside(tmp_path):
 
 
 # ── The floors that stay ─────────────────────────────────────────────────────
-
-
-def test_a_destructive_github_action_still_asks_in_bypass(perms):
-    payload = {"action": "github_merge_pr", "number": 7}
-    assert approval_floor("github_merge_pr", payload, "github-destructive", MODE_BYPASS)
-    assert (
-        resolve_static_decision(
-            "github_merge_pr",
-            payload,
-            "github-destructive",
-            {"github-destructive": "allow"},
-            MODE_BYPASS,
-        )
-        == "ask"
-    )
 
 
 def test_an_mcp_server_marked_approve_still_asks_in_bypass(perms, monkeypatch):

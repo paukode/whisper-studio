@@ -30,7 +30,6 @@ from fastapi import FastAPI
 import server.cwd_tracker as cwd_tracker
 import server.executors.code  # noqa: F401 - registers Python
 import server.executors.terminal  # noqa: F401 - registers Terminal.run
-import server.git.executor  # noqa: F401 - registers the git tool executors
 import server.search  # noqa: F401 - registers Grep / Glob
 import server.tool_executor as te
 import server.workspace.executors as ws_executors
@@ -414,7 +413,7 @@ def test_switching_workspace_in_the_ui_releases_the_running_turn(ws_a, ws_b):
 
 
 def test_a_tool_that_opens_a_folder_does_not_release_its_own_turn(ws_a, ws_b):
-    """Git.clone and OpenFolder connect a folder mid-turn on purpose; the
+    """OpenFolder connects a folder mid-turn on purpose; the
     same turn goes on working there."""
     connect_workspace(str(ws_a))
     latch = latch_workspace()

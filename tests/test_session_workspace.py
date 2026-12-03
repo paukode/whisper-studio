@@ -113,7 +113,7 @@ def test_a_turn_with_nothing_connected_keeps_the_last_folder(client, monkeypatch
 
 
 def test_a_folder_the_turn_connects_itself_is_the_one_recorded(client, monkeypatch, tmp_path):
-    """Like Git.clone connecting the repo it cloned, mid-turn."""
+    """Like OpenFolder connecting a folder mid-turn."""
     (tmp_path / "before").mkdir()
     (tmp_path / "cloned").mkdir()
     _save(client, "put", _client_save())

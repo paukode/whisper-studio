@@ -31,7 +31,7 @@ log = logging.getLogger("whisper-studio")
 # Entries here therefore fall into three buckets:
 #   1. Native writes registered `read_only=False` (also caught by the backstop;
 #      listed here so the guarantee holds even before executor modules are
-#      imported, e.g. AwsCli, Python, Terminal.run, Write.replace, git_*).
+#      imported, e.g. AwsCli, Python, Terminal.run, Write.replace).
 #   2. Tools the registry cannot see — handler-/skill-backed tools that never
 #      go through `@register_executor`, so the backstop will not catch them and
 #      they MUST be listed here (Config.set, task_*, cron_*, NotebookEdit,
@@ -64,13 +64,6 @@ WRITE_TOOLS = frozenset(
         # (server/agent_tools/promote.py) — dispatched directly in
         # server/tool_router.py like Config.set, so the registry never sees it.
         "PromoteAgentType",
-        "Git.commit",
-        "Git.push",
-        "Git.pull",
-        "Git.push_pr",
-        "Git.clone",
-        "GitHub.run",
-        "GitHub.api_write",
         "Notify",
         "Memory.write",
         "Memory.delete",
@@ -231,8 +224,8 @@ AGENT_TYPES: dict[str, AgentConfig] = {
         description="Read-only, for code search and analysis",
         system_prompt=(
             "You are a fast exploration agent. Your job is to quickly search and read "
-            "code to answer questions. Use Read, Grep, Glob, LS, "
-            "and git tools to find information. Be concise and direct in your findings. "
+            "code to answer questions. Use Read, Grep, Glob and LS "
+            "to find information. Be concise and direct in your findings. "
             "Do not use em dashes or en dashes; prefer commas, parentheses, a colon, or a short spaced hyphen."
         )
         + AGENT_METHOD,

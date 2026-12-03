@@ -2,8 +2,8 @@
 
 Every call here is a query, never a mutation, so watching or diagnosing CI
 can't change the repo. Subprocess hygiene mirrors ``server/git/core._run_git``:
-stdin closed, no interactive prompt, bounded timeout, and the hardened gh
-environment from ``server.git.gh_common.gh_env``. A gh failure (not logged
+stdin closed, no interactive prompt, bounded timeout, and a hardened gh
+environment (``gh_env``). A gh failure (not logged
 in, network, timeout, unknown repo) raises :class:`GhError` with gh's own
 message; "no runs" means gh answered with an empty list.
 """
@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import shutil
 import subprocess
@@ -31,12 +32,24 @@ def gh_available() -> bool:
     return shutil.which("gh") is not None
 
 
+def gh_env() -> dict:
+    """os.environ for a gh run with no prompt, no pager and no color. gh
+    reads its own stored sign-in; no token is added here."""
+    env = os.environ.copy()
+    env["GH_PROMPT_DISABLED"] = "1"
+    env["GH_NO_UPDATE_NOTIFIER"] = "1"
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    env["CLICOLOR"] = "0"
+    env["PAGER"] = "cat"
+    env.pop("GH_PAGER", None)
+    env.pop("GH_DEBUG", None)  # never print request headers
+    return env
+
+
 def _run_gh(args: list[str], cwd: str, timeout: int = 30) -> subprocess.CompletedProcess:
     """Run one ``gh`` subcommand and return it when it exits 0. Raises
     :class:`GhError` with gh's message on a non-zero exit, a timeout or a
     spawn failure."""
-    from server.git.gh_common import gh_env
-
     exe = shutil.which("gh") or "gh"
     try:
         proc = subprocess.run(

@@ -20,7 +20,6 @@ for _m in (
     "server.executors.tool_script",
     "server.search",
     "server.workspace.executors",
-    "server.git.executor",
 ):
     try:
         importlib.import_module(_m)

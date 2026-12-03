@@ -9,7 +9,7 @@ deliberately different scopes:
     who deliberately configured a credential for one server still
     forwards it.
   - server/sandbox.py scrubs only GITHUB_ENV_VARS from sandboxed shell
-    children. GitHub auth for the git/github tools is file/keychain-based
+    children. GitHub auth for git and gh is file/keychain-based
     (~/.config/gh/hosts.yml, itself sandbox-denied), so nothing sandboxed
     legitimately needs the tokens, but the cloud keys must keep passing,
     because sandboxed code authenticates to AWS/Bedrock via inherited env

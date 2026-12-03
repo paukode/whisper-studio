@@ -2,7 +2,7 @@
 
 The card's "Yes, all <category>" and "Block <category>" remember a choice
 for the session, and the server applies that memory (session_approvals)
-only after its hard floors: a destructive GitHub call, a command that deletes
+only after its hard floors: a command that deletes
 outside the workspace (here: with no workspace connected, every delete is),
 a sandbox escalation, an MCP server marked approve. For a floor request the
 two buttons would be silent no-ops, so the approval_request frame carries
@@ -70,9 +70,6 @@ def _request(tool_name, payload, session_approvals):
 
 def test_a_floor_is_named_and_an_ordinary_call_has_none():
     assert approval_floor("Bash", {"command": "rm -rf build"}, "cli") == "rm"
-    assert (
-        approval_floor("GitHub.run_destructive", {}, "github-destructive") == "github-destructive"
-    )
     assert approval_floor("Bash", {"command": "npm test"}, "cli") is None
 
 
@@ -116,10 +113,8 @@ def test_a_card_names_its_tool_the_way_the_model_calls_it():
     from server.tool_surface import mention
 
     assert tool_name_for_model("Python") == "Python"
-    assert tool_name_for_model("Git.commit") == mention("Git.commit")
-    assert "." not in tool_name_for_model("Git.commit")
+    assert tool_name_for_model("Cron.create") == mention("Cron.create")
+    assert "." not in tool_name_for_model("Cron.create")
     assert tool_name_for_model("Write.replace") == "Write"
-    # The destructive calls of a tool have a card of their own, not a name.
-    assert tool_name_for_model("GitHub.run_destructive") == mention("GitHub.run")
     # An action that is no tool keeps its name.
     assert tool_name_for_model("save_to_path") == "save_to_path"

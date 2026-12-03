@@ -280,21 +280,6 @@ MERGED: tuple[Actions | Routed, ...] = (
         "Resources that connected MCP servers publish.",
         ("list", "read"),
     ),
-    # Git, GitHub, AWS
-    Actions(
-        "Git",
-        (
-            "Git steps that carry an approval card or a secret scan. Everything else "
-            "in git (status, diff, log, branch, switch, merge, stash, fetch) goes "
-            "through Bash."
-        ),
-        ("commit", "push", "pull", "push_pr", "clone"),
-    ),
-    Actions(
-        "GitHub",
-        "GitHub through the user's authenticated gh.",
-        ("run", "api_read", "api_write"),
-    ),
     # The live preview
     Actions(
         "Preview",

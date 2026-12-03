@@ -11,9 +11,18 @@ from server.tool_dispatch import resolved_call
 m027 = importlib.import_module("server.migrations.027_one_tool_namespace")
 
 
+# Tools the app had when migration 027 was written and has no more: git and
+# gh run through Bash now. A stored call of one stays in the transcript.
+_REMOVED_SINCE = ("Git.", "GitHub.")
+
+
+def _still_a_tool(tool_id: str) -> bool:
+    return not tool_id.startswith(_REMOVED_SINCE)
+
+
 def test_every_new_name_is_a_tool_of_the_app():
     ids = {t["name"] for t in assemble_definitions(ultracode=True)}
-    assert set(m027.RENAMED.values()) <= ids
+    assert {n for n in m027.RENAMED.values() if _still_a_tool(n)} <= ids
     assert not set(m027.RENAMED) & ids
 
 
@@ -28,6 +37,8 @@ def test_a_stored_call_reads_back_as_the_id_it_was_renamed_to():
     for old, new in m027.RENAMED.items():
         if new.startswith("Write."):
             continue  # which job runs depends on the file on disk
+        if not _still_a_tool(new):
+            continue
         given = inputs.get(new, {})
         block = {"type": "tool_use", "id": "t", "name": old, "input": dict(given)}
         assert m027.rename_in(block)

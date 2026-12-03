@@ -29,7 +29,7 @@ log = logging.getLogger("whisper-studio")
 
 # Serializes every read-modify-write of workspace_config.json: the REST
 # connect/disconnect handlers on the event loop, and connect_workspace called
-# from tool threads (Git.clone, OpenFolder). Held only around the small file
+# from tool threads (OpenFolder). Held only around the small file
 # read and the atomic replace, never across anything a turn does, so taking
 # it on the loop costs microseconds.
 CONFIG_LOCK = threading.Lock()
@@ -97,7 +97,7 @@ def save_workspace_config(config: dict):
 
 # Bumped each time the USER lets go of the connected workspace: a disconnect,
 # or connecting a different folder from the UI. A tool that connects a folder
-# itself (Git.clone, OpenFolder) does not bump it, so the turn that ran it
+# itself (OpenFolder) does not bump it, so the turn that ran it
 # keeps working in the folder it opened.
 _release_epoch = 0
 
@@ -566,7 +566,7 @@ def connect_workspace(
     was stored. Raises ValueError if the directory does not exist.
 
     Shared by the REST endpoint (POST /api/workspace/connect) and tools that
-    create a workspace as a side effect (e.g. Git.clone). Keep both call
+    create a workspace as a side effect (OpenFolder). Keep both call
     sites in sync by going through this helper.
 
     ``by_user`` marks the UI's own connect: switching away from a workspace

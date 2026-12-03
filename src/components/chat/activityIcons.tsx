@@ -34,8 +34,6 @@ export const ICON = {
   clock: icon(<><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.5 2" /></>),
   wrench: icon(<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />),
   gitBranch: icon(<><line x1="6" y1="3" x2="6" y2="15" /><circle cx="18" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M18 9a9 9 0 0 1-9 9" /></>),
-  gitCommit: icon(<><circle cx="12" cy="12" r="4" /><line x1="2" y1="12" x2="8" y2="12" /><line x1="16" y1="12" x2="22" y2="12" /></>),
-  arrowUp: icon(<><line x1="12" y1="19" x2="12" y2="5" /><polyline points="5 12 12 5 19 12" /></>),
   arrowDown: icon(<><line x1="12" y1="5" x2="12" y2="19" /><polyline points="19 12 12 19 5 12" /></>),
   arrowRight: icon(<><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></>),
   arrowLeftRight: icon(<><polyline points="17 8 21 12 17 16" /><polyline points="7 8 3 12 7 16" /><line x1="3" y1="12" x2="21" y2="12" /></>),
@@ -153,20 +151,12 @@ export const TOOL_ICON: Record<string, React.ReactNode> = {
   Notify: ICON.message,
   AskUser: ICON.message,
 
-  // Git
-  'Git.commit': ICON.gitCommit,
-  'Git.push': ICON.arrowUp,
-  'Git.push_pr': ICON.arrowUp,
-  'Git.pull': ICON.arrowDown,
-  'Git.clone': ICON.arrowDown,
+  // Worktrees
   'Worktree.create': ICON.gitBranch,
   'Worktree.merge': ICON.gitBranch,
   'Worktree.diff': ICON.diff,
 
-  // GitHub and CI
-  'GitHub.run': ICON.globe,
-  'GitHub.api_read': ICON.globe,
-  'GitHub.api_write': ICON.globe,
+  // CI
   ActionsSetup: ICON.pulse,
   'CI.status': ICON.pulse,
   'CI.watch': ICON.pulse,

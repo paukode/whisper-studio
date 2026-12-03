@@ -19,7 +19,6 @@ a Stop pressed while one runs ends the turn and the action reports its outcome.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import os
 import re
@@ -356,16 +355,6 @@ async def _do_exit_worktree(payload: dict) -> ApprovalOutcome:
     )
 
 
-# ── Git write executors ──────────────────────────────────────────
-
-
-async def _do_git_clone(payload: dict) -> ApprovalOutcome:
-    from server.git.executor import do_git_clone
-
-    ok, output = await asyncio.to_thread(do_git_clone, payload)
-    return ApprovalOutcome(ok=ok, output=output if ok else None, error=None if ok else output)
-
-
 async def _do_run_tool_script(payload: dict) -> ApprovalOutcome:
     from server.executors.tool_script import do_run_tool_script
 
@@ -444,82 +433,6 @@ async def _do_preview_resize(payload: dict) -> ApprovalOutcome:
 
     ok, output = await resize_preview(payload)
     return ApprovalOutcome(ok=ok, output=output if ok else None, error=None if ok else output)
-
-
-async def _do_git_add_commit(payload: dict) -> ApprovalOutcome:
-    from server.git.executor import do_git_add_commit
-
-    ok, output = await asyncio.to_thread(do_git_add_commit, payload)
-    return ApprovalOutcome(ok=ok, output=output if ok else None, error=None if ok else output)
-
-
-async def _do_git_push(payload: dict) -> ApprovalOutcome:
-    from server.git.executor import do_git_push
-
-    ok, output = await asyncio.to_thread(do_git_push, payload)
-    return ApprovalOutcome(ok=ok, output=output if ok else None, error=None if ok else output)
-
-
-async def _do_git_pull(payload: dict) -> ApprovalOutcome:
-    from server.git.executor import do_git_pull
-
-    ok, output = await asyncio.to_thread(do_git_pull, payload)
-    return ApprovalOutcome(ok=ok, output=output if ok else None, error=None if ok else output)
-
-
-async def _do_git_push_pr(payload: dict) -> ApprovalOutcome:
-    from server.git.executor import do_git_push_pr
-
-    ok, output = await asyncio.to_thread(do_git_push_pr, payload)
-    return ApprovalOutcome(ok=ok, output=output if ok else None, error=None if ok else output)
-
-
-async def _do_github(payload: dict) -> ApprovalOutcome:
-    from server.git.gh_executor import do_github
-
-    ok, output = await asyncio.to_thread(do_github, payload)
-    return ApprovalOutcome(ok=ok, output=output if ok else None, error=None if ok else output)
-
-
-async def _do_github_api_write(payload: dict) -> ApprovalOutcome:
-    from server.git.gh_executor import do_github_api_write
-
-    ok, output = await asyncio.to_thread(do_github_api_write, payload)
-    return ApprovalOutcome(ok=ok, output=output if ok else None, error=None if ok else output)
-
-
-def _gh_summary(p: dict) -> str:
-    args = p.get("args") or []
-    head = " ".join(str(a) for a in args[:3])
-    return f"GitHub: gh {head}" if head else "GitHub command"
-
-
-def _gh_render(p: dict) -> str:
-    return "gh " + shlex.join(str(a) for a in (p.get("args") or []))
-
-
-def _gh_api_summary(p: dict) -> str:
-    return f"GitHub API: {p.get('method') or 'POST'} {p.get('endpoint', '?')}"
-
-
-def _gh_api_render(p: dict) -> str:
-    """The card's body: the method and path, then everything the request
-    sends (body, fields, a GraphQL mutation and its variables), so a person
-    sees the whole request before it runs."""
-    method = p.get("method") or "POST"
-    lines = [f"gh api --method {method} {p.get('endpoint', '?')}"]
-    for label, key in (
-        ("body", "body"),
-        ("fields", "fields"),
-        ("mutation", "graphql_mutation"),
-        ("variables", "graphql_vars"),
-    ):
-        value = p.get(key)
-        if value in (None, "", {}):
-            continue
-        text = value if isinstance(value, str) else json.dumps(value, indent=2, sort_keys=True)
-        lines.append(f"{label}:\n{text}")
-    return "\n".join(lines)
 
 
 async def _do_merge_worktree(payload: dict) -> ApprovalOutcome:

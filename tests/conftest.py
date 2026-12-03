@@ -157,7 +157,7 @@ def _isolate_workspace_state(tmp_path_factory, monkeypatch):
     directory (a dev backend launched with the packaged app's home, which is
     how this surfaced), the suite silently disconnects the user's RUNNING app:
     the frontend keeps rendering its cached tree while every turn assembles the
-    tool pool with ws_connected=False, so the git and GitHub tools disappear
+    tool pool with ws_connected=False, so the workspace tools disappear
     from the catalog with no visible cause.
     """
     ws_state = tmp_path_factory.mktemp("app-workspace-state")

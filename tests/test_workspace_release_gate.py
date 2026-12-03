@@ -20,7 +20,6 @@ import subprocess
 import pytest
 
 import server.executors.terminal  # noqa: F401 - registers Terminal.run / Terminal.send
-import server.git.executor  # noqa: F401 - registers the git tool executors
 import server.tool_approvals as tool_approvals
 import server.tool_executor as te
 import server.workspace.executors  # noqa: F401 - registers the ws_* executors
@@ -47,21 +46,6 @@ def ws_a(tmp_path):
 @pytest.fixture
 def ws_b(tmp_path):
     return _make_ws(tmp_path, "ws_b")
-
-
-def _git(ws, *args) -> str:
-    return subprocess.run(
-        ["git", "-C", str(ws), *args], check=True, capture_output=True, text=True
-    ).stdout.strip()
-
-
-def _make_repo(ws) -> None:
-    _git(ws, "init", "-q", "-b", "main")
-    _git(ws, "config", "user.email", "t@example.com")
-    _git(ws, "config", "user.name", "t")
-    _git(ws, "add", "-A")
-    _git(ws, "commit", "-q", "-m", "init")
-    (ws / "new.txt").write_text("uncommitted\n")
 
 
 def _uses(calls):
@@ -128,32 +112,9 @@ def _cards(sse):
 # ── The gate: pre-approved, unattended and carded actions ─────────────────
 
 
-@pytest.mark.parametrize("approvals", [{"cli": "allow"}, {}], ids=["pre-approved", "card"])
-def test_a_git_commit_is_refused_after_a_switch(ws_a, ws_b, approvals):
-    """The git write tools emit a bare approval sentinel without resolving the
-    workspace, so only the gate can refuse them. Pre-approved, the commit ran
-    in B; carded, the card was stamped with B and its Yes ran there too."""
-    _make_repo(ws_a)
-    _make_repo(ws_b)
-    connect_workspace(str(ws_a))
-    latch = latch_workspace()
-    connect_workspace(str(ws_b), by_user=True)
-
-    states, (results, sse, pending, _q) = _run(
-        [("Git.commit", {"message": "m", "all": True})], latch, approvals=approvals
-    )
-
-    assert results[0]["content"].startswith("No workspace connected: the user disconnected")
-    assert pending is False and _cards(sse) == []
-    assert _git(ws_b, "rev-list", "--count", "HEAD") == "1", "the commit landed in B"
-    assert _git(ws_a, "rev-list", "--count", "HEAD") == "1"
-
-
 @pytest.mark.parametrize(
     "calls",
     [
-        [("Git.push", {})],
-        [("Git.pull", {})],
         [("Preview.start", {"session_name": "web", "runtimeExecutable": "true"})],
     ],
     ids=lambda c: c[0][0],

@@ -700,12 +700,12 @@ def test_non_rm_commands_are_unaffected_by_the_guardrail(workspace):
 
 
 def test_rm_guardrail_only_looks_at_a_real_command_field():
-    # A tool with no "command" input (e.g. Git.commit sharing the "cli"
+    # A tool with no "command" input (e.g. Worktree.merge sharing the "cli"
     # category) must not be spuriously affected by this check.
     decision = resolve_static_decision(
-        "Git.commit", {"message": "rm the old config"}, "cli", {"cli": "allow"}, MODE_DEFAULT
+        "Worktree.merge", {"name": "rm the old config"}, "cli", {"cli": "allow"}, MODE_DEFAULT
     )
-    assert decision == "allow"  # "rm" only appears in a commit MESSAGE, not a command
+    assert decision == "allow"  # "rm" only appears in a NAME, not a command
 
 
 # ── refuse_if_agent_rm: the unattended-agent hard refusal ───────────────────

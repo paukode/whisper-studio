@@ -14,8 +14,8 @@ export interface ApprovalOutcome {
   output?: string;
   error?: string;
   /**
-   * Set when the approved action connected a new workspace (e.g. Git.clone
-   * with open=true). The frontend switches the active workspace to this path.
+   * Set when the approved action connected a new workspace (e.g.
+   * OpenFolder). The frontend switches the active workspace to this path.
    */
   ws_folder_opened?: string | null;
   /** The user's Stop ended the action before it finished (an approved shell

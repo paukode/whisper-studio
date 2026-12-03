@@ -60,8 +60,8 @@ def test_git_instructions_are_static_and_status_is_dynamic(tmp_path, monkeypatch
     static, dynamic = build_system_prompt_split(ws_path=str(repo), session_id="s")
     state = build_turn_state(ws_path=str(repo), session_id="s")
 
-    assert "# Commits" in static
-    assert "# Commits" not in dynamic + state
+    assert "# Git and GitHub" in static
+    assert "# Git and GitHub" not in dynamic + state
     # The live status changes as files change: it is not system prompt text.
     assert "Current branch: feat/x" in state
     assert "Current branch: feat/x" not in static + dynamic
@@ -72,7 +72,7 @@ def test_git_sections_appear_and_disappear_together(monkeypatch):
     monkeypatch.setattr("server.git.core.find_git_root", lambda _p: None)
     static, dynamic = build_system_prompt_split(ws_path="/tmp/not-a-repo", session_id="s")
     whole = static + dynamic
-    assert "# Commits" not in whole
+    assert "# Git and GitHub" not in whole
     assert "# Git Status" not in whole
 
 
@@ -134,8 +134,8 @@ def test_catalog_is_identical_with_and_without_a_workspace(monkeypatch):
         assert name_of(handler) in without_ws, (
             f"{handler} must be callable so the folder picker is reachable"
         )
-    # Read/run/git tools stay advertised too: their executors gate at runtime.
-    for handler in ("Read", "Bash", "Git.commit", "GitHub.run"):
+    # Read and run tools stay advertised too: their executors gate at runtime.
+    for handler in ("Read", "Bash", "Worktree.merge"):
         assert name_of(handler) in without_ws, (
             f"{handler} must stay in the catalog without a workspace"
         )
@@ -146,23 +146,21 @@ def test_catalog_is_identical_with_and_without_a_workspace(monkeypatch):
     assert without_ws == with_ws, "catalog must be byte-stable across workspace flips"
 
 
-def test_git_tools_still_load_with_a_git_workspace(tmp_path, monkeypatch):
-    """The git and GitHub tools are unconditional catalog members now; this
-    guards that they are present (and deduped) in the common git-workspace
-    case, whatever the assembly internals do."""
+def test_git_and_gh_have_no_tool_of_their_own(tmp_path, monkeypatch):
+    """git and gh run through Bash: no tool of the catalog is a git or a
+    GitHub tool, and the prompt says where both run."""
     repo = tmp_path / "repo"
     (repo / ".git").mkdir(parents=True)
     names = _catalog_tool_names(monkeypatch, str(repo))
 
-    from server.tool_surface import name_of
-
-    for handler in ("Git.commit", "Git.push", "Git.pull", "GitHub.run"):
-        assert name_of(handler) in names, f"{handler} vanished from a git workspace catalog"
-    # Git reads and local branch work go through Bash: the Git tool is the
-    # only git tool offered.
-    assert {n for n in names if n.lower().startswith("git")} == {"Git", "GitHub"}
-    # And the picker-capable write tools are present exactly once.
+    assert not {n for n in names if n.lower().startswith("git")}
+    text = build_git_instructions_prompt()
+    assert "run through Bash" in text
+    assert "only when the user asks" in text
+    assert "secrets" in text
+    # The picker-capable write tools are present exactly once.
     from server.chat.tool_pool import assemble_full_catalog
+    from server.tool_surface import name_of
 
     catalog = [t["name"] for t in assemble_full_catalog()]
     assert catalog.count(name_of("Write.create")) == 1

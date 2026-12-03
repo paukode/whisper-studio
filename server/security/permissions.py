@@ -12,17 +12,15 @@ Modes:
                         DeleteFile/Bash/Worktree.merge are hard-blocked
                         pre-dispatch (see _PLAN_MODE_BLOCKED in tool_executor.py); memory
                         writes run with no card, a Remember raises a card; other
-                        action tools (Terminal.run, git_*, AwsCli, Python, worktree
+                        action tools (Terminal.run, Bash, AwsCli, Python, worktree
                         enter/exit) still go through the normal approval card
   "acceptEdits"        Write.replace/Write.create auto-allow; delete+commands ask
   "bypassPermissions": everything allowed, no prompts
   "dontAsk"            read-only auto-allow; write tools auto-deny silently
 
 The ApprovalSpec categories (server/approval/bootstrap.py: write, delete,
-cli, worktree, preview, github, github-destructive, ...) only key the session
-approvals ("Yes, all" / "Block all" for one session). "github-destructive"
-always asks, whatever the mode or a blanket session approval says, see
-resolve_static_decision below. A command input that deletes outside the
+cli, worktree, preview, ...) only key the session
+approvals ("Yes, all" / "Block all" for one session). A command input that deletes outside the
 connected workspace and the app's own folders
 (server/security/delete_scope.py) asks in every mode but bypassPermissions.
 
@@ -83,7 +81,7 @@ VALID_MODES = {MODE_DEFAULT, MODE_AUTO, MODE_PLAN, MODE_ACCEPT_EDITS, MODE_BYPAS
 
 # Floors that bypassPermissions lifts (the user's decision of 2026-11-02:
 # Bypass works like Claude Code's bypass). Every other floor keeps asking in
-# every mode: github-destructive and mcp-approve.
+# every mode: mcp-approve.
 BYPASS_LIFTED_FLOORS = frozenset({"rm", "visible-terminal"})
 
 
@@ -225,18 +223,16 @@ def approval_floor(
     """The hard floor this call hits, or None.
 
     A floor that applies always asks a human: no trusted-skill flag, session
-    approval ("Yes, all" / "Block") or mode default decides it. Returns which floor ("github-destructive", "rm",
-    "visible-terminal", "mcp-approve"). Any floor marks
+    approval ("Yes, all" / "Block") or mode default decides it. Returns which floor ("rm", "visible-terminal",
+    "mcp-approve"). Any floor marks
     the approval card's request ``always_asks``, so the card never offers a
-    remember-for-session choice that would then be ignored. One floor is
-    stricter in dontAsk: resolve_static_decision denies a github-destructive
-    call there, since that mode never shows a card.
+    remember-for-session choice that would then be ignored.
 
     ``mode`` is the session's permission mode. In bypassPermissions the
     floors in BYPASS_LIFTED_FLOORS do not apply (the user's decision of
     2026-11-02: Bypass works like Claude Code's bypass, so a delete outside
     the workspace, a sandbox escalation and a visible terminal run show no
-    card). github-destructive and mcp-approve keep asking in every mode. ``mode``
+    card). mcp-approve keeps asking in every mode. ``mode``
     None (a caller that only asks whether any floor could apply) lifts
     nothing.
     """
@@ -272,14 +268,6 @@ def bypass_call(call_input: dict | None) -> bool:
 
 def _floor(tool_name: str, tool_input: dict, category: str) -> str | None:
     """The hard floor this call hits before the mode is applied, or None."""
-    # Destructive GitHub mutations (repo/ref delete, PR merge, archive/rename,
-    # API DELETE) ALWAYS require an explicit human approval, no bypass mode,
-    # autopilot, trusted-skill or blanket session approval may cover them,
-    # given the irreversibility and remote blast radius. Checked before
-    # everything else in resolve_static_decision.
-    if category == "github-destructive":
-        return "github-destructive"
-
     # rm (and its close cousins, see delete_sites) reaching outside the
     # connected workspace and the app's own folders: outside bypassPermissions
     # no trusted-skill flag, blanket "allow all commands" session approval,
@@ -324,7 +312,7 @@ def _floor(tool_name: str, tool_input: dict, category: str) -> str | None:
     # MCP tool calls: a dedicated tier on top of (not instead of) everything
     # below. A server/tool marked `approval_mode: "approve"` in
     # mcp_servers.json (server.mcp.MCPManager.get_tool_approval_tier_for_
-    # tool_name) is a hard floor, like github-destructive, no bypass mode,
+    # tool_name) is a hard floor: no bypass mode,
     # trusted-skill, or blanket session approval may skip it, because the
     # user explicitly marked that server as one they don't fully trust.
     # Every other tier ("auto", "prompt", "writes") falls straight through to
@@ -564,10 +552,9 @@ def resolve_static_decision(
     Returns "allow" | "ask" | "deny", or None when mode is "auto" and nothing
     else resolved it (the caller then falls back to the classifier).
 
-    Evaluation order: hard floors (github-destructive, MCP server marked
+    Evaluation order: hard floors (MCP server marked
     approve, and outside bypass a delete outside the workspace, sandbox
-    escalation and a visible terminal run; see approval_floor;
-    github-destructive is denied instead when the mode is dontAsk) → app
+    escalation and a visible terminal run; see approval_floor) → app
     storage (a write under ~/.whisper is allowed in every mode, a delete there
     only in bypassPermissions; see targets_app_storage) → bypassPermissions
     (allows everything left, anywhere on the machine) → trusted skill script →
@@ -577,11 +564,6 @@ def resolve_static_decision(
     """
     floor = approval_floor(tool_name, tool_input, category, mode)
     if floor is not None:
-        # A destructive GitHub call never runs without a person, and Don't ask
-        # means nobody is there to ask, so it is denied there (stricter than
-        # the card).
-        if floor == "github-destructive" and mode == MODE_DONT_ASK:
-            return "deny"
         return "ask"
 
     # The app's own grant and config files (server.infrastructure.paths.

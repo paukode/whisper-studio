@@ -275,11 +275,17 @@ describe('streaming/committed grouping parity', () => {
  * WebSearch / WebFetch and the CamelCase of recorded transcripts. One representative per family the catalog
  * actually emits: a sample, not a frozen catalog, so adding tools never
  * breaks this but dropping a whole family does. */
+describe('a tool the app has no more', () => {
+  it('renders a stored call by its name', () => {
+    const g = describeGroup([tool('Git.commit', { input: { message: 'Fix the row' } })]);
+    expect(g.label.toLowerCase()).toContain('git');
+  });
+});
+
 describe('tool icon coverage', () => {
   const REPRESENTATIVES = [
     'Terminal.run', 'Terminal.send', 'Terminal.close',
-    'Git.commit', 'Git.push',
-    'GitHub.api_read', 'ActionsSetup', 'CI.status', 'VerifyChange',
+    'ActionsSetup', 'CI.status', 'VerifyChange',
     'Memory.write', 'Memory.delete', 'Remember',
     'Browser.navigate', 'Browser.click', 'Preview.logs', 'Browser.screenshot',
     'Cron.run', 'Cron.update',
@@ -519,14 +525,13 @@ describe('group label', () => {
     expect(`${g.label} ${g.tail}`).not.toContain('(no path)');
   });
 
-  it('names git and memory calls by what they did, and anything else by its name', () => {
+  it('names memory calls by what they did, and anything else by its name', () => {
     const g = describeGroup([
       tool('Bash', { input: { command: 'git status' } }),
-      tool('Git.commit', { input: { message: 'Fix the row' } }),
       tool('Memory.write', { input: { name: 'release notes style' } }),
       tool('Diagnostics'),
     ]);
-    expect(g.label).toBe('Ran git status, committed, remembered release notes style, ran diagnostics');
+    expect(g.label).toBe('Ran git status, remembered release notes style, ran diagnostics');
     const memory = describeGroup([
       tool('Memory.read', { input: { filename: 'user_role.md' } }),
       tool('Memory.delete', { input: { filename: 'old_note.md' } }),
