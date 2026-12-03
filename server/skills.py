@@ -65,14 +65,6 @@ def frontmatter_name(content: str) -> str:
     return ""
 
 
-# Transcript-driven skills whose primary text argument can overflow the context
-# window and therefore may need map-reduce condensation (see
-# server.summarize.mapreduce). Applies only to tools loaded from the skills
-# folder; the SummarizeTranscript built-in takes no text argument (the server
-# passes the transcript separately, condensed upstream in routes.py).
-_TRANSCRIPT_SKILLS = {"meeting_notes"}
-
-
 def load_skills(skills_dir: str = None) -> dict:
     """Load skill definitions from markdown files with YAML frontmatter."""
     skills_path = skills_dir or SKILLS_DIR
@@ -429,7 +421,7 @@ def execute_tool(
         return "[MCP tools must be called via execute_mcp_tool]"
     skill = SKILLS.get(tool_name)
     if skill:
-        # Defensive: a transcript-driven skill (meeting_notes) expects a
+        # Defensive: a skill that works on a transcript expects a
         # chunk of text as its primary argument, usually called ``notes``,
         # ``text``, or ``transcript``. The user message hint already
         # asks Claude to pass the transcript, but if the model still
@@ -448,22 +440,6 @@ def execute_tool(
                     if len(current_val) < min(40, len(transcript) // 10):
                         tool_input = {**tool_input, arg_name: transcript}
                     break
-        # A huge literal notes/text arg (the user pasted a wall of text with no
-        # live recording, so the transcript variable is empty and was not
-        # condensed upstream in routes.py) also overflows the context. Condense
-        # it the same way. The live-transcript path is already condensed before
-        # it reaches here.
-        if tool_name in _TRANSCRIPT_SKILLS:
-            from server.summarize.mapreduce import maybe_condense_transcript, threshold
-
-            limit = threshold()
-            # Condense every present transcript-bearing arg that is oversized.
-            # _tool_run_skill renders all of them, so a short earlier key must
-            # not stop us from condensing a later oversized one.
-            for arg_name in ("notes", "text", "transcript"):
-                val = str(tool_input.get(arg_name) or "")
-                if len(val) > limit:
-                    tool_input = {**tool_input, arg_name: maybe_condense_transcript(val)}
         executor_name = skill.get("executor")
         if executor_name:
             if executor_name not in EXECUTORS:

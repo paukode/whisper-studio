@@ -277,9 +277,7 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
   const { segments, speakerNames } = getTranscriptionStore(activeSessionId).getState();
   const withSpeakers = (segs: typeof segments) =>
     segs.map(s => `[${speakerNames[s.speaker] ?? s.speaker}] ${s.text}`).join('\n');
-  const transcript = opts?.forceSkill === 'catch_up'
-    ? withSpeakers(segments.slice(-5))
-    : withSpeakers(segments);
+  const transcript = withSpeakers(segments);
 
   // Build history (exclude just-added user message). UI-only rows
   // (role='cron_event') are filtered here too — the backend filters

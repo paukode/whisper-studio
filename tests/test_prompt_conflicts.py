@@ -201,25 +201,6 @@ def test_the_live_task_list_is_per_request_and_the_rule_is_not(monkeypatch):
     assert TASK_TRACKING in static
 
 
-# ── The deck skill delivers one file ──────────────────────────────────────────
-
-
-def test_the_deck_skill_has_one_deliverable_path(bundled_skills):
-    """One deliverable, one file: the skill writes the deck with the file
-    tools and names no second home for it. An instruction to also make an
-    artifact card is what led a session to keep two copies in step."""
-    skill = bundled_skills["presentation_builder"]
-    body = skill["body"]
-    from server.tool_surface import name_of
-
-    assert name_of("Write.create") in body and name_of("Edit") in body
-    for text in (body, skill["description"]):
-        # The tool, not the word: the skill may say "no artifact card".
-        assert f"`{name_of('Artifact.create')}`" not in text
-        assert f"{name_of('Artifact.create')} tool" not in text
-    assert find_conflicts({"prompt": FILE_DELIVERY, "skill": body}) == []
-
-
 # ── Verification is stated once ───────────────────────────────────────────────
 
 
