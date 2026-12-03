@@ -416,38 +416,6 @@ def test_stop_hooks_get_the_chat_models_id(monkeypatch, provider, expected):
     assert d.source == "stop_hook" and seen["model_id"] == expected
 
 
-def test_a_model_with_no_tools_is_not_asked_for_files(monkeypatch, tmp_path):
-    """Phases 1.5 and 1.6 both ask for a tool action; a model with no tools
-    cannot take it, so they stay quiet for it and the judge decides."""
-    monkeypatch.setattr(gate, "_flag_on", lambda n, d=True: True)
-    model_server(monkeypatch, lambda body: answer(verdict_json("achieved", "done")))
-    claimed = [
-        {"role": "user", "content": "write the report and save it to Downloads as report.md"},
-        {"role": "assistant", "content": f"Saved to: `{tmp_path}/report.md`"},
-    ]
-    sid = _session("gate-no-tools")
-    with_tools = _run(gate.run_completion_gate(_local_ctx(sid, messages=claimed)))
-    assert with_tools.block and with_tools.source in ("deliverable", "requested_file")
-    no_tools = _run(
-        gate.run_completion_gate(_local_ctx(sid, messages=claimed, tools_enabled=False))
-    )
-    assert not no_tools.block and no_tools.goal_achieved
-
-
-def test_a_requested_file_is_not_asked_of_a_model_with_no_tools(monkeypatch):
-    monkeypatch.setattr(gate, "_flag_on", lambda n, d=True: n != "deliverable_check")
-    model_server(monkeypatch, lambda body: answer(verdict_json("achieved", "done")))
-    asked = [
-        {"role": "user", "content": "draw the flow and save it to Downloads as flow.svg"},
-        {"role": "assistant", "content": "Here is the flow as text: A then B."},
-    ]
-    sid = _session("gate-no-tools-requested")
-    with_tools = _run(gate.run_completion_gate(_local_ctx(sid, messages=asked)))
-    assert with_tools.block and with_tools.source == "requested_file"
-    no_tools = _run(gate.run_completion_gate(_local_ctx(sid, messages=asked, tools_enabled=False)))
-    assert not no_tools.block
-
-
 # ── the status line while the judge runs ────────────────────────────────────
 
 

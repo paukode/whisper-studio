@@ -3,7 +3,7 @@
 A session can carry a goal. At each real end of an interactive chat turn the
 engine calls ``run_completion_gate``: on every cloud turn, and on an on-device
 turn only while a goal is active (TurnPolicy.gate_requires_goal). The gate
-runs the WS-I Stop hooks and the deterministic checks first and then, if a
+runs the WS-I Stop hooks first and then, if a
 goal is active, a structured judge of the transcript tail: the
 goal_evaluator model for a cloud session, the session's own resident model
 for an on-device one. A ``block`` decision makes the loop inject the feedback
@@ -87,12 +87,6 @@ class GateContext:
     # the decision, so ``messages`` does not hold it yet; the gate appends it
     # to a copy of ``messages`` that its checks and its judge all read.
     final_reply: list | str | None = None
-    # A model with no tools cannot act on a "produce the file" nudge, so the
-    # checks that ask for one stay quiet for it.
-    tools_enabled: bool = True
-    # Plan mode refuses the workspace writes and the turn is meant to end on
-    # a plan, so the checks that ask for a file stay quiet when it is on.
-    plan_mode: bool = False
     # Progress sink for a user-visible status line while the judge runs.
     # Thread-safe; set by run_gate_with_progress.
     announce: Callable[[str], None] | None = None
@@ -100,19 +94,6 @@ class GateContext:
     # per-turn counter; goal_state owns the cross-turn one).
     attempt: int = 0
     max_consecutive_blocks: int = DEFAULT_MAX_CONSECUTIVE_BLOCKS
-    # When the turn began (wall clock): a file the reply says it saved must
-    # have been written since. None checks that it exists only.
-    turn_started_at: float | None = None
-    # The turn's tool calls as the stream guard kept them (compaction may
-    # have taken some out of ``messages``).
-    claim_calls: list | None = None
-    # The deliveries earlier replies verified (the chat sends them with its
-    # history): what a recap of earlier work may rest on.
-    claim_receipts: list | None = None
-    # What the user typed this turn, without the transcript, attachments and
-    # inlined mentions that share its message (TurnContext.asked). None reads
-    # the whole message.
-    asked: str | None = None
 
 
 @dataclass
@@ -126,8 +107,7 @@ class GateDecision:
     frame: dict | None = None
     # True when a goal existed and the evaluator judged it achieved this turn.
     goal_achieved: bool = False
-    # Which check decided: "stop_hook" | "deliverable" | "requested_file" |
-    # "gate" | "evaluator" | "cap" | "".
+    # Which check decided: "stop_hook" | "gate" | "evaluator" | "cap" | "".
     source: str = ""
 
 

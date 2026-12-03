@@ -258,63 +258,6 @@ def test_the_frames_reach_the_app():
     }
 
 
-# ── a wake turn's evidence ──────────────────────────────────────────────────
-
-
-def _wake_turn(payload: dict) -> list:
-    return [
-        {"role": "user", "content": "push it when the build passes"},
-        {"role": "assistant", "content": "The build runs in the background."},
-        {"role": "user", "content": task_wake.report_text(payload)},
-        {"role": "user", "content": task_wake.WAKE_PROMPT},
-    ]
-
-
-def test_the_woken_command_is_a_call_of_the_turn():
-    from server.goals.call_results import woken_calls
-
-    pushed = task_wake.report_payload(
-        _task(command="make release && git push origin main", result_text="main -> main")
-    )
-    calls, began = woken_calls(_wake_turn(pushed))
-    (call,) = calls
-    assert call.ok and call.name == "ws_run_command"
-    assert "push" in {a.kind for a in call.acts}
-    assert began is not None and began < time.time()
-
-    failed = task_wake.report_payload(_task(status="failed", exit_code=1))
-    (call,) = woken_calls(_wake_turn(failed))[0]
-    assert not call.ok
-
-
-def test_the_claim_guard_starts_the_turn_when_the_command_did():
-    from types import SimpleNamespace
-
-    from server.chat.claim_guard import ClaimGuard
-
-    messages = _wake_turn(task_wake.report_payload(_task()))
-    ctx = SimpleNamespace(
-        turn_scope_id=None,
-        session_id=SID,
-        messages=messages,
-        ws_path=None,
-        plan_mode=False,
-        cost_source="chat",
-        policy=None,
-        earlier_deliveries=[],
-    )
-    guard = ClaimGuard.for_turn(ctx)
-    assert guard.started_at < time.time() - 3600
-
-
-def test_text_without_a_report_head_carries_no_command():
-    from server.goals.call_results import woken_calls
-
-    body = task_wake.report_body(task_wake.report_payload(_task()))
-    messages = [{"role": "user", "content": f"look at this:\n{body}"}]
-    assert woken_calls(messages) == ([], None)
-
-
 # ── a workflow run a chat launched reports back too ───────────────────────
 
 

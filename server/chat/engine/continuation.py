@@ -9,7 +9,7 @@ must be shaped so the provider accepts them.
 from __future__ import annotations
 
 # What the loop sends when a round stopped at the output token cap. Its first
-# sentence marks the row as the engine's (deliverables._CONTINUE_PREFIX,
+# sentence marks the row as the engine's (turn_rows.CONTINUE_PREFIX,
 # compaction_anchors).
 CONTINUE_AFTER_MAX_TOKENS = (
     "Continue exactly where you left off. Do not repeat anything. "

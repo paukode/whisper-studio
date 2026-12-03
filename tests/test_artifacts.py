@@ -126,22 +126,6 @@ def test_edit_is_atomic_and_emits_the_updated_card():
     )
 
 
-def test_deliverable_check_accepts_an_edit_artifact_turn():
-    from server.goals import deliverables as d
-
-    msgs = [
-        {"role": "user", "content": "add a title"},
-        {
-            "role": "assistant",
-            "content": [{"type": "tool_use", "id": "t", "name": "edit_artifact", "input": {}}],
-        },
-        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t", "content": "ok"}]},
-        {"role": "assistant", "content": "Updated the artifact card above."},
-    ]
-    assert d.artifact_created(msgs) is True
-    assert d.check_claims(msgs, None) is None
-
-
 def test_router_records_created_artifacts_and_dispatches_edits():
     from server.tool_router import route_tool
 

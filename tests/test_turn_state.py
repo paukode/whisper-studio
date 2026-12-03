@@ -76,12 +76,12 @@ def test_it_is_only_added_to_a_user_message():
     assert messages == [{"role": "assistant", "content": "done"}]
 
 
-def test_the_gate_reads_the_block_as_app_text():
-    """The completion gate and the compaction summary skip engine text when
-    they look for the user's own words."""
-    from server.goals import deliverables
+def test_a_prompt_with_the_block_still_starts_the_turn():
+    """The block is engine text on the user's own row: the row stays the
+    prompt that starts the turn."""
+    from server.chat import turn_rows
 
     messages = [{"role": "user", "content": "make a file called notes.txt"}]
     inject_turn_state(messages, "<memory-context>save every report as report.pdf</memory-context>")
-    plain = [{"role": "user", "content": "make a file called notes.txt"}]
-    assert deliverables.last_user_prompt(messages) == deliverables.last_user_prompt(plain)
+    assert turn_rows.is_user_prompt(messages[0])
+    assert turn_rows.turn_messages(messages) == []

@@ -1,13 +1,10 @@
 """The completion gate: one decision function the engine calls at end of turn.
 
-Order: (1) WS-I Stop hooks, (1.5, 1.6) the deterministic deliverable and
-requested-file checks, then, only while a goal is active,
-(2a) the goal's quality gates and (2b) the judge. The checks and the judge
-read one transcript: the history with the reply being gated at its end. A
-block means: do not end the turn, inject the feedback and loop again. The
-deliverable and requested-file blocks carry no frame: the model is sent back
-quietly and the chat shows no card. The consecutive-block cap (default 8)
-backstops both a stuck judge and an always-blocking Stop hook.
+Order: (1) WS-I Stop hooks, then, only while a goal is active, (2a) the
+goal's quality gates and (2b) the judge. The judge reads the history with the
+reply being gated at its end. A block means: do not end the turn, inject the
+feedback and loop again. The consecutive-block cap (default 8) backstops both
+a stuck judge and an always-blocking Stop hook.
 
 Which turns reach the gate is the caller's TurnPolicy: every interactive
 cloud turn, and an on-device turn only while a goal is active. The judge is
@@ -41,17 +38,6 @@ def _flag_on(name: str) -> bool:
     from server.infrastructure.feature_flags import is_enabled
 
     return is_enabled(name)
-
-
-def _task_running(task_id: str) -> bool:
-    """True while the background task ``task_id`` still runs."""
-    try:
-        from server.tasks import registry
-
-        task = registry.get_task(task_id)
-    except Exception:  # noqa: BLE001 - an unreadable registry means not running
-        return False
-    return bool(task) and task.get("status") == "running"
 
 
 def goal_in_play(session_id: str) -> bool:
@@ -113,27 +99,8 @@ def _hook_model_id(ctx: GateContext) -> str:
     return ctx.model_id
 
 
-async def _session_has_artifact(session_id: str) -> bool:
-    """Whether the session already holds an artifact card, so a reply about a
-    card an earlier turn made is not a false claim. server.artifacts keeps
-    this process's record of every card and falls back to the programArtifact
-    rows the session's saved history carries, so the answer survives an app
-    restart and a session reload. That fallback is a database read, so it
-    runs off the event loop; a lookup that fails counts as no card, which
-    leaves the check as strict as a turn-only one."""
-    if not session_id:
-        return False
-    from server.artifacts import list_artifacts
-
-    try:
-        return bool(await asyncio.to_thread(list_artifacts, session_id))
-    except Exception as e:  # noqa: BLE001 - a lookup bug must never abort a turn
-        log.warning("artifact lookup for the deliverable check failed (%s)", e)
-        return False
-
-
 def _gated_messages(ctx: GateContext) -> list:
-    """The transcript the checks and the judge read: the history with the
+    """The transcript the judge reads: the history with the
     reply being gated at its end. The runner persists that reply only after
     the decision, so the last assistant row of ``ctx.messages`` is the round
     before it. A new list: the caller's history is never changed."""
@@ -180,94 +147,6 @@ async def _run_completion_gate(ctx: GateContext) -> GateDecision:
             frame={"stop_hook_block": {"reason": stop.reason, "attempt": ctx.attempt + 1}},
             source="stop_hook",
         )
-
-    # Every phase from here judges the same transcript, the reply included.
-    messages = _gated_messages(ctx)
-
-    # ── Phase 1.5: claimed deliverables (every gated turn, goal or not) ─────
-    # The reply says a file was saved or points at an artifact card; check the
-    # file exists (non-empty) and the card was made, this turn or by an earlier
-    # one of the session. Twice in real sessions neither was true and the user
-    # found out only by asking. A miss is a block with the missing items
-    # named, at most MAX_CLAIM_NUDGES per turn under the same cap; plan mode
-    # checks paths only once a tool that writes outside the workspace ran,
-    # since until then they are files the plan will write. A model with no
-    # tools cannot produce the file, so it is not asked to.
-    if ctx.tools_enabled and _flag_on("deliverable_check"):
-        from server.goals.deliverables import artifact_claim_unmet, check_claims
-
-        try:
-            has_artifact = artifact_claim_unmet(messages) and await _session_has_artifact(
-                ctx.session_id
-            )
-            claim_feedback = check_claims(
-                messages,
-                ctx.workspace,
-                plan_mode=ctx.plan_mode,
-                session_has_artifact=has_artifact,
-                started_at=ctx.turn_started_at,
-                calls=ctx.claim_calls,
-                receipts=ctx.claim_receipts,
-            )
-        except Exception as e:  # noqa: BLE001 - a checker bug must never abort a turn
-            log.warning("deliverable check failed (%s); skipping", e)
-            claim_feedback = None
-        if claim_feedback:
-            if ctx.attempt >= cap:
-                return GateDecision(
-                    block=False,
-                    frame={
-                        "goal_cap_reached": {
-                            "attempt": ctx.attempt,
-                            "cap": cap,
-                            "source": "deliverable",
-                        }
-                    },
-                    source="cap",
-                )
-            log.info("completion gate: deliverable claim unmet; continuing the turn")
-            # The user never saw the held sentence: the feedback quoting it
-            # goes to the model only, and the chat shows no card.
-            return GateDecision(block=True, feedback=claim_feedback, source="deliverable")
-
-    # ── Phase 1.6: requested deliverable (every gated turn, goal or not) ───
-    # The mirror of phase 1.5: the user asked for a file and the turn produced
-    # none. A real session answered "update the diagram and save it to
-    # Downloads" with a revised description in chat and no file, and the user
-    # only found out by asking. One nudge per turn, since the ask is read out
-    # of prose. Plan mode is exempt: the workspace writes are refused there by
-    # design, and so is a model with no tools, which has no file tool to call.
-    # A file a background command of the turn is still writing is not owed.
-    if ctx.tools_enabled and _flag_on("requested_file_check"):
-        from server.goals.requested_files import requested_file_feedback
-
-        try:
-            file_feedback = requested_file_feedback(
-                messages,
-                ctx.workspace,
-                plan_mode=ctx.plan_mode,
-                asked=ctx.asked,
-                running=_task_running,
-            )
-        except Exception as e:  # noqa: BLE001 - a checker bug must never abort a turn
-            log.warning("requested-file check failed (%s); skipping", e)
-            file_feedback = None
-        if file_feedback:
-            if ctx.attempt >= cap:
-                return GateDecision(
-                    block=False,
-                    frame={
-                        "goal_cap_reached": {
-                            "attempt": ctx.attempt,
-                            "cap": cap,
-                            "source": "requested_file",
-                        }
-                    },
-                    source="cap",
-                )
-            log.info("completion gate: a requested file was not produced; continuing the turn")
-            # A quiet nudge: the model makes the file, and the chat shows no card.
-            return GateDecision(block=True, feedback=file_feedback, source="requested_file")
 
     # ── Phase 2: goal evaluator (only if the flag is on and a goal is active) ─
     if not _flag_on("goal_loop"):
@@ -333,7 +212,7 @@ async def _run_completion_gate(ctx: GateContext) -> GateDecision:
             )
 
     # ── Phase 2b: the judge ──────────────────────────────────────────────────
-    verdict = await _judge(ctx, goal, messages)
+    verdict = await _judge(ctx, goal, _gated_messages(ctx))
 
     if verdict.is_not_checked:
         reason = verdict.feedback.rstrip()
@@ -413,8 +292,8 @@ async def _run_completion_gate(ctx: GateContext) -> GateDecision:
 
 
 async def _judge(ctx: GateContext, goal: str, messages: list) -> Verdict:
-    """Phase 2b's verdict on ``messages``, the transcript the checks before it
-    read, the reply being gated included (``_gated_messages``). Any exception
+    """Phase 2b's verdict on ``messages``, the reply being gated included
+    (``_gated_messages``). Any exception
     is ``not_checked``, never a pass."""
     try:
         if ctx.provider == "local":

@@ -7,9 +7,8 @@ runs, relays the agent event bus to the client as team_progress frames; it
 gates the finished states (process_tool_results, which also decides the size
 of each result once, server/chat/result_store.py) and sends the frames they
 produced; it stashes a turn that stopped for an approval or a question in the paused store; and on the way to the next round
-it appends the results to the message list, lets the claim guard settle the
-sentences it held back, and compacts the conversation once it has grown past
-the threshold. The loop keeps
+it appends the results to the message list and compacts the conversation
+once it has grown past the threshold. The loop keeps
 the exits: it ends the stream when the phase reports a pause or no result to
 send back.
 
@@ -212,7 +211,6 @@ async def run_tool_round(
                 "messages": list(messages),
                 "pending_tool_results": list(tool_results),
                 "provider": ctx.adapter.provider,
-                "asked": ctx.asked,
                 # When the model last spoke: a card answered an hour or more
                 # later finds no prompt cache, and the continuation then
                 # clears old tool results (compaction.clear_idle_tool_results).
@@ -242,29 +240,6 @@ async def run_tool_round(
             return
 
         messages.append({"role": "user", "content": tool_results})
-        for _frame in ctx.claims.after_tools(messages):
-            yield _frame
-        # A claim the guard held back this round goes to the model with the
-        # results (an engine row's prefix, so the claim check counts it), and
-        # the model fixes or retracts it in its next round. No card shows it.
-        _claim_note = ctx.claims.send_back()
-        if _claim_note:
-            from server.chat.loop_hints import inject_reminder
-
-            inject_reminder(messages, f"[completion gate] {_claim_note}")
-
-        # The user's own chat turn started to build and asked nothing: one
-        # reminder goes with these results (server/chat/ask_first.py).
-        if ctx.midturn_inbox and not ctx.unattended and not ctx.plan_mode:
-            from server.chat import ask_habit
-            from server.chat.ask_first import reminder_for
-            from server.chat.loop_hints import inject_reminder
-
-            _ask_note = reminder_for(messages, tool_uses)
-            # Quiet once the user skipped question cards in a row (ask_habit.py).
-            if _ask_note and not ask_habit.quiet():
-                inject_reminder(messages, _ask_note)
-
         # Too many pictures from tools in one request: the oldest go. This is
         # the one step that changes earlier results while a turn runs, and
         # only once the request holds more than MAX_TOOL_PICTURES of them.
