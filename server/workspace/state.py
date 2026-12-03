@@ -393,8 +393,7 @@ def resolve_write_destination(tool_name: str, tool_input: dict) -> tuple[str, st
     """Resolve where a 'create a new file' tool should write its content.
 
     One shared resolver for every tool that creates a brand-new file
-    (ws_create_file, save_file, and the create_docx/pptx/xlsx/pdf document
-    tools) so "no workspace connected" behaves identically no matter which
+    (ws_create_file and save_file) so "no workspace connected" behaves identically no matter which
     tool the model happens to call.
 
     Per explicit user feedback, saving a file NEVER asks "where?" and never

@@ -183,11 +183,7 @@ def assemble_handler_catalog(*, ultracode: bool = False) -> list[dict]:
 
     builtin_tools += get_github_tools()
     builtin_tools += get_workspace_write_tools()
-    # Document tools (create_docx/pptx/xlsx/pdf, office_script,
-    # inspect_document) follow the same contract as the write tools above:
-    # advertised with or without a connected workspace, since each executor
-    # answers "no workspace" with its own folder-picker prompt rather than
-    # an error.
+    # inspect_document is advertised with or without a connected workspace.
     builtin_tools += DOCUMENT_TOOLS
     builtin_tools += TASK_TOOLS
     from server.tasks.tools import BACKGROUND_TASK_TOOLS

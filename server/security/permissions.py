@@ -476,8 +476,8 @@ def targets_app_config(tool_input: dict) -> bool:
 
 
 # The inputs of the command tools that hold text a shell or an interpreter
-# runs: ws_run_command and terminal_run (command), run_python and
-# office_script (code), terminal_send (input).
+# runs: ws_run_command and terminal_run (command), run_python (code),
+# terminal_send (input).
 _COMMAND_TEXT_FIELDS = ("command", "code", "input")
 
 

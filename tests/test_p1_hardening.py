@@ -2,7 +2,7 @@
 
 - run_python runs an isolated script (private dir + python -P), so a planted
   module cannot shadow the standard library.
-- office_script and shell hooks are confined to the workspace.
+- shell hooks are confined to the workspace.
 - a trusted skill auto-runs only its own scripts, matched by path token.
 - skill_manage changes only skills the assistant created.
 - an MCP tool that needs approval is never run unattended.

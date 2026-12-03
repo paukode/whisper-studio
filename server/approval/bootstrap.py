@@ -18,7 +18,6 @@ from __future__ import annotations
 from .executors import (
     _do_aws_cli,
     _do_command,
-    _do_create_document,
     _do_delete,
     _do_enter_worktree,
     _do_exit_worktree,
@@ -55,7 +54,6 @@ from .executors import (
     _mcp_tool_call_summary,
     _summary_command,
     _summary_create,
-    _summary_create_document,
     _summary_delete,
     _summary_save,
     _summary_write,
@@ -105,25 +103,8 @@ def register_defaults() -> None:
             ),
         )
 
-    # create_docx/pptx/xlsx/create_pdf, same trust boundary as ws_create_file
-    # (a file inside the already-connected workspace), so it shares the
-    # "write" category and benefits from "Yes for all writes" the same way.
-    # No diff to show (binary content), so preview="text" just renders the
-    # summary line.
-    register(
-        "create_document",
-        ApprovalSpec(
-            category="write",
-            preview="text",
-            summary=_summary_create_document,
-            executor=_do_create_document,
-            risk_hint="low",
-            payload_fields=["path", "content_b64", "format", "size", "session_id"],
-        ),
-    )
-
-    # The direct-save move (save_file, ws_create_file without a workspace,
-    # document tools), its own category (not "write") so it neither
+    # The direct-save move (save_file, ws_create_file without a
+    # workspace), its own category (not "write") so it neither
     # inherits "Yes for all writes" session-memory from ordinary workspace
     # writes nor triggers the git-changes cache invalidation
     # /api/approval/execute does for the write/delete/cli categories (these
@@ -139,13 +120,6 @@ def register_defaults() -> None:
             payload_fields=["path", "filename", "staged_path", "size"],
         ),
     )
-
-    # office_script, runs model-written python-docx/pptx/openpyxl code and
-    # then writes what it produced. Registered from its own module (see
-    # server/documents/approval.py) to keep this file under the size budget.
-    from server.documents.approval import register_office_script_approval
-
-    register_office_script_approval()
 
     # rules_write, writes the user's rules under ~/.whisper with no card in
     # every mode but plan, where it raises this card (server/rules_tools.py).
@@ -745,7 +719,6 @@ _WORKSPACE_BOUND = {
             "ws_write_file",
             "create",
             "ws_create_file",
-            "create_document",
             "delete",
             "ws_delete_file",
             "command",
