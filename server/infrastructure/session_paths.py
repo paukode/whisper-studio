@@ -9,6 +9,8 @@ Everything is under the data root (server/infrastructure/paths.py):
     projects/
       <folder name>-<8 characters>/
         project.json               the full workspace path
+        WHISPER.md                 the user's description of the project
+        rules/                     rules for this project, one line for each rule
         memory/                    MEMORY.md and one file per fact
         <session-id>.jsonl
         <session-id>/              scratch/ subagents/ tool-results/ requests/
@@ -47,6 +49,11 @@ log = logging.getLogger("whisper-studio")
 
 PROJECT_FILE = "project.json"
 MEMORY_FOLDER = "memory"
+RULES_FOLDER = "rules"
+PROFILE_FILE = "WHISPER.md"
+# What a project folder holds that is not a session: the assistant reads
+# these, so they are no part of the area of the sessions.
+_PROJECT_OWN = (MEMORY_FOLDER, RULES_FOLDER, PROFILE_FILE, PROJECT_FILE)
 SESSION_SUFFIX = ".jsonl"
 SCRATCH = "scratch"
 SUBAGENTS = "subagents"
@@ -113,6 +120,14 @@ def project_workspace(directory: str) -> str:
     except (OSError, ValueError, AttributeError):
         return ""
     return path if isinstance(path, str) else ""
+
+
+def project_rules_dir(ws_path: str) -> str:
+    return os.path.join(project_dir(ws_path), RULES_FOLDER)
+
+
+def project_profile_path(ws_path: str) -> str:
+    return os.path.join(project_dir(ws_path), PROFILE_FILE)
 
 
 def project_memory_dir(ws_path: str) -> str:
@@ -265,6 +280,8 @@ def session_folders(folder: str) -> Iterator[str]:
         except OSError:
             continue
         for name in names:
+            if name in _PROJECT_OWN:
+                continue
             directory = os.path.join(home, name, folder)
             if os.path.isdir(directory):
                 yield directory
@@ -273,7 +290,8 @@ def session_folders(folder: str) -> Iterator[str]:
 def in_session_storage(path: str) -> bool:
     """Whether ``path`` is in the area that holds the sessions: ``sessions/``
     or ``projects/`` themselves, a project folder, a session's file or
-    anything in a session's folder. A memory folder is not part of it."""
+    anything in a session's folder. A project's memory folder, its rules
+    folder and its WHISPER.md are not part of it."""
     real = os.path.realpath(path)
     for root, depth in ((sessions_root(), 0), (projects_root(), 1)):
         base = os.path.realpath(root)
@@ -282,7 +300,7 @@ def in_session_storage(path: str) -> bool:
         if not real.startswith(base + os.sep):
             continue
         parts = real[len(base) + 1 :].split(os.sep)
-        return not (depth == 1 and len(parts) > 1 and parts[1] == MEMORY_FOLDER)
+        return not (depth == 1 and len(parts) > 1 and parts[1] in _PROJECT_OWN)
     return False
 
 
@@ -298,7 +316,7 @@ def session_area(path: str) -> tuple[str, str] | None:
         parts = real[len(base) + 1 :].split(os.sep)
         if len(parts) <= depth:
             return None
-        if depth == 1 and parts[1] == MEMORY_FOLDER:
+        if depth == 1 and parts[1] in _PROJECT_OWN:
             return None
         name = parts[depth]
         if name.endswith(SESSION_SUFFIX) or name == PROJECT_FILE:

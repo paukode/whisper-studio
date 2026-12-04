@@ -1,11 +1,10 @@
-"""Per-project instructions, kept under ``~/.whisper/rules/<project-slug>/``.
+"""Per-project instructions, kept in the folder of the project under the data
+root (``projects/<project>/``, server/infrastructure/session_paths.py).
 
-A project's ``WHISPER.md`` (its overview and conventions) and its ``rules.md``
-(rules that apply only there) live next to each other in the user's own
-folder, so nothing is committed into the repo and the assistant can edit them
-without an approval (every write under ``~/.whisper`` is silent). The folder
-is named with the memory store's slug, ``<basename>-<8 char hash>``, so a
-project's instructions, rules and memories share a name.
+A project's ``WHISPER.md`` (the user's description of it) and its ``rules/``
+folder (rules that apply only there) live next to the project's memory and
+its sessions, so nothing is committed into the repo and one folder holds
+everything the app keeps about a project.
 
 ``AGENTS.md`` (the ecosystem-standard instructions filename other coding tools
 maintain) is still honored live, read-only, from the workspace root: a repo
@@ -44,15 +43,15 @@ def get_whisper_md_context(ws_path: str | None) -> str:
     slug = project_slug(ws_path)
     parts: list[str] = []
 
-    profile = read_capped(project_profile_path(ws_path), f"rules/{slug}/{FILENAME}")
+    profile = read_capped(project_profile_path(ws_path), f"projects/{slug}/{FILENAME}")
     if profile:
-        parts.append(f"[rules/{slug}/{FILENAME}, project instructions]\n{profile}")
+        parts.append(f"[projects/{slug}/{FILENAME}, project instructions]\n{profile}")
 
     for path in rules_files(project_rules_dir(ws_path)):
         name = os.path.basename(path)
-        text = read_capped(path, f"rules/{slug}/{name}")
+        text = read_capped(path, f"projects/{slug}/rules/{name}")
         if text:
-            parts.append(f"[rules/{slug}/{name}, project rules]\n{text}")
+            parts.append(f"[projects/{slug}/rules/{name}, project rules]\n{text}")
 
     compat = read_capped(os.path.join(ws_path, COMPAT_FILENAME), COMPAT_FILENAME)
     # Post-import state: the importer copied AGENTS.md into the project

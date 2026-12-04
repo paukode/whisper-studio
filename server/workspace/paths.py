@@ -330,11 +330,11 @@ def _ws_validate_path(filepath: str, ws_root: str) -> bool:
 def _ws_path_allowed(filepath: str, ws_root: str, session_id: str | None = None) -> bool:
     """Containment for the assistant's ws_* file tools and their approvals.
 
-    Three places are reachable: the connected workspace, the calling
+    These places are reachable: the connected workspace, the calling
     session's own scratch folder (app-owned storage under the data root),
-    where the system prompt sends throwaway files, and the memory folders of
-    the turn (server/memory/memdir.py), where the assistant keeps its facts
-    as plain files. The model is told to put
+    where the system prompt sends throwaway files, the memory folders of the
+    turn (server/memory/memdir.py), where the assistant keeps its facts as
+    plain files, and the user's WHISPER.md files (_is_profile_file). The model is told to put
     probe scripts and intermediates there by absolute path, so the tools that
     create, read, edit and delete files must accept that path, or every probe
     stalls the turn. Without a session id no scratch folder is reachable.
@@ -347,7 +347,27 @@ def _ws_path_allowed(filepath: str, ws_root: str, session_id: str | None = None)
         return False
     from server.memory.memdir import in_turn_memory
 
-    return in_own_scratch(filepath, session_id) or in_turn_memory(filepath)
+    return (
+        in_own_scratch(filepath, session_id)
+        or in_turn_memory(filepath)
+        or _is_profile_file(filepath)
+    )
+
+
+def _is_profile_file(filepath: str) -> bool:
+    """Whether ``filepath`` is a WHISPER.md the assistant may change when the
+    user asks for it: the global one, or the one of the connected workspace
+    (server/prompts/rules.py)."""
+    from server.prompts.rules import global_profile_path, project_profile_path
+
+    from .state import get_workspace_path
+
+    real = os.path.realpath(filepath)
+    paths = [global_profile_path()]
+    ws = get_workspace_path()
+    if ws:
+        paths.append(project_profile_path(ws))
+    return any(real == os.path.realpath(p) for p in paths)
 
 
 def ws_path_changeable(filepath: str, ws_root: str, session_id: str | None, bypass: bool) -> bool:

@@ -72,12 +72,28 @@ def test_project_targets_refuse_without_a_workspace(monkeypatch):
     assert out.startswith("Error:") and "no workspace" in out
 
 
-def test_profile_text_appends_as_a_paragraph(monkeypatch):
+def test_the_tool_writes_rules_files_and_nothing_else(monkeypatch):
+    """A fact is a memory file and WHISPER.md is the user's own file: the
+    tool has no target for either."""
+    from server.rules_tools import TARGETS
+
     _connect(monkeypatch, None)
-    execute_rules_write({"target": "global_whisper_md", "content": "# Me\n\nData engineer."})
+    assert TARGETS == ("project_rules", "global_rules")
     out = execute_rules_write({"target": "global_whisper_md", "content": "Works on AWS."})
-    assert out.startswith("Added to")
-    assert _read(global_profile_path()) == "# Me\n\nData engineer.\n\nWorks on AWS.\n"
+    assert out.startswith("Error: target must be one of")
+    description = RULES_TOOLS[0]["description"]
+    assert "Not for a FACT" in description and "memory file" in description
+
+
+def test_project_rules_live_in_the_project_folder(monkeypatch, tmp_path):
+    from server.infrastructure import session_paths
+
+    ws = tmp_path / "app"
+    ws.mkdir()
+    _connect(monkeypatch, str(ws))
+    out = execute_rules_write({"target": "project_rules", "content": "Use uv"})
+    path = os.path.join(session_paths.project_dir(str(ws)), "rules", "rules.md")
+    assert "Added 1 rule" in out and _read(path) == "- Use uv\n"
 
 
 def test_replace_rewrites_the_file(monkeypatch):

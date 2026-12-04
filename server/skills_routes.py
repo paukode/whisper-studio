@@ -527,7 +527,7 @@ async def delete_skill(name: str):
 
 @whisper_md_router.get("")
 async def get_whisper_md():
-    """Get the connected project's WHISPER.md (under ~/.whisper/rules/<slug>/)."""
+    """Get the connected project's WHISPER.md (in the project's folder under the data root)."""
     from server.workspace import get_workspace_path
 
     ws = get_workspace_path()
@@ -554,7 +554,7 @@ async def get_whisper_md():
 
 @whisper_md_router.put("")
 async def save_whisper_md(request: Request):
-    """Save the connected project's WHISPER.md (under ~/.whisper/rules/<slug>/)."""
+    """Save the connected project's WHISPER.md (in the project's folder under the data root)."""
     from server.workspace import get_workspace_path
 
     ws = get_workspace_path()
@@ -582,7 +582,7 @@ async def save_whisper_md(request: Request):
 
 @whisper_md_router.delete("")
 async def delete_whisper_md():
-    """Delete the connected project's WHISPER.md (under ~/.whisper/rules/<slug>/)."""
+    """Delete the connected project's WHISPER.md (in the project's folder under the data root)."""
     from server.workspace import get_workspace_path
 
     ws = get_workspace_path()

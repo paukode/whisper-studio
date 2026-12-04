@@ -576,7 +576,7 @@ describe('group label', () => {
     expect(callVerb(one)).toBe('Saved');
     const two = describeGroup([
       one,
-      tool('Remember', { input: { target: 'project_whisper_md', content: 'Build with npm.' } }),
+      tool('Remember', { input: { target: 'project_rules', content: 'Build with npm.' } }),
     ]);
     expect(two.label).toBe('Saved 2 rules');
     expect(iconFor('Remember')).toBe(iconFor('Skill.list'));

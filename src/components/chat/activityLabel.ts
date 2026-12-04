@@ -87,8 +87,6 @@ const FETCH_TOOLS = new Set(['WebFetch']);
 const RULE_TARGETS: Record<string, string> = {
   project_rules: 'project rules',
   global_rules: 'global rules',
-  project_whisper_md: 'project WHISPER.md',
-  global_whisper_md: 'global WHISPER.md',
 };
 
 /** The synthetic cards sseEventCards.ts drops into the transcript. */
