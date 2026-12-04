@@ -168,7 +168,10 @@ export function parseSlashSend(
   if (!m) return null;
   const token = m[1].toLowerCase();
   const rest = (m[2] ?? '').trim();
-  const skill = ctx.skills.find((s) => s.enabled !== false && s.name.toLowerCase() === token);
+  // A skill folder is named with hyphens and its command with underscores:
+  // `/consolidate-memory` and `/consolidate_memory` are the same skill.
+  const plain = (name: string) => name.toLowerCase().replace(/-/g, '_');
+  const skill = ctx.skills.find((s) => s.enabled !== false && plain(s.name) === plain(token));
   if (skill) return { kind: 'skill', name: skill.name, rest };
   const prompt = ctx.prompts.find((p) => p.command.toLowerCase() === token);
   if (prompt) return { kind: 'prompt', command: prompt.command, args: rest };

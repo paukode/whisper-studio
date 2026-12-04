@@ -79,6 +79,8 @@ describe('a sent / message', () => {
   it('runs an enabled skill with the text after it', () => {
     expect(parseSlashSend('/Meeting_Notes tidy these', ctx)).toEqual({ kind: 'skill', name: 'meeting_notes', rest: 'tidy these' });
     expect(parseSlashSend('/meeting_notes', ctx)).toEqual({ kind: 'skill', name: 'meeting_notes', rest: '' });
+    // The folder name of a skill has hyphens: both spellings start it.
+    expect(parseSlashSend('/meeting-notes now', ctx)).toEqual({ kind: 'skill', name: 'meeting_notes', rest: 'now' });
   });
 
   it('runs an MCP prompt with the words after it as its arguments', () => {

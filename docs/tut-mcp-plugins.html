@@ -297,7 +297,7 @@ def register(app, executor_registry):
     <div class="table-wrap"><table>
       <thead><tr><th>Source</th><th>Destination</th></tr></thead>
       <tbody>
-        <tr><td><code class="path">CLAUDE.md</code> (Claude Code) or <code class="path">AGENTS.md</code> (Codex)</td><td>The project <code class="path">WHISPER.md</code> in <code class="path">rules/&lt;project&gt;/</code> in the user folder.</td></tr>
+        <tr><td><code class="path">CLAUDE.md</code> (Claude Code) or <code class="path">AGENTS.md</code> (Codex)</td><td>The project <code class="path">WHISPER.md</code> in <code class="path">~/.whisper/data/projects/&lt;project&gt;/</code>.</td></tr>
         <tr><td><code class="path">.claude/skills/</code>, or <code class="path">.codex/skills/</code> and <code class="path">.codex/.agents/skills/</code></td><td>The skills folder of the app. The two tools use the same <code>SKILL.md</code> frontmatter. Thus, the app copies the folders without a change.</td></tr>
         <tr><td><code class="path">.mcp.json</code> (Claude Code) or the <code>[mcp_servers.*]</code> tables in <code class="path">config.toml</code> (Codex)</td><td>The MCP server list, with the servers that you added before.</td></tr>
       </tbody>

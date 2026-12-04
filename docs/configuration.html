@@ -263,7 +263,7 @@ source ~/.zshrc</code></pre></div>
       <tbody>
         <tr><td>A message in the chat, for example "Answer in three lines."</td><td>That reply</td></tr>
         <tr><td><code class="path">~/.whisper/WHISPER.md</code> or <code class="path">~/.whisper/rules/global/rules.md</code></td><td>All chats</td></tr>
-        <tr><td><code class="path">~/.whisper/rules/&lt;project&gt;/</code></td><td>The chats of one project</td></tr>
+        <tr><td><code class="path">~/.whisper/data/projects/&lt;project&gt;/</code></td><td>The chats of one project</td></tr>
       </tbody>
     </table></div>
     <p>An on-device model, a scheduled task, and an agent use their own prompts. This default does not apply to them.</p>
@@ -275,7 +275,7 @@ source ~/.zshrc</code></pre></div>
         <tr><td>Permission Mode</td><td>the permission mode chip (shield) in the composer</td><td><code>default</code> / <code>auto</code> / <code>plan</code> / <code>acceptEdits</code> / <code>bypassPermissions</code> / <code>dontAsk</code>. How risky tool calls are gated. The mode is the only permission setting. See <a href="tut-permissions.html">Permissions &amp; approvals</a>.</td></tr>
         <tr><td>Feature Flags</td><td>Usage and advanced &rarr; Feature flags</td><td>Turn gated features on or off (<code>feature_flags</code>) without editing the file. <code>progressive_tools</code> (progressive tool disclosure) is one example, with companion <code>progressive_tools_core_extra</code> / <code>progressive_tools_defer_extra</code> keys for tuning the split.</td></tr>
         <tr><td>Cost Limits</td><td>Usage and advanced &rarr; Costs</td><td>Per-session (<code>max_session_cost_usd</code>) and per-day (<code>max_daily_cost_usd</code>, the UTC day) Bedrock spend caps. <code>0</code> means unlimited. Reaching a cap leaves the turn one final round to answer. The same section sets the round limit (<code>round_limit</code>, 120) and time limit (<code>time_limit_minutes</code>, 15) every run uses. See <a href="arch-costs.html">Cost tracking &amp; budgets</a>.</td></tr>
-        <tr><td>Import project</td><td>Tools and automation &rarr; Import project</td><td>Migrates CLAUDE.md or AGENTS.md to the project's WHISPER.md under <code class="path">~/.whisper/rules/</code>, copies skills, and translates <code>.mcp.json</code> (Claude Code) or <code>config.toml</code> (Codex) MCP servers. Source files are never modified. See <a href="installation.html#import-project">Installation</a>.</td></tr>
+        <tr><td>Import project</td><td>Tools and automation &rarr; Import project</td><td>Migrates CLAUDE.md or AGENTS.md to the project's WHISPER.md in <code class="path">~/.whisper/data/projects/&lt;project&gt;/</code>, copies skills, and translates <code>.mcp.json</code> (Claude Code) or <code>config.toml</code> (Codex) MCP servers. Source files are never modified. See <a href="installation.html#import-project">Installation</a>.</td></tr>
       </tbody>
     </table></div>
 

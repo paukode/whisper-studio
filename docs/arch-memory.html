@@ -139,7 +139,7 @@ type: user | feedback | project | reference
     <h2 id="whisper-md">WHISPER.md</h2>
     <p>The project's instructions are markdown you author by hand, loaded on every turn by
       <code>get_whisper_md_context()</code> in <code class="path">server/whisper_md.py</code> from
-      <code class="path">~/.whisper/rules/&lt;project-slug&gt;/</code>: the project
+      <code class="path">~/.whisper/data/projects/&lt;project&gt;/</code>: the project
       <code>WHISPER.md</code> (overview and conventions) and every other <code>.md</code> file in the
       folder as its rules, <code>rules.md</code> first. The slug is the memory store's
       <code>&lt;basename&gt;-&lt;8 char hash&gt;</code>, so a project's instructions, rules and
@@ -168,7 +168,7 @@ type: user | feedback | project | reference
     <p>These files are fully under your control. The in-app
       <b>Project instructions (WHISPER.md)</b> dialog, opened from the More menu row
       <b>Project memory</b>, is backed by a small CRUD API. Each call acts on the connected project's
-      <code>WHISPER.md</code> in <code class="path">~/.whisper/rules/&lt;project-slug&gt;/</code>:</p>
+      <code>WHISPER.md</code> in <code class="path">~/.whisper/data/projects/&lt;project&gt;/</code>:</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Endpoint</th><th>Action</th></tr></thead>
       <tbody>
@@ -226,7 +226,7 @@ type: user | feedback | project | reference
       <dt><code class="path">server/memory/secret_scanner.py</code></dt><dd>The secret rules. A memory write that contains a credential is refused.</dd>
       <dt><code class="path">server/memory/router.py</code></dt><dd>The <code>/api/memory</code> router of the Memory Viewer.</dd>
       <dt><code class="path">server/infrastructure/session_paths.py</code></dt><dd>The one owner of the folder layout: the global memory folder and the project folders.</dd>
-      <dt><code class="path">server/whisper_md.py</code></dt><dd>Loads the connected project's <code>WHISPER.md</code> and rule files from <code class="path">~/.whisper/rules/&lt;slug&gt;/</code>, plus the repo's <code>AGENTS.md</code> supplement. (The CRUD router is declared in <code class="path">server/skills.py</code>; its handlers live in <code class="path">server/skills_routes.py</code>.)</dd>
+      <dt><code class="path">server/whisper_md.py</code></dt><dd>Loads the connected project's <code>WHISPER.md</code> and rule files from <code class="path">~/.whisper/data/projects/&lt;project&gt;/</code>, plus the repo's <code>AGENTS.md</code> supplement. (The CRUD router is declared in <code class="path">server/skills.py</code>; its handlers live in <code class="path">server/skills_routes.py</code>.)</dd>
       <dt><code class="path">server/prompts/rules.py</code>, <code class="path">server/rules_tools.py</code></dt><dd>The global layer (profile and global rules) and the <code>Remember</code> tool.</dd>
     </div>
 

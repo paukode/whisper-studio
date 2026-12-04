@@ -147,8 +147,8 @@ type: user | feedback | project | reference
     <div class="spec">
       <dt><code class="path">~/.whisper/WHISPER.md</code></dt><dd>Your profile: who you are, your tools, and the style of answer that you like. The assistant changes it only when you ask.</dd>
       <dt><code class="path">~/.whisper/rules/global/rules.md</code></dt><dd>Rules for all projects, one instruction on each line. The app gives default rules (no emoji, no em dashes). The app also reads each other <code>.md</code> file in this folder.</dd>
-      <dt><code class="path">~/.whisper/rules/&lt;project&gt;/WHISPER.md</code></dt><dd>The overview of the project: its function, its layout, and how to build and test it. There is one folder for each workspace. The folder name is <code>&lt;folder name&gt;-&lt;8 character hash&gt;</code>, the same name as the memory folder of the project.</dd>
-      <dt><code class="path">~/.whisper/rules/&lt;project&gt;/rules.md</code></dt><dd>Rules for that workspace only.</dd>
+      <dt><code class="path">~/.whisper/data/projects/&lt;project&gt;/WHISPER.md</code></dt><dd>The overview of the project: its function, its layout, and how to build and test it. There is one folder for each workspace. The folder name is <code>&lt;folder name&gt;-&lt;8 character hash&gt;</code>, the same name as the memory folder of the project.</dd>
+      <dt><code class="path">~/.whisper/data/projects/&lt;project&gt;/rules/rules.md</code></dt><dd>Rules for that workspace only.</dd>
     </div>
     <p>In a source install, replace <code class="path">~/.whisper</code> with the checkout
       folder.</p>
@@ -164,9 +164,13 @@ type: user | feedback | project | reference
       it.</p>
     <p>If you add "always", "everywhere", "all the time", or "in every project", the line goes to
       the global <code>rules.md</code>. With no workspace connected, a rule also goes to the global
-      file. A fact that you ask the assistant to note goes to the related <code>WHISPER.md</code>.
-      The assistant tells you the name of the file in one line. The rule applies from the next turn.
-      Facts that the assistant learns in a session go to memory, not to your rules.</p>
+      file. The assistant tells you the name of the file in one line. The rule applies from the next
+      turn.</p>
+    <p>The assistant keeps rules and facts apart. A rule says how the assistant must act
+      ("always answer in British English"), and it goes to a rules file. A fact says what is true
+      ("the staging database is stg-eu-2"), and it goes to a memory file, also when you say
+      "remember that". <code>WHISPER.md</code> is your own description of the project: the
+      assistant changes it only when you ask for that file.</p>
 
     <p>Good contents for a project <code>WHISPER.md</code>:</p>
     <ul>
@@ -208,7 +212,7 @@ type: user | feedback | project | reference
     <div class="spec">
       <dt><code class="path">data/memory/</code></dt><dd>Global memory: the fact files and the <code>MEMORY.md</code> index, for all workspaces and for a chat with no workspace.</dd>
       <dt><code class="path">data/projects/&lt;project&gt;/memory/</code></dt><dd>Project memory: the fact files and the <code>MEMORY.md</code> index of one workspace. The same project folder contains the sessions of that workspace.</dd>
-      <dt><code class="path">rules/&lt;project&gt;/</code></dt><dd>The <code>WHISPER.md</code> and <code>rules.md</code> of the project, in the user folder. The global files are <code class="path">WHISPER.md</code> and <code class="path">rules/global/</code> in the user folder.</dd>
+      <dt><code class="path">projects/&lt;project&gt;/</code></dt><dd>The <code>WHISPER.md</code> of the project and its <code class="path">rules/</code> folder, next to the project memory. The global files are <code class="path">WHISPER.md</code> and <code class="path">rules/global/</code> in the user folder.</dd>
       <dt><code class="path">server/memory/</code></dt><dd>The code of the memory system: the folders, the index, the memory instructions, the secret scan, and the Memory viewer.</dd>
     </div>
 
