@@ -80,8 +80,7 @@
         <tr>
           <td>auxiliary models</td>
           <td>The map that names which model runs each side task the assistant does on your behalf:
-            the goal evaluator, session titling, the auto-mode classifier, the
-            permission explainer, query rewriting, CI diagnosis and compaction. Values are <code>chat_models</code> keys, and
+            the goal evaluator, session titling, the auto-mode classifier, the permission explainer, query rewriting and compaction. Values are <code>chat_models</code> keys, and
             <code>"main"</code> means the session's own model. An empty map (the default) runs every
             task on its default model. See <a href="ref-settings.html#auxiliary">Settings &amp; config keys</a>.</td>
         </tr>
@@ -667,8 +666,7 @@
       <tbody>
         <tr>
           <td>task registry / background task</td>
-          <td>The unified store of long-running background jobs (shell commands, agents, workflows, and
-            CI watches) in the <code>agent_tasks</code> table (<code class="path">server/tasks/</code>).
+          <td>The unified store of long-running background jobs (shell commands, agents, and workflows) in the <code>agent_tasks</code> table (<code class="path">server/tasks/</code>).
             Exposed at <code>/api/background-tasks</code> and surfaced as a running-count pill in the
             header. See
             <a href="arch-agents.html">Sub-agents &amp; the event bus</a>.</td>

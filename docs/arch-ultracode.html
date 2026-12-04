@@ -277,8 +277,7 @@ return { confirmed: results.flat().filter(f =&gt; f.verdict?.isReal) }</code></p
       trusted). The byte-match guard means an inline script that merely shares a saved workflow's name can
       never trust bytes you did not just approve. Trust is revoked automatically if the saved script is
       later edited, since it is pinned by hash, and session grants are process memory that a restart
-      clears. A resume replays a run you already approved. This preview-then-approve gate is the same
-      mechanism the CI autofix below reuses.</p>
+      clears. A resume replays a run you already approved.</p>
     <p>The permission mode decides whether a new script shows the card
     (<code class="path">server/workflows/launch_policy.py</code>): <b>Bypass</b>
     launches with no card, <b>Auto</b> launches runs budgeted within the 600,000-token default and
@@ -288,31 +287,13 @@ return { confirmed: results.flat().filter(f =&gt; f.verdict?.isReal) }</code></p
       above - the concurrency semaphore, the agent cap, the token budget, and the vm jail apply
       regardless.</p>
 
-    <h2 id="ci-autofix">CI watch and PR autofix: ultracode applied</h2>
-    <p>The clearest use of the runtime is the CI loop in <code class="path">server/ci/</code>. After you push,
-      <code>CI.watch</code> follows a branch's GitHub Actions run to its conclusion as a detached
-      <a href="arch-agents.html">background task</a>. When it fails, <code>CI.autofix</code> reads the failing
-      logs, diagnoses each failure into structured findings, and <b>generates a workflow script</b> that
-      applies the minimal fixes and then runs the <code>VerifyChange</code> tool. That generated script is
-      handed to you through the very same <code>workflow_preview</code> card - so nothing is edited or pushed
-      until you approve it, and once approved it runs under the runtime's budget, journal, and run card.
-      Untrusted CI-log text is embedded as double-encoded JSON and clearly delimited as data in the fix
-      agent's prompt, so a hostile log line cannot inject instructions.</p>
-    <div class="callout">
-      <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
-      <div class="callout__body"><p>This is the pattern to copy: a subsystem does its own scouting (find the
-        failing checks, read the logs), then <em>emits</em> a workflow for the runtime to execute under human
-        approval. Diagnosis is read-only; the write path is gated by the preview.</p></div>
-    </div>
-
     <h2 id="compose">How it composes with the rest of the system</h2>
     <p>Ultracode is the capstone of a larger harness; it leans on the pieces around it rather than
       duplicating them.</p>
     <div class="spec">
       <dt><a href="arch-agents.html">Provider-agnostic agents</a></dt><dd>Every <code>agent()</code> is a <code>run_agent</code> call, so workflows inherit Claude/GPT parity, usage accounting, effort, structured output, and worktree isolation.</dd>
-      <dt><a href="arch-agents.html">The task registry</a></dt><dd>A CI watch is a row in the unified background-task registry, so it appears in the header's task list. A workflow run is mirrored into that same registry as a <code>workflow</code>-kind row, on top of its own <code>workflow_runs</code> row and <code>WorkflowRunCard</code>, so it shows up in the header's Background tasks list too, and its result is injected into the next turn (<code class="path">server/agents/completion_inject.py</code>).</dd>
-      <dt><a href="arch-tools.html">Tool disclosure and hooks</a></dt><dd>The workflow and CI tools surface only in the ultracode tier; workflow subagents still pass through the same Pre/PostToolUse hooks and tool executors.</dd>
-      <dt>The built-in VerifyChange tool</dt><dd>Generated fix workflows end by running the repo's verification gate, which emits a deterministic <code>VERIFY PASS</code> / <code>VERIFY FAIL</code> line - the same tool the goal completion gate keys on.</dd>
+      <dt><a href="arch-agents.html">The task registry</a></dt><dd>A workflow run is mirrored into the unified background-task registry as a <code>workflow</code>-kind row, on top of its own <code>workflow_runs</code> row and <code>WorkflowRunCard</code>, so it shows up in the header's Background tasks list too, and its result is injected into the next turn (<code class="path">server/agents/completion_inject.py</code>).</dd>
+      <dt><a href="arch-tools.html">Tool disclosure and hooks</a></dt><dd>The workflow tools surface only in the ultracode tier; workflow subagents still pass through the same Pre/PostToolUse hooks and tool executors.</dd>
     </div>
 
     <h2 id="key-files">Key files</h2>
@@ -324,7 +305,6 @@ return { confirmed: results.flat().filter(f =&gt; f.verdict?.isReal) }</code></p
       <dt><code class="path">server/workflows/tools.py</code> · <code class="path">routes.py</code></dt><dd><code>Workflow.run</code>, <code>Workflow.status</code>, <code>Workflow.save</code>, <code>Workflow.list</code>, <code>Workflow.delete</code>; <code>/api/workflows</code> launch (which is also where approving trusts), status, stop, and the per-run SSE stream.</dd>
       <dt><code class="path">server/workflows/launch_policy.py</code></dt><dd>The permission-mode gate for new-script launches: launch, ask, or decline.</dd>
       <dt><code class="path">server/prompts/ultracode.py</code></dt><dd>The script-authoring directive injected in the ultracode tier.</dd>
-      <dt><code class="path">server/ci/</code></dt><dd>The CI watch + autofix loop that generates and runs workflows.</dd>
       <dt><code class="path">src/stores/workflowStore.ts</code> · <code class="path">components/chat/WorkflowPreviewCard.tsx</code> · <code class="path">WorkflowRunCard.tsx</code></dt><dd>The approval preview, the live run card, and the run store.</dd>
     </div>
 
@@ -335,7 +315,7 @@ return { confirmed: results.flat().filter(f =&gt; f.verdict?.isReal) }</code></p
         &amp; the event bus</a> is the runtime each <code>agent()</code> rides; <a href="arch-backends.html">Model
         backends &amp; modes</a> explains the Claude / GPT-on-Bedrock parity; <a href="arch-tools.html">Tool
         dispatch</a> covers disclosure and hooks; and <a href="ref-slash-commands.html">Slash commands</a>
-        documents <code>/workflow</code> and <code>/ci</code>.</p></div>
+        documents <code>/workflow</code>.</p></div>
     </div>
   </main>
 

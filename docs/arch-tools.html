@@ -239,7 +239,7 @@
         <tr><td>Task list</td><td><code>execute_task_tool</code> (<code class="path">server/tasks_tracker.py</code>)</td><td>One <code>Tasks</code> call replaces the task list of the session with <code>items: [{content, status}]</code> and emits a <code>todo_update</code>. A list with more than one <code>in_progress</code> item is refused.</td></tr>
         <tr><td>Background tasks</td><td><code>execute_background_task_tool</code></td><td><code>Job.status</code>, <code>Job.output</code>, <code>Job.stop</code> over the unified registry (<code>Job.wait</code> has its own branch) (<code class="path">server/tasks/tools.py</code>); distinct from the task list.</td></tr>
         <tr><td>Cron</td><td>Cron handlers</td><td>Run via <a href="arch-cron.html">the scheduler</a>.</td></tr>
-        <tr><td>Workflows &amp; CI</td><td><code class="path">server/workflows/tools.py</code>, <code class="path">server/ci/tools.py</code></td><td><b>Ultracode-only.</b> The ids of <code>Workflow</code> (<code>run</code>, <code>status</code>, <code>wait</code>, <code>save</code>, <code>list</code>, <code>delete</code>) and of <code>CI</code> (<code>watch</code>, <code>status</code>, <code>autofix</code>). See <a href="arch-ultracode.html">Ultracode workflow runtime</a>.</td></tr>
+        <tr><td>Workflows</td><td><code class="path">server/workflows/tools.py</code></td><td><b>Ultracode-only.</b> The ids of <code>Workflow</code> (<code>run</code>, <code>status</code>, <code>wait</code>, <code>save</code>, <code>list</code>, <code>delete</code>). See <a href="arch-ultracode.html">Ultracode workflow runtime</a>.</td></tr>
         <tr><td>Diagnostics &amp; worktree</td><td><code>execute_lsp_tool</code> (<code>Diagnostics</code>), worktree handlers</td><td>Run on the thread-pool executor. See <a href="arch-git-lsp.html">Git &amp; LSP</a>.</td></tr>
         <tr><td>Sub-agents &amp; teams</td><td><code>Agent</code>, <code>SendMessage.agent</code>, <code>receive_messages</code>, <code>complete_coordination</code>, <code>ListAgents</code>, <code>PromoteAgentType</code>, <code>Team.create</code>, <code>Team.delete</code>, <code>ListSessions</code>, <code>SendMessage.session</code></td><td>The agent runtime; the caller's id, depth, and team ride an ambient <code>agent_nesting_ctx</code>. See <a href="arch-agents.html">Sub-agents</a>.</td></tr>
         <tr><td>Documents</td><td>Registry executor (<code class="path">server/documents/</code>)</td><td><code>InspectDocument</code> reads the structure of an existing .docx, .xlsx or .pptx. No tool writes one Office or PDF format: the model makes those files with <code>Python</code>.</td></tr>
@@ -423,8 +423,7 @@
         is no such filter. The catalogue is byte-stable across plan mode and
         workspace connect or disconnect: plan mode refuses a write at execution and says so, and a workspace tool with no workspace
         connected works in the scratch folder of the session (the file tools and <code>Bash</code>) or answers "No workspace connected" (the search and worktree tools). What genuinely
-        changes catalogue membership is a different axis: ultracode effort adds the workflow and CI
-        tools, and enabling a plugin adds its tools. The live preview tools are always in the catalogue.</p></div>
+        changes catalogue membership is a different axis: ultracode effort adds the workflow tools, and enabling a plugin adds its tools. The live preview tools are always in the catalogue.</p></div>
     </div>
     <p>The advertised pool is partitioned rather than sent whole. The
       split is computed by <code>partition_pool</code> in

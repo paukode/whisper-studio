@@ -136,15 +136,11 @@
         <code>.gitignore</code>. See the <a href="ref-security.html">security model</a>.</p></div>
     </div>
 
-    <h2 id="github">GitHub Actions: the CI tool and ActionsSetup</h2>
-    <p>Two tools are still specific to GitHub. The <code>CI</code> tool
-      (<code>CI.watch</code>, <code>CI.status</code>, <code>CI.autofix</code>), which is in the
-      catalog in ultracode mode, follows a GitHub
-      Actions run, reads its status, and can start a repair. It calls <code>gh</code> itself,
-      read-only, through <code class="path">server/ci/provider.py</code>. <code>ActionsSetup</code>
+    <h2 id="github">GitHub Actions: ActionsSetup</h2>
+    <p>One tool is still specific to GitHub. <code>ActionsSetup</code>
       (<code class="path">server/prompt_tools/actions_setup.py</code>) gives the steps to add
       Claude to the Actions CI of a repository. It examines the <code>gh</code> CLI and its auth
-      scopes, and it finds the repository.</p>
+      scopes, and it finds the repository. To read a GitHub Actions run, the model runs <code>gh</code> through <code>Bash</code>.</p>
 
     <h2 id="worktrees">Worktrees</h2>
     <p>Git worktrees show up in two distinct shapes: a <b>session worktree</b> that pins a whole chat

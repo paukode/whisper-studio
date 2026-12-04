@@ -194,8 +194,7 @@
       branch. They tell it to keep files that likely hold secrets out of a commit, and to use
       <code>gh</code> for pull requests, issues, releases and the API. The model must not close, merge or delete on GitHub
       unless you ask for that exact step. The app does no secret scan of a commit and does not
-      classify a <code>gh</code> command. The <code>Worktree</code> tool (above) and, in ultracode
-      mode, the <code>CI</code> tool (below) are still tools.
+      classify a <code>gh</code> command. The <code>Worktree</code> tool (above) is still a tool.
       See <a href="arch-git-lsp.html">Git integration &amp; LSP</a>.</p>
 
     <h2 id="code-intelligence">Code diagnostics</h2>
@@ -262,7 +261,7 @@
     <p>Three related families. The <em>task list</em> (the <code>Tasks</code> tool) shows the steps of a
       multi-step request of a session; the <em>background-task registry</em>
       (the <code>Job</code> tool) checks and stops
-      detached shell commands, agents, and workflow/CI runs; <em>cron</em> jobs schedule prompts to
+      detached shell commands, agents, and workflow runs; <em>cron</em> jobs schedule prompts to
       run later, whose output streams back into the chat that created them. See
       <a href="arch-cron.html">Cron / scheduled tasks</a> and <a href="tut-cron.html">the cron
       tutorial</a>.</p>
@@ -270,7 +269,7 @@
       <thead><tr><th>Tool</th><th>What it does</th><th>Approval</th></tr></thead>
       <tbody>
         <tr><td><code>Tasks</code> <span class="badge">★ Core</span></td><td>Write the task list that you see for a multi-step request. One call sends the whole list as <code>items: [{content, status}]</code> and replaces the task list of the session. The status is <code>pending</code>, <code>in_progress</code> or <code>completed</code>. An empty list clears the task list. A list with more than one <code>in_progress</code> item, or with more than 100 items, is refused and the list does not change. There is no read call: the app shows the list to the model in the turn state of each round. The list is stored as <code>tasks.json</code> in the folder of the session.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>Job.status</code> <span class="badge">★ Core</span></td><td>Check background tasks (shell commands, detached agents, or workflow/CI runs, not the todo list). No id lists them; with an id, full status.</td><td><span class="badge badge--muted">read</span></td></tr>
+        <tr><td><code>Job.status</code> <span class="badge">★ Core</span></td><td>Check background tasks (shell commands, detached agents, or workflow runs, not the todo list). No id lists them; with an id, full status.</td><td><span class="badge badge--muted">read</span></td></tr>
         <tr><td><code>Job.output</code> <span class="badge">★ Core</span></td><td>Read a background task's output tail: shell output, or an agent's journaled progress. An agent's registry row and its on-disk journal share one id, so <code>Job.output &lt;agent id&gt;</code> reads that run's events even after it finished or the app restarted. Defaults to the last 200 lines; an output over the size limit goes to a file, and the result gives the path and a preview.</td><td><span class="badge badge--muted">read</span></td></tr>
         <tr><td><code>Job.wait</code> <span class="badge">★ Core</span></td><td>Wait until background tasks finish, then return their status and result. Mode <code>all</code> (the default) waits for every task. Mode <code>any</code> returns when the first task finishes. One call waits for 600 seconds by default and 1800 seconds at most, then returns <code>timed_out: true</code>. Use it instead of <code>Sleep</code> and repeated <code>Job.status</code> calls. When an agent waits only on agents or workflows, the time does not count against its time limit. When it waits on a shell command, the time counts, and the wait stops at the time limit. When you send a message during the wait, the wait stops and returns <code>interrupted: "user_message"</code>.</td><td><span class="badge badge--muted">read</span></td></tr>
         <tr><td><code>Job.stop</code> <span class="badge">★ Core</span></td><td>Stop a running background task. Mutating, and not related to the task list of <code>Tasks</code>. It can only touch this session's own tasks.</td><td><span class="badge badge--muted">no prompt</span></td></tr>
@@ -493,17 +492,11 @@
       </tbody>
     </table></div>
 
-    <h2 id="workflows-ci">Workflows &amp; CI (ultracode)</h2>
-    <p>In ultracode mode the assistant gains a deterministic workflow runtime and a CI watch/autofix
-      surface. The <code>Workflow</code> and <code>CI</code> tools are not in the catalogue of the other modes: the app adds them
-      only when ultracode is active (<code>assemble_full_catalog(ultracode=True)</code>). The
-      count of 53 tools above does not include them. <code>Workflow</code> is then in the core set.
-      <code>CI</code> is deferred behind <code>ToolSearch</code>.
-      A new, untrusted script from <code>Workflow.run</code> follows the <code>workflow</code> category
+    <h2 id="workflows-ci">Workflows (ultracode)</h2>
+    <p>In ultracode mode the assistant gains a deterministic workflow runtime. The <code>Workflow</code> tool is not in the catalogue of the other modes: the app adds it only when ultracode is active (<code>assemble_full_catalog(ultracode=True)</code>). The count of 53 tools above does not include it. <code>Workflow</code> is then in the core set. A new, untrusted script from <code>Workflow.run</code> follows the <code>workflow</code> category
       mode: a preview card, a launch with no card (<code>bypassPermissions</code>, or <code>auto</code>
       within its token budget), or a refusal (<code>dontAsk</code>). A script approved this session or
-      a trusted saved workflow launches directly. <code>CI.autofix</code> always returns the preview
-      card, and its fix workflow runs only after you approve it. See
+      a trusted saved workflow launches directly. See
       <a href="arch-ultracode.html">Ultracode workflow runtime</a>.</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Tool</th><th>What it does</th><th>Approval</th></tr></thead>
@@ -514,9 +507,6 @@
         <tr><td><code>Workflow.save</code> <span class="badge">★ Core</span></td><td>Save a named, reusable workflow script. Saving itself asks nothing: a script you already approved this session is saved trusted, and any other is saved untrusted, so the first run by name shows the preview card and approving it trusts the workflow durably.</td><td><span class="badge badge--muted">no prompt</span></td></tr>
         <tr><td><code>Workflow.list</code> <span class="badge">★ Core</span></td><td>List saved workflows and this session's recent runs.</td><td><span class="badge badge--muted">read</span></td></tr>
         <tr><td><code>Workflow.delete</code> <span class="badge">★ Core</span></td><td>Delete a saved workflow from the library; past runs are kept. It is the only removal surface, since workflows have no Settings panel.</td><td><span class="badge badge--muted">no prompt</span></td></tr>
-        <tr><td><code>CI.watch</code></td><td>Watch a branch's latest GitHub Actions run to its conclusion, detached from the turn; a live card updates as jobs finish. Defaults to the current branch.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>CI.status</code></td><td>Get the latest CI run and any failed jobs for a branch. One-shot, no watching.</td><td><span class="badge badge--muted">read</span></td></tr>
-        <tr><td><code>CI.autofix</code></td><td>Diagnose a branch's failing CI and propose a fix as an approvable workflow that applies minimal fixes then runs the verification gate. Shown for approval before it edits anything.</td><td><span class="badge">approval</span></td></tr>
       </tbody>
     </table></div>
     <div class="callout">

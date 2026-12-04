@@ -304,7 +304,7 @@
         points the model at <code>Job.wait</code> and <code>Workflow.wait</code>.</li>
     </ul>
     <p>Some tools repeat on purpose, so <code>Job.status</code>, <code>Job.output</code>,
-      <code>Job.wait</code>, <code>Workflow.wait</code>, <code>Sleep</code>, <code>CI.status</code> and their kind are exempt
+      <code>Job.wait</code>, <code>Workflow.wait</code>, <code>Sleep</code> and their kind are exempt
       from the streak and cycle checks; the caps still apply. A byte-identical large payload (512
       characters or more) coming back a second time is replaced by a stub pointing at the earlier
       result, so a repeated read does not re-enter the context in full.</p>

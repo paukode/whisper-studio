@@ -175,7 +175,7 @@
         <tr><td><code>composerAttachmentsStore</code></td><td>singleton</td><td>The composer's attachment chips, kept per session.</td></tr>
         <tr><td><code>agentFeedStore</code></td><td>singleton</td><td>The agent pane's records: the journal read once, the live tail merged by <code>seq</code>, and the status readout.</td></tr>
         <tr><td><code>indexSearchStore</code></td><td>singleton</td><td>Per-session selection of which indexed workspaces a turn should search (<code>selected_search_indexes</code>), persisted to <code>localStorage</code> so a session's choice survives a reload.</td></tr>
-        <tr><td><code>backgroundTaskStore</code>, <code>workflowStore</code>, <code>ciStore</code>, <code>goalStore</code></td><td>singleton</td><td>The background-task registry + <code>runningCount</code>, <a href="arch-ultracode.html">workflow</a> runs keyed by <code>run_id</code>, CI watches keyed by <code>task_id</code>, and the active goal + last verdict per session.</td></tr>
+        <tr><td><code>backgroundTaskStore</code>, <code>workflowStore</code>, <code>goalStore</code></td><td>singleton</td><td>The background-task registry + <code>runningCount</code>, <a href="arch-ultracode.html">workflow</a> runs keyed by <code>run_id</code>, and the active goal + last verdict per session.</td></tr>
       </tbody>
     </table></div>
     <div class="callout callout--warn">
@@ -319,7 +319,6 @@
         <tr><td><code>viz_artifact</code></td><td>A rendered chart or diagram, attached to the settled message as its own card.</td></tr>
         <tr><td><code>goal_eval</code> / <code>goal_cap_reached</code></td><td>Updates <code>goalStore</code> with the completion-gate verdict and attempt counter for the active goal.</td></tr>
         <tr><td><code>workflow_preview</code> / <code>workflow_started</code></td><td>Renders the ultracode <a href="arch-ultracode.html">workflow</a> phase-preview approval card, then its inline run card.</td></tr>
-        <tr><td><code>ci_started</code> / <code>ci_diagnosis</code></td><td>Renders a CI-watch status card and, on failure, autofix findings above the fix preview. These are chat-stream frames, distinct from the <code>ci_progress</code> / <code>ci_result</code> events the app's event channel carries below.</td></tr>
       </tbody>
     </table></div>
     <div class="callout callout--tip">
@@ -342,8 +341,7 @@
       you are not looking at:
       <code>cron_event</code>, <code>task_event</code> (the header's task list, global across
       sessions), <code>agent_progress</code> (the dock's agent pane),
-      <code>session_message</code>, <code>team_progress</code>, <code>ci_progress</code>,
-      <code>ci_result</code>, and the frames below. A frame that does not parse as
+      <code>session_message</code>, <code>team_progress</code>, and the frames below. A frame that does not parse as
       JSON is dropped, which is how the channel's own heartbeats are ignored.</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Event</th><th>Effect</th></tr></thead>
@@ -424,10 +422,7 @@
         the rows of only tool calls that come directly after it show in the same segment
         (<code>traceRuns</code>), and the tool calls of these rows show as one list. Thus a call and
         the refusal card that comes after it show as one group. Then the "Verified" chips, the
-        timestamp, and the actions show one time. A workflow or CI card stays in the turn when the row
-        before it has the model call that made the card (<code>Workflow.run</code>,
-        <code>CI.watch</code>, or <code>CI.autofix</code>). A card that a slash command or the
-        <b>Autofix</b> button adds starts a new turn. While the turn streams, the live reply shows at
+        timestamp, and the actions show one time. A workflow card stays in the turn when the row before it has the model call that made the card (<code>Workflow.run</code>). A card that a slash command adds starts a new turn. While the turn streams, the live reply shows at
         the end of the same bubble.</dd>
       <dt>Agent work gets a row, not a transcript</dt><dd>Consecutive agent-orchestration calls
         become an <code>AgentCard</code>, or one agent row each (<code>AgentRows.tsx</code>) when
@@ -533,7 +528,7 @@
     <div class="spec">
       <dt><code class="path">src/components/layout/AppShell.tsx</code></dt><dd>Top-level layout and the startup sequence.</dd>
       <dt><code class="path">src/components/layout/AppStatusBar.tsx</code></dt><dd>Persistent bottom status strip: model, effort or Thinking level, permission mode, git, background-task pill.</dd>
-      <dt><code class="path">src/stores/sessionRuntimes.ts</code></dt><dd>The per-session runtime registry: stores, LRU eviction, and the app's one event channel, which routes <code>task_event</code>/<code>ci_progress</code>/<code>ci_result</code> and the other out-of-band frames.</dd>
+      <dt><code class="path">src/stores/sessionRuntimes.ts</code></dt><dd>The per-session runtime registry: stores, LRU eviction, and the app's one event channel, which routes <code>task_event</code> and the other out-of-band frames.</dd>
       <dt><code class="path">src/hooks/useChatStream.ts</code></dt><dd>The send path: bind the owning session, POST, commit atomically.</dd>
       <dt><code class="path">src/components/chat/composerMenus.ts</code></dt><dd>The <code>/</code> and <code>@</code> menus as pure data, and <code>parseSlashSend</code>.</dd>
       <dt><code class="path">src/hooks/useChatAutocomplete.ts</code></dt><dd>The menu popup of the composer.</dd>

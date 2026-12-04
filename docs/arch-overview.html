@@ -60,11 +60,11 @@
       executors</a> carry out tool calls; the <a href="arch-agents.html">agent runtime</a> spawns
       sub-agents and teams; and the <a href="arch-approval.html">approval + validator</a> layer gates
       anything that writes.</p>
-    <p>Five more server subsystems sit around that loop. A unified
+    <p>Four more server subsystems sit around that loop. A unified
       <b>background-task framework</b> (<code class="path">server/tasks/</code>, the
-      <code>agent_tasks</code> table, kinds <code>shell</code>/<code>agent</code>/<code>workflow</code>/<code>ci</code>,
+      <code>agent_tasks</code> table, kinds <code>shell</code>/<code>agent</code>/<code>workflow</code>,
       <code>/api/background-tasks</code>) tracks detached shell commands,
-      <a href="arch-agents.html">sub-agent</a> runs, workflows, and CI watches.
+      <a href="arch-agents.html">sub-agent</a> runs, and workflows.
       <b>Blocking hooks</b> (<code class="path">server/hooks/</code>) run at
       <code>SessionStart</code>, <code>UserPromptSubmit</code>, <code>PreToolUse</code>,
       <code>PostToolUse</code>, <code>PostToolUseFailure</code>, and <code>Stop</code> (see
@@ -75,8 +75,7 @@
       an active goal (see <a href="arch-goals.html">The goal loop</a>). The <b>ultracode workflow
       runtime</b> (<code class="path">server/workflows/</code>) runs model-authored deterministic JS
       in a Node.js <code>vm</code> harness (the Node version pinned in <code class="path">.nvmrc</code>) over JSON-RPC into Python; see
-      <a href="arch-ultracode.html">The ultracode workflow runtime</a>. And <b>CI watch + PR autofix</b>
-      (<code class="path">server/ci/</code>) watches a build and drives it back to green.</p>
+      <a href="arch-ultracode.html">The ultracode workflow runtime</a>.</p>
     <p>Two smaller server facts matter often enough to name here. Every agent run is journaled to
       disk from its first round (<code class="path">server/agents/journal.py</code>), so a cancelled
       or crashed run still leaves a transcript and a report behind, and reports that land with no
@@ -101,16 +100,11 @@
     <h3>External services</h3>
     <p><a href="arch-backends.html">Amazon Bedrock</a> is the only cloud LLM. It carries the Claude
       and GPT chat models. It is called when you
-      submit a message to a cloud model, and also from background work: auxiliary side calls (titles, the goal evaluator in
-      <code class="path">server/goals/evaluator.py</code>, CI diagnose in
-      <code class="path">server/ci/diagnose.py</code>), cron runs, workflow agents, and cloud-mode
+      submit a message to a cloud model, and also from background work: auxiliary side calls (titles, the goal evaluator in <code class="path">server/goals/evaluator.py</code>), cron runs, workflow agents, and cloud-mode
       indexing make their own (often Haiku) Bedrock calls. In Local mode no call reaches Bedrock
       (<code class="path">server/infrastructure/cloud_guard.py</code>). Optional MCP servers (local processes over stdio or
       remote HTTP endpoints, <code class="path">server/mcp.py</code>) and Tavily are reached only
-      when a tool invokes them, and CI watch/autofix reaches <b>GitHub</b> through a read-only
-      <code>gh</code> CLI wrapper (<code class="path">server/ci/provider.py</code>) when
-      <code>CI.watch</code>/<code>CI.status</code>/<code>CI.autofix</code> run. The model also
-      reaches GitHub when it runs a <code>git</code> or <code>gh</code> command through
+      when a tool invokes them. The model reaches <b>GitHub</b> when it runs a <code>git</code> or <code>gh</code> command through
       <code>Bash</code>. GitHub is an
       external service, but not an LLM call.</p>
 

@@ -66,7 +66,6 @@
         <tr><td><code>/settings</code></td><td>Open the Settings panel.</td></tr>
         <tr><td><code>/doctor</code></td><td>Run AWS, workspace, sessions database, and config diagnostics.</td></tr>
         <tr><td><code>/doctor context</code></td><td>Open a report of what the system prompt actually costs and caches.</td></tr>
-        <tr><td><code>/ci [branch] | /ci autofix [branch]</code></td><td>Watch a CI run to completion, or propose an autofix for a failing one.</td></tr>
         <tr><td><code>/help</code></td><td>Show the full command reference in a dialog.</td></tr>
       </tbody>
     </table></div>
@@ -363,16 +362,6 @@
       system prompt, how much of it is cached, and any stale or duplicate tool references. Use it when
       turns feel expensive or slow to see where the tokens go.</p>
 
-    <h3 id="ci">/ci</h3>
-    <p><code>/ci [branch]</code> watches the branch's latest GitHub Actions run to a terminal state,
-      streaming its status into a card in the chat. With no branch, it uses the current branch of the
-      connected workspace, which must be a git repository. <code>/ci autofix [branch]</code> goes further: it
-      reads the failing logs, posts a diagnosis, and emits an <b>approvable</b> workflow that fixes the
-      problem and then runs verification, using the <a href="arch-ultracode.html">ultracode workflow
-      runtime</a>. Both need an open session and the GitHub CLI (<code>gh</code>) installed and
-      authenticated; without it the command reports that CI is unavailable. See
-      <a href="arch-ultracode.html#ci-autofix">The ultracode workflow runtime</a>.</p>
-
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></svg></span>
       <div class="callout__body"><p><b>There is no <code>/hooks</code> command.</b> Blocking hooks
@@ -384,8 +373,7 @@
 
     <h3 id="help">/help</h3>
     <p><code>/help</code> opens a dialog with the built-in commands in groups (General, AI &amp;
-      Model, Workspace, Settings, Debug). The AI &amp; Model group shows <code>/workflow</code>,
-      <code>/ci</code>, and <code>/goal</code>, each with its icon and a description of one line. The
+      Model, Workspace, Settings, Debug). The AI &amp; Model group shows <code>/workflow</code> and <code>/goal</code>, each with its icon and a description of one line. The
       Settings group shows <code>/skills</code> and <code>/mcp</code>. The app makes the dialog from
       the same list as the slash menu. Thus, the dialog always matches your build. The dialog does not
       show the skills and the MCP prompts.</p>

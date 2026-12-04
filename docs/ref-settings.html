@@ -335,7 +335,6 @@
         <tr><td><code>auto_mode_classifier</code></td><td>Haiku</td><td>Decides allow or ask for each tool call in <code>auto</code> permission mode.</td></tr>
         <tr><td><code>permission_explainer</code></td><td>Haiku</td><td>Writes the risk level and explanation on an approval card.</td></tr>
         <tr><td><code>query_rewrite</code></td><td>Haiku</td><td>Rewrites a follow-up question into a standalone search query before grounding.</td></tr>
-        <tr><td><code>ci_diagnose</code></td><td>Haiku</td><td>Reads a failing CI run and says what broke.</td></tr>
         <tr><td><code>compaction</code></td><td>the session model</td><td>Summarizes older turns when the context window fills.</td></tr>
       </tbody>
     </table></div>
@@ -358,8 +357,7 @@
       <code>0</code> turns that tool's cap off:</p>
     <div class="code-block"><pre><code>"tool_loop_caps": { "WebSearch": 10, "Team.create": 0 }</code></pre></div>
     <p>Tools that repeat on purpose (<code>Job.status</code>, <code>Job.wait</code>,
-      <code>Workflow.wait</code>, <code>Sleep</code>, <code>CI.status</code>
-      and similar tools) are exempt from the repeat checks. The caps still apply to them.</p>
+      <code>Workflow.wait</code>, <code>Sleep</code> and similar tools) are exempt from the repeat checks. The caps still apply to them.</p>
 
     <h2 id="feature-flags">Feature flags</h2>
     <p>The <code>feature_flags</code> key is a small namespace of booleans that gate optional behavior

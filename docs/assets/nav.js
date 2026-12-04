@@ -51,7 +51,7 @@ window.WS_NAV = [
       { t: "Tool dispatch & executors", h: "arch-tools.html", d: "Routing, concurrent-safe batching, hooks." },
       { t: "Sub-agents & the event bus", h: "arch-agents.html", d: "Agent runtime, teams, per-session pub/sub." },
       { t: "Agent flight recorder", h: "arch-agent-recorder.html", d: "Every agent run journaled on disk: reports, salvage, resume, budgets, waking the parent." },
-      { t: "Ultracode workflow runtime", h: "arch-ultracode.html", d: "Model-authored JS workflows in a Node vm harness; agent(), budgets, resume, CI autofix." },
+      { t: "Ultracode workflow runtime", h: "arch-ultracode.html", d: "Model-authored JS workflows in a Node vm harness; agent(), budgets, resume." },
       { t: "Blocking hooks", h: "arch-hooks.html", d: "PreToolUse deny/rewrite, PostToolUse context, and the Stop gate across every path." },
       { t: "Goal loop & completion gate", h: "arch-goals.html", d: "Set a goal; an end-of-turn gate runs Stop hooks + a cheap evaluator until it's met." },
       { t: "Approval & permissions", h: "arch-approval.html", d: "Pause-and-execute flow, permission modes, auto-mode classifier." },

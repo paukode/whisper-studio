@@ -465,9 +465,8 @@
       subscribes to the session channel and drains it in a tight loop, re-emitting each event as a <code>team_progress</code> SSE frame.
       Draining happens <em>during</em> the batch, so a long-running <code>Team.create</code> streams
       activity in real time instead of arriving in one burst when the tool finally returns.</p>
-    <p>Eight event types are filtered out here (<code>_route_event</code>): <code>cron_event</code>,
-      <code>task_event</code>, <code>cron_progress</code>, <code>ci_progress</code>,
-      <code>ci_result</code>, <code>session_message</code>, <code>agent_report</code>, and <code>workflow_event</code> are skipped,
+    <p>Six event types are filtered out here (<code>_route_event</code>): <code>cron_event</code>,
+      <code>task_event</code>, <code>cron_progress</code>, <code>session_message</code>, <code>agent_report</code>, and <code>workflow_event</code> are skipped,
       because a separate long-lived stream, <code>/api/sessions/events</code> (one multiplexed stream
       that carries every session's frames with a <code>session_id</code> field), delivers those
       (<code>task_event</code> is the unified background-task lifecycle frame, and a workflow run also has
