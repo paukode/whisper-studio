@@ -510,12 +510,11 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
         }
       }
 
-      // `/skill-name` and `/server:prompt` (composerMenus.parseSlashSend). An
+      // `/skill-name`, at the start or inside the sentence, and a leading
+      // `/server:prompt` (composerMenus.parseSlashSend). An
       // MCP prompt runs first: its text becomes an attachment of the message,
       // and a prompt that cannot run keeps the text in the composer.
-      const slashSend = trimmed.startsWith('/')
-        ? parseSlashSend(trimmed, { skills, prompts: mcpPrompts })
-        : null;
+      const slashSend = parseSlashSend(trimmed, { skills, prompts: mcpPrompts });
       let promptAttachment: { id: string; filename: string } | null = null;
       if (slashSend?.kind === 'prompt') {
         try {
@@ -551,12 +550,12 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
       // is sent a forced tool_choice; several models reject one). The bubble
       // shows the command and the user's own text.
       const skill = slashSend?.kind === 'skill' ? slashSend : null;
-      const messageToSend = skill ? skill.rest || SKILL_COMMAND_PLACEHOLDER : trimmed;
+      const messageToSend = skill ? skill.text || SKILL_COMMAND_PLACEHOLDER : trimmed;
       const send = {
         attachmentIds: currentAttachmentIds,
         attachmentNames: currentAttachmentNames,
         forceSkill: skill?.name,
-        displayText: skill ? skill.rest : undefined,
+        displayText: skill ? trimmed : undefined,
       };
       if (refs.length > 0) {
         sendWithWorkspaceRefs(sessionId, messageToSend, { refs, ...send });

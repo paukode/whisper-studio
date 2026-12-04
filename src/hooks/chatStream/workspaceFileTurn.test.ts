@@ -83,13 +83,13 @@ describe('sendWithWorkspaceRefs', () => {
     sendWithWorkspaceRefs(SID, 'Run the requested skill on the conversation context.', {
       refs: [PDF],
       forceSkill: 'meeting_notes',
-      displayText: '',
+      displayText: '/meeting-notes',
     });
-    expect(chat().messages[0].content).toBe('/meeting_notes');
+    expect(chat().messages[0].content).toBe('/meeting-notes');
     finish({ id: 'att1', filename: 'big.pdf' });
 
     await waitFor(() => expect(sendChatTurn).toHaveBeenCalled());
-    expect(vi.mocked(sendChatTurn).mock.calls[0][1]).toMatchObject({ forceSkill: 'meeting_notes', displayText: '' });
+    expect(vi.mocked(sendChatTurn).mock.calls[0][1]).toMatchObject({ forceSkill: 'meeting_notes', displayText: '/meeting-notes' });
   });
 
   it('a Stop while the files upload cancels the uploads and sends nothing', async () => {

@@ -52,7 +52,7 @@
         <tr><td><code>/goal clear</code></td><td>End the active goal.</td></tr>
         <tr><td><code>/goal gate [add|remove|clear]</code></td><td>List or edit the shell commands that must pass before the goal counts as done.</td></tr>
         <tr><td><code>/workflow &lt;saved-name&gt;</code></td><td>Launch a saved ultracode workflow run in this session.</td></tr>
-        <tr><td><code>/skill-name [text]</code></td><td>Run an enabled skill on the text. With no text, the skill runs on the current conversation.</td></tr>
+        <tr><td><code>/skill-name [text]</code></td><td>Run an enabled skill on the text. With no text, the skill runs on the current conversation. You can also put <code>/skill-name</code> inside a sentence.</td></tr>
         <tr><td><code>/server:prompt [arguments]</code></td><td>Run a prompt of a connected MCP server, and send its text with your message.</td></tr>
         <tr><td><code>/skills</code></td><td>Open the Skills settings.</td></tr>
         <tr><td><code>/mcp</code></td><td>Open the "MCP servers" settings.</td></tr>
@@ -185,8 +185,17 @@
     <p>Each enabled <a href="tut-skills.html">skill</a> is in the menu as
       <code>/skill-name</code>. Type your text after the name, for example
       <code>/my-skill tidy these notes</code>. The skill runs on that text. With no text, the skill
-      runs on the current conversation. The chat bubble shows <code>/skill-name</code> and your
-      text. The server adds a line that asks the model to call the skill.</p>
+      runs on the current conversation. The server adds a line that asks the model to call the
+      skill.</p>
+    <p>You can also name a skill inside a sentence, for example
+      <code>tidy these notes with /my-skill</code>. Type <code>/</code> after a space and the menu
+      shows the skills. The model gets the full sentence. If a sentence names more than one skill,
+      the first skill runs.</p>
+    <p>The menu shows a skill name with hyphens. A name with hyphens and a name with underscores
+      are the same skill. A pick from the menu puts the name in the chat box, and the skill runs
+      when you send the message.</p>
+    <p>In a sent message, <code>/skill-name</code> is a link. Click it to show the skill in
+      Finder: the folder of a folder skill, or the file of a one-file skill.</p>
     <p>A skill with the same name as a built-in command cannot run from <code>/</code>. The
       built-in command runs.</p>
 
@@ -216,6 +225,9 @@
       settings, where you add, enable, and disable your
       <a href="tut-mcp-plugins.html">MCP servers</a>. The menu and <code>/help</code> show the two
       commands.</p>
+    <p>When you type <code>/skills</code>, the menu also lists all enabled skills below the
+      command. Type a word after it (<code>/skills notes</code>) to make the list shorter, then
+      pick a skill. <code>/mcp</code> does the same for the prompts of your MCP servers.</p>
 
     <h2 id="mentions">Mentions</h2>
     <p>Type <code>@</code> at any position in the message to open the mention menu. The menu has the

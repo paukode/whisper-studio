@@ -5,6 +5,7 @@ import {
   atItems,
   autocompleteHeading,
   pathItems,
+  skillItems,
   slashItems,
   type ACItem,
   type AgentTypeLike,
@@ -160,6 +161,24 @@ export function useChatAutocomplete(opts: UseChatAutocompleteOptions): UseChatAu
       return;
     }
 
+    // `/skills name` and `/mcp name` narrow the list of that command.
+    const listed = before.match(/^\/(skills|mcp)\s+(\S*)$/i);
+    if (listed) {
+      searchReqIdRef.current++;
+      const all = slashItems(listed[1].toLowerCase(), { commands: [], skills, prompts: mcpPrompts });
+      const q = listed[2].toLowerCase().replace(/-/g, '_');
+      show('slash', null, all.filter((i) => i.name.toLowerCase().replace(/-/g, '_').includes(q)));
+      return;
+    }
+
+    // A skill inside a sentence: `summarize this with /meet`.
+    const inline = before.match(/\s\/(\S*)$/);
+    if (inline) {
+      searchReqIdRef.current++;
+      show('slash', null, skillItems(inline[1], skills));
+      return;
+    }
+
     // The options of a command: `/effort hi`.
     const option = before.match(/^\/(\S+)\s+(\S*)$/);
     if (option) {
@@ -228,10 +247,21 @@ export function useChatAutocomplete(opts: UseChatAutocompleteOptions): UseChatAu
       }
     }
 
+    // Enter on a skill whose full name is typed already sends the message:
+    // there is nothing left to complete.
+    if (how === 'run' && item.kind === 'skill') {
+      const before = text.slice(0, textareaRef.current?.selectionStart ?? text.length);
+      const typed = before.slice(before.lastIndexOf('/') + 1).toLowerCase().replace(/-/g, '_');
+      if (typed === item.insert.trim().toLowerCase().replace(/-/g, '_')) {
+        closeAc();
+        return text;
+      }
+    }
+
     const next = replaceToken(item.insert);
     closeAc();
     return how === 'run' && item.runs ? next : null;
-  }, [onAttachWorkspacePath, replaceToken, closeAc, show, optionItems, slashCommands]);
+  }, [onAttachWorkspacePath, replaceToken, closeAc, show, optionItems, slashCommands, text, textareaRef]);
 
   // Derived from the menu state rather than stored, so the heading can never
   // disagree with the menu it names.

@@ -131,8 +131,31 @@ describe('picking from the / menu', () => {
     expect(pick('/theme da', 'dark', 'run').send).toBe('/theme dark');
   });
 
-  it('runs a skill, and a prompt with no required argument', () => {
-    expect(pick('/tidy', '/tidy_notes', 'run').send).toBe('/tidy_notes ');
+  it('puts a skill in the composer, with hyphens, and waits for the user to send', () => {
+    const { send, setText } = pick('/tidy', '/tidy-notes', 'run');
+    expect(send).toBeNull();
+    expect(setText).toHaveBeenCalledWith('/tidy-notes ');
+  });
+
+  it('offers the skills inside a sentence and keeps the words before the pick', () => {
+    const { send, setText, result } = pick('clean it with /ti', '/tidy-notes', 'run');
+    expect(send).toBeNull();
+    expect(setText).toHaveBeenCalledWith('clean it with /tidy-notes ');
+    expect(result.current.acVisible).toBe(false);
+  });
+
+  it('sends the message on Enter when the full skill name is typed already', () => {
+    const { send, setText } = pick('clean it with /tidy-notes', '/tidy-notes', 'run');
+    expect(send).toBe('clean it with /tidy-notes');
+    expect(setText).not.toHaveBeenCalled();
+  });
+
+  it('narrows the list of /skills by the word after it', () => {
+    const { result } = setupSlash('/skills ti');
+    expect(result.current.acItems.map((i) => i.name)).toEqual(['/tidy-notes']);
+  });
+
+  it('runs a prompt with no required argument', () => {
     expect(pick('/srv', '/srv:free', 'run').send).toBe('/srv:free ');
     expect(pick('/srv', '/srv:strict', 'run').send).toBeNull();
   });

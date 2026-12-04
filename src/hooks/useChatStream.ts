@@ -80,16 +80,15 @@ export interface UseChatStreamReturn {
   abort: () => void;
 }
 
-/** What the user's bubble shows. For a /skill send the command is
- *  prepended and only the user's own text follows it — `displayText`
- *  (possibly empty) takes precedence over the payload `question`, which may
- *  carry a synthetic anchor sentence that must never be rendered. */
+/** What the user's bubble shows: `displayText` (what the user typed) when
+ *  the send gives one, because the payload `question` of a /skill send may be
+ *  only the words after the command, or a synthetic anchor sentence that must
+ *  never be rendered. */
 export function buildDisplayQuestion(
   question: string,
-  opts?: Pick<SendOptions, 'forceSkill' | 'displayText'>,
+  opts?: Pick<SendOptions, 'displayText'>,
 ): string {
-  const shown = opts?.displayText ?? question;
-  return opts?.forceSkill ? `/${opts.forceSkill}${shown ? ' ' + shown : ''}` : shown;
+  return opts?.displayText ?? question;
 }
 
 /** The user-facing parallelism ceiling: how many sessions may be ACTIVE

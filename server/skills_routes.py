@@ -464,6 +464,28 @@ async def toggle_skill(name: str):
     return {"name": name, "enabled": enabled}
 
 
+@router.post("/{name}/reveal")
+async def reveal_skill(name: str):
+    """Show a skill in Finder: the folder of a folder skill, or the file of a
+    one-file skill selected in the skills folder. The name matches as a
+    command does ('-' and '_' are the same)."""
+    import subprocess
+
+    key = _sk.skill_name_key(name)
+    loaded = next((n for n in _sk.SKILLS if _sk.skill_name_key(n) == key), None)
+    if not loaded:
+        return _json_error(f"no skill {name}", 404)
+    skill_dir = _folder_skill_dir(loaded)
+    if skill_dir:
+        subprocess.Popen(["open", skill_dir])
+        return {"name": loaded, "revealed": True}
+    rel = _sk._find_skill_file(loaded)
+    if not rel:
+        return _json_error(f"no file for skill {name}", 404)
+    subprocess.Popen(["open", "-R", os.path.join(_sk.SKILLS_DIR, rel)])
+    return {"name": loaded, "revealed": True}
+
+
 @router.patch("/{name}/trust")
 async def trust_skill(name: str):
     """Toggle a skill's `trusted` flag. A trusted folder skill may run its own

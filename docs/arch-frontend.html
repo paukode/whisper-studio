@@ -240,8 +240,10 @@
         text. It adds a chip that holds only the path.</li>
     </ul>
     <p>On send, <code class="path">src/components/chat/ChatInput.tsx</code> calls
-      <code>parseSlashSend</code>. A <code>/skill-name</code> message goes to <code>/api/chat</code>
-      with <code>force_skill</code>, and the bubble shows the command and the text. A
+      <code>parseSlashSend</code>. A message that names a skill, at its start or inside the sentence
+      (<code>skillMentions</code>), goes to <code>/api/chat</code> with <code>force_skill</code>.
+      The bubble shows the text as typed, and <code>SkillLinkedText</code> makes each
+      <code>/skill-name</code> a link that calls <code>POST /api/skills/{name}/reveal</code>. A
       <code>/server:prompt</code> message first calls <code>POST /api/mcp/prompt</code> with the
       body <code>{"command": "server:prompt", "arguments": "..."}</code>. <code>render_prompt</code>
       in <code class="path">server/mcp_catalog.py</code> runs the prompt, and the route returns the

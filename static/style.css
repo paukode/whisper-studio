@@ -1056,6 +1056,12 @@ input.segment-speaker {
 }
 /* The user's message stands out as a tinted bubble with its corner toward
    the right edge; the answer is plain text on the page (below). */
+/* A /skill-name in a sent message: a link that shows the skill in Finder. */
+.skill-link {
+    font: inherit; color: var(--accent); background: none; border: 0; padding: 0;
+    cursor: pointer; text-decoration: underline; text-underline-offset: 2px;
+}
+.skill-link:hover { text-decoration-thickness: 2px; }
 .chat-msg.user {
     background: var(--chat-user-bg);
     color: var(--text-heading);
