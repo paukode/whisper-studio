@@ -32,6 +32,9 @@ export interface SlashCommand {
   desc: string;
   category?: string;
   options?: SlashOption[];
+  /** The command needs text from the user (`/rename <title>`): a pick from
+   *  the menu fills the composer and waits for it. */
+  needsText?: boolean;
 }
 
 // Base list — the `model` entry's `options` is hydrated inside the component
@@ -49,18 +52,18 @@ export const BASE_SLASH_COMMANDS: SlashCommand[] = [
   { cmd: 'doctor context ', icon: 'ruler', desc: 'Rightsize the system prompt', category: 'debug' },
   { cmd: 'effort ', icon: 'sliders', desc: 'Set thinking depth', options: ['low', 'medium', 'high', 'extra', 'max', 'ultracode'], category: 'ai' },
   { cmd: 'export ', icon: 'arrowDown', desc: 'Export conversation as text', category: 'general' },
-  { cmd: 'goal ', icon: 'flag', desc: 'Set a goal and start working toward it (clear to end, gate add <cmd> for a must-pass check)', category: 'ai' },
+  { cmd: 'goal ', icon: 'flag', desc: 'Set a goal and start working toward it (clear to end, gate add <cmd> for a must-pass check)', category: 'ai', needsText: true },
   { cmd: 'help ', icon: 'info', desc: 'Show available commands', category: 'general' },
   { cmd: 'mcp ', icon: 'link', desc: 'Manage MCP servers in Settings', category: 'settings' },
   { cmd: 'memory ', icon: 'database', desc: 'Toggle memory (on/off/status)', options: ['on', 'off', 'status'], category: 'ai' },
   { cmd: 'model ', icon: 'sparkle', desc: 'Switch chat model', category: 'ai' },
   { cmd: 'notify ', icon: 'bell', desc: 'Toggle browser notifications', category: 'settings' },
   { cmd: 'plan ', icon: 'list', desc: 'Enable plan mode', category: 'ai' },
-  { cmd: 'rename ', icon: 'pencil', desc: 'Rename this session', category: 'general' },
+  { cmd: 'rename ', icon: 'pencil', desc: 'Rename this session', category: 'general', needsText: true },
   { cmd: 'settings ', icon: 'wrench', desc: 'Open settings', category: 'settings' },
   { cmd: 'skills ', icon: 'zap', desc: 'Manage skills in Settings', category: 'settings' },
   { cmd: 'theme ', icon: 'moon', desc: 'Switch theme', options: ['auto', 'light', 'dark'], category: 'settings' },
-  { cmd: 'workflow ', icon: 'graph', desc: 'Run a saved workflow by name', category: 'ai' },
+  { cmd: 'workflow ', icon: 'graph', desc: 'Run a saved workflow by name', category: 'ai', needsText: true },
   { cmd: 'workspace ', icon: 'folder', desc: 'Connect workspace', category: 'workspace' },
 ];
 

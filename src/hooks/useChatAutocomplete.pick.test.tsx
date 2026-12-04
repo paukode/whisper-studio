@@ -68,3 +68,72 @@ describe('picking from the @ menu', () => {
     expect(onAttachWorkspacePath).not.toHaveBeenCalled();
   });
 });
+
+function setupSlash(text: string) {
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  document.body.appendChild(textarea);
+  textarea.setSelectionRange(text.length, text.length);
+  const setText = vi.fn();
+  const { result } = renderHook(() => useChatAutocomplete({
+    text,
+    setText,
+    textareaRef: { current: textarea },
+    slashCommands: [
+      { cmd: 'mcp ', icon: 'link', desc: '' },
+      { cmd: 'rename ', icon: 'pencil', desc: '', needsText: true },
+      { cmd: 'theme ', icon: 'moon', desc: '', options: ['light', 'dark'] },
+    ],
+    skills: [{ name: 'tidy_notes' }],
+    mcpPrompts: [
+      { command: 'srv:free', description: '', arguments: [{ name: 'topic', required: false }] },
+      { command: 'srv:strict', description: '', arguments: [{ name: 'topic', required: true }] },
+    ],
+    mcpResources: [],
+    sessions: [],
+    agents: [],
+    workspace: false,
+    onAttachWorkspacePath: vi.fn(),
+  }));
+  act(() => { result.current.computeAutocomplete(text, text.length); });
+  return { result, setText };
+}
+
+describe('picking from the / menu', () => {
+  const pick = (text: string, name: string, how: 'run' | 'complete') => {
+    const { result, setText } = setupSlash(text);
+    const item = result.current.acItems.find((i) => i.name === name)!;
+    let send: string | null = null;
+    act(() => { send = result.current.selectAcItem(item, how); });
+    return { send, setText, result };
+  };
+
+  it('runs a command that needs no text on Enter', () => {
+    expect(pick('/mc', '/mcp', 'run').send).toBe('/mcp ');
+  });
+
+  it('only completes on Tab', () => {
+    const { send, setText } = pick('/mc', '/mcp', 'complete');
+    expect(send).toBeNull();
+    expect(setText).toHaveBeenCalledWith('/mcp ');
+  });
+
+  it('waits for the text of a command that needs it', () => {
+    const { send, setText } = pick('/ren', '/rename', 'run');
+    expect(send).toBeNull();
+    expect(setText).toHaveBeenCalledWith('/rename ');
+  });
+
+  it('shows the options of a command, then runs the picked option', () => {
+    const { send, result } = pick('/the', '/theme', 'run');
+    expect(send).toBeNull();
+    expect(result.current.acItems.map((i) => i.name)).toEqual(['light', 'dark']);
+    expect(pick('/theme da', 'dark', 'run').send).toBe('/theme dark');
+  });
+
+  it('runs a skill, and a prompt with no required argument', () => {
+    expect(pick('/tidy', '/tidy_notes', 'run').send).toBe('/tidy_notes ');
+    expect(pick('/srv', '/srv:free', 'run').send).toBe('/srv:free ');
+    expect(pick('/srv', '/srv:strict', 'run').send).toBeNull();
+  });
+});

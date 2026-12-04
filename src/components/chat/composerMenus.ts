@@ -39,6 +39,9 @@ export interface ACItem {
    *  hints, which insert nothing). */
   insert: string;
   kind: ACKind;
+  /** Enter or a click runs the item at once: it needs no more text. Tab
+   *  only completes it. */
+  runs?: boolean;
   /** A workspace file or folder: its path. */
   path?: string;
 }
@@ -93,14 +96,14 @@ export function slashItems(
   const builtIn = new Set(ctx.commands.map((c) => c.cmd.trim().toLowerCase()));
   const commands: ACItem[] = ctx.commands
     .filter((c) => c.cmd.toLowerCase().startsWith(q))
-    .map((c) => ({ icon: c.icon, name: '/' + c.cmd.trim(), desc: c.desc, insert: c.cmd, kind: 'command' }));
+    .map((c) => ({ icon: c.icon, name: '/' + c.cmd.trim(), desc: c.desc, insert: c.cmd, kind: 'command', runs: !c.options && !c.needsText }));
   // A skill named like a built-in command cannot run from `/`: the command wins.
   const skills: ACItem[] = ctx.skills
     .filter((s) => s.enabled !== false && !builtIn.has(s.name.toLowerCase()) && includes(s.name, q))
-    .map((s) => ({ icon: 'zap', name: '/' + s.name, desc: s.description || 'Skill', insert: s.name + ' ', kind: 'skill' }));
+    .map((s) => ({ icon: 'zap', name: '/' + s.name, desc: s.description || 'Skill', insert: s.name + ' ', kind: 'skill', runs: true }));
   const prompts: ACItem[] = ctx.prompts
     .filter((p) => includes(p.command, q))
-    .map((p) => ({ icon: 'link', name: '/' + p.command, desc: promptDesc(p), insert: p.command + ' ', kind: 'prompt' }));
+    .map((p) => ({ icon: 'link', name: '/' + p.command, desc: promptDesc(p), insert: p.command + ' ', kind: 'prompt', runs: !p.arguments.some((a) => a.required) }));
   return [...commands, ...skills, ...prompts];
 }
 

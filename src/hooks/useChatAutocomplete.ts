@@ -46,7 +46,7 @@ export interface UseChatAutocompleteResult {
   acRect: { left: number; bottom: number; width: number } | null;
   setAcIndex: React.Dispatch<React.SetStateAction<number>>;
   closeAc: () => void;
-  selectAcItem: (item: ACItem) => void;
+  selectAcItem: (item: ACItem, how?: 'run' | 'complete') => string | null;
   computeAutocomplete: (val: string, cursorPos: number) => void;
 }
 
@@ -146,6 +146,7 @@ export function useChatAutocomplete(opts: UseChatAutocompleteOptions): UseChatAu
       desc: `${cmd.cmd.trim()} ${optValue(opt)}`,
       insert: cmd.cmd + optValue(opt),
       kind: 'option',
+      runs: true,
     })), []);
 
   const computeAutocomplete = useCallback((val: string, cursorPos: number) => {
@@ -183,10 +184,11 @@ export function useChatAutocomplete(opts: UseChatAutocompleteOptions): UseChatAu
     closeAc();
   }, [show, closeAc, searchPaths, optionItems, slashCommands, skills, mcpPrompts, sessions, agents, mcpResources, workspace]);
 
-  /** Replace the token being typed (`/name` or `@name`) with `insert`. */
-  const replaceToken = useCallback((insert: string) => {
+  /** Replace the token being typed (`/name` or `@name`) with `insert`, and
+   *  give back the new text of the composer. */
+  const replaceToken = useCallback((insert: string): string => {
     const ta = textareaRef.current;
-    if (!ta) return;
+    if (!ta) return text;
     const cursorPos = ta.selectionStart;
     const before = text.slice(0, cursorPos);
     const marker = acMode === 'slash' ? '/' : '@';
@@ -199,17 +201,21 @@ export function useChatAutocomplete(opts: UseChatAutocompleteOptions): UseChatAu
       ta.setSelectionRange(pos, pos);
       ta.focus();
     });
+    return prefix + replacement + text.slice(cursorPos);
   }, [text, acMode, setText, textareaRef]);
 
-  const selectAcItem = useCallback((item: ACItem) => {
-    if (item.kind === 'hint') return;
+  /** Pick a menu item. `run` is Enter or a click: an item that needs no more
+   *  text gives back the message to send. Tab (`complete`) only fills the
+   *  composer, so the user can add text. Null means there is nothing to send. */
+  const selectAcItem = useCallback((item: ACItem, how: 'run' | 'complete' = 'complete'): string | null => {
+    if (item.kind === 'hint') return null;
 
     // A file or folder becomes a chip: the `@query` text goes away.
     if ((item.kind === 'file' || item.kind === 'folder') && item.path) {
       onAttachWorkspacePath(item.path, item.kind === 'folder');
       replaceToken('');
       closeAc();
-      return;
+      return null;
     }
 
     // A command with options shows them next.
@@ -218,12 +224,13 @@ export function useChatAutocomplete(opts: UseChatAutocompleteOptions): UseChatAu
       if (cmd?.options) {
         replaceToken(cmd.cmd);
         show('slash', cmd.cmd, optionItems(cmd, ''));
-        return;
+        return null;
       }
     }
 
-    replaceToken(item.insert);
+    const next = replaceToken(item.insert);
     closeAc();
+    return how === 'run' && item.runs ? next : null;
   }, [onAttachWorkspacePath, replaceToken, closeAc, show, optionItems, slashCommands]);
 
   // Derived from the menu state rather than stored, so the heading can never

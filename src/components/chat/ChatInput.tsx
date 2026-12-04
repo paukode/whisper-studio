@@ -611,9 +611,11 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
           setAcIndex((prev) => (prev - 1 + acItems.length) % acItems.length);
           return;
         }
+        // Enter runs an item that needs no more text; Tab only completes it.
         if (e.key === 'Enter') {
           e.preventDefault();
-          selectAcItem(acItems[acIndex]);
+          const send = selectAcItem(acItems[acIndex], 'run');
+          if (send) void submitMessage(send);
           return;
         }
         if (e.key === 'Tab') {
@@ -635,7 +637,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
         void handleSubmit(e as unknown as React.FormEvent);
       }
     },
-    [acVisible, acItems, acIndex, setAcIndex, selectAcItem, closeAc, handleSubmit],
+    [acVisible, acItems, acIndex, setAcIndex, selectAcItem, closeAc, handleSubmit, submitMessage],
   );
 
   /* ── Scroll selected item into view ── */
@@ -762,7 +764,11 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
                   role="option"
                   aria-selected={i === acIndex}
                   className={`skill-ac-item${i === acIndex ? ' ac-active' : ''}`}
-                  onMouseDown={(e) => { e.preventDefault(); selectAcItem(item); }}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    const send = selectAcItem(item, 'run');
+                    if (send) void submitMessage(send);
+                  }}
                   onMouseEnter={() => setAcIndex(i)}
                 >
                   <div className="skill-ac-icon">{ICON[item.icon]}</div>
