@@ -322,7 +322,7 @@ describe('a Browser call', () => {
 describe('tool icon coverage', () => {
   const REPRESENTATIVES = [
     'Terminal.run', 'Terminal.send', 'Terminal.close',
-    'ActionsSetup', 'CI.status', 'VerifyChange',
+    'ActionsSetup', 'VerifyChange',
     'Remember',
     'Browser', 'Preview.logs', 'Preview.start',
     'Cron.run', 'Cron.update',

@@ -88,9 +88,6 @@ def test_frame_helper_maps_background_events_and_agent_progress():
     assert _session_event_frame({"type": "cron_progress", "event": {"a": 1}}) == {
         "team_progress": {"a": 1}
     }
-    assert _session_event_frame({"type": "ci_result", "ciResult": {"a": 1}}) == {
-        "ci_result": {"a": 1}
-    }
     assert _session_event_frame({"type": "session_message", "sessionMessage": {"a": 1}}) == {
         "session_message": {"a": 1}
     }

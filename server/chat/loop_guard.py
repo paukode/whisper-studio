@@ -23,7 +23,7 @@ and answers two questions:
     byte-identical large payload is replaced by a stub that points at the
     earlier result instead of re-entering the context in full.
 
-Pollers (Job.status, CI.status, Sleep, ...) legitimately repeat, so they are
+Pollers (Job.status, Sleep, ...) legitimately repeat, so they are
 exempt from the identical-call checks; caps still apply to them.
 """
 
@@ -61,7 +61,7 @@ _WAIT_INSTEAD = (
 )
 
 # Tools whose repeated identical invocation is the point (polling a background
-# task, waiting, checking CI, re-listing). Exempt from streak and cycle checks.
+# task, waiting, re-listing). Exempt from streak and cycle checks.
 REPEATABLE_TOOLS: frozenset[str] = frozenset(
     {
         "Job.status",
@@ -71,7 +71,6 @@ REPEATABLE_TOOLS: frozenset[str] = frozenset(
         "Sleep",
         "receive_messages",
         "ListAgents",
-        "CI.status",
         "Workflow.status",
         "Cron.list",
         "Preview.logs",

@@ -25,7 +25,6 @@ from server.chat import router as chat_router
 from server.chat.compact_route import router as compact_router
 from server.chat.compaction_log import router as compaction_log_router
 from server.chat.request_snapshots import router as request_snapshots_router
-from server.ci.routes import router as ci_router
 from server.code_tools.status import router as code_tools_router
 from server.code_tools.turn_checks import router as code_checks_router
 from server.costs.routes import router as cost_router
@@ -545,7 +544,6 @@ app.include_router(permissions_router)
 app.include_router(hooks_router)
 app.include_router(goals_router)
 app.include_router(workflows_router)
-app.include_router(ci_router)
 app.include_router(tasks_router)
 app.include_router(background_tasks_router)
 app.include_router(notifications_router)

@@ -4,7 +4,7 @@ import React from 'react';
  * The stroke icons of the chat's chrome: the glyph each tool is drawn with in
  * an activity row, the agent card and the agent report
  * card, the state marks (chevrons, check, alert, stop), the thinking block's
- * marks, and the marks of the chat's cards and banners (approval, cron, CI,
+ * marks, and the marks of the chat's cards and banners (approval, cron,
  * workflow, goal, the cross-session message), the composer's command and
  * mention menus (chatInputConstants.ts names an icon by its ICON key), and the
  * scheduled-task cards. Every icon is a 12px feather-style SVG drawn in
@@ -151,11 +151,7 @@ export const TOOL_ICON: Record<string, React.ReactNode> = {
   'Worktree.merge': ICON.gitBranch,
   'Worktree.diff': ICON.diff,
 
-  // CI
   ActionsSetup: ICON.pulse,
-  'CI.status': ICON.pulse,
-  'CI.watch': ICON.pulse,
-  'CI.autofix': ICON.wrench,
   VerifyChange: ICON.shield,
 
   // Live preview

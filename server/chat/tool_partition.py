@@ -20,7 +20,7 @@ are enforced at execution time, never by stripping schemas.
 The core set follows use. Measured over 5,900 calls of 56 stored sessions
 (2026-12-02): the file, shell and search tools, Python, the task list and
 the background-job tool carry most calls, so they are core. Tools that were
-core and had no or almost no calls (CI, team, notify, semantic search,
+core and had no or almost no calls (team, notify, semantic search,
 sleep) are one ToolSearch away.
 """
 

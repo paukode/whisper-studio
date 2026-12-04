@@ -159,7 +159,7 @@ def _assemble_round_tools(ctx: TurnContext) -> tuple[list, int | None]:
     from server.infrastructure.feature_flags import is_enabled
 
     catalog = assemble_full_catalog(
-        # The workflow runtime + CI tools live behind this one flag (the only
+        # The workflow runtime lives behind this one flag (the only
         # ultracode gate in tool_pool). THIS catalog becomes the request's
         # tools array, so omitting the flag here kept Workflow.run off the wire
         # on every interactive round: an ultracode turn was handed a system

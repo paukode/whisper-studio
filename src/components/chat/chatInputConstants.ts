@@ -45,7 +45,6 @@ export interface SlashCommand {
 // /help dialog render in array order, so alphabetical entries make commands
 // easy to scan and find. When adding a command, insert it in sorted position.
 export const BASE_SLASH_COMMANDS: SlashCommand[] = [
-  { cmd: 'ci ', icon: 'checkSquare', desc: 'Watch CI for a branch, or `ci autofix` a failing run', category: 'ai' },
   { cmd: 'clear ', icon: 'x', desc: 'Clear chat display', category: 'general' },
   { cmd: 'compact ', icon: 'layers', desc: 'Summarize the conversation so far (add a note to say what to keep)', category: 'ai' },
   { cmd: 'doctor ', icon: 'pulse', desc: 'Run diagnostics', category: 'debug' },

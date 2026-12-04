@@ -76,9 +76,6 @@ const ACTIVITY_EXEMPT_TOOLS: ReadonlySet<string> = new Set([
   // Workflow runtime cards have their own interactive UI.
   'workflow_preview',
   'workflow_started',
-  // CI watch + autofix cards render their own status/findings UI.
-  'ci_started',
-  'ci_diagnosis',
 ]);
 
 /** A Browser call with a screenshot step renders actual images

@@ -7,7 +7,6 @@ import { useUIStore, type UIState } from '@/stores/uiStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useGoalStore } from '@/stores/goalStore';
 import { launchRun } from '@/api/workflows';
-import { startWatch, planAutofix } from '@/api/ci';
 import { clearSessionGoal, setSessionGoal } from '@/api/goals';
 import { renameSession } from '@/api/sessions';
 import { toError } from '@/utils/toError';
@@ -288,56 +287,6 @@ export function useSlashCommands(opts: UseSlashCommandsOptions): UseSlashCommand
                 : `Could not run workflow '${wfName}': ${toError(e).message}`,
               duration: 4000,
             });
-          }
-        })();
-        return true;
-      }
-      case 'ci': {
-        if (!sessionId) {
-          addToast({ type: 'info', message: 'Open a session first.', duration: 2000, persist: false });
-          return true;
-        }
-        const parts = input.slice(3).trim().split(/\s+/).filter(Boolean); // after "/ci"
-        const sub = parts[0] || '';
-        void (async () => {
-          try {
-            if (sub === 'autofix') {
-              const s = useSettingsStore.getState();
-              const modelId = s.config.chatModels[s.selectedModel];
-              const plan = await planAutofix({ branch: parts[1], session_id: sessionId });
-              const chat = getChatStore(sessionId).getState();
-              if (plan.findings?.length) {
-                chat.addMessage({
-                  role: 'assistant', content: '', timestamp: new Date().toISOString(),
-                  toolUse: [{ toolId: 'ci_diagnosis', toolName: 'ci_diagnosis', input: { branch: plan.branch, run_id: plan.run_id, url: plan.url, findings: plan.findings }, status: 'complete' }],
-                  standalone: true,
-                });
-              }
-              if (plan.script) {
-                chat.addMessage({
-                  role: 'assistant', content: '', timestamp: new Date().toISOString(),
-                  // effort_label and workspace_path ride the card for the same
-                  // reason model_id does: without them the approved fix run
-                  // launches at no effort, or against whatever is connected by
-                  // the time the user clicks Approve instead of the repo the
-                  // plan was actually diagnosed against.
-                  toolUse: [{ toolId: 'workflow_preview', toolName: 'workflow_preview', input: { script: plan.script, name: 'ci-autofix', description: plan.summary, phases: [{ title: 'Fix' }, { title: 'Verify' }], budget_tokens: plan.budget_tokens ?? null, model_id: modelId, effort_label: activeEffortLevel(s), workspace_path: plan.cwd }, status: 'complete' }],
-                  standalone: true,
-                });
-              } else {
-                addToast({ type: 'info', message: plan.summary, duration: 4000 });
-              }
-            } else {
-              const r = await startWatch({ branch: sub || undefined, session_id: sessionId });
-              getChatStore(sessionId).getState().addMessage({
-                role: 'assistant', content: '', timestamp: new Date().toISOString(),
-                toolUse: [{ toolId: 'ci_started', toolName: 'ci_started', input: { task_id: r.task_id, branch: r.branch }, status: 'complete' }],
-                standalone: true,
-              });
-            }
-          } catch (e) {
-            const reason = e instanceof Error ? e.message : String(e);
-            addToast({ type: 'error', message: `CI failed: ${reason}`, duration: 6000 });
           }
         })();
         return true;

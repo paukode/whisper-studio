@@ -151,7 +151,7 @@ export interface ChatMessage {
   stopped?: true;
   /** An assistant row appended outside the chat stream, while a turn may be
    *  streaming: a slash command's card or intro (/workflow, /ci)
-   *  and the CI card's Autofix rows. It draws as a bubble of its own and no
+   *  rows. It draws as a bubble of its own and no
    *  later row joins it (turnEntries), so a running turn's rows and live
    *  reply never land in it. */
   standalone?: true;
@@ -585,8 +585,6 @@ export interface SSEEventData {
   goal_cap_reached?: { attempt?: number; cap?: number; source?: string };
   workflow_preview?: { script: string; name?: string; description?: string; phases?: unknown[]; budget_tokens?: number | null; args?: unknown; model_id?: string; effort_label?: string; workspace_path?: string };
   workflow_started?: { run_id: string; name?: string; resumed_from?: string };
-  ci_started?: { task_id: string; branch?: string };
-  ci_diagnosis?: { branch?: string; run_id?: number | null; url?: string | null; findings?: Array<Record<string, unknown>> };
   user_question?: Record<string, unknown>;
   program_artifact?: Record<string, unknown>;
   skill_progress?: { name: string; chars: number; tool_use_id?: string; input?: Record<string, string> };

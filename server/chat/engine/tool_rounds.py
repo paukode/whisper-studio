@@ -60,8 +60,6 @@ def _route_event(ev: dict) -> dict | None:
         "cron_event",
         "task_event",
         "cron_progress",
-        "ci_progress",
-        "ci_result",
         "session_message",
         # A finished agent's report row (server/tasks/events.py
         # emit_agent_report): the session stream delivers it, and relabelled

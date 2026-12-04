@@ -474,26 +474,6 @@ async def route_tool(
 
         return execute_workflow_list(tool_input, session_id), side_effects
 
-    # --- CI tools (watch + autofix) ---
-    if tool_name == "CI.watch":
-        from server.ci.tools import execute_ci_watch
-
-        output, extra = await execute_ci_watch(tool_input, session_id)
-        side_effects.extend(extra)
-        return output, side_effects
-
-    if tool_name == "CI.status":
-        from server.ci.tools import execute_ci_status
-
-        return await execute_ci_status(tool_input, session_id), side_effects
-
-    if tool_name == "CI.autofix":
-        from server.ci.tools import execute_ci_autofix
-
-        output, extra = await execute_ci_autofix(tool_input, session_id, model_id, effort_label)
-        side_effects.extend(extra)
-        return output, side_effects
-
     # --- Agent tools ---
     # Agent / SendMessage.agent / receive_messages / complete_coordination
     # are dispatched from an agent's OWN turn too (server.agents.runtime's

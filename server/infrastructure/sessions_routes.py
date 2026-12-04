@@ -148,15 +148,6 @@ def _session_event_frame(ev: dict) -> dict | None:
         # envelope so the existing agent-row fold shows a running cron job
         # with zero frontend changes.
         return {"team_progress": ev.get("event") or {}}
-    if kind == "ci_progress":
-        # Live CI-watch ticks (WS-J), delivered detached so the CI card
-        # updates without an in-flight turn.
-        return {"ci_progress": ev}
-    if kind == "ci_result":
-        # Terminal CI-watch outcome, a LIVE flip for the rich card. Durability
-        # is separate: _finish also emits a task_event that persists a chat
-        # row, so the outcome survives with no client.
-        return {"ci_result": ev.get("ciResult") or {}}
     if kind == "session_message":
         # Cross-session message (server/agent_tools/cross_session.py). This is
         # the ONLY delivery path when the target session has no turn in

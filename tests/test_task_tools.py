@@ -127,14 +127,3 @@ def test_task_cancel_stops_a_running_workflow(monkeypatch):
     msg = _cancel_on_worker(monkeypatch, tid, "s1")
     assert stopped == ["r1"]
     assert "Stop signal sent" in msg
-
-
-def test_task_cancel_stops_a_ci_watch(monkeypatch):
-    stopped = []
-    monkeypatch.setattr(
-        "server.ci.manager.stop_watch", lambda task_id: stopped.append(task_id) or True
-    )
-    tid = registry.create_task("ci", session_id="s1", title="ci")
-    msg = _cancel_on_worker(monkeypatch, tid, "s1")
-    assert stopped == [tid]
-    assert "Stop signal sent" in msg

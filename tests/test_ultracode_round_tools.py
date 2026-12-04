@@ -21,7 +21,6 @@ from server.tool_surface import name_of, surface_names
 WORKFLOW_TOOLS = set(
     surface_names({"Workflow.run", "Workflow.status", "Workflow.save", "Workflow.list"})
 )
-CI_TOOL = name_of("CI.autofix")
 
 
 def _ctx(effort_label: str | None) -> TurnContext:
@@ -58,18 +57,9 @@ def test_ultracode_turn_advertises_the_workflow_tools():
     assert not missing, f"ultracode round is missing {sorted(missing)}"
 
 
-def test_ultracode_turn_advertises_the_ci_tools():
-    # Same gate in tool_pool: CI autofix hands its fix to the workflow runtime.
-    # The CI tool is one ToolSearch away (it is not core), so it is in what
-    # the round can call, and only in ultracode.
-    assert CI_TOOL in _callable("ultracode")
-    assert CI_TOOL not in _callable("high")
-
-
 def test_non_ultracode_turn_does_not_advertise_them():
     names = _names("high")
     assert not (WORKFLOW_TOOLS & names)
-    assert CI_TOOL not in names
 
 
 def test_effortless_turn_does_not_advertise_them():

@@ -56,9 +56,7 @@ describe('turnEntries', () => {
     const out = turnEntries([
       user('q'),
       text('a'),
-      card('ci_diagnosis'),
       card('workflow_preview'),
-      card('ci_started'),
       card('workflow_started'),
     ]);
     expect(shape(out)).toEqual([
@@ -66,8 +64,6 @@ describe('turnEntries', () => {
       { turn: [1] },
       { turn: [2] },
       { turn: [3] },
-      { turn: [4] },
-      { turn: [5] },
     ]);
   });
 
@@ -81,31 +77,9 @@ describe('turnEntries', () => {
     expect(shape(out)).toEqual([{ message: 0 }, { turn: [1, 2, 3] }]);
   });
 
-  it('keeps every card of a model-run CI autofix in its turn, in the order they landed', () => {
-    const out = turnEntries([
-      user('fix CI'),
-      text('Looking at the failed run.', ['CI.autofix']),
-      toolOnly(['workflow_preview']),
-      toolOnly(['ci_diagnosis']),
-      text('The fix waits for your approval.'),
-    ]);
-    expect(shape(out)).toEqual([{ message: 0 }, { turn: [1, 2, 3, 4] }]);
-  });
-
-  it('keeps a watch card in the turn whose CI.watch call returned it, across a tool-only call row', () => {
-    const out = turnEntries([user('watch CI'), toolOnly(['CI.watch']), toolOnly(['ci_started']), text('Watching.')]);
-    expect(shape(out)).toEqual([{ message: 0 }, { turn: [1, 2, 3] }]);
-  });
-
   it('starts a new entry at a card no call before it returns', () => {
-    // A slash /ci after a turn that ran a workflow: the call does not return
-    // a watch card, and the turn's last row ended in prose with no call.
-    const out = turnEntries([
-      user('q'),
-      text('Starting it.', ['Workflow.run']),
-      toolOnly(['ci_started']),
-    ]);
-    expect(shape(out)).toEqual([{ message: 0 }, { turn: [1] }, { turn: [2] }]);
+    // A slash /workflow after a turn that ran one: the turn's last row ended
+    // in prose with no call.
     const later = turnEntries([
       user('q'),
       text('Starting it.', ['Workflow.run']),
@@ -134,12 +108,12 @@ describe('turnEntries', () => {
     const standalone = (m: ChatMessage): ChatMessage => ({ ...m, standalone: true });
 
     it("is a bubble of its own, and the running turn's next row starts another", () => {
-      // A turn streams; the user runs /ci and /workflow meanwhile; the turn
+      // A turn streams; the user runs /workflow twice meanwhile; the turn
       // then commits its next row.
       const out = turnEntries([
         user('fix the parser'),
         text('Reading the parser first.'),
-        standalone(toolOnly(['ci_diagnosis'])),
+        standalone(toolOnly(['workflow_started'])),
         standalone(toolOnly(['workflow_preview'])),
         text('The parser drops the last token.', ['Read']),
       ]);
@@ -159,7 +133,7 @@ describe('turnEntries', () => {
     });
 
     it('never takes the live reply of a turn that is still streaming', () => {
-      const out = turnEntries([user('q'), text('Reading the parser first.'), standalone(toolOnly(['ci_started']))]);
+      const out = turnEntries([user('q'), text('Reading the parser first.'), standalone(toolOnly(['workflow_started']))]);
       expect(isLiveTurn(out[out.length - 1])).toBe(false);
       expect(isLiveTurn(out[1])).toBe(true);
     });

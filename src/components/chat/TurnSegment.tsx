@@ -13,8 +13,6 @@ import { ICON } from '@/components/chat/activityIcons';
 import { TeamAgentRows } from '@/components/chat/AgentRows';
 import { WorkflowPreviewCard } from '@/components/chat/WorkflowPreviewCard';
 import { WorkflowRunCard } from '@/components/chat/WorkflowRunCard';
-import { CIStatusCard } from '@/components/chat/CIStatusCard';
-import { CIDiagnosisCard } from '@/components/chat/CIDiagnosisCard';
 import { saveMediaSize } from '@/components/chat/MediaResize';
 import { getActiveChatStore } from '@/stores/sessionRuntimes';
 import { useSessionStore } from '@/stores/sessionStore';
@@ -197,14 +195,6 @@ const TurnSegmentView: React.FC<TurnSegmentProps> = ({ rows, indices, taskCheckp
             if (tool.toolName === 'workflow_started') {
               const wi = tool.input as { run_id?: string; name?: string };
               return wi.run_id ? <WorkflowRunCard key={`wf-run-${idx}`} runId={wi.run_id} name={wi.name} /> : null;
-            }
-            // CI watch + autofix cards
-            if (tool.toolName === 'ci_started') {
-              const ci = tool.input as { task_id?: string; branch?: string };
-              return ci.task_id ? <CIStatusCard key={`ci-${idx}`} taskId={ci.task_id} branch={ci.branch} /> : null;
-            }
-            if (tool.toolName === 'ci_diagnosis') {
-              return <CIDiagnosisCard key={`ci-dx-${idx}`} data={tool.input as never} />;
             }
             // Workspace prompt: render interactive folder picker card
             if (tool.toolName === 'ws_workspace_prompt') {

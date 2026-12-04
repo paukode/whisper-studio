@@ -275,8 +275,6 @@ interface SessionEventFrame {
   task_wake?: { task_ids: string[] };
   terminal_show?: { terminal_id: string; cwd: string; opened: boolean };
   team_progress?: TeamProgressEvent;
-  ci_progress?: Record<string, unknown>;
-  ci_result?: Record<string, unknown>;
 }
 
 /** Open the app's event channel if it is not open. AppShell opens it at
@@ -354,26 +352,6 @@ export function openEventChannel(): void {
     // events are durable in chat_history and replay on the next hydrate.
     if (!entry) return;
 
-    if (parsed?.ci_progress) {
-      const ev = parsed.ci_progress;
-      const taskId = String(ev.task_id ?? '');
-      if (taskId) {
-        void import('./ciStore').then(({ useCIStore }) =>
-          useCIStore.getState().applyProgress(taskId, ev),
-        );
-      }
-      return;
-    }
-    if (parsed?.ci_result) {
-      const payload = parsed.ci_result;
-      const taskId = String(payload.task_id ?? '');
-      if (taskId) {
-        void import('./ciStore').then(({ useCIStore }) =>
-          useCIStore.getState().applyResult(taskId, payload),
-        );
-      }
-      return;
-    }
     if (parsed?.team_progress) {
       // Live cron-run frames (agent_id "cron:<run_id>") arrive on this
       // long-lived stream; fold them with the exact logic the chat SSE uses

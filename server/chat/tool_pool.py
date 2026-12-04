@@ -201,14 +201,11 @@ def assemble_definitions(*, ultracode: bool = False) -> list[dict]:
 
     builtin_tools += plugin_tools()
 
-    # Workflow runtime + CI tools surface ONLY in ultracode mode (the real
-    # ultracode): CI autofix hands its fix off to the workflow runtime.
+    # The workflow runtime surfaces ONLY in ultracode mode.
     if ultracode:
-        from server.ci.tools import CI_TOOLS
         from server.workflows.tools import WORKFLOW_TOOLS
 
         builtin_tools += WORKFLOW_TOOLS
-        builtin_tools += CI_TOOLS
 
     # The user's rules and instructions (server/rules_tools.py): always in
     # the catalog, so "remember this" works in every mode and session.

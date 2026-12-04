@@ -146,11 +146,11 @@ def test_aux_refusal_matches_what_aux_one_shot_does(set_mode, cloud_clients, mon
     monkeypatch.setattr(oneshot, "_local_one_shot", lambda key, system, user, max_tokens: "ok")
     for mode in MODES:
         for key in ("haiku", "local_gemma"):
-            set_mode(mode, auxiliary_models={"ci_diagnose": key})
-            refusal = aux.aux_refusal("ci_diagnose")
+            set_mode(mode, auxiliary_models={"query_rewrite": key})
+            refusal = aux.aux_refusal("query_rewrite")
             if refusal:
                 with pytest.raises(cloud_guard.CloudRefused) as err:
-                    aux.aux_one_shot("ci_diagnose", "s", "u", max_tokens=8)
+                    aux.aux_one_shot("query_rewrite", "s", "u", max_tokens=8)
                 assert str(err.value) == refusal
             assert (refusal is not None) is (mode == "local" and key == "haiku")
     assert cloud_clients == []

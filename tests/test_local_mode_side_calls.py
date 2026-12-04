@@ -71,52 +71,6 @@ def test_buddy_fact_calls_bedrock_only_outside_local_mode(set_mode, boto_clients
         assert out["fact"]  # the bubble never empties
 
 
-def _failing_run() -> dict:
-    return {"run_id": 7, "branch": "b", "jobs": [{"name": "Backend", "conclusion": "failure"}]}
-
-
-@pytest.fixture
-def ci_calls(monkeypatch):
-    """Record the gh log fetch and the diagnosis model call."""
-    from server.ci import autofix
-
-    calls: list[str] = []
-
-    def log(*a, **k):
-        calls.append("log")
-        return "boom"
-
-    def diagnose(*a, **k):
-        calls.append("diagnose")
-        return [{"check": "Backend", "category": "test", "summary": "s", "suggested_fix": "f"}]
-
-    monkeypatch.setattr(autofix.provider, "failing_log", log)
-    monkeypatch.setattr(autofix.diagnose, "diagnose", diagnose)
-    return calls
-
-
-@pytest.mark.parametrize("mode", ["local", "hybrid", "cloud"])
-def test_ci_autofix_says_why_local_mode_refuses_a_cloud_diagnosis(set_mode, ci_calls, mode):
-    from server.ci import autofix
-
-    set_mode(mode, auxiliary_models={})
-    plan = autofix.plan_autofix(_failing_run(), "/repo")
-    if mode == "local":
-        assert ci_calls == [] and plan["script"] is None and not plan["findings"]
-        assert "Local mode" in plan["summary"] and "CI failure diagnosis" in plan["summary"]
-    else:
-        assert "diagnose" in ci_calls and plan["script"]
-
-
-def test_ci_autofix_diagnoses_on_an_on_device_key_in_local_mode(set_mode, ci_calls, monkeypatch):
-    from server.ci import autofix
-
-    monkeypatch.setattr("server.local.runtime.is_local_model", lambda k: k == "local_gemma")
-    set_mode("local", auxiliary_models={"ci_diagnose": "local_gemma"})
-    plan = autofix.plan_autofix(_failing_run(), "/repo")
-    assert "diagnose" in ci_calls and "Local mode" not in plan["summary"]
-
-
 class _JsonRequest:
     def __init__(self, body: dict):
         self._body = body

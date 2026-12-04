@@ -1439,22 +1439,6 @@ input.segment-speaker {
 .workflow-ok { color: var(--success); }
 .workflow-err { color: var(--accent-record); }
 
-/* CI watch + autofix cards (WS-J) reuse .workflow-card for the frame. */
-.ci-jobs { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
-.ci-job {
-    display: inline-flex; align-items: center; gap: 6px; font-size: 13px;
-    background: var(--bg-inset); padding: 3px 9px; border-radius: var(--radius-lg);
-}
-.ci-job-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
-.ci-findings { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.ci-finding { font-size: 13px; line-height: 1.4; }
-.ci-finding-cat {
-    display: inline-block; margin-right: 6px; font-size: 11px; text-transform: uppercase;
-    letter-spacing: 0.03em; padding: 1px 6px; border-radius: var(--radius-lg);
-    background: var(--bg-inset); color: var(--text-secondary, inherit);
-}
-.ci-finding-fix { display: flex; align-items: baseline; gap: 6px; color: var(--text-secondary, inherit); margin-top: 2px; }
-.ci-finding-fix-mark { display: inline-flex; align-self: center; flex-shrink: 0; color: var(--text-muted); }
 
 /* Goal banner (WS-E completion gate), sits just above the composer. */
 .goal-banner {

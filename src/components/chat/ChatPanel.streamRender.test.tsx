@@ -163,7 +163,7 @@ describe('ChatPanel while a reply streams', () => {
 
     const watch: ChatMessage = {
       role: 'assistant', content: 'watch card', timestamp: '2026-09-25T10:00:06Z',
-      toolUse: [{ toolId: 'ci_started', toolName: 'ci_started', input: { task_id: 't1' }, status: 'complete' }],
+      toolUse: [{ toolId: 'workflow_started', toolName: 'workflow_started', input: { run_id: 't1' }, status: 'complete' }],
     };
     await act(async () => {
       chat.getState().flushStreamSegment({ role: 'assistant', content: 'Reading first.', timestamp: '2026-09-25T10:00:05Z' });

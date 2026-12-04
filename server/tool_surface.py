@@ -246,11 +246,6 @@ MERGED: tuple[Actions | Routed | Steps, ...] = (
         ("run", "save", "list", "status", "wait", "delete"),
     ),
     Actions(
-        "CI",
-        "The GitHub Actions runs of a branch.",
-        ("watch", "status", "autofix"),
-    ),
-    Actions(
         "Cron",
         "Scheduled jobs: a prompt that runs on a schedule or once at a set time.",
         ("create", "list", "update", "run", "delete"),

@@ -123,7 +123,7 @@ def create_task(
     task_id: str | None = None,
 ) -> str:
     """Register a new running task and return its id."""
-    if kind not in ("shell", "agent", "workflow", "ci"):
+    if kind not in ("shell", "agent", "workflow"):
         raise ValueError(f"unknown task kind: {kind!r}")
     tid = task_id or uuid.uuid4().hex[:12]
     now = _utc_now_iso()

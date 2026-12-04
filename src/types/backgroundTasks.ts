@@ -1,5 +1,5 @@
 /** Registry row shape returned by /api/background-tasks (server/tasks/routes.py). */
-export type BackgroundTaskKind = 'shell' | 'agent' | 'workflow' | 'ci';
+export type BackgroundTaskKind = 'shell' | 'agent' | 'workflow';
 export type BackgroundTaskStatus = 'running' | 'completed' | 'failed' | 'stopped' | 'interrupted';
 
 export interface BackgroundTaskInfo {

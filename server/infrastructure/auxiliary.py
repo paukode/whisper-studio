@@ -11,7 +11,6 @@ own call site. One config map now names the model per task::
         "auto_mode_classifier": "haiku",
         "permission_explainer": "haiku",
         "query_rewrite": "haiku",
-        "ci_diagnose": "haiku",
         "compaction": "main"
     }
 
@@ -48,7 +47,6 @@ TASKS: tuple[str, ...] = (
     "auto_mode_classifier",
     "permission_explainer",
     "query_rewrite",
-    "ci_diagnose",
     "compaction",
 )
 
@@ -143,7 +141,6 @@ _TASK_NAMES = {
     "auto_mode_classifier": "The auto-mode classifier",
     "permission_explainer": "The permission explainer",
     "query_rewrite": "Query rewriting",
-    "ci_diagnose": "CI failure diagnosis",
     "compaction": "Context compaction",
 }
 
@@ -159,7 +156,6 @@ TASK_SOURCES = {
     "auto_mode_classifier": "classifier",
     "permission_explainer": "explainer",
     "query_rewrite": "query_rewrite",
-    "ci_diagnose": "ci_diagnose",
     "compaction": "compaction",
 }
 

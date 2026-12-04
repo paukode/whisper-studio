@@ -215,7 +215,7 @@ export interface ChatState {
   finishStream: (message?: ChatMessage, leg?: number) => void;
   /** Commit what the turn has streamed SO FAR as its own assistant message and
    *  reset the live accumulators, WITHOUT ending the turn. Used right before a
-   *  standalone card (workflow approval, workspace picker, CI status) is
+   *  standalone card (workflow approval, workspace picker) is
    *  appended mid-turn, so the card lands below the prose that introduced it
    *  and whatever the model says next lands below the card. */
   flushStreamSegment: (message: ChatMessage) => void;

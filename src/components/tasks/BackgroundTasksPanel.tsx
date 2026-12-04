@@ -14,7 +14,7 @@ const OUTPUT_POLL_MS = 2000;
 
 /**
  * The list under the header's tasks pill: every background task across all
- * sessions (shell commands, agents, workflow runs, CI watches), running
+ * sessions (shell commands, agents, workflow runs), running
  * first. One row each, with a chevron that unfolds its details, Open for an
  * agent (the dock's agent pane) and Stop while it runs. A finished row stays
  * LINGER_MS with its exit code and a countdown line, or leaves on its x.
