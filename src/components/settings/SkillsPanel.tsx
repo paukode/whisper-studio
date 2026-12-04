@@ -1,4 +1,5 @@
 import React, { useCallback, useState } from 'react';
+import { skillCommand } from '@/components/chat/composerMenus';
 import { useQuery } from '@tanstack/react-query';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { get, post, put, del, patch } from '@/api/client';
@@ -260,7 +261,7 @@ export const SkillsPanel: React.FC = () => {
                 ) : (
                   <>
                     <div className="settings-item-name">
-                      {skill.name}
+                      {skillCommand(skill.name)}
                       {skill.isFolder && <span style={badgeStyle}>folder</span>}
                       {skill.hasScripts && <span style={badgeStyle} title="Contains executable scripts">scripts</span>}
                     </div>

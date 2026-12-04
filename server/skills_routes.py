@@ -335,6 +335,14 @@ def _safe_skill_filepath(name: str) -> str | None:
     return None
 
 
+def _bad_name(names: list[str]) -> Response | None:
+    """A 400 when one of ``names`` breaks the rule for a skill name."""
+    for candidate in names:
+        if candidate and not _sk.valid_skill_name(candidate):
+            return _json_error(f"{_sk.SKILL_NAME_RULE} ('{candidate}' is not accepted)", 400)
+    return None
+
+
 def _name_clash(names: list[str], ignore: str = "") -> Response | None:
     """409 when any of ``names`` (the requested name and the frontmatter name
     the file loads under) is already another skill's name. A save never
@@ -368,6 +376,9 @@ async def create_skill(request: Request):
             status_code=400,
             media_type="application/json",
         )
+    bad = _bad_name([name, _sk.frontmatter_name(content)])
+    if bad:
+        return bad
     clash = _name_clash([name, _sk.frontmatter_name(content)])
     if clash:
         return clash
@@ -410,6 +421,10 @@ async def update_skill(name: str, request: Request):
             status_code=404,
             media_type="application/json",
         )
+    # A skill that keeps its name can be edited; a new name must obey the rule.
+    bad = _bad_name([n for n in (new_name, _sk.frontmatter_name(new_content)) if n != name])
+    if bad:
+        return bad
     clash = _name_clash([new_name, _sk.frontmatter_name(new_content)], ignore=name)
     if clash:
         return clash

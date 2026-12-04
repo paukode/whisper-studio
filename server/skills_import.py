@@ -436,6 +436,13 @@ def _import_one(tmp: str, subpath: str, claimed: set[str], overwrite: bool = Fal
         return {"subpath": subpath, "status": "error", "reason": "unparseable SKILL.md"}
     if _is_reserved(skill["name"]):
         return {"subpath": subpath, "status": "error", "reason": f"reserved name: {skill['name']}"}
+    # A loaded name has '_' where the folder or the frontmatter has '-'.
+    if not _sk.valid_skill_name(skill["name"].replace("_", "-")):
+        return {
+            "subpath": subpath,
+            "status": "error",
+            "reason": f"{_sk.SKILL_NAME_RULE} ('{skill['name']}' is not accepted)",
+        }
 
     folder_name = os.path.basename(src.rstrip(os.sep)) or skill["name"].replace("_", "-")
     dest = _safe_dest_name(folder_name)

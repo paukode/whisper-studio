@@ -150,9 +150,12 @@ describe('picking from the / menu', () => {
     expect(setText).not.toHaveBeenCalled();
   });
 
-  it('narrows the list of /skills by the word after it', () => {
-    const { result } = setupSlash('/skills ti');
+  it('narrows the list of /skills by the word after the colon, and a pick puts the skill in its place', () => {
+    const { result, setText } = setupSlash('/skills:ti');
     expect(result.current.acItems.map((i) => i.name)).toEqual(['/tidy-notes']);
+    act(() => { result.current.selectAcItem(result.current.acItems[0], 'run'); });
+    expect(setText).toHaveBeenCalledWith('/tidy-notes ');
+    expect(setupSlash('/skills ti').result.current.acVisible).toBe(false);
   });
 
   it('runs a prompt with no required argument', () => {

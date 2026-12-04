@@ -2,6 +2,7 @@ import functools
 import json
 import logging
 import os
+import re
 import shlex
 
 from fastapi import APIRouter
@@ -31,6 +32,18 @@ def skill_name_key(name: str) -> str:
     """The identity of a skill name: case and '-' versus '_' do not count, so
     'Foo-Bar' and 'foo_bar' are the same skill (and the same file on APFS)."""
     return (name or "").strip().lower().replace("-", "_")
+
+
+# A skill name: letters and digits in groups, with one dash between groups.
+_SKILL_NAME_RE = re.compile(r"^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$")
+SKILL_NAME_RULE = (
+    "A skill name has only letters and digits, with dashes between the words: my-skill"
+)
+
+
+def valid_skill_name(name: str) -> bool:
+    """Whether a new skill, a rename or an import can take ``name``."""
+    return bool(_SKILL_NAME_RE.match(name or ""))
 
 
 def skill_name_taken(name: str, ignore: str = "") -> str | None:

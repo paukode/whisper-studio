@@ -153,21 +153,21 @@ export function useChatAutocomplete(opts: UseChatAutocompleteOptions): UseChatAu
   const computeAutocomplete = useCallback((val: string, cursorPos: number) => {
     const before = val.slice(0, cursorPos);
 
-    // `/` and a command, skill or prompt name, at the start of the message.
-    const slash = before.match(/^\/(\S*)$/);
-    if (slash) {
-      searchReqIdRef.current++;
-      show('slash', null, slashItems(slash[1], { commands: slashCommands, skills, prompts: mcpPrompts }));
-      return;
-    }
-
-    // `/skills name` and `/mcp name` narrow the list of that command.
-    const listed = before.match(/^\/(skills|mcp)\s+(\S*)$/i);
+    // `/skills:name` and `/mcp:name` narrow the list of that command.
+    const listed = before.match(/^\/(skills|mcp):(\S*)$/i);
     if (listed) {
       searchReqIdRef.current++;
       const all = slashItems(listed[1].toLowerCase(), { commands: [], skills, prompts: mcpPrompts });
       const q = listed[2].toLowerCase().replace(/-/g, '_');
       show('slash', null, all.filter((i) => i.name.toLowerCase().replace(/-/g, '_').includes(q)));
+      return;
+    }
+
+    // `/` and a command, skill or prompt name, at the start of the message.
+    const slash = before.match(/^\/(\S*)$/);
+    if (slash) {
+      searchReqIdRef.current++;
+      show('slash', null, slashItems(slash[1], { commands: slashCommands, skills, prompts: mcpPrompts }));
       return;
     }
 

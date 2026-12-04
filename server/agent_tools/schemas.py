@@ -112,7 +112,7 @@ SKILL_MANAGE_TOOL = {
             },
             "name": {
                 "type": "string",
-                "description": "Skill name: lowercase letters, digits, '_' or '-' (2-64 chars)",
+                "description": "Skill name: letters and digits, with dashes between the words (my-skill)",
             },
             "description": {
                 "type": "string",

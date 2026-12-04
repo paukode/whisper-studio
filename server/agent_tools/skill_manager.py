@@ -17,14 +17,12 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
 from datetime import UTC, datetime
 
 import server.skills as _sk
 from server import folder_skills
 
-_NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{1,63}$")
 _SUPPORT_DIRS = ("references", "scripts", "templates", "assets")
 MAX_SKILL_MD_BYTES = 64 * 1024
 MAX_SUPPORT_FILE_BYTES = 200 * 1024
@@ -78,10 +76,8 @@ def _flat_skill_file(name: str) -> str | None:
 
 def _validate_name(name: str) -> str | None:
     """Return an error string, or None when the name is acceptable."""
-    if not _NAME_RE.match(name or ""):
-        return (
-            "name must be 2-64 chars: lowercase letters, digits, '_' or '-', starting with a letter"
-        )
+    if not _sk.valid_skill_name(name) or len(name) > 64:
+        return f"{_sk.SKILL_NAME_RULE} (64 characters at most)"
     from server.skills_import import _is_reserved
 
     if _is_reserved(name.replace("-", "_")):

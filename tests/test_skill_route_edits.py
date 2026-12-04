@@ -127,3 +127,36 @@ def test_a_rename_onto_a_folder_skill_is_refused(client, monkeypatch):
     assert r.status_code == 409
     assert r.json()["error"] == "A skill named beta already exists"
     assert (d / "alpha.md").exists() and not (d / "beta.md").exists()
+
+
+@pytest.mark.parametrize("name", ["my_skill", "my skill", "-lead", "trail-", "two--dashes", "né"])
+def test_a_new_skill_takes_only_a_dash_separated_name(client, name):
+    c, d = client
+    r = c.post("/api/skills", json={"name": name, "content": _md(name, "body")})
+    assert r.status_code == 400, r.text
+    assert list(d.iterdir()) == []
+
+
+def test_a_dash_separated_name_is_accepted(client):
+    c, d = client
+    r = c.post("/api/skills", json={"name": "tidy-notes-2", "content": _md("tidy-notes-2", "body")})
+    assert r.status_code == 200, r.text
+    assert (d / "tidy-notes-2.md").exists()
+
+
+def test_a_rename_to_a_name_with_an_underscore_is_refused(client):
+    c, d = client
+    (d / "alpha.md").write_text(_md("alpha", "alpha body"))
+    skills_mod.SKILLS = skills_mod.load_skills()
+    r = c.put("/api/skills/alpha", json={"content": _md("al_pha", "x"), "new_name": "al_pha"})
+    assert r.status_code == 400
+    assert "alpha body" in (d / "alpha.md").read_text()
+
+
+def test_a_skill_with_an_old_name_can_still_be_edited(client):
+    c, d = client
+    (d / "foo-bar.md").write_text(_md("foo_bar", "old"))
+    skills_mod.SKILLS = skills_mod.load_skills()
+    r = c.put("/api/skills/foo_bar", json={"content": _md("foo_bar", "new")})
+    assert r.status_code == 200, r.text
+    assert "new" in (d / "foo-bar.md").read_text()
