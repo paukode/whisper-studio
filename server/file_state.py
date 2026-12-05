@@ -203,3 +203,10 @@ def clear_session(session_id: str):
     keys = [k for k in _read_state if k[0] == session_id]
     for k in keys:
         del _read_state[k]
+
+
+def forget(session_id: str, abs_path: str):
+    """Forget what the session knew of one file: the app put back an older
+    copy of it (server/workspace/rewind.py), so the next whole-file write
+    asks for a read and the next read returns the content."""
+    _read_state.pop(_key(session_id, abs_path), None)

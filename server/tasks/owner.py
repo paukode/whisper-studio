@@ -11,12 +11,20 @@ its coroutine starts, down to the worker threads its tools run in (contextvars
 follow asyncio tasks and the tool router's executor hop). The user's chat
 turn and everything it awaits (its in-turn subagents, its approved commands)
 carry no owner, and that is what a chat Stop stops.
+
+The time the run began goes with the owner: a cut of the chat's versions
+(server/infrastructure/session_versions.py) undoes the file writes of a run
+that the removed turns started, and keeps those of a run that began before.
 """
 
 import contextvars
+import time
 from collections.abc import Awaitable
 
 _WORK_OWNER: contextvars.ContextVar[str] = contextvars.ContextVar("work_owner", default="")
+_OWNER_SINCE: contextvars.ContextVar[float | None] = contextvars.ContextVar(
+    "work_owner_since", default=None
+)
 
 
 def current() -> str:
@@ -24,10 +32,18 @@ def current() -> str:
     return _WORK_OWNER.get()
 
 
+def since() -> float | None:
+    """When the run that owns work started here began (epoch seconds), or
+    None for the chat turn."""
+    return _OWNER_SINCE.get()
+
+
 async def run_owned[T](owner: str, aw: Awaitable[T]) -> T:
     """Await ``aw`` with every command it starts owned by ``owner``."""
     token = _WORK_OWNER.set(owner)
+    since_token = _OWNER_SINCE.set(time.time())
     try:
         return await aw
     finally:
+        _OWNER_SINCE.reset(since_token)
         _WORK_OWNER.reset(token)

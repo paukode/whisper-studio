@@ -226,6 +226,9 @@ def execute_notebook_tool(tool_name: str, tool_input: dict) -> str:
                 "path": rel_path,
                 "content": new_content,
                 "original": original,
+                # The write is recorded in this session's rewind store
+                # (server/workspace/rewind.py), like Write and Edit.
+                "session_id": tool_input.get("__session_id__", ""),
             }
         )
         return approval_request(payload)
