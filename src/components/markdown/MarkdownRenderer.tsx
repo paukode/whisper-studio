@@ -31,6 +31,12 @@ export interface MarkdownRendererProps {
   linkPaths?: boolean;
   /** false: raw HTML in the source shows as text, never as markup. */
   rawHtml?: boolean;
+  /** A single newline is a line break (GFM breaks), for text a person
+   *  typed line by line. */
+  breaks?: boolean;
+  /** Runs on the rendered element after each render of new HTML; gives back
+   *  its cleanup. Stable identity (useCallback), or it reruns every render. */
+  enhance?: (root: HTMLElement) => void | (() => void);
 }
 
 /**
@@ -49,6 +55,8 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
   content,
   linkPaths = true,
   rawHtml = true,
+  breaks = false,
+  enhance,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   // Unique per-instance prefix so code blocks in different message
@@ -63,9 +71,9 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
     if (!content) return '';
     beginCodeBlockParse(instanceId);
     return renderMarkdownSafe(linkifyPaths(content, linkRoot), {
-      markedOptions: { renderer: rawHtml ? renderer : textOnlyRenderer },
+      markedOptions: { renderer: rawHtml ? renderer : textOnlyRenderer, breaks },
     });
-  }, [content, instanceId, linkRoot, rawHtml]);
+  }, [content, instanceId, linkRoot, rawHtml, breaks]);
   const innerHtml = useHtmlProp(html);
 
   // Attach code block action handlers via event delegation
@@ -88,6 +96,11 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
     if (!containerRef.current) return;
     return attachTableResizers(containerRef.current);
   }, [html]);
+
+  useLayoutEffect(() => {
+    if (!containerRef.current || !enhance) return;
+    return enhance(containerRef.current) ?? undefined;
+  }, [html, enhance]);
 
   // html is sanitized by DOMPurify inside renderMarkdownSafe above, so it
   // is safe to inject as raw HTML.

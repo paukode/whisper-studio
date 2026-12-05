@@ -12,6 +12,7 @@ import './mocks/broadcastChannel';
 import './mocks/webSocket';
 import './mocks/matchMedia';
 import './mocks/resizeObserver';
+import './mocks/rangeGeometry';
 
 // jsdom does not implement scrollIntoView; stub it so components that
 // scroll a row into view (the composer's autocomplete, the command palette)

@@ -186,6 +186,12 @@ export type SlashSend =
   | { kind: 'skill'; name: string; text: string }
   | { kind: 'prompt'; command: string; args: string };
 
+/** The enabled skill a typed `/name` names, by its real name, or undefined. */
+export function enabledSkillName(typed: string, skills: SkillLike[]): string | undefined {
+  const key = skillKey(typed);
+  return skills.find((s) => s.enabled !== false && skillKey(s.name) === key)?.name;
+}
+
 /** Each `/name` in the text that is an enabled skill, with its position. */
 export function skillMentions(text: string, skills: SkillLike[]): Array<{ start: number; end: number; name: string }> {
   const byKey = new Map(skills.filter((s) => s.enabled !== false).map((s) => [skillKey(s.name), s.name]));
