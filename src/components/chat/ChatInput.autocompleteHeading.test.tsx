@@ -5,7 +5,7 @@
  * mentions included. The composer now sets the open menu's name as the
  * popup's data-heading, and the stylesheet shows that attribute.
  */
-import { render, act, fireEvent, waitFor } from '@testing-library/react';
+import { render, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -19,6 +19,7 @@ import { ThemeProvider } from '@/providers/ThemeProvider';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useMcpStore } from '@/stores/mcpStore';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { pressKey, typeInto } from '@/test/composer';
 
 const renderChatInput = () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -29,13 +30,8 @@ const renderChatInput = () => {
   );
   const { container } = render(<ChatInput sessionId="ac" />, { wrapper });
   return {
-    textarea: container.querySelector('#chatInput') as HTMLTextAreaElement,
     heading: () => container.querySelector('[role="listbox"]')?.getAttribute('data-heading'),
   };
-};
-
-const type = async (el: HTMLTextAreaElement, value: string) => {
-  await act(async () => { fireEvent.change(el, { target: { value } }); });
 };
 
 describe('ChatInput autocomplete heading', () => {
@@ -78,18 +74,18 @@ describe('ChatInput autocomplete heading', () => {
     ['@', 'Mentions'],
     ['@doc', 'Mentions'],
   ])('typing %s opens a menu headed %s', async (input, expected) => {
-    const { textarea, heading } = renderChatInput();
-    await type(textarea, input);
+    const { heading } = renderChatInput();
+    typeInto(input);
     await waitFor(() => expect(heading()).toBe(expected));
   });
 
   it.each([
     ['/eff', 'Commands', 'Options'],
   ])('picking the match for %s turns the %s heading into %s', async (input, before, after) => {
-    const { textarea, heading } = renderChatInput();
-    await type(textarea, input);
-    expect(heading()).toBe(before);
-    await act(async () => { fireEvent.keyDown(textarea, { key: 'Enter', code: 'Enter' }); });
-    expect(heading()).toBe(after);
+    const { heading } = renderChatInput();
+    typeInto(input);
+    await waitFor(() => expect(heading()).toBe(before));
+    expect(pressKey('Enter')).toBe(true);
+    await waitFor(() => expect(heading()).toBe(after));
   });
 });

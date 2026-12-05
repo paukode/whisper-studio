@@ -26,6 +26,7 @@ import { useSessionStore } from '@/stores/sessionStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useUIStore } from '@/stores/uiStore';
 import { getChatStore } from '@/stores/sessionRuntimes';
+import { editorOf, typeInto } from '@/test/composer';
 
 const renderChatInput = () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -38,13 +39,14 @@ const renderChatInput = () => {
 };
 
 const sendTyped = async (container: HTMLElement, value: string) => {
-  const ta = container.querySelector('#chatInput') as HTMLTextAreaElement;
-  await act(async () => { fireEvent.change(ta, { target: { value } }); });
+  typeInto(value);
   await act(async () => {
     fireEvent.click(container.querySelector('#chatSendBtn') as HTMLButtonElement);
   });
-  return ta;
 };
+
+/** What the composer holds now, as the markdown a send would carry. */
+const composerText = () => editorOf().getText();
 
 describe('ChatInput with no usable chat model', () => {
   beforeEach(() => {
@@ -57,11 +59,11 @@ describe('ChatInput with no usable chat model', () => {
   it('refuses in Local mode with no on-device model and says where to get one', async () => {
     useSettingsStore.setState({ models: [], selectedModel: '', needsLocalModel: true });
     const { container } = renderChatInput();
-    const ta = await sendTyped(container, 'hey');
+    await sendTyped(container, 'hey');
     expect(h.send).not.toHaveBeenCalled();
     const messages = useUIStore.getState().toasts.map((t) => t.message);
     expect(messages.some((m) => /Discover/.test(m))).toBe(true);
-    expect(ta.value).toBe('hey');
+    expect(composerText()).toBe('hey');
   });
 
   it('sends once an on-device model is offered and selected', async () => {

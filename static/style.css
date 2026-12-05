@@ -1163,10 +1163,13 @@ input.segment-speaker {
 }
 .msg-action-btn:hover { color: var(--text-primary); background: var(--bg-hover); }
 .msg-action-btn svg { flex-shrink: 0; }
+/* A sent message renders as markdown (UserMessageText): its own line
+   breaks come from the markdown, not from pre-wrap. */
+.chat-msg.user .markdown-content { white-space: normal; color: inherit; }
 .chat-msg.user.editing {
     white-space: normal;
     /* Short messages otherwise hug their content width and leave the
-     * textarea cramped at the right edge. While editing, demand a
+     * edit box cramped at the right edge. While editing, demand a
      * comfortable working width regardless of the original message
      * length. Capped at 90vw so it doesn't blow past the chat panel
      * on a narrow viewport. */
@@ -1179,11 +1182,11 @@ input.segment-speaker {
     width: min(640px, 90vw);
     max-width: 92%;
 }
-.user-msg-edit-textarea {
+.user-msg-edit-input {
     width: 100%;
-    /* JS auto-resize sets the actual height; min keeps the empty
-     * state from looking like a single-line input, max caps at
-     * half the viewport before the textarea starts scrolling. */
+    /* The box grows with its text: min keeps the empty state from
+     * looking like a single-line input, max caps at half the viewport
+     * before the box starts scrolling. */
     min-height: 60px;
     max-height: 50vh;
     overflow-y: auto;
@@ -1197,12 +1200,9 @@ input.segment-speaker {
     font-family: inherit;
     background: var(--bg-primary);
     color: var(--text-primary);
-    /* JS owns vertical sizing; disable manual resize so the two
-     * don't fight each other. */
-    resize: none;
     box-sizing: border-box;
 }
-.user-msg-edit-textarea:focus {
+.user-msg-edit-input:focus {
     outline: none;
     border-color: var(--accent);
     box-shadow: 0 0 0 2px var(--accent-dim);
@@ -2101,15 +2101,13 @@ input.segment-speaker {
     border-radius: 0; color: var(--text-primary);
     font-family: var(--font-sans);
     font-size: var(--fs-content); padding: 4px 6px; line-height: 1.5;
-    /* Resting floor = two full rows (2 * 1.5em line-height + 24px vertical
-       padding + 2px borders, border-box). Without it the JS auto-resize
-       collapses the empty textarea to a single line's scrollHeight on first
-       mount, clipping the placeholder until focus/typing. The floor also keeps
-       auto-grow honest: growth only starts once content exceeds two rows. */
+    /* Resting floor = two full rows (2 * 1.5em line-height plus the
+       vertical padding): the empty composer opens at that height, and
+       growth only starts once the content exceeds two rows. */
     min-height: calc(3em + 8px);
-    /* JS auto-grows the height with content (ChatInput.tsx); this cap is
-       ~2.5x the resting two-row height, beyond which the textarea scrolls. */
-    resize: none; outline: none; max-height: 185px; overflow-y: auto;
+    /* The box grows with its content up to ~2.5x the resting two-row
+       height, beyond which it scrolls. */
+    outline: none; max-height: 185px; overflow-y: auto;
     /* The composer never scrolls sideways: a box that scrolls on one axis
        lets the other scroll too, and WebKit (the Mac app) kept a long
        unbroken run (a path, a URL, a pasted line) at full width behind a
@@ -2118,7 +2116,42 @@ input.segment-speaker {
     overflow-x: hidden; white-space: pre-wrap; overflow-wrap: anywhere;
     transition: border-color 0.2s, box-shadow 0.2s, max-height 0.25s ease;
 }
-.chat-input::placeholder { color: var(--text-muted); }
+
+/* The composer and a sent message's edit box are rich text
+   (components/chat/composer/ComposerEditor.tsx): the formats markdown holds,
+   kept small and flat so a message still reads as one block of text. */
+.chat-input-editor { flex: 1; min-width: 0; display: flex; }
+.chat-input-editor > .chat-input { flex: 1; min-width: 0; }
+.user-msg-edit-wrap { width: 100%; }
+:is(.chat-input, .user-msg-edit-input) :is(p, ul, ol, blockquote, pre, h1, h2, h3) { margin: 0; }
+:is(.chat-input, .user-msg-edit-input) > * + * { margin-top: 0.45em; }
+:is(.chat-input, .user-msg-edit-input) :is(ul, ol) { padding-left: 1.4em; }
+:is(.chat-input, .user-msg-edit-input) li + li { margin-top: 0.1em; }
+:is(.chat-input, .user-msg-edit-input) li > :is(ul, ol) { margin-top: 0.1em; }
+:is(.chat-input, .user-msg-edit-input) :is(h1, h2, h3) { color: var(--text-heading); font-weight: 650; line-height: 1.3; }
+:is(.chat-input, .user-msg-edit-input) h1 { font-size: 1.3em; }
+:is(.chat-input, .user-msg-edit-input) h2 { font-size: 1.15em; }
+:is(.chat-input, .user-msg-edit-input) h3 { font-size: 1.05em; }
+:is(.chat-input, .user-msg-edit-input) strong { font-weight: 650; color: var(--text-heading); }
+:is(.chat-input, .user-msg-edit-input) a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+:is(.chat-input, .user-msg-edit-input) blockquote {
+    border-left: 3px solid var(--accent); padding: 0.1em 0 0.1em 0.8em; color: var(--text-secondary);
+}
+:is(.chat-input, .user-msg-edit-input) code {
+    font-family: var(--font-mono); font-size: 0.88em; padding: 0.1em 0.35em;
+    border-radius: var(--radius-sm); background: var(--bg-code); border: 1px solid var(--border-strong);
+}
+:is(.chat-input, .user-msg-edit-input) pre {
+    font-family: var(--font-mono); font-size: 0.88em; white-space: pre-wrap;
+    background: var(--bg-code); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 0.5em 0.75em;
+}
+:is(.chat-input, .user-msg-edit-input) pre code { padding: 0; border: 0; background: none; font-size: inherit; }
+/* A picked skill: one unit that links to the skill (the click shows it in Finder). */
+:is(.chat-input, .user-msg-edit-input) .composer-skill { cursor: pointer; }
+/* The placeholder of an empty editor (TipTap's Placeholder extension). */
+:is(.chat-input, .user-msg-edit-input) p.is-editor-empty:first-child::before {
+    content: attr(data-placeholder); float: left; height: 0; pointer-events: none; color: var(--text-muted);
+}
 
 /* ---- Chat Toolbar ---- */
 .chat-toolbar {

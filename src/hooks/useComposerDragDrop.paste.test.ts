@@ -1,35 +1,29 @@
+/**
+ * Files pasted into the composer: the editor hands the clipboard's files to
+ * pasteFiles, which uploads them as chips. A paste with no files uploads
+ * nothing (its text stays with the editor).
+ */
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
-import type React from 'react';
 import { useComposerDragDrop } from './useComposerDragDrop';
 
-function pasteEvent(files: File[]) {
-  const preventDefault = vi.fn();
-  const e = { clipboardData: { files }, preventDefault } as unknown as React.ClipboardEvent;
-  return { e, preventDefault };
-}
-
 describe('useComposerDragDrop paste', () => {
-  it('leaves text-only pastes to the default insert', () => {
+  it('uploads nothing for a paste with no files', () => {
     const upload = vi.fn();
     const { result } = renderHook(() => useComposerDragDrop(upload));
-    const { e, preventDefault } = pasteEvent([]);
 
-    result.current.handlePaste(e);
+    result.current.pasteFiles([]);
 
-    expect(preventDefault).not.toHaveBeenCalled();
     expect(upload).not.toHaveBeenCalled();
   });
 
-  it('uploads pasted files as chips and suppresses the text flavor', () => {
+  it('uploads pasted files as chips', () => {
     const upload = vi.fn();
     const { result } = renderHook(() => useComposerDragDrop(upload));
     const file = new File(['x'], 'report.pdf', { type: 'application/pdf' });
-    const { e, preventDefault } = pasteEvent([file]);
 
-    result.current.handlePaste(e);
+    result.current.pasteFiles([file]);
 
-    expect(preventDefault).toHaveBeenCalled();
     expect(upload).toHaveBeenCalledTimes(1);
     const [sent] = upload.mock.calls[0] as [File[]];
     expect(sent).toHaveLength(1);
@@ -41,7 +35,7 @@ describe('useComposerDragDrop paste', () => {
     const { result } = renderHook(() => useComposerDragDrop(upload));
     const screenshot = new File(['x'], 'image.png', { type: 'image/png' });
 
-    result.current.handlePaste(pasteEvent([screenshot]).e);
+    result.current.pasteFiles([screenshot]);
 
     const [sent] = upload.mock.calls[0] as [File[]];
     expect(sent[0].name).toMatch(/^pasted-\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}\.png$/);
@@ -54,7 +48,7 @@ describe('useComposerDragDrop paste', () => {
     const a = new File(['a'], 'image.png', { type: 'image/png' });
     const b = new File(['b'], '', { type: 'image/jpeg' });
 
-    result.current.handlePaste(pasteEvent([a, b]).e);
+    result.current.pasteFiles([a, b]);
 
     const [sent] = upload.mock.calls[0] as [File[]];
     expect(sent[0].name).not.toBe(sent[1].name);

@@ -24,6 +24,7 @@ import { ChatInput } from './ChatInput';
 import { ThemeProvider } from '@/providers/ThemeProvider';
 import { useSessionStore } from '@/stores/sessionStore';
 import { getChatStore } from '@/stores/sessionRuntimes';
+import { pressKey, typeInto } from '@/test/composer';
 
 const renderChatInput = () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -42,9 +43,10 @@ const streaming = (on: boolean) => {
   else chat.finishStream();
 };
 
-const type = async (el: HTMLTextAreaElement, value: string) => {
-  await act(async () => { fireEvent.change(el, { target: { value } }); });
-};
+/** The placeholder the editable element announces (the editor shows it
+ *  over an empty document from this attribute). */
+const placeholderOf = (container: HTMLElement) =>
+  container.querySelector('#chatInput')?.getAttribute('aria-placeholder') ?? '';
 
 describe('ChatInput while a turn is streaming', () => {
   beforeEach(() => {
@@ -63,8 +65,7 @@ describe('ChatInput while a turn is streaming', () => {
   it('Stop aborts, and does not send', async () => {
     streaming(true);
     const { container } = renderChatInput();
-    const ta = container.querySelector('#chatInput') as HTMLTextAreaElement;
-    await type(ta, 'never mind');
+    typeInto('never mind');
     await act(async () => {
       fireEvent.click(container.querySelector('.btn-chat-stop') as HTMLButtonElement);
     });
@@ -74,11 +75,12 @@ describe('ChatInput while a turn is streaming', () => {
 
   it('Enter goes into the running turn, not a second turn', async () => {
     streaming(true);
-    const { container } = renderChatInput();
-    const ta = container.querySelector('#chatInput') as HTMLTextAreaElement;
-    await type(ta, 'hold on, check the yml first');
-    await act(async () => { fireEvent.keyDown(ta, { key: 'Enter', code: 'Enter' }); });
+    renderChatInput();
+    typeInto('hold on, check the yml first');
+    expect(pressKey('Enter')).toBe(true);
+    await act(async () => {});
     expect(h.sendMidTurn).toHaveBeenCalledTimes(1);
+    expect(h.sendMidTurn.mock.calls[0][0]).toBe('hold on, check the yml first');
     expect(h.send).not.toHaveBeenCalled();
   });
 
@@ -87,15 +89,13 @@ describe('ChatInput while a turn is streaming', () => {
     // contract, not decoration.
     streaming(true);
     const { container } = renderChatInput();
-    const ta = container.querySelector('#chatInput') as HTMLTextAreaElement;
-    expect(ta.placeholder).toMatch(/running turn/i);
+    expect(placeholderOf(container)).toMatch(/running turn/i);
   });
 
   it('typing does not conjure a Send button next to Stop', async () => {
     streaming(true);
     const { container } = renderChatInput();
-    const ta = container.querySelector('#chatInput') as HTMLTextAreaElement;
-    await type(ta, 'also save it as a png');
+    typeInto('also save it as a png');
     expect(container.querySelector('#chatSendBtn')).toBeNull();
     expect(container.querySelectorAll('.btn-chat-stop')).toHaveLength(1);
   });
@@ -104,13 +104,13 @@ describe('ChatInput while a turn is streaming', () => {
     streaming(false);
     const { container } = renderChatInput();
     expect(container.querySelector('.btn-chat-stop')).toBeNull();
-    const ta = container.querySelector('#chatInput') as HTMLTextAreaElement;
-    expect(ta.placeholder).not.toMatch(/running turn/i);
-    await type(ta, 'start something new');
+    expect(placeholderOf(container)).not.toMatch(/running turn/i);
+    typeInto('start something new');
     await act(async () => {
       fireEvent.click(container.querySelector('#chatSendBtn') as HTMLButtonElement);
     });
     expect(h.send).toHaveBeenCalledTimes(1);
+    expect(h.send.mock.calls[0][0]).toBe('start something new');
     expect(h.sendMidTurn).not.toHaveBeenCalled();
   });
 });

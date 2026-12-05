@@ -9,7 +9,7 @@
  * hook's onTranscript callback directly and assert the message is actually
  * sent, which the matcher-only unit tests could not catch.
  */
-import { render, act, fireEvent } from '@testing-library/react';
+import { render, act } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -31,6 +31,7 @@ vi.mock('@/hooks/useChatStream', () => ({
 
 import { ChatInput } from './ChatInput';
 import { ThemeProvider } from '@/providers/ThemeProvider';
+import { editorOf, pressKey, typeInto } from '@/test/composer';
 
 const renderChatInput = () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -60,12 +61,14 @@ describe('ChatInput hands-free voice submit', () => {
     await final('okay send');            // spoken command
     expect(h.send).toHaveBeenCalledTimes(1);
     expect(h.send.mock.calls[0][0]).toBe('fix the parser bug');
+    // The sent text leaves the composer, the command words with it.
+    expect(editorOf().getText()).toBe('');
   });
 
   it('submits even when the command arrives split across fragments', async () => {
     renderChatInput();
     await final('add a dark mode toggle');
-    await final('okay');   // lead only — not yet a command, accumulates
+    await final('okay');   // lead only, not yet a command, accumulates
     await final('send');   // completes "okay send" at the tail
     expect(h.send).toHaveBeenCalledTimes(1);
     expect(h.send.mock.calls[0][0]).toBe('add a dark mode toggle');
@@ -90,7 +93,7 @@ describe('ChatInput hands-free voice submit', () => {
     renderChatInput();
     await final('do the thing');
     await interim('send now');   // fires here
-    await final('send now');     // trailing final for the same utterance — ignored
+    await final('send now');     // trailing final for the same utterance, ignored
     expect(h.send).toHaveBeenCalledTimes(1);
     expect(h.send.mock.calls[0][0]).toBe('do the thing');
   });
@@ -102,12 +105,28 @@ describe('ChatInput hands-free voice submit', () => {
     expect(h.send).not.toHaveBeenCalled();
   });
 
+  it('shows the dictated text in the composer while no command has ended it', async () => {
+    renderChatInput();
+    await final('fix the parser bug');
+    expect(editorOf().getText()).toBe('fix the parser bug');
+    expect(h.send).not.toHaveBeenCalled();
+  });
+
   it('still sends a typed message on Enter (form path preserved by the refactor)', async () => {
-    const { container } = renderChatInput();
-    const textarea = container.querySelector('textarea') as HTMLTextAreaElement;
-    await act(async () => { fireEvent.change(textarea, { target: { value: 'hello from the keyboard' } }); });
-    await act(async () => { fireEvent.keyDown(textarea, { key: 'Enter' }); });
+    renderChatInput();
+    typeInto('hello from the keyboard');
+    pressKey('Enter');
+    await act(async () => {});
     expect(h.send).toHaveBeenCalledTimes(1);
     expect(h.send.mock.calls[0][0]).toBe('hello from the keyboard');
+  });
+
+  it('sends typed text and later dictation as one message on the command', async () => {
+    renderChatInput();
+    typeInto('typed start');
+    await final('and the dictated rest');
+    await final('okay send');
+    expect(h.send).toHaveBeenCalledTimes(1);
+    expect(h.send.mock.calls[0][0]).toMatch(/^typed start\s+and the dictated rest$/);
   });
 });

@@ -13,11 +13,12 @@ import {
   type McpResourceLike,
   type SkillLike,
 } from '@/components/chat/composerMenus';
+import type { ComposerHandle } from '@/components/chat/composer/ComposerEditor';
 
 export interface UseChatAutocompleteOptions {
-  text: string;
-  setText: React.Dispatch<React.SetStateAction<string>>;
-  textareaRef: React.RefObject<HTMLTextAreaElement | null>;
+  /** The composer's editor: the text before the caret, and the edit a
+   *  pick makes. */
+  composerRef: React.RefObject<ComposerHandle | null>;
   /** Already-hydrated slash command list (the /model entry's options are
    *  filled from live config by the caller). */
   slashCommands: SlashCommand[];
@@ -48,7 +49,8 @@ export interface UseChatAutocompleteResult {
   setAcIndex: React.Dispatch<React.SetStateAction<number>>;
   closeAc: () => void;
   selectAcItem: (item: ACItem, how?: 'run' | 'complete') => string | null;
-  computeAutocomplete: (val: string, cursorPos: number) => void;
+  /** Open, narrow or close the menus for the text before the caret. */
+  computeAutocomplete: (before: string) => void;
 }
 
 /** A search runs this long after the last keystroke. */
@@ -63,9 +65,7 @@ const PATH_RESULTS = 50;
  */
 export function useChatAutocomplete(opts: UseChatAutocompleteOptions): UseChatAutocompleteResult {
   const {
-    text,
-    setText,
-    textareaRef,
+    composerRef,
     slashCommands,
     skills,
     mcpPrompts,
@@ -84,11 +84,10 @@ export function useChatAutocomplete(opts: UseChatAutocompleteOptions): UseChatAu
   const [acRect, setAcRect] = useState<{ left: number; bottom: number; width: number } | null>(null);
 
   const updateAcRect = useCallback(() => {
-    const el = textareaRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
+    const rect = composerRef.current?.rect();
+    if (!rect) return;
     setAcRect({ left: rect.left, bottom: window.innerHeight - rect.top, width: rect.width });
-  }, [textareaRef]);
+  }, [composerRef]);
 
   // Monotonic request id: each path search claims the next id, and a result
   // whose id is no longer current is dropped, so a slow answer for an earlier
@@ -150,8 +149,7 @@ export function useChatAutocomplete(opts: UseChatAutocompleteOptions): UseChatAu
       runs: true,
     })), []);
 
-  const computeAutocomplete = useCallback((val: string, cursorPos: number) => {
-    const before = val.slice(0, cursorPos);
+  const computeAutocomplete = useCallback((before: string) => {
 
     // `/skills:name` and `/mcp:name` narrow the list of that command.
     const listed = before.match(/^\/(skills|mcp):(\S*)$/i);
@@ -204,24 +202,19 @@ export function useChatAutocomplete(opts: UseChatAutocompleteOptions): UseChatAu
   }, [show, closeAc, searchPaths, optionItems, slashCommands, skills, mcpPrompts, sessions, agents, mcpResources, workspace]);
 
   /** Replace the token being typed (`/name` or `@name`) with `insert`, and
-   *  give back the new text of the composer. */
-  const replaceToken = useCallback((insert: string): string => {
-    const ta = textareaRef.current;
-    if (!ta) return text;
-    const cursorPos = ta.selectionStart;
-    const before = text.slice(0, cursorPos);
+   *  give back the new text of the composer. A picked skill becomes a skill
+   *  mention: one unit that links to the skill. */
+  const replaceToken = useCallback((insert: string, skill = false): string => {
+    const composer = composerRef.current;
+    if (!composer) return '';
+    const before = composer.textBeforeCaret();
     const marker = acMode === 'slash' ? '/' : '@';
     const start = before.lastIndexOf(marker);
-    const prefix = start >= 0 ? text.slice(0, start) : before;
+    const length = start >= 0 ? before.length - start : 0;
+    if (skill) return composer.replaceBeforeCaret(length, { skill: insert.trim() });
     const replacement = acMode === 'slash' ? '/' + insert : insert ? insert + ' ' : '';
-    setText(prefix + replacement + text.slice(cursorPos));
-    requestAnimationFrame(() => {
-      const pos = prefix.length + replacement.length;
-      ta.setSelectionRange(pos, pos);
-      ta.focus();
-    });
-    return prefix + replacement + text.slice(cursorPos);
-  }, [text, acMode, setText, textareaRef]);
+    return composer.replaceBeforeCaret(length, replacement);
+  }, [acMode, composerRef]);
 
   /** Pick a menu item. `run` is Enter or a click: an item that needs no more
    *  text gives back the message to send. Tab (`complete`) only fills the
@@ -250,18 +243,18 @@ export function useChatAutocomplete(opts: UseChatAutocompleteOptions): UseChatAu
     // Enter on a skill whose full name is typed already sends the message:
     // there is nothing left to complete.
     if (how === 'run' && item.kind === 'skill') {
-      const before = text.slice(0, textareaRef.current?.selectionStart ?? text.length);
+      const before = composerRef.current?.textBeforeCaret() ?? '';
       const typed = before.slice(before.lastIndexOf('/') + 1).toLowerCase().replace(/-/g, '_');
       if (typed === item.insert.trim().toLowerCase().replace(/-/g, '_')) {
         closeAc();
-        return text;
+        return composerRef.current?.markdown() ?? null;
       }
     }
 
-    const next = replaceToken(item.insert);
+    const next = replaceToken(item.insert, item.kind === 'skill');
     closeAc();
     return how === 'run' && item.runs ? next : null;
-  }, [onAttachWorkspacePath, replaceToken, closeAc, show, optionItems, slashCommands, text, textareaRef]);
+  }, [onAttachWorkspacePath, replaceToken, closeAc, show, optionItems, slashCommands, composerRef]);
 
   // Derived from the menu state rather than stored, so the heading can never
   // disagree with the menu it names.

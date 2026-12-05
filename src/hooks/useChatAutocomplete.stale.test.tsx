@@ -13,7 +13,7 @@
 import { renderHook, act } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// searchFiles calls get() from the api client — mock it so we control exactly
+// searchFiles calls get() from the api client: mock it so we control exactly
 // when each fetch resolves. Each call parks its resolver in `deferreds`.
 const { getMock, deferreds } = vi.hoisted(() => {
   const deferreds: Array<(v: unknown) => void> = [];
@@ -25,13 +25,12 @@ const { getMock, deferreds } = vi.hoisted(() => {
 vi.mock('@/api/client', () => ({ get: getMock }));
 
 import { useChatAutocomplete } from './useChatAutocomplete';
+import { fakeComposer } from '@/test/composer';
 
 function makeHook() {
   return renderHook(() =>
     useChatAutocomplete({
-      text: '',
-      setText: () => {},
-      textareaRef: { current: null },
+      composerRef: { current: fakeComposer() },
       slashCommands: [],
       skills: [],
       mcpPrompts: [],
@@ -44,7 +43,7 @@ function makeHook() {
   );
 }
 
-describe('useChatAutocomplete — file-search stale-response guard', () => {
+describe('useChatAutocomplete file-search stale-response guard', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     getMock.mockClear();
@@ -58,18 +57,18 @@ describe('useChatAutocomplete — file-search stale-response guard', () => {
   it('drops an out-of-order (stale) response and keeps the newer results', async () => {
     const { result } = makeHook();
 
-    // Search #1 ("a") — fire its debounced fetch (reqId 1, still pending).
-    act(() => { result.current.computeAutocomplete('@a', 2); });
+    // Search #1 ("a"): fire its debounced fetch (reqId 1, still pending).
+    act(() => { result.current.computeAutocomplete('@a'); });
     act(() => { vi.advanceTimersByTime(200); });
 
-    // Search #2 ("ab") — fire its debounced fetch (reqId 2, still pending).
-    act(() => { result.current.computeAutocomplete('@ab', 3); });
+    // Search #2 ("ab"): fire its debounced fetch (reqId 2, still pending).
+    act(() => { result.current.computeAutocomplete('@ab'); });
     act(() => { vi.advanceTimersByTime(200); });
 
     expect(getMock).toHaveBeenCalledTimes(2);
     expect(deferreds).toHaveLength(2);
 
-    // Resolve the NEWER fetch (#2) first — its results should show.
+    // Resolve the NEWER fetch (#2) first: its results should show.
     await act(async () => {
       deferreds[1]({ results: [{ path: 'ab-result.md' }] });
       await Promise.resolve();
@@ -88,7 +87,7 @@ describe('useChatAutocomplete — file-search stale-response guard', () => {
   it('applies the response when it is still the current request', async () => {
     const { result } = makeHook();
 
-    act(() => { result.current.computeAutocomplete('@main', 5); });
+    act(() => { result.current.computeAutocomplete('@main'); });
     act(() => { vi.advanceTimersByTime(200); });
     expect(getMock).toHaveBeenCalledTimes(1);
 

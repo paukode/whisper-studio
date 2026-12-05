@@ -49,15 +49,12 @@ export function useComposerDragDrop(uploadFilesAsChips: (files: File[]) => Promi
   );
 
   // Files pasted from the clipboard (a copied screenshot, or a file copied in
-  // the Finder) become attachment chips like a drop would. Text-only pastes
-  // fall through to the default insert; when a file is present its companion
-  // text flavor (the filename, or the HTML of a copied web image) stays out
-  // of the input.
-  const handlePaste = useCallback(
-    (e: React.ClipboardEvent) => {
-      const files = Array.from(e.clipboardData?.files ?? []);
+  // the Finder) become attachment chips like a drop would. The composer's
+  // editor hands them over and keeps their companion text flavor (the
+  // filename, or the HTML of a copied web image) out of the message.
+  const pasteFiles = useCallback(
+    (files: File[]) => {
       if (files.length === 0) return;
-      e.preventDefault();
       void uploadFilesAsChips(files.map(namePastedFile));
     },
     [uploadFilesAsChips],
@@ -70,6 +67,6 @@ export function useComposerDragDrop(uploadFilesAsChips: (files: File[]) => Promi
     handleDragOver,
     handleDragLeave,
     handleDrop,
-    handlePaste,
+    pasteFiles,
   };
 }

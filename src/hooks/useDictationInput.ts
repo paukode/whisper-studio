@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useRef } from 'react';
 import { useChatInputMic } from '@/hooks/useChatInputMic';
 import { resolveDictationFinal } from '@/components/chat/chatInputConstants';
+import type { ComposerHandle } from '@/components/chat/composer/ComposerEditor';
 
 interface UseDictationInputArgs {
   text: string;
   setText: (v: string) => void;
-  textareaRef: React.RefObject<HTMLTextAreaElement | null>;
+  composerRef: React.RefObject<ComposerHandle | null>;
   sessionId: string | null;
 }
 
@@ -26,7 +27,7 @@ interface UseDictationInputArgs {
 export function useDictationInput({
   text,
   setText,
-  textareaRef,
+  composerRef,
   sessionId,
 }: UseDictationInputArgs) {
   // Ref-trampolines so handleMicTranscript (deps []) can reach the live mic.stop
@@ -70,14 +71,7 @@ export function useDictationInput({
     (transcript: string, isFinal: boolean) => {
       if (submittedRef.current) return;
 
-      const caretToEnd = () =>
-        requestAnimationFrame(() => {
-          const el = textareaRef.current;
-          if (el) {
-            const len = el.value.length;
-            el.setSelectionRange(len, len);
-          }
-        });
+      const caretToEnd = () => requestAnimationFrame(() => composerRef.current?.caretToEnd());
       const commit = (value: string) => {
         inputTextRef.current = value;
         setText(value);
@@ -100,7 +94,12 @@ export function useDictationInput({
         dictationBaseRef.current = inputTextRef.current;
         dictationLiveRef.current = true;
       }
-      const base = dictationLiveRef.current ? dictationBaseRef.current : inputTextRef.current;
+      const committed = dictationLiveRef.current ? dictationBaseRef.current : inputTextRef.current;
+      // After a list, a quote or a code block the spoken sentence starts a
+      // paragraph of its own, where focusEnd put the caret, and never joins
+      // that block.
+      const ownParagraph = committed !== '' && composerRef.current?.endsInParagraph() === false;
+      const base = ownParagraph ? `${committed}\n\n` : committed;
       const { text: next, submit } = resolveDictationFinal(base, clean);
 
       if (submit) {
@@ -122,7 +121,7 @@ export function useDictationInput({
       commit(next);
       caretToEnd();
     },
-    [setText, textareaRef],
+    [setText, composerRef],
   );
 
   const mic = useChatInputMic({
@@ -148,7 +147,7 @@ export function useDictationInput({
 
   /** Click handler for the mic icon. Toggles the recording state and,
    *  when we're about to START recording (not stopping), pivots focus
-   *  to the chat textarea so the user can see + edit dictation as it
+   *  to the chat composer so the user can see + edit dictation as it
    *  lands. Mirrors the focus/caret pattern used by the slash-command
    *  dispatcher and the whisper-chat-insert event. */
   const handleMicClick = useCallback(() => {
@@ -159,16 +158,9 @@ export function useDictationInput({
       // whatever's currently in the input, and a new utterance may submit again.
       dictationLiveRef.current = false;
       submittedRef.current = false;
-      textareaRef.current?.focus();
-      requestAnimationFrame(() => {
-        const el = textareaRef.current;
-        if (el) {
-          const len = el.value.length;
-          el.setSelectionRange(len, len);
-        }
-      });
+      composerRef.current?.focusEnd();
     }
-  }, [mic, textareaRef]);
+  }, [mic, composerRef]);
 
   const stopMic = useCallback(() => micStopRef.current?.(), []);
 
