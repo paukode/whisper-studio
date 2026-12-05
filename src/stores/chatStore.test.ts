@@ -47,14 +47,38 @@ describe('chatStore — messages', () => {
     expect(s.currentThinkingContent).toBe('');
   });
 
-  it('deleteMessages removes exactly the given rows, in any order, in one update', () => {
-    for (const text of ['q', 'a1', 'a2', 'a3', 'next']) store.getState().addMessage(userMessage(text));
-    let updates = 0;
-    const off = store.subscribe(() => { updates += 1; });
-    store.getState().deleteMessages([1, 3, 2, 3, 99]);
-    off();
-    expect(updates).toBe(1);
-    expect(store.getState().messages.map((m) => m.content)).toEqual(['q', 'next']);
+});
+
+describe('chatStore: row ids', () => {
+  const ids = () => store.getState().messages.map((m) => m.id);
+  const distinctIds = (list: Array<string | undefined>) => {
+    expect(list.every((id) => typeof id === 'string' && id.length > 0)).toBe(true);
+    expect(new Set(list).size).toBe(list.length);
+  };
+
+  it('every way a row enters the transcript gives it an id', () => {
+    const st = () => store.getState();
+    st().addMessage(userMessage('added'));
+    st().startTurn('streaming');
+    st().flushStreamSegment({ role: 'assistant', content: 'segment', timestamp: 't1' });
+    st().queueMidTurnNote(userMessage('note'));
+    st().finishStream({ role: 'assistant', content: 'final', timestamp: 't2' });
+    expect(store.getState().messages.map((m) => m.content)).toEqual(['added', 'segment', 'final', 'note']);
+    distinctIds(ids());
+
+    st().setMessages([userMessage('set one'), userMessage('set two')]);
+    distinctIds(ids());
+    st().setHistory([userMessage('loaded')], {}, 3);
+    distinctIds(ids());
+  });
+
+  it('a row that has an id keeps it, and a store update with no new row keeps the array', () => {
+    const row = { ...userMessage('kept'), id: 'row-1' };
+    store.getState().setMessages([row]);
+    const before = store.getState().messages;
+    expect(before[0]).toBe(row);
+    store.getState().setMessages(before);
+    expect(store.getState().messages).toBe(before);
   });
 });
 
@@ -66,6 +90,7 @@ describe('chatStore — finishStream atomicity', () => {
       currentThinkingContent: 'thinking...',
     });
     const final: ChatMessage = {
+      id: 'final-row',
       role: 'assistant',
       content: 'final answer',
       timestamp: new Date().toISOString(),

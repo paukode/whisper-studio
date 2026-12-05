@@ -21,7 +21,8 @@ describe('/compact', () => {
   });
 
   it('sends every row and the note, then shows the summary row', async () => {
-    const summary: ChatMessage = { ...row('compact_summary', 'summary'), compactSummary: { note: 'keep x', messages: 2, before_chars: 100, after_chars: 10 } };
+    // The server stamps the row it stores and returns with its id.
+    const summary: ChatMessage = { ...row('compact_summary', 'summary'), id: 'srv-summary', compactSummary: { note: 'keep x', messages: 2, before_chars: 100, after_chars: 10 } };
     postMock.mockResolvedValue(summary);
     await runCompact(SID, 'keep x', 'opus', addToast);
     expect(postMock).toHaveBeenCalledWith(`/api/sessions/${SID}/compact`, {

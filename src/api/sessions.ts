@@ -1,5 +1,6 @@
 import { get, post, put, del, patch, readErrorBody } from './client';
 import type { Session } from '@/types/session';
+import type { VersionOp, VersionsOpBody, VersionsOpResult, VersionsPreview } from '@/types/versions';
 import {
   SessionSearchResponseSchema,
   type SessionSearchResponse,
@@ -27,14 +28,38 @@ export function createSession(session: Partial<Session>): Promise<{ ok: boolean 
   return put<{ ok: boolean }>(`/api/sessions/${encodeURIComponent(session.id ?? '')}`, session);
 }
 
-export function updateSession(id: string, data: Partial<Session>): Promise<{ ok: boolean }> {
-  return put<{ ok: boolean }>(`/api/sessions/${encodeURIComponent(id)}`, data);
+/** `stale`: a versions operation changed the chat history after the copy
+ *  this save carried, so the server kept its own chat history (the other
+ *  fields were saved). The caller loads the history again. */
+export function updateSession(id: string, data: Partial<Session>): Promise<{ ok: boolean; stale?: boolean }> {
+  return put<{ ok: boolean; stale?: boolean }>(`/api/sessions/${encodeURIComponent(id)}`, data);
 }
 
 /** End the server side of a session's turn: its stream slot, the paused turn
  *  a card waits on, its approval cards and queued mid-turn notes. */
 export function resetChatSession(id: string): Promise<unknown> {
   return post<unknown>(`/api/chat/sessions/${encodeURIComponent(id)}/reset`, {});
+}
+
+const versionsUrl = (id: string, action: string): string =>
+  `/api/sessions/${encodeURIComponent(id)}/versions/${action}`;
+
+/** What a versions operation would undo and restore, and what it cannot.
+ *  Changes nothing. */
+export function previewVersions(id: string, op: VersionOp, body: VersionsOpBody): Promise<VersionsPreview> {
+  return post<VersionsPreview>(versionsUrl(id, 'preview'), { op, ...body });
+}
+
+/** Run a versions operation: the server stops the session's work, undoes and
+ *  restores the file changes, and answers with the chat history it stored. */
+export function runVersionsOp(id: string, op: VersionOp, body: VersionsOpBody): Promise<VersionsOpResult> {
+  return post<VersionsOpResult>(versionsUrl(id, op), body);
+}
+
+/** The Clear of the chat: the server empties the chat history and removes
+ *  every kept version of it. The files stay as they are. */
+export function clearVersions(id: string): Promise<VersionsOpResult> {
+  return post<VersionsOpResult>(versionsUrl(id, 'clear'), {});
 }
 
 export function deleteSession(id: string): Promise<void> {

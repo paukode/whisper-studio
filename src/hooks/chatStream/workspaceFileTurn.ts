@@ -28,6 +28,9 @@ export interface WorkspaceRefSend {
   attachmentNames?: string[];
   forceSkill?: string;
   displayText?: string;
+  /** The id of the user row this send adds: an edit's new version head
+   *  (./versions). Default: a new id. */
+  rowId?: string;
 }
 
 const refName = (ref: WorkspaceRef): string => {
@@ -46,6 +49,7 @@ export function sendWithWorkspaceRefs(sessionId: string | null, question: string
   // the upload, a question card above it would no longer count as waiting.
   closeWaitingCards(owner);
   chat().addMessage({
+    ...(send.rowId ? { id: send.rowId } : {}),
     role: 'user',
     content: buildDisplayQuestion(question, send),
     timestamp: ts,

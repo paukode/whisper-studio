@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useUIStore } from '@/stores/uiStore';
+import { useSessionStore } from '@/stores/sessionStore';
 import { getEdit, undoEdit, type EditRecord } from '@/api/workspace';
 import { CHAT_INSERT_EVENT } from '@/utils/uiEvents';
 import { ICON } from './activityIcons';
@@ -21,8 +22,9 @@ const NOT_KEPT: DiffBody = { kind: 'info', text: 'The diff for this edit was not
  *
  * Undo shows only for a write that was applied and still has its undo copy
  * (the record's `undoable`). It puts back the file from immediately before
- * this one write (POST /api/workspace/undo); the server refuses, and the
- * toast says why, when the file changed after the write.
+ * this one write (POST /api/workspace/undo, with the open session, whose
+ * rewind store holds the copy); the server refuses, and the toast says why,
+ * when the file changed after the write.
  */
 export const EditDiffViewer: React.FC = () => {
   const target = useUIStore((s) => s.editDiff);
@@ -34,7 +36,9 @@ const EditDiff: React.FC<{ toolUseId: string; path: string }> = ({ toolUseId, pa
   const close = useUIStore((s) => s.closeEditDiff);
   const queryClient = useQueryClient();
   const [undoing, setUndoing] = useState(false);
-  const { data, error, pending } = useDiffQuery(['workspace-edit', toolUseId], () => getEdit(toolUseId));
+  // The open session made the write: its rewind store holds the undo copy.
+  const [sessionId] = useState(() => useSessionStore.getState().currentSessionId ?? '');
+  const { data, error, pending } = useDiffQuery(['workspace-edit', toolUseId], () => getEdit(toolUseId, sessionId));
   const recordBody = useMemo(() => (data ? bodyFor(data) : null), [data]);
 
   // Nothing kept for the id: a row from an older transcript, a write that
@@ -46,7 +50,7 @@ const EditDiff: React.FC<{ toolUseId: string; path: string }> = ({ toolUseId, pa
     setUndoing(true);
     const toast = useUIStore.getState().addToast;
     try {
-      const done = await undoEdit(toolUseId);
+      const done = await undoEdit(toolUseId, sessionId);
       toast({
         type: 'success',
         message: done.removed ? `Removed ${done.path}, which this change created` : `Undid this change to ${done.path}`,

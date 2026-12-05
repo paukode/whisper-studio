@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { EditDiffViewer } from './EditDiffViewer';
 import { useUIStore } from '@/stores/uiStore';
+import { useSessionStore } from '@/stores/sessionStore';
 import { ApiError } from '@/types/api';
 import { MAX_DIFF_CELLS } from '@/utils/computeLineDiff';
 import { STORAGE_KEYS } from '@/utils/storageKeys';
@@ -18,8 +19,8 @@ import { CHAT_INSERT_EVENT } from '@/utils/uiEvents';
 const getEdit = vi.fn();
 const undoEdit = vi.fn();
 vi.mock('@/api/workspace', () => ({
-  getEdit: (id: string) => getEdit(id),
-  undoEdit: (id: string) => undoEdit(id),
+  getEdit: (id: string, sessionId: string) => getEdit(id, sessionId),
+  undoEdit: (id: string, sessionId: string) => undoEdit(id, sessionId),
 }));
 
 const record = (r: Partial<EditRecord>): EditRecord => ({
@@ -79,10 +80,13 @@ describe('EditDiffViewer', () => {
       record({ path: 'src/new.ts', full_path: '/repo/src/new.ts', original: '', modified: 'a\nb\nc\n', added: 3, removed: 0, created: true }),
     );
 
+    useSessionStore.setState({ currentSessionId: 'sess-read' });
     const { container } = openViewer();
 
     expect(await screen.findByText('Added')).toBeTruthy();
-    expect(getEdit).toHaveBeenCalledWith('tu_edit');
+    // The record is read with the open session, whose rewind store says
+    // whether the write can still be undone.
+    expect(getEdit).toHaveBeenCalledWith('tu_edit', 'sess-read');
     expect(codeCells(container, 'added')).toEqual(['a', 'b', 'c']);
     expect(codeCells(container, 'removed')).toEqual([]);
     // The header holds the whole path, its folders set apart from the name.
@@ -238,7 +242,8 @@ describe('EditDiffViewer', () => {
     expect(screen.queryByRole('button', { name: /Undo/ })).toBeNull();
   });
 
-  it('Undo puts back this one write by its tool call and closes the dialog', async () => {
+  it('Undo puts back this one write by its tool call and its session, and closes the dialog', async () => {
+    useSessionStore.setState({ currentSessionId: 'sess-undo' });
     getEdit.mockResolvedValue(record({ undoable: true }));
     undoEdit.mockResolvedValue({ path: 'src/app.ts', restored: true, removed: false });
     const inserted: string[] = [];
@@ -250,7 +255,7 @@ describe('EditDiffViewer', () => {
 
     await waitFor(() => expect(useUIStore.getState().editDiff).toBeNull());
     window.removeEventListener(CHAT_INSERT_EVENT, onInsert);
-    expect(undoEdit).toHaveBeenCalledWith('tu_edit');
+    expect(undoEdit).toHaveBeenCalledWith('tu_edit', 'sess-undo');
     expect(useUIStore.getState().toasts.some((t) => t.type === 'success')).toBe(true);
     expect(inserted).toHaveLength(1);
     expect(inserted[0]).toContain('src/app.ts');

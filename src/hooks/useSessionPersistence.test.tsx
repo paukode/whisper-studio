@@ -39,16 +39,19 @@ const STORED = {
   createdAt: '2026-09-11T19:40:00.000Z',
   date: '2026-09-11T19:57:18.168Z',
   chatHistory: [
-    { role: 'user', content: 'list the branches', timestamp: '2026-09-11T19:41:00.000Z' },
+    { id: 'r1', role: 'user', content: 'list the branches', timestamp: '2026-09-11T19:41:00.000Z' },
     {
+      id: 'r2',
       role: 'assistant',
       content: 'Here they are. Delete the stale ones?',
       timestamp: '2026-09-11T19:42:00.000Z',
       toolUse: [{ name: 'git_branches', input: { remote: true }, output: 'main' }],
       userQuestion: { question: 'Delete them?', options: ['Yes', 'No'], toolUseId: 'tu_1' },
     },
-    { role: 'cron_event', content: '', timestamp: '2026-09-12T08:00:00.000Z', cronEvent: {} },
+    { id: 'r3', role: 'cron_event', content: '', timestamp: '2026-09-12T08:00:00.000Z', cronEvent: {} },
   ],
+  historyRev: 4,
+  forks: {},
   segments: [
     {
       id: 'g1', speaker: 'SPEAKER_00', text: 'hello', timestamp: 1.5, edited: false,
@@ -60,9 +63,9 @@ const STORED = {
 
 /** What a save carries besides its timestamp, as it goes over the wire. */
 function content(s: Partial<Record<keyof Session, unknown>>) {
-  const { title, customTitle, generatedTitle, createdAt, chatHistory, segments, speakerNames } = s;
+  const { title, customTitle, generatedTitle, createdAt, chatHistory, segments, speakerNames, historyRev } = s;
   return JSON.parse(
-    JSON.stringify({ title, customTitle, generatedTitle, createdAt, chatHistory, segments, speakerNames }),
+    JSON.stringify({ title, customTitle, generatedTitle, createdAt, chatHistory, segments, speakerNames, historyRev }),
   );
 }
 
@@ -163,6 +166,28 @@ describe('saves of an opened session', () => {
 
     expect(savesOf('old')).toHaveLength(2);
     expect(warn).toHaveBeenCalledWith('Failed to save session:', expect.any(Error));
+  });
+
+  it('send the version count the chat history was loaded with, the beacon too', async () => {
+    answerQuestion();
+    expect(sessionSaveBody('old')?.historyRev).toBe(4);
+    window.dispatchEvent(new Event('beforeunload'));
+    const body = JSON.parse(await sendBeacon.mock.calls[0][1].text());
+    expect(body.historyRev).toBe(4);
+  });
+
+  it('send the rows of a loaded session without ids once, with the ids the store gave them', async () => {
+    const legacy = structuredClone(STORED);
+    for (const row of legacy.chatHistory) delete (row as { id?: string }).id;
+    vi.mocked(sessionsApi.getSession).mockResolvedValueOnce({ ...legacy, id: 'legacy' } as unknown as Session);
+    await useSessionStore.getState().switchSession('legacy');
+    const ids = getChatStore('legacy').getState().messages.map((m) => m.id);
+    expect(ids.every((id) => typeof id === 'string')).toBe(true);
+
+    await tick(30_000);
+    const saves = savesOf('legacy');
+    expect(saves).toHaveLength(1);
+    expect(saves[0].chatHistory?.map((m) => m.id)).toEqual(ids);
   });
 
   it('flush an unacknowledged edit through the beacon with the saveSession body', async () => {

@@ -1,4 +1,4 @@
-import { act, fireEvent, render } from '@testing-library/react';
+import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { resendMock } = vi.hoisted(() => ({ resendMock: vi.fn() }));
@@ -23,13 +23,14 @@ describe('editing a sent user message', () => {
   });
 
   beforeEach(() => {
-    resendMock.mockReset();
+    resendMock.mockReset().mockResolvedValue(true);
     useSettingsStore.setState({ skills: [] });
   });
 
-  /** Render the message at `index`, click Edit, and give back the edit box. */
+  /** Render the message at `index` as the last user message (only it offers
+   *  Edit), click Edit, and give back the edit box. */
   function openEdit(content: string, index = 2) {
-    const view = render(<ChatMessage message={userMessage(content)} index={index} />);
+    const view = render(<ChatMessage message={userMessage(content)} index={index} isLastUser />);
     fireEvent.click(view.getByTitle('Edit'));
     const box = view.container.querySelector<HTMLElement>('.user-msg-edit-input');
     if (!box) throw new Error('no edit box');
@@ -101,5 +102,15 @@ describe('editing a sent user message', () => {
     expect(pressKey('Enter', { metaKey: true }, box)).toBe(true);
     expect(resendMock).toHaveBeenCalledTimes(1);
     expect(resendMock).toHaveBeenCalledWith(3, '- one\n- two more');
+  });
+
+  it('a message that was not sent again (Cancel in the dialog) opens its box again with the new text', async () => {
+    resendMock.mockResolvedValue(false);
+    const { box, container } = openEdit('first text', 4);
+    typeInto('my rewritten text', box);
+    expect(pressKey('Enter', {}, box)).toBe(true);
+    expect(resendMock).toHaveBeenCalledWith(4, 'my rewritten text');
+    await waitFor(() => expect(editBox(container)).not.toBeNull());
+    expect(editBox(container)?.textContent).toBe('my rewritten text');
   });
 });
