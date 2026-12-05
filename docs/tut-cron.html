@@ -147,13 +147,21 @@
       <a href="arch-cron.html">Cron / scheduled tasks</a>.</p>
 
     <h3 id="missed-runs">If the app was closed at the run time</h3>
-    <p>If the time of a clock job passed while Whisper Studio was closed, the app runs the job
-      one time at the next start. A time limit applies to this late run. The default is 1 hour
-      (<code>cron_misfire_grace_sec</code>, 3600 s). Thus, a Mac that was off for a week does not
-      run many old jobs.</p>
-    <p>Set a lower value to skip old runs. Set a higher value if the run is more
-      important than its time. A job that did not run before waits for its next time. An interval
-      job runs when its interval is complete after its last run.</p>
+    <p>When Whisper Studio starts, it finds the jobs that did not run while the app was closed.
+      It shows one notice, "Missed scheduled runs", in the notifications bell. The notice gives
+      each missed job and what the app does with it.</p>
+    <ul>
+      <li>A clock job runs one time at the start if its missed time is in a time limit. The
+        default limit is 1 hour (<code>cron_misfire_grace_sec</code>, 3600 s). If the missed time
+        is older, the job waits for its next time. Thus, a Mac that was off for a week does not
+        run many old jobs.</li>
+      <li>An interval job runs one time, approximately 15 seconds after the start.</li>
+      <li>A one-time job does not run late. To run it, click "Run now" in "Scheduled tasks". If
+        the job is not necessary, delete it. The notice shows each one-time job only one time.</li>
+    </ul>
+    <p>Set a lower value for <code>cron_misfire_grace_sec</code> to skip old runs. Set a higher
+      value if the run is more important than its time. A job that did not run before waits for
+      its next time.</p>
 
     <h2 id="managing-jobs">Control jobs in the scheduled tasks panel</h2>
     <p>To see all your jobs, open "Settings", then "Scheduled tasks". The

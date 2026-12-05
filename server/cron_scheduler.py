@@ -409,6 +409,9 @@ async def init_scheduler():
         log.error("cron: no jobs scheduled: %s", e)
         jobs = []
     _report_old_jobs(jobs)
+    from server.cron_missed import report_missed_runs
+
+    report_missed_runs(jobs)
     from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
     _scheduler = AsyncIOScheduler()

@@ -346,6 +346,42 @@ def cron_catch_up_due(sch: dict, last_run_iso: str | None, grace_sec: int) -> bo
     return missed > last
 
 
+# How far back missed_fire looks for a recurring job's missed run: a cron job
+# fires at most once a minute, so the walk stays a few thousand steps.
+MISSED_LOOKBACK = timedelta(days=2)
+
+
+def missed_fire(sch: dict, last_run_iso: str | None, now: datetime | None = None):
+    """The most recent fire of a recurring job that fell after its last run
+    and before ``now``: a run missed while the app was closed. None when no
+    run was missed, for a one-shot, and for a job that never ran (it waits
+    for its first fire, as cron_catch_up_due and _interval_start do).
+
+    An interval job makes such a run up once, 15 seconds after startup
+    (_interval_start); a cron job makes it up only inside the catch-up
+    window (cron_catch_up_due). The startup notice says which.
+    """
+    stype = sch.get("type", "interval")
+    if stype == "at" or not last_run_iso:
+        return None
+    try:
+        last = _parse_dt(last_run_iso)
+        if last.tzinfo is None:
+            last = last.replace(tzinfo=UTC)
+    except Exception:
+        return None
+    now = now or datetime.now(UTC)
+    if stype == "interval":
+        seconds = max(10, int(sch.get("seconds", 3600)))
+        due = last + timedelta(seconds=seconds)
+        if due >= now:
+            return None
+        steps = int((now - due).total_seconds() // seconds)
+        return due + timedelta(seconds=steps * seconds)
+    floor = max(last + timedelta(seconds=1), now - MISSED_LOOKBACK)
+    return _most_recent_fire_before(build_trigger(sch, last_run_iso=None), now, floor)
+
+
 def compute_next_run(sch: dict | None) -> str | None:
     """Project the next fire time from the schedule alone (no live scheduler).
 

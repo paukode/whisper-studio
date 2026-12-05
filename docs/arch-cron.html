@@ -157,7 +157,18 @@
         (whose next fire is strictly future, so there is no double-fire). It is gated on a
         <code>catch_up</code> flag, so creating or editing a job never fires retroactively, and a job
         that has never run gets no catch-up.</li>
+      <li><b>One-shot jobs do not run late.</b> An <code>at</code> job whose time passed during
+        downtime is not armed. It stays enabled, so the user can run it with "Run now" or
+        delete it.</li>
     </ul>
+    <p>No missed fire is silent. Before it arms the jobs, <code>init_scheduler()</code> calls
+      <code>report_missed_runs()</code> (<code class="path">server/cron_missed.py</code>). It
+      records one bell notice, "Missed scheduled runs", that names each job and what the boot
+      does with it: an interval job runs once after boot, a wall-clock job runs once or waits
+      (by the grace window), a one-shot waits for the user. <code>missed_fire()</code> in
+      <code class="path">server/cron_schedule.py</code> finds the missed fire and looks back at
+      most two days. A one-shot gets <code>missed_noticed_at</code>, so the next boot does not
+      list it again.</p>
 
     <h2 id="unified-engine">One engine for chat, cron, agents, and headless</h2>
     <p><code class="path">server/cron_runner.py</code> runs the job on the shared turn engine (<code>server.chat.engine.runner.run_turn</code>) that interactive
