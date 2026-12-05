@@ -104,7 +104,9 @@ def test_the_model_is_told_to_compute_from_the_file_not_the_sample(store, monkey
     body = texts[0]
     assert "[File: sales.xlsx]" in body, "filename marker drives re-injection"
     assert path in body
-    assert "run_python" in body
+    from server.tool_surface import mention
+
+    assert mention("Python") in body
     assert "never from the text above" in body
 
 

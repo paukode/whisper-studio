@@ -1,8 +1,8 @@
 """Dev-server subprocess: validated, sandboxed, continuously log-drained.
 
-Unlike terminal_run's spawn-capture-kill one-shot commands, a dev server must
+Unlike Terminal.run's spawn-capture-kill one-shot commands, a dev server must
 stay alive across many tool calls. Spawned via plain asyncio subprocess (no
-PTY needed) under the same sandbox wrapping terminal_run's long-lived PTY
+PTY needed) under the same sandbox wrapping Terminal.run's long-lived PTY
 sessions already use.
 """
 
@@ -52,7 +52,7 @@ class DevServerProcess:
     async def spawn(
         cls, command: list[str], *, cwd: str, env: dict | None = None
     ) -> DevServerProcess:
-        from server.sandbox import SandboxUnavailableError, _merged_env, build_pty_sandbox_wrap
+        from server.sandbox import SandboxUnavailableError, command_env, wrap_pty_shell
         from server.security.command_validator import validate_command
 
         # Validate the RAW joined argv, not a shell-quoted form: this process
@@ -71,7 +71,7 @@ class DevServerProcess:
             raise DevServerSpawnError(f"cwd does not exist: {cwd}")
 
         try:
-            argv, profile_path = build_pty_sandbox_wrap(command, cwd)
+            argv, profile_path = wrap_pty_shell(command)
         except SandboxUnavailableError as e:
             raise DevServerSpawnError(str(e)) from e
         try:
@@ -89,7 +89,7 @@ class DevServerProcess:
                     cwd=cwd,
                     # The same env as every other sandboxed child: no GitHub
                     # token. Caller env last.
-                    env=_merged_env(env),
+                    env=command_env(env),
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
                     start_new_session=True,

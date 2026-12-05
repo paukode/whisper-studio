@@ -19,7 +19,7 @@ def allowed_roots(*, include_save_locations: bool) -> list[str]:
     """Real paths an absolute file path may live under: the connected
     workspace, every indexed workspace, the sessions' scratch folders (a
     session with no workspace builds there, and its reply links the result),
-    and (when asked) the folders the one-shot save_file flow wrote to, which
+    and (when asked) the folders the one-shot SaveFile flow wrote to, which
     are never connected or indexed.
     A failing index store or save-locations file raises, so the caller
     answers with the real error instead of a 404."""
@@ -30,9 +30,9 @@ def allowed_roots(*, include_save_locations: bool) -> list[str]:
     if ws:
         roots.append(os.path.realpath(ws))
     roots += [os.path.realpath(r) for r in _index_store.list_indexed_workspaces()]
-    from ..paths import scratch_root
+    from server.infrastructure import session_paths
 
-    roots.append(os.path.realpath(scratch_root()))
+    roots += [os.path.realpath(d) for d in session_paths.session_folders(session_paths.SCRATCH)]
     if include_save_locations:
         roots += [os.path.realpath(r) for r in load_save_locations()]
     return roots

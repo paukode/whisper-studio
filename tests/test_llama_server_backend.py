@@ -290,21 +290,17 @@ def test_setup_sh_reads_the_build_the_server_reads(tmp_path, output, build):
 
 def test_call_accumulator_reassembles_fragmented_arguments():
     acc = SS._CallAccumulator()
-    acc.feed([{"index": 0, "id": "c1", "function": {"name": "ws_read_file"}}])
+    acc.feed([{"index": 0, "id": "c1", "function": {"name": "Read"}}])
     acc.feed([{"index": 0, "function": {"arguments": '{"pa'}}])
     acc.feed([{"index": 0, "function": {"arguments": 'th":"a.py"}'}}])
     calls = acc.finish()
-    assert calls == [{"id": "c1", "name": "ws_read_file", "input": {"path": "a.py"}}]
+    assert calls == [{"id": "c1", "name": "Read", "input": {"path": "a.py"}}]
 
 
 def test_call_accumulator_keeps_parallel_calls_separate():
     acc = SS._CallAccumulator()
-    acc.feed(
-        [{"index": 0, "id": "a", "function": {"name": "ws_read_file", "arguments": '{"path":"x"}'}}]
-    )
-    acc.feed(
-        [{"index": 1, "id": "b", "function": {"name": "ws_read_file", "arguments": '{"path":"y"}'}}]
-    )
+    acc.feed([{"index": 0, "id": "a", "function": {"name": "Read", "arguments": '{"path":"x"}'}}])
+    acc.feed([{"index": 1, "id": "b", "function": {"name": "Read", "arguments": '{"path":"y"}'}}])
     calls = acc.finish()
     assert [c["input"]["path"] for c in calls] == ["x", "y"]
 
@@ -487,7 +483,6 @@ def test_start_failure_is_reported_to_the_client(monkeypatch):
         transcript="",
         whisper_md_context="",
         memory_context="",
-        session_memory_context="",
         plan_mode=False,
         mode="default",
         ws_path=None,

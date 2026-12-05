@@ -115,7 +115,7 @@ def route_grounding(
     Selection semantics:
     an ABSENT selection grounds against every indexed folder in plain chat but
     against nothing when a workspace is connected (the model reaches the index
-    through workspace_semantic_search on demand); an explicit EMPTY list means
+    through SemanticSearch on demand); an explicit EMPTY list means
     the user deselected all; a malformed value searches nothing rather than
     silently grounding against every folder. ``@index`` forces a search past
     the smalltalk gate and past the workspace deprioritization, falling back

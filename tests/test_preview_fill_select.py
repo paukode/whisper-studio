@@ -1,6 +1,6 @@
-"""preview_fill on a dropdown chooses the option.
+"""Browser.fill on a dropdown chooses the option.
 
-A field turn called preview_fill on a <select> and got "Fill failed: Element
+A field turn called Browser.fill on a <select> and got "Fill failed: Element
 is not an <input>, <textarea> or [contenteditable] element", then spent two
 more calls on a script that set the value by hand. The fill now chooses the
 option of a select and types into every other element.

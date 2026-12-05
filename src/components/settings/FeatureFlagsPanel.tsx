@@ -1,7 +1,6 @@
 import React from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { get, put } from '@/api/client';
-import { useSettingsStore } from '@/stores/settingsStore';
 import { useSaveToast } from '@/hooks/useSaveToast';
 import { ExpandableText } from './ExpandableText';
 
@@ -35,13 +34,7 @@ export const FeatureFlagsPanel: React.FC = () => {
   const toggle = async (name: string, current: boolean) => {
     const next = !current;
     await saveToast(async () => {
-      // auto_memory is also mirrored in the toolbar — route it through the store
-      // setter so both stay in sync; other flags persist directly.
-      if (name === 'auto_memory') {
-        useSettingsStore.getState().setAutoMemory(next);
-      } else {
-        await put(`/api/feature-flags/${name}`, { enabled: next });
-      }
+      await put(`/api/feature-flags/${name}`, { enabled: next });
       void queryClient.invalidateQueries({ queryKey: ['feature-flags'] });
     }, { success: `${name} ${next ? 'enabled' : 'disabled'}`, error: `Failed to update ${name}` });
   };

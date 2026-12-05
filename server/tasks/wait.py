@@ -1,7 +1,7 @@
-"""Blocking waits for background work: ``task_wait`` and ``workflow_wait``.
+"""Blocking waits for background work: ``Job.wait`` and ``Workflow.wait``.
 
 A model that started detached agents or a workflow used to poll for them with
-``sleep`` and ``task_status`` in a loop, one round per check, each round
+``sleep`` and ``Job.status`` in a loop, one round per check, each round
 re-billing the whole prompt. A wait tool blocks inside ONE tool call until the
 work ends (or a bounded timeout passes) and then returns the status, so the
 model spends no rounds while it waits.
@@ -9,7 +9,7 @@ model spends no rounds while it waits.
 Time limits. server/agents/tool_access.py lists both tools in
 WAITS_ON_AGENTS: an agent run that waits on agents or workflows it started is
 not using its own time, so that wait never counts against its time limit
-(ToolScope.waited). A task_wait on a shell command is the agent's own work:
+(ToolScope.waited). A Job.wait on a shell command is the agent's own work:
 it stays on the agent's own clock (``waits_on_agents``). A run whose wait
 does not count as waited (a shell wait, or a cron or headless run, which has
 no ToolScope) never waits past the run's time limit: the timeout is cut to
@@ -66,12 +66,12 @@ _NO_BOUNDS = WaitBounds()
 
 def waits_on_agents(tool_name: str, tool_input: dict) -> bool:
     """Whether a wait call waits only on agents or workflows, so its time is
-    child-agent waiting. A workflow_wait always is. A task_wait is when every
+    child-agent waiting. A Workflow.wait always is. A Job.wait is when every
     id it names is a task of kind agent or workflow; a shell command, an
     unknown id or no id at all keeps the time on the caller's own clock."""
-    if tool_name == "workflow_wait":
+    if tool_name == "Workflow.wait":
         return True
-    if tool_name != "task_wait":
+    if tool_name != "Job.wait":
         return False
     ids = wait_ids((tool_input or {}).get("task_ids"))
     if not ids:
@@ -191,7 +191,7 @@ def _task_view(task_id: str, session_id: str) -> dict:
     view["finished"] = task.get("status") != "running"
     owner = task.get("session_id") or ""
     # Only this session's own tasks show their result: the same containment
-    # task_output applies.
+    # Job.output applies.
     if view["finished"] and task.get("result_text") and (not owner or owner == session_id):
         view["result_tail"] = task["result_text"][-1500:]
     return view
@@ -201,7 +201,7 @@ async def execute_task_wait(tool_input: dict, session_id: str) -> str:
     ids = wait_ids(tool_input.get("task_ids"))
     if not ids:
         return "Error: task_ids must list at least one background task id."
-    counted = waits_on_agents("task_wait", tool_input)
+    counted = waits_on_agents("Job.wait", tool_input)
     result = await wait_for(
         ids,
         lambda i: _task_view(i, session_id),

@@ -5,7 +5,7 @@ result (gone once it leaves context), the live registry (gone on restart) and
 the task registry row (written only after a normal return, so a cancelled or
 crashed member left nothing). The journal makes the record primary:
 
-    <storage_root>/agents/<session_id>/<agent_id>/
+    <session folder>/subagents/<agent_id>/
         meta.json       the whole task, type, model, workflow run, budgets,
                         status, stop reason, usage
         events.jsonl    every progress event as it happened
@@ -13,7 +13,7 @@ crashed member left nothing). The journal makes the record primary:
         report.md       the final report: the model's own, or a salvage one
 
 The task registry row (server/tasks/registry.py) is created when the run
-starts and points at events.jsonl, so ``task_output`` tails a live agent and
+starts and points at events.jsonl, so ``Job.output`` tails a live agent and
 returns a finished one's report regardless of how it ended. ``messages.json``
 is what lets a stopped agent be resumed with its context intact.
 """
@@ -23,12 +23,11 @@ from __future__ import annotations
 import json
 import logging
 import os
-import re
 from collections import Counter
 from datetime import UTC, datetime
 
 from server.agents.outcome import TASK_EVENTS, known_reason, run_status
-from server.infrastructure.paths import storage_root
+from server.infrastructure import session_paths
 
 log = logging.getLogger("whisper-studio")
 
@@ -39,10 +38,14 @@ REPORT_CHARS = 6000
 # Appended to the final-round reminder of every agent so the last message is a
 # report the parent can act on, not the tail of a narration.
 REPORT_TEMPLATE = (
-    "<system-reminder>Write your final report now, in this shape:\n"
+    "<system-reminder>Write your final report now. Give first what the brief "
+    "asked you to report back, then this shape:\n"
     "FINDINGS: what you established, most important first.\n"
     "EVIDENCE: where each finding comes from (file, URL, command output).\n"
     "NOT CHECKED: what remains open and why you stopped there.\n"
+    "LEFT AS IT WAS: what you were not sure about and did not change.\n"
+    "OUTSIDE THE TASK: problems you saw that the brief did not ask about. Name "
+    "them, do not fix them.\n"
     "CONFIDENCE: high, medium or low, with the reason in one line.\n"
     "TOUCHED: files written, artifacts created, branches or PRs.\n"
     "ONE LINE: the sentence the caller can quote to the user.\n"
@@ -54,34 +57,15 @@ REPORT_TEMPLATE = (
 # subagent output: the user never saw it, so the parent must relay it).
 RELAY_NOTE = (
     "These reports were not shown to the user. Relay what matters, say how "
-    "confident each report is, and use task_output <agent_id> for a full record."
+    "confident each report is, and use Job (action output) <agent_id> for a full record."
 )
 
-_SAFE = re.compile(r"[^A-Za-z0-9._-]+")
 
-
-def agents_root() -> str:
-    return os.path.join(storage_root(), "agents")
-
-
-def _safe(part: str) -> str:
-    return _SAFE.sub("_", part or "").strip("_") or "no-session"
-
-
-def drop_session(session_id: str) -> None:
-    """Remove a session's agent journals (the events, message checkpoints and
-    reports of every agent and team it ran). Called when the session is
-    deleted, so the on-disk record does not outlive the session it belongs to.
-    Best-effort: a failure is logged, not raised."""
-    import shutil
-
-    directory = os.path.join(agents_root(), _safe(session_id))
-    if not os.path.isdir(directory):
-        return
-    try:
-        shutil.rmtree(directory)
-    except OSError as e:  # noqa: BLE001
-        log.warning("agent journal cleanup failed for session %s: %s", session_id, e)
+def session_agents_dir(session_id: str) -> str:
+    """Where the journals of a session's agents live
+    (server/infrastructure/session_paths.py). Made on first use. They go
+    with the session's folder when the session is deleted."""
+    return session_paths.subagents_dir(session_id)
 
 
 def _now() -> str:
@@ -100,17 +84,14 @@ def find_dir(agent_id: str, session_id: str | None = None) -> str | None:
     session is unknown (a resume request only carries the agent id)."""
     if not agent_id or "/" in agent_id or agent_id.startswith("."):
         return None
-    root = agents_root()
     if session_id:
-        d = os.path.join(root, _safe(session_id), agent_id)
-        return d if os.path.isdir(d) else None
-    try:
-        for sess in os.listdir(root):
-            d = os.path.join(root, sess, agent_id)
-            if os.path.isdir(d):
-                return d
-    except OSError:
-        return None
+        root = session_paths.existing(session_id, session_paths.SUBAGENTS)
+        d = os.path.join(root, agent_id) if root else ""
+        return d if d and os.path.isdir(d) else None
+    for root in session_paths.session_folders(session_paths.SUBAGENTS):
+        d = os.path.join(root, agent_id)
+        if os.path.isdir(d):
+            return d
     return None
 
 
@@ -264,9 +245,11 @@ def salvage_report(
         lines.append("It wrote no prose before stopping.")
     if tools_called:
         counts = Counter(tools_called).most_common(10)
-        lines.append("Tools used: " + ", ".join(f"{n} x{c}" for n, c in counts))
+        from server.tool_surface import mention
+
+        lines.append("Tools used: " + ", ".join(f"{mention(n)} x{c}" for n, c in counts))
     if agent_id:
-        lines.append(f"Full record: task_output {agent_id}")
+        lines.append(f"Full record: Job (action output) {agent_id}")
     return "\n\n".join(lines)
 
 
@@ -315,8 +298,9 @@ class AgentJournal:
         when the disk is not writable; callers treat that as "no journal".
         The task is kept whole: the pane shows the part of it that differs
         from the other agents of the same workflow run."""
-        d = os.path.join(agents_root(), _safe(session_id), agent_id)
+        d = ""
         try:
+            d = os.path.join(session_agents_dir(session_id), agent_id)
             os.makedirs(d, exist_ok=True)
         except OSError as e:
             log.warning("agent journal: cannot create %s: %s", d, e)

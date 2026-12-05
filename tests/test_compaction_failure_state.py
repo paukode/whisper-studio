@@ -77,7 +77,6 @@ def test_message_received_during_failed_compaction_is_announced_before_done(monk
             loop=asyncio.get_running_loop(),
             executor=None,
             cost_source="chat",
-            memory_hooks=lambda messages: None,
             tool_catalog=lambda: ([], None),
             midturn_inbox=True,
         )

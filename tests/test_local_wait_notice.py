@@ -100,7 +100,6 @@ def test_the_notice_reaches_the_chat_stream_as_a_status_frame(engine):
         loop=None,
         executor=None,
         tool_exec_model_id="",
-        memory_hooks=lambda msgs: None,
     )
 
     async def go():

@@ -44,9 +44,8 @@ export const MoreMenu: React.FC<MoreMenuProps> = ({
   open, section, setSection, onToggle, onClose,
   indexes, selectedIndexes, toggleIndex, wsConnected, onInsertSkill,
 }) => {
-  const autoMemory = useSettingsStore((s) => s.autoMemory);
-  const autoMemoryNote = useSettingsStore((s) => s.autoMemoryNote);
-  const setAutoMemory = useSettingsStore((s) => s.setAutoMemory);
+  const memoryOn = useSettingsStore((s) => s.memoryOn);
+  const setMemoryOn = useSettingsStore((s) => s.setMemoryOn);
   const skills = useSettingsStore((s) => s.skills);
   const openSettings = useUIStore((s) => s.openSettings);
   const openMemoryEditor = useUIStore((s) => s.openMemoryEditor);
@@ -64,7 +63,7 @@ export const MoreMenu: React.FC<MoreMenuProps> = ({
     }
   }, [currentSessionId, addToast, onClose]);
 
-  const activeCount = (autoMemory ? 1 : 0)
+  const activeCount = (memoryOn ? 1 : 0)
     + (indexes.length > 0 && selectedIndexes.length < indexes.length ? 1 : 0);
 
   return (
@@ -88,9 +87,9 @@ export const MoreMenu: React.FC<MoreMenuProps> = ({
 
         <button
           type="button"
-          className={`more-row${autoMemory ? ' on' : ''}`}
-          onClick={() => setAutoMemory(!autoMemory)}
-          title={`Auto memory, two tiers.\nGlobal: cross-project facts (preferences, feedback), works in every chat, no workspace needed.\nProject: workspace-scoped facts, active when a workspace is open.\nWhen on, the assistant records and recalls memories automatically.${autoMemoryNote ? `\n${autoMemoryNote}` : ''}`}
+          className={`more-row${memoryOn ? ' on' : ''}`}
+          onClick={() => setMemoryOn(!memoryOn)}
+          title={`Memory: facts kept as plain files for later sessions.\nGlobal memory holds facts about you and how you want the assistant to work, in every chat.\nProject memory holds facts about the connected workspace.\nWhen on, the assistant reads the memory indexes and saves new facts itself.`}
         >
           <span className="more-row-label">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
@@ -98,10 +97,10 @@ export const MoreMenu: React.FC<MoreMenuProps> = ({
             </svg>
             Memory
           </span>
-          <span className="more-row-state">{autoMemory ? (autoMemoryNote ? 'Recall only' : 'On') : 'Off'}</span>
+          <span className="more-row-state">{memoryOn ? 'On' : 'Off'}</span>
         </button>
 
-        {/* Browse/edit the auto-memory store (global + project tiers). */}
+        {/* Browse and edit the memory files (global and project). */}
         <button
           type="button"
           className="more-row"

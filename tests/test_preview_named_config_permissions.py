@@ -1,7 +1,7 @@
 """An approved .whisper/launch.json preview starts in every permission mode.
 
 The user's rule: whatever permission mode is selected, a preview should be
-allowed to start. It covers a preview_start that names a launch config, so the
+allowed to start. It covers a Preview.start that names a launch config, so the
 command comes wholly from launch.json, once a person has approved that command
 (tests/test_preview_launch_trust.py covers how trust is earned and lost); an
 ad-hoc runtimeExecutable/runtimeArgs call keeps following the mode. A session
@@ -144,7 +144,7 @@ def classifier(monkeypatch):
 
 
 def _sentinel(**tool_input) -> str:
-    out = asyncio.run(execute_preview_tool("preview_start", {**tool_input, "__session_id__": CHAT}))
+    out = asyncio.run(execute_preview_tool("Preview.start", {**tool_input, "__session_id__": CHAT}))
     assert out.startswith("[WS_APPROVAL]"), out
     return out
 
@@ -155,21 +155,21 @@ def _parsed(**tool_input) -> dict:
 
 def _decide(mode: str, session_approvals: dict | None = None, **tool_input):
     return resolve_static_decision(
-        "preview_start", _parsed(**tool_input), "preview", session_approvals or {}, mode
+        "Preview.start", _parsed(**tool_input), "preview", session_approvals or {}, mode
     )
 
 
 class _State:
     def __init__(self, output: str):
         self.tool_id = "tu_1"
-        self.tool_name = "preview_start"
+        self.tool_name = "Preview.start"
         self.output = output
         self.side_effects: list = []
         self.status = "completed"
 
 
 def _process(mode: str, session_approvals: dict | None = None, model_id="claude", **tool_input):
-    """Run one preview_start through process_tool_results. Returns
+    """Run one Preview.start through process_tool_results. Returns
     (tool_result content, approval_request frame or None)."""
     results, sse_events, _pending, _q = asyncio.run(
         te.process_tool_results(
@@ -223,7 +223,7 @@ def test_plan_mode_still_dispatches_preview_start(trusted, monkeypatch):
 
     state = _batch(monkeypatch, route, {"session_name": "dev"}, plan_mode=True)
     assert state.status == "completed"
-    assert state.output == "routed preview_start"
+    assert state.output == "routed Preview.start"
 
 
 # ── An ad-hoc command keeps the mode's decision ──────────────────────────────
@@ -233,8 +233,8 @@ def test_plan_mode_still_dispatches_preview_start(trusted, monkeypatch):
 def test_an_ad_hoc_command_gets_the_same_decision_as_any_preview_action(mode, workspace, perms):
     adhoc = _decide(mode, session_name="dev", runtimeExecutable="npm", runtimeArgs=["run", "dev"])
     navigate = resolve_static_decision(
-        "preview_navigate",
-        {"action": "preview_navigate", "session_name": "dev", "url": "http://localhost:5173"},
+        "Browser.navigate",
+        {"action": "Browser.navigate", "session_name": "dev", "url": "http://localhost:5173"},
         "preview",
         {},
         mode,
@@ -247,7 +247,7 @@ def test_an_ad_hoc_command_asks_in_default_mode(workspace, perms, spawn, classif
         MODE_DEFAULT, session_name="dev", runtimeExecutable="npm", runtimeArgs=["run", "dev"]
     )
     assert request is not None
-    assert request["action"] == "preview_start"
+    assert request["action"] == "Preview.start"
     assert spawn.await_count == 0
 
 
@@ -284,7 +284,7 @@ def test_bypass_treats_a_named_config_like_any_other_call(trusted, perms):
 def test_a_launch_config_that_deletes_outside_the_workspace_still_asks(name, mode, trusted, perms):
     # Trusted or not: a floor is a floor outside Bypass.
     parsed = _parsed(session_name=name)
-    assert approval_floor("preview_start", parsed, "preview") == "rm"
+    assert approval_floor("Preview.start", parsed, "preview") == "rm"
     assert _decide(mode, session_name=name) == "ask"
 
 
@@ -292,7 +292,7 @@ def test_a_launch_config_that_deletes_outside_the_workspace_still_asks(name, mod
 def test_a_launch_config_that_deletes_outside_the_workspace_runs_in_bypass(name, trusted, perms):
     # The user's decision of 2026-11-02: Bypass lifts the rm floor.
     assert (
-        approval_floor("preview_start", _parsed(session_name=name), "preview", MODE_BYPASS) is None
+        approval_floor("Preview.start", _parsed(session_name=name), "preview", MODE_BYPASS) is None
     )
     assert _decide(MODE_BYPASS, session_name=name) == "allow"
 
@@ -302,7 +302,7 @@ def test_a_launch_config_that_deletes_inside_the_workspace_is_an_ordinary_comman
     name, trusted, perms
 ):
     parsed = _parsed(session_name=name)
-    assert approval_floor("preview_start", parsed, "preview") is None
+    assert approval_floor("Preview.start", parsed, "preview") is None
     for mode in ALL_MODES:
         assert _decide(mode, session_name=name) == "allow"
 
@@ -314,22 +314,22 @@ def test_an_inside_delete_not_yet_approved_follows_the_mode(name, workspace, per
 
 
 def test_a_shell_script_that_does_not_delete_hits_no_floor(trusted, perms):
-    assert approval_floor("preview_start", _parsed(session_name="shdev"), "preview") is None
+    assert approval_floor("Preview.start", _parsed(session_name="shdev"), "preview") is None
     assert _decide(MODE_DEFAULT, session_name="shdev") == "allow"
 
 
 def test_the_floor_reads_the_config_even_when_the_input_carries_a_command(workspace, perms):
     parsed = _parsed(session_name="wipehome", command="npm run dev")
-    assert approval_floor("preview_start", parsed, "preview") == "rm"
+    assert approval_floor("Preview.start", parsed, "preview") == "rm"
 
 
 def test_a_cwd_outside_the_workspace_puts_a_relative_delete_outside(workspace, perms, tmp_path):
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     parsed = _parsed(session_name="wipe", cwd=str(elsewhere))
-    assert approval_floor("preview_start", parsed, "preview") == "rm"
+    assert approval_floor("Preview.start", parsed, "preview") == "rm"
     parsed = _parsed(session_name="wipe", cwd="web")
-    assert approval_floor("preview_start", parsed, "preview") is None
+    assert approval_floor("Preview.start", parsed, "preview") is None
 
 
 def test_the_card_for_an_rm_class_config_shows_what_would_run(workspace, perms, spawn, classifier):
@@ -341,7 +341,7 @@ def test_the_card_for_an_rm_class_config_shows_what_would_run(workspace, perms, 
 
 
 def test_a_safe_launch_config_hits_no_floor(workspace, perms):
-    assert approval_floor("preview_start", _parsed(session_name="dev"), "preview") is None
+    assert approval_floor("Preview.start", _parsed(session_name="dev"), "preview") is None
 
 
 # ── What is not exempted ──────────────────────────────────────────────────────
@@ -398,7 +398,7 @@ def _batch(monkeypatch, route, tool_input: dict, *, plan_mode=False, denials=Non
 
     async def _go():
         return await te.execute_tool_batch(
-            [{"id": "t1", "name": "preview_start", "input": tool_input}],
+            [{"id": "t1", "name": "Preview.start", "input": tool_input}],
             # Test permissions with the actual schema, without requiring a browser install.
             tool_schemas=schemas_for_tools(PREVIEW_TOOLS),
             is_concurrent_safe=lambda n: False,
@@ -424,7 +424,7 @@ async def _route_for_real(name, call_input, **kw):
 
 
 def _after_denials(monkeypatch, tool_input: dict):
-    denials = {"preview_start": te.MAX_AUTO_DENIALS}
+    denials = {"Preview.start": te.MAX_AUTO_DENIALS}
     return _batch(monkeypatch, _route_for_real, tool_input, denials=denials)
 
 

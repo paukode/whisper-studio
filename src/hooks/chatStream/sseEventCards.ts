@@ -98,14 +98,4 @@ export function renderEventCards(
   if (parsed.workflow_started) {
     emitCard('workflow_started', parsed.workflow_started as Record<string, unknown>, 'complete');
   }
-
-  // ── ci_started (a CI watch launched — inline status card) ──
-  if (parsed.ci_started) {
-    emitCard('ci_started', parsed.ci_started as Record<string, unknown>, 'complete');
-  }
-
-  // ── ci_diagnosis (autofix findings — shown above the fix preview) ──
-  if (parsed.ci_diagnosis) {
-    emitCard('ci_diagnosis', parsed.ci_diagnosis as Record<string, unknown>, 'complete');
-  }
 }

@@ -5,7 +5,7 @@ import os
 from .paths import _WS_BINARY_EXTS, _WS_IGNORED_DIRS
 
 
-def _ws_list_dir(root: str, rel_path: str = "") -> list[dict]:
+def _list_dir(root: str, rel_path: str = "") -> list[dict]:
     """List immediate children of a directory (non-recursive).
 
     Nothing is hidden: dot entries (.venv, .git, .env) and build folders
@@ -87,8 +87,8 @@ _FOLDER_LISTING_MAX = 2000
 def _ws_folder_listing(root: str, rel_path: str) -> str:
     """The text a folder attached from the composer's @ menu carries: its
     immediate entries, one a line, a folder with a trailing slash (what
-    _ws_list_dir returns, so nothing is hidden)."""
-    entries = _ws_list_dir(root, rel_path)
+    _list_dir returns, so nothing is hidden)."""
+    entries = _list_dir(root, rel_path)
     lines = [e["name"] + ("/" if e["type"] == "directory" else "") for e in entries]
     shown = lines[:_FOLDER_LISTING_MAX]
     head = f"[Folder {rel_path}/ in the workspace: {len(lines)} entries]"

@@ -1,5 +1,5 @@
 /** An inline visual rendered in chat: a hand-authored SVG diagram
- *  (create_visual) or a Vega-Lite chart spec (create_chart). Persisted with
+ *  (Visual.diagram) or a Vega-Lite chart spec (Visual.chart). Persisted with
  *  the message, so the picture is still there on session resume. */
 export interface VizArtifact {
   kind: 'svg' | 'chart';
@@ -16,39 +16,6 @@ export interface MediaSize {
   w: number;
   h?: number;
 }
-
-/** A delivery the server verified before it let the sentence claiming it
- *  through (an unverified claim is held back and never shown). Arrives in
- *  `deliveries` SSE frames and stays on the assistant message, where it
- *  renders as a "Verified" chip. `kind` + `target` identify it. */
-export interface Delivery {
-  /** What was delivered: file, folder, removed, artifact, push, commit, pr,
-   *  merge, issue, upload, message, publish, schedule or link. Any other
-   *  string still renders, as a generic delivery. */
-  kind: string;
-  /** The delivered thing itself: an absolute path, a URL, a branch, a
-   *  recipient. */
-  target: string;
-  /** Short display text. */
-  label: string;
-  /** Secondary text: size and time for a file, "to origin/main" for a push,
-   *  the recipient of a message. */
-  detail?: string;
-  /** Where the chip leads: the app's `#wsfile=<quoted path>&open=os` link for
-   *  a file or folder, an https URL for a PR, issue, page or link. No href,
-   *  no link. */
-  href?: string;
-  /** ISO time of the evidence. */
-  at?: string;
-}
-
-/** One item of a `deliveries` frame: a Delivery whose optional fields may
- *  also arrive as null, which reads as absent. */
-export type DeliveryFrameItem = Omit<Delivery, 'detail' | 'href' | 'at'> & {
-  detail?: string | null;
-  href?: string | null;
-  at?: string | null;
-};
 
 /** Inline cron card payload. Persisted as a ChatMessage row with
  *  role='cron_event' so it shows up both live (via SSE) and on
@@ -78,7 +45,7 @@ export interface CronEventPayload {
  *  visible_chat_history() relabels it as a user turn instead of dropping it,
  *  naming the sender inline, rather than passing 'session_message' through
  *  as a literal (invalid) API role. Emitted by
- *  server/agent_tools/cross_session.py via send_session_message. */
+ *  server/agent_tools/cross_session.py via SendMessage.session. */
 export interface SessionMessagePayload {
   from_session_id: string;
   from_title: string;
@@ -161,7 +128,7 @@ export interface ChatMessage {
   traces?: SkillTrace[];
   /** Live + final per-team progress, keyed by team_id. Populated by
    *  team_progress SSE events; consumed by the agent rows (AgentRows.tsx)
-   *  rendered alongside the team_create / spawn_agent tool_use row. */
+   *  rendered alongside the Team.create / Agent tool_use row. */
   teamReports?: Record<string, TeamReportData>;
   _thinkingMs?: number;
   _thinkingText?: string;
@@ -184,14 +151,14 @@ export interface ChatMessage {
   stopped?: true;
   /** An assistant row appended outside the chat stream, while a turn may be
    *  streaming: a slash command's card or intro (/workflow, /ci)
-   *  and the CI card's Autofix rows. It draws as a bubble of its own and no
+   *  rows. It draws as a bubble of its own and no
    *  later row joins it (turnEntries), so a running turn's rows and live
    *  reply never land in it. */
   standalone?: true;
   /** Interactive user question from ask_user tool.
    *
    * Single-question rounds populate `userQuestion`. When the assistant emits
-   * MULTIPLE ask_user_question tool calls in one streaming round, we collapse
+   * MULTIPLE AskUser tool calls in one streaming round, we collapse
    * them into `userQuestions` (a list) on a single message. The card renders
    * a single question as clean answer chips (picking one submits immediately)
    * and 2+ questions stacked into one form with a single submit. Both fields
@@ -229,25 +196,20 @@ export interface ChatMessage {
    *  that turn on exactly these, whatever the window-wide picker shows by
    *  the time the user answers. */
   turnSettings?: TurnModelSettings;
-  /** Diagrams and charts from create_visual / create_chart. A list: one
+  /** Diagrams and charts from Visual.diagram / Visual.chart. A list: one
    *  turn can emit several (e.g. three layout options to choose between). */
   visuals?: VizArtifact[];
-  /** What the server verified this message's text delivered, merged from
-   *  `deliveries` frames by kind + target in first-seen order. Renders as
-   *  chips under the body. Saved and restored with the message; the model
-   *  never reads it (history rows carry role and content). */
-  deliveries?: Delivery[];
   /** Sizes the user dragged this message's pictures to, keyed `viz-<index>`
    *  for a visual and `shot-<tool index>` for a preview screenshot. A missing
    *  key is the natural size. UI-only: the prompt never reads it. */
   mediaSizes?: Record<string, MediaSize>;
-  /** Inline artifact from the create_artifact tool */
+  /** Inline artifact from the Artifact.create tool */
   programArtifact?: {
     title: string;
     html: string;
     description: string;
   };
-  /** Summary + link card for a plan saved via the create_plan tool. The full
+  /** Summary + link card for a plan saved via the Plan tool. The full
    *  markdown lives in data/plans/ and opens in the dock's plan panel. */
   plan?: {
     id: string;
@@ -267,6 +229,22 @@ export interface ToolMeta {
   bytes: number | null;
   added: number | null;
   removed: number | null;
+}
+
+/** One screenshot of a Browser call. */
+export interface PreviewShot {
+  media_type: string;
+  data: string;
+  caption?: string;
+}
+
+/** One step of a Browser call: its id (Browser.click), its place in the
+ *  call and its own arguments. */
+export interface ToolStep {
+  name: string;
+  step: number;
+  total: number;
+  input?: Record<string, unknown>;
 }
 
 export interface ToolUseEvent {
@@ -289,10 +267,13 @@ export interface ToolUseEvent {
    *  model still writes this call. The headline of the live reply names it
    *  ("Writing report.html… 48 KB"). */
   argsStreaming?: boolean;
-  /** Populated only for preview_screenshot results — base64 JPEG the model
-   *  also received as an image content block, so the human sees exactly
+  /** The screenshots of a Browser call, in step order: the base64 JPEGs the
+   *  model also received as image content blocks, so the human sees exactly
    *  what the model saw. */
-  previewImage?: { media_type: string; data: string };
+  previewImages?: PreviewShot[];
+  /** Live only: the step of a Browser call that runs now (the tool_step
+   *  frame). */
+  step?: ToolStep;
   /** The server's verdict on the result (skill_result.is_error): what made
    *  `status` 'error'. Absent until the result lands. */
   isError?: boolean;
@@ -331,11 +312,11 @@ export interface SkillTrace {
   /** See ToolUseEvent.meta. */
   meta?: ToolMeta;
   /** Set once this trace has received its skill_result. Lets repeated
-   *  same-named tool calls (e.g. three task_create) each claim their own
+   *  same-named tool calls (e.g. three Cron.create) each claim their own
    *  result instead of all matching the first trace by name. */
   resolved?: boolean;
-  /** See ToolUseEvent.previewImage. */
-  previewImage?: { media_type: string; data: string };
+  /** See ToolUseEvent.previewImages. */
+  previewImages?: PreviewShot[];
   /** See ToolUseEvent.round. */
   round?: number;
   /** The call the stream paused on for an approval card: the server sends
@@ -354,7 +335,7 @@ export interface TeamProgressEvent {
   agent_name?: string | null;
   agent_type?: string;
   team_id?: string | null;
-  /** Set on every event of a spawn_agent child so the card can badge the
+  /** Set on every event of a Agent child so the card can badge the
    *  row as a spawned child of another agent. */
   parent_agent_id?: string | null;
   phase:
@@ -469,7 +450,7 @@ export interface TeamAgentReport {
   /** See utils/agentOutcome: a limit stop is 'stopped', its stop_reason names the limit. */
   status: 'pending' | 'running' | 'completed' | 'failed' | 'stopped';
   model?: string | null;
-  /** Set when this row is a spawn_agent child of another agent. */
+  /** Set when this row is a Agent child of another agent. */
   parent_agent_id?: string | null;
   turns_used?: number;
   /** Why the run ended, when the backend named it (turn_limit, deadline, cost_cap, refused_calls, cancelled). */
@@ -501,6 +482,8 @@ export interface ApprovalRequest {
   card_id: string;
   tool_use_id: string;
   action: string;
+  /** The name the model calls this tool by (server/tool_surface.py). */
+  tool?: string;
   category: string;
   preview: PreviewKind;
   summary: string;
@@ -570,8 +553,8 @@ export interface SSEEventData {
     added?: number | null;
     removed?: number | null;
   };
-  /** Present only alongside a preview_screenshot skill_result. */
-  preview_image?: { media_type: string; data: string };
+  /** On the skill_result of a Browser call that took screenshots. */
+  preview_images?: PreviewShot[];
 
   // Approvals (new generic shape)
   approval_request?: ApprovalRequest;
@@ -599,20 +582,17 @@ export interface SSEEventData {
   code_checks_offer?: { files: string[] };
   goal_eval?: { verdict?: GoalVerdict; feedback?: string; confidence?: number; attempt?: number; cap?: number };
   stop_hook_block?: { reason?: string; attempt?: number };
-  /** Claims the server verified in the reply so far, one frame per verified
-   *  sentence. Merged into the current assistant message's `deliveries`. */
-  deliveries?: { items: DeliveryFrameItem[] };
   goal_cap_reached?: { attempt?: number; cap?: number; source?: string };
   workflow_preview?: { script: string; name?: string; description?: string; phases?: unknown[]; budget_tokens?: number | null; args?: unknown; model_id?: string; effort_label?: string; workspace_path?: string };
   workflow_started?: { run_id: string; name?: string; resumed_from?: string };
-  ci_started?: { task_id: string; branch?: string };
-  ci_diagnosis?: { branch?: string; run_id?: number | null; url?: string | null; findings?: Array<Record<string, unknown>> };
   user_question?: Record<string, unknown>;
   program_artifact?: Record<string, unknown>;
   skill_progress?: { name: string; chars: number; tool_use_id?: string; input?: Record<string, string> };
+  /** The step of a Browser call that starts now (server/preview/batch.py). */
+  tool_step?: ToolStep & { tool_use_id: string };
   viz_artifact?: Record<string, unknown>;
   plan_generated?: Record<string, unknown>;
-  notify_user?: Record<string, unknown>;
+  notify?: Record<string, unknown>;
   team_results?: Record<string, unknown>;
   /** Live per-agent progress emitted by server/agents/event_bus.py.
    *  Dispatched by useChatStream into the owning message's `teamReports`
@@ -625,7 +605,7 @@ export interface SSEEventData {
    *  already in chat_history for replay on session resume. */
   cron_event?: CronEventPayload;
   /** Cross-session message emitted by server/agent_tools/cross_session.py's
-   *  send_session_message, delivered via the same emit_session_event path as
+   *  SendMessage.session, delivered via the same emit_session_event path as
    *  cron_event. Dispatched as a fresh ChatMessage with role='session_message'. */
   session_message?: SessionMessagePayload;
 

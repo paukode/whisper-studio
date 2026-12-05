@@ -39,14 +39,14 @@
         <h3><code>@agent-&lt;type&gt;</code>: one agent of a type</h3>
         <p>Type <code>@agent-</code> in the chat box and select a type, for example
           <code>@agent-explore</code>. Then write the task. The mention stays in your message. The
-          server asks the model to call <code>spawn_agent</code> with that type. The model writes
+          server asks the model to call <code>Agent</code> with that type. The model writes
           the task of the agent from your message, and the turn waits for the result of the
           agent.</p>
       </div>
       <div class="card">
         <h3>Agents that the assistant starts</h3>
-        <p>Describe the work in usual words. The assistant can call <code>spawn_agent</code> (one
-          agent) or <code>team_create</code> (a team). You do not call these tools. The start of an
+        <p>Describe the work in usual words. The assistant can call <code>Agent</code> (one
+          agent) or <code>Team.create</code> (a team). You do not call these tools. The start of an
           agent has no approval card. The tool calls of each agent go through your
           <a href="tut-permissions.html">permission mode</a>.</p>
       </div>
@@ -64,16 +64,16 @@
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></span>
       <div class="callout__body"><p><b>Detached agents.</b> Without <code>detach</code>,
-        <code>spawn_agent</code> and <code>team_create</code> report in the same turn. With
-        <code>detach: true</code>, <code>spawn_agent</code> returns a task ID immediately, and the
+        <code>Agent</code> and <code>Team.create</code> report in the same turn. With
+        <code>detach: true</code>, <code>Agent</code> returns a task ID immediately, and the
         agent runs in the background. A detached agent is <b>read-only by default</b>. With
         <code>isolation: 'worktree'</code>, it can write in its own Git worktree. Maximum 8 detached
         agents run at the same time in one session.</p>
         <p>A detached agent shows in the task list of the header. The next turn after it completes receives its result.</p>
         <p>The assistant does not poll a detached agent. It ends the turn or does other work, and the
-        agent's completion wakes the chat. To wait in the same turn, it calls <code>task_wait</code>.
-        Use <code>task_status</code> and <code>task_output</code> to examine it, and
-        <code>task_cancel</code> to stop it. When a worktree agent completes, the app applies its
+        agent's completion wakes the chat. To wait in the same turn, it calls <code>Job.wait</code>.
+        Use <code>Job.status</code> and <code>Job.output</code> to examine it, and
+        <code>Job.stop</code> to stop it. When a worktree agent completes, the app applies its
         changes to the branch as uncommitted changes, and removes the worktree. Use <code>git
         status</code> to see the changes. If the agent stopped early, or its files conflict with
         your changes, the app keeps the worktree and tells you its location. Refer to
@@ -94,8 +94,8 @@
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg></span>
       <div class="callout__body"><p>Agents use your current session and workspace. With no open
-        workspace folder, the agents cannot use the file tools (<code>ws_read_file</code>,
-        <code>ws_grep</code>, <code>ws_glob</code>, and the other <code>ws_</code> tools). The
+        workspace folder, the agents cannot use the file tools (<code>Read</code>,
+        <code>Grep</code>, <code>Glob</code>, and the other workspace tools). The
         agents then tell you this. Open a folder before a task that uses files. Refer to
         <a href="tut-workspace.html">the workspace IDE</a>.</p></div>
     </div>
@@ -126,9 +126,9 @@
       more rounds, click "Extend +20" in the agent pane.</p>
     <p>The app enforces the read-only types. It removes each write tool from the tools of an
       <code>explore</code> or <code>plan</code> agent. Examples are file writes,
-      <code>ws_run_command</code>, git commits, <code>config_set</code>, and memory writes. If the
+      <code>Bash</code> (thus also git commits) and <code>Config.set</code>. If the
       model calls a removed tool, the app refuses the call. A coordinator has only four tools:
-      <code>spawn_agent</code>, <code>send_message</code>, <code>list_agents</code>, and
+      <code>Agent</code>, <code>SendMessage.agent</code>, <code>ListAgents</code>, and
       <code>complete_coordination</code>. Thus, it cannot change your files.</p>
 
     <div class="callout callout--tip">
@@ -153,9 +153,9 @@
         two files have the same name, the project file has priority. A file can replace a
         built-in type of the same name.</li>
       <li><b>Temporary types</b> are in memory only. The assistant gives an
-        <code>agent_definition</code> to <code>spawn_agent</code> in place of a type name. The
+        <code>agent_definition</code> to <code>Agent</code> in place of a type name. The
         definition stays only for the session.</li>
-      <li><b>Promotion</b> makes a temporary type permanent. The <code>promote_agent_type</code>
+      <li><b>Promotion</b> makes a temporary type permanent. The <code>PromoteAgentType</code>
         tool validates the definition and writes it as an agent file. By default, the file goes into
         the project. On request, it goes into your user folder.</li>
     </ul>
@@ -171,7 +171,7 @@
     </div>
 
     <h2 id="a-team-run">Run a team</h2>
-    <p>With <code>team_create</code>, the assistant names the team and lists the members. Each
+    <p>With <code>Team.create</code>, the assistant names the team and lists the members. Each
       member has a name, a task, and an agent type. All the members run <b>at the same time</b> and
       use the session model.</p>
     <ol class="steps">
@@ -205,7 +205,7 @@
 
     <h2 id="report-card">The agent rows and the agent pane</h2>
     <p>The chat shows each agent as one line: "Agent", the name of the agent, its state, and an
-      "Open" button. One <code>spawn_agent</code> call is one row. A team has one row for each member,
+      "Open" button. One <code>Agent</code> call is one row. A team has one row for each member,
       below a line with the team name and the number of members that are done.</p>
     <p>The state of a row is one of these texts:</p>
     <ul>
@@ -258,16 +258,16 @@
       <code>team_progress</code> SSE frames. The app adds them to the message and updates the rows.
       Thus, the rows are correct during the full run.</p>
     <p>Agents run on the same turn engine as the chat. They use the same round limits, last
-      report round, tool safety gate, and deferred tool index with <code>tool_search</code>. Refer
+      report round, tool safety gate, and deferred tool index with <code>ToolSearch</code>. Refer
       to <a href="arch-agents.html">Sub-agents &amp; the event bus</a>.</p>
 
     <h2 id="agents-talking">Agents that send messages to each other</h2>
     <p>Agents in a session can work together with two tools:</p>
     <dl class="spec">
-      <dt><code class="path">send_message</code></dt>
+      <dt><code class="path">SendMessage</code> with the action <code>agent</code> (ID <code>SendMessage.agent</code>)</dt>
       <dd>Sends a message to an agent by its ID. With <code>broadcast: true</code>, it sends the
         message to all active agents. The agent reads the message between its turns.</dd>
-      <dt><code class="path">list_agents</code></dt>
+      <dt><code class="path">ListAgents</code></dt>
       <dd>Lists the active agents of the session with their type, state, and task.</dd>
     </dl>
     <p>A <code>coordinator</code> agent uses this pattern. It starts workers, sends them messages,
@@ -316,7 +316,7 @@
       app starts the run again with its full context: the same agent ID, the same history, and your
       question as the next message. The follow-up runs in the background, and its answer returns as a report card. A running agent gets the message in its mailbox, and reads it in its next
       round.</p>
-    <p>To read the record of an agent, ask for <code>task_output</code> with its ID. For a
+    <p>To read the record of an agent, ask for <code>Job.output</code> with its ID. For a
       running agent, it shows the last progress. For a completed agent, it returns the report, also
       after a restart of the app.</p>
 

@@ -17,8 +17,8 @@ SAFETY INVARIANT (load-bearing, do not break):
 
 The local TurnContext passes ``tool_exec_model_id=""`` so the permission LLM
 explainer never fires (it is gated on a truthy model id). A local turn is
-offline in Local mode; in Hybrid mode the auto-mode classifier, memory
-extraction and dream consolidation use cloud models.
+offline in Local mode; in Hybrid mode the auto-mode classifier uses a cloud
+model.
 """
 
 from __future__ import annotations

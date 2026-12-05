@@ -123,7 +123,7 @@ def harness(monkeypatch):
         return np.ones(4, dtype=np.float32)
 
     monkeypatch.setattr(ws_mod, "get_backend", lambda name: backend)
-    monkeypatch.setattr(ws_mod, "config_get", lambda key, default=None: conf.get(key, default))
+    monkeypatch.setattr(ws_mod, "config_value", lambda key, default=None: conf.get(key, default))
     monkeypatch.setattr(diarization, "embed", embed)
     monkeypatch.setattr(diarization, "get_session", lambda sid: speakers)
     monkeypatch.setattr(diarization, "drop_session", speakers.dropped.append)

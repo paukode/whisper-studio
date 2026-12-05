@@ -39,7 +39,7 @@ class ApprovalOutcome:
     error: str | None = None
     output: str | None = None
     # The user's Stop ended the action before it finished (an approved
-    # ws_run_command; see server/approval/executors.py).
+    # Bash; see server/approval/executors.py).
     stopped: bool = False
     # What a file write changed, computed once where the write happened
     # (server/approval/executors.py _do_write): added and removed lines
@@ -52,7 +52,7 @@ class ApprovalOutcome:
     # returns it.
     stats: dict | None = None
     # A command's own exit status, for the exit chip of its row: set by the
-    # command executors when the command finished (ws_run_command's run, an
+    # command executors when the command finished (Bash's run, an
     # aws CLI call); None for every other action and for a command that went
     # to the background or was stopped before it finished. The card's POST
     # returns it; the inline path reads the same status from the result text
@@ -171,6 +171,11 @@ class ApprovalSpec:
     raised in (`workspace_root`), and a Yes after that workspace was
     disconnected or replaced is refused instead of acting on the new one.
 
+    `gate` marks an action made of steps that are each decided on their own
+    (a Browser call, server/preview/batch.py). The approval gate hands the
+    whole action to this coroutine in place of its own single decision, and
+    gives it the decision for one step to call.
+
     `direct` marks an action a person starts from the app's own UI with no
     card behind it (answering an MCP elicitation in Settings). Only such an
     action runs from POST /api/approval/execute without a card id; every
@@ -189,6 +194,7 @@ class ApprovalSpec:
     render_command: Callable[[dict], str] | None = None
     on_approved_by_human: Callable[[dict], None] | None = None
     workspace_bound: bool | Callable[[dict], bool] = False
+    gate: Callable[..., Awaitable] | None = None
     direct: bool = False
 
     def binds_workspace(self, payload: dict) -> bool:
@@ -306,20 +312,10 @@ async def execute_approved_by_human(spec: ApprovalSpec, payload: dict) -> Approv
     A workspace-bound card approved after its workspace went away is refused
     first (stale_workspace_refusal), before the hook or the executor runs.
     The origin stamps (UNREVIEWED_KEY, ``__agent__``) are dropped: a payload
-    posted back from a card is a person's yes, whatever rode along with it.
-
-    The action runs with the sandbox scope of the turn that raised the card
-    (server/security/bypass_sandbox.py): the gate stamps UNSANDBOXED_KEY on a
-    Bypass turn's card, so a card raised in another mode stays confined even
-    when the person changed the mode to Bypass before the click, and a
-    Bypass card runs with no sandbox after a change away."""
-    from server.security import bypass_sandbox
-
+    posted back from a card is a person's yes, whatever rode along with it."""
     payload.pop(UNREVIEWED_KEY, None)
     payload.pop("__agent__", None)
-    unsandboxed = payload.pop(bypass_sandbox.UNSANDBOXED_KEY, None) is True
-    with bypass_sandbox.entered(unsandboxed):
-        return await _execute_approved(spec, payload)
+    return await _execute_approved(spec, payload)
 
 
 async def _execute_approved(spec: ApprovalSpec, payload: dict) -> ApprovalOutcome:

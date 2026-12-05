@@ -13,6 +13,7 @@ import pytest
 from server.agents import wake
 from server.chat import routes, stream_slot
 from server.chat.engine import midturn_inbox
+from tests.session_helpers import history_of, seed
 
 # The real readers, before the fixture below stubs them for every other test.
 _REAL_HISTORY_FOR = wake._history_for
@@ -265,16 +266,7 @@ def test_a_follow_up_wake_builds_on_the_previous_wake_answer(monkeypatch):
         {"role": "agent_answer", "content": "", "agentAnswer": {"text": "It is Stripe."}},
     ]
 
-    class _Conn:
-        def execute(self, *a):
-            return self
-
-        def fetchone(self):
-            return {"chat_history": json.dumps(history)}
-
-    monkeypatch.setattr(
-        "server.infrastructure.sessions._get_conn", lambda: contextlib.nullcontext(_Conn())
-    )
+    seed("s1", history=history)
     last_user, last_assistant = _REAL_HISTORY_FOR("s1")
     assert last_user == "who might this company be?"
     assert last_assistant == "It is Stripe."
@@ -311,9 +303,7 @@ def test_a_follow_up_wake_is_given_the_answer_the_previous_wake_just_gave(monkey
     }
 
     def _answers() -> list[str]:
-        with sessions._get_conn() as conn:
-            row = conn.execute("SELECT chat_history FROM sessions WHERE id = ?", (sid,)).fetchone()
-        rows = json.loads(row["chat_history"])
+        rows = history_of(sid)
         return [r["agentAnswer"]["text"] for r in rows if r.get("role") == "agent_answer"]
 
     async def _go():

@@ -21,7 +21,7 @@ from server.tasks.routes import router as tasks_router
 
 @pytest.fixture(autouse=True)
 def isolated(tmp_path, monkeypatch):
-    monkeypatch.setattr(journal_mod, "storage_root", lambda: str(tmp_path / "storage"))
+    monkeypatch.setenv("WHISPER_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setattr(registry, "STORAGE_DIR", str(tmp_path))
     monkeypatch.setattr(registry, "DB_PATH", str(tmp_path / "sessions.db"))
     monkeypatch.setattr(shell, "OUTPUT_DIR", str(tmp_path / "background_output"))
@@ -48,7 +48,7 @@ def _open(agent_id: str, **over) -> AgentJournal:
 
 def test_events_carry_their_line_number_as_seq():
     j = _open("a1")
-    assert j.event("tool_call", tool_name="ws_grep") == 2  # "started" was 1
+    assert j.event("tool_call", tool_name="Grep") == 2  # "started" was 1
     assert j.event("text", text="hi") == 3
     lines = [json.loads(line) for line in open(j.events_path)]
     assert [line["seq"] for line in lines] == [1, 2, 3]
@@ -116,7 +116,7 @@ def test_a_named_agent_carries_its_name_to_the_task_list(monkeypatch):
 
 def test_load_feed_returns_meta_events_and_report():
     j = _open("a3")
-    j.event("tool_call", tool_name="ws_grep")
+    j.event("tool_call", tool_name="Grep")
     j.finish(stop_reason="completed", report="FINDINGS: x", turns_used=1)
     feed = journal_mod.load_feed("a3")
     assert feed["agent_id"] == "a3"
@@ -265,8 +265,7 @@ def test_stop_of_an_agent_nobody_runs_is_refused(client):
     assert r.json() == {"stopped": False, "status": "running"}
 
 
-def test_stop_dispatches_workflows_and_ci_watches(client, monkeypatch):
-    from server.ci import manager as ci_manager
+def test_stop_dispatches_workflows(client, monkeypatch):
     from server.workflows import manager as wf_manager
 
     calls: list = []
@@ -276,14 +275,9 @@ def test_stop_dispatches_workflows_and_ci_watches(client, monkeypatch):
         return True
 
     monkeypatch.setattr(wf_manager, "stop_run", fake_stop_run)
-    monkeypatch.setattr(
-        ci_manager, "stop_watch", lambda task_id: calls.append(("ci", task_id)) or True
-    )
     wf = registry.create_task("workflow", session_id="s1", title="wf", meta={"run_id": "r1"})
-    ci = registry.create_task("ci", session_id="s1", title="CI watch main")
     assert client.post(f"/api/background-tasks/{wf}/stop").json()["stopped"] is True
-    assert client.post(f"/api/background-tasks/{ci}/stop").json()["stopped"] is True
-    assert calls == [("workflow", "r1"), ("ci", ci)]
+    assert calls == [("workflow", "r1")]
 
 
 # ── the retired chat rows leave every session ────────────────────────────────

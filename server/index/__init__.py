@@ -19,7 +19,7 @@ lazily inside embedder/extractor, never at module load.
 """
 
 # Re-exported for main.py wiring; importing these registers their executors
-# (workspace_semantic_search, workspace_graph_query) via @register_executor.
+# (SemanticSearch, GraphQuery) via @register_executor.
 from . import graph_tool, tool  # noqa: F401
 from .routes import router  # noqa: F401
 from .scheduler import init_index_scheduler  # noqa: F401

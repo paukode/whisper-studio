@@ -238,7 +238,7 @@ def test_slugify_meta_names():
 
 def test_saved_rest_surface_is_gone_and_delete_tool_replaces_it():
     # The Settings library UI was removed, and its REST surface with it; the
-    # store is managed from chat via workflow_save/workflow_list/workflow_delete.
+    # store is managed from chat via Workflow.save/Workflow.list/Workflow.delete.
     from server.workflows import store
     from server.workflows.tools import execute_workflow_delete
 
@@ -261,6 +261,9 @@ def test_ultracode_gates_tool_pool_and_core():
 
     on = {t["name"] for t in assemble_full_catalog(ultracode=True)}
     off = {t["name"] for t in assemble_full_catalog(ultracode=False)}
-    assert "workflow_run" in on and "workflow_run" not in off
-    # Workflow tools are core so progressive disclosure never defers them.
-    assert {"workflow_run", "workflow_status"} <= core_names()
+    from server.tool_surface import name_of
+
+    workflow = name_of("Workflow.run")
+    assert workflow in on and workflow not in off
+    # The workflow tool is core so progressive disclosure never defers it.
+    assert {workflow, name_of("Workflow.status")} <= core_names()

@@ -4,7 +4,7 @@ botocore resolves credentials once, when a client is created. A client built
 before the user has any AWS credentials (a fresh Mac, before ``aws configure``
 or ``aws sso login``) therefore holds none for its whole life, and every call
 on it raises ``NoCredentialsError`` even after the credentials exist. The
-cached getters (the chat client, memory recall, the data-retention control
+cached getters (the chat client, the data-retention control
 plane, Cohere embeddings) all build through ``cached_client`` here: a client
 is cached only when it was built WITH credentials, so the next call after the
 user adds them builds one that works. A client built without them still fails

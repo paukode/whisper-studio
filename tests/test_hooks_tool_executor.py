@@ -27,7 +27,7 @@ def _isolate(tmp_path, monkeypatch):
     plugin_hooks._hooks.update(saved)
 
 
-def _batch(tool_name="ws_write_file", tool_input=None, monkeypatch=None, route=None):
+def _batch(tool_name="Write.replace", tool_input=None, monkeypatch=None, route=None):
     async def default_route(name, call_input, **kw):
         return (f"ran {name} with {call_input.get('path', '?')}", [])
 
@@ -126,5 +126,5 @@ def test_posttoolusefailure_context_appended(monkeypatch):
 def test_no_hooks_is_transparent(monkeypatch):
     st = _batch(monkeypatch=monkeypatch)
     assert st.status == "completed"
-    assert st.output == "ran ws_write_file with /orig.txt"
+    assert st.output == "ran Write.replace with /orig.txt"
     assert st.side_effects == []

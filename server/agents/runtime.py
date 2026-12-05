@@ -51,7 +51,7 @@ log = logging.getLogger("whisper-studio")
 # its own (server/infrastructure/own_thread.py), so 16 answers in flight no
 # longer hold every worker while the agents' tools wait.
 _agent_executor = ThreadPoolExecutor(max_workers=AGENT_CALL_CONCURRENCY)
-# Ambient nesting context for a spawn_agent/send_message/receive_messages/
+# Ambient nesting context for a Agent/SendMessage.agent/receive_messages/
 # complete_coordination tool call dispatched from INSIDE this unattended
 # loop, as opposed to interactive chat. server.tool_router.route_tool reads
 # this so a nested call threads the CALLING agent's real id/depth/team/event-
@@ -167,15 +167,15 @@ async def run_agent(
         )
     # Agents approve their own writes, so an agent may only read when it is
     # started from a plan-mode turn or by a read-only agent (a resume through
-    # send_message included; server.agents.tool_access.read_only_scope), the
-    # app's own memory agents too: send_message resumes any agent by id. While
+    # SendMessage.agent included; server.agents.tool_access.read_only_scope), the
+    # app's own memory agents too: SendMessage.agent resumes any agent by id. While
     # the app is in plan mode (a workflow approved from its card)
     # every other agent starts read-only; the memory agents keep their tools
     # for their post-turn runs, which never start under the scope.
     from server.agents.tool_access import read_only_scope, started_read_only
     from server.workspace.state import is_plan_mode
 
-    if not config.read_only and (started_read_only() or (is_plan_mode() and not config.internal)):
+    if not config.read_only and (started_read_only() or is_plan_mode()):
         from dataclasses import replace as _dc_replace
 
         config = _dc_replace(config, read_only=True)
@@ -445,7 +445,7 @@ async def run_agent(
         return result
     except asyncio.CancelledError:
         # The agent was stopped (Stop team button, user clicked Stop, or the
-        # SSE client disconnected). Mark stopped so list_agents reflects it
+        # SSE client disconnected). Mark stopped so ListAgents reflects it
         # and tell the UI so the card row flips to the stopped state, then
         # re-raise so the cancellation propagates normally.
         log.info("Agent %s cancelled", agent_id)
@@ -603,9 +603,9 @@ async def _run_agent_loop(
     loop = asyncio.get_event_loop()
 
     # Subagents inherit the parent session's durable attachments (documents,
-    # images) so analyze_document etc. work the same as they do in interactive
+    # images) so AnalyzeDocument etc. work the same as they do in interactive
     # chat — same lookup routes.py uses, just keyed off the same session_id
-    # spawn_agent already threads through for messaging/progress routing.
+    # Agent already threads through for messaging/progress routing.
     current_attachments = (
         await asyncio.to_thread(load_session_attachments, session_id) if session_id else {}
     )
@@ -615,8 +615,8 @@ async def _run_agent_loop(
     ws_note = ""
     if not ws_path and config.agent_type in ("explore", "plan", "verify", "general"):
         ws_note = (
-            "\n\nIMPORTANT: No workspace folder is currently open. File tools (ws_read_file, "
-            "ws_grep, ws_glob, etc.) are not available. You can only use non-workspace tools. "
+            "\n\nIMPORTANT: No workspace folder is currently open. File tools (Read, "
+            "Grep, Glob, etc.) are not available. You can only use non-workspace tools. "
             "If the task requires file access, explain that a workspace must be opened first."
         )
 
@@ -656,7 +656,7 @@ async def _run_agent_loop(
     # may execute are fixed here and applied to the current catalog each
     # round, and the engine refuses every other name (ctx.tool_scope). The
     # tools array is fixed for the run (a run is one turn): a tool loaded
-    # with tool_search runs through the dispatcher (use_tool). A resumed
+    # with ToolSearch runs through the dispatcher (UseTool). A resumed
     # run's own earlier calls re-activate into its own set, never the parent
     # session's. Repeated refused calls end the run through the live budget
     # (extension).
@@ -746,10 +746,10 @@ async def _run_agent_loop(
 
     tools_called: list[str] = []
     all_text_parts: list[str] = []
-    # notify_user delivers its message as a route_tool side-effect, not as tool
+    # Notify delivers its message as a route_tool side-effect, not as tool
     # output or model text. A subagent's result is its returned text, so capture
-    # notify_user messages and fold them into that result at every exit; else a
-    # subagent that "delivers" via notify_user has that content (and its links)
+    # Notify messages and fold them into that result at every exit; else a
+    # subagent that "delivers" via Notify has that content (and its links)
     # silently dropped before the parent ever sees it.
     notifications: list[str] = []
     # complete_coordination is a normal tool call (server/tool_router.py):
@@ -757,7 +757,7 @@ async def _run_agent_loop(
     coordination_summary: str | None = None
 
     def _finalize(text: str) -> str:
-        """Merge captured notify_user messages with the agent's own text,
+        """Merge captured Notify messages with the agent's own text,
         dropping empties and exact dupes (the model may notify AND echo)."""
         blocks: list[str] = []
         seen: set[str] = set()
@@ -873,9 +873,6 @@ async def _run_agent_loop(
         # An agent's own agents run on its model.
         agent_model_id=model_id,
         effort_label=effort_label,
-        # Agents do not run interactive chat's post-turn memory hooks (auto
-        # memory, session memory, dream consolidation).
-        memory_hooks=lambda msgs: None,
         unattended=True,
         turn_scope_id=f"agent:{agent_id}",
         tool_catalog=_tool_catalog,
@@ -899,7 +896,7 @@ async def _run_agent_loop(
     # deliberately minimal: text (buffered per round, flushed on the round's
     # usage frame, so one "text" event per round, not one per streamed
     # delta), the running usage total, tool call/
-    # result previews for progress events, and notify_user/complete_coordination
+    # result previews for progress events, and Notify/complete_coordination
     # payloads folded into the returned output.
     turn_start = time.monotonic()
     rounds_used = 0
@@ -1016,8 +1013,8 @@ async def _run_agent_loop(
                         # The gate decided (tool_executor.tool_outcome).
                         status="error" if frame.get("is_error") else "ok",
                     )
-                elif "notify_user" in frame:
-                    msg = (frame["notify_user"] or {}).get("message", "")
+                elif "notify" in frame:
+                    msg = (frame["notify"] or {}).get("message", "")
                     if msg:
                         notifications.append(msg)
     except asyncio.CancelledError:

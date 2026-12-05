@@ -18,7 +18,7 @@ Two differences from ``_run_agent_loop``, both deliberate:
   - The tool catalog is the same core pool interactive chat gets
     via progressive tool disclosure (``assemble_partitioned_pool``, built
     ONCE here rather than reassembled per round), no ``filter_tools_for_agent``
-    narrowing and no ``get_agent_runtime_tools`` (spawn_agent/send_message/
+    narrowing and no ``get_agent_runtime_tools`` (Agent/SendMessage.agent/
     complete_coordination): those are agent-hierarchy concepts a standalone
     headless run has no use for.
   - On-device (``local:...``) models are refused outright rather than wired
@@ -41,9 +41,9 @@ golden-fixture pinning; those frames can reshape independently of this one):
     {"type": "text", "text": str}
         One flushed chunk of assistant text for a completed round (buffered
         per round, exactly like _run_agent_loop's own "text" progress event,
-        not one per streamed delta). A ``notify_user`` tool call is folded in
+        not one per streamed delta). A ``Notify`` tool call is folded in
         here too (its message text), mirroring how _run_agent_loop's
-        ``_finalize`` merges notify_user into the agent's returned output.
+        ``_finalize`` merges Notify into the agent's returned output.
     {"type": "tool_call", "name": str, "input": dict}
         A tool the model invoked, with its full (model-visible) input,
         unlike _run_agent_loop's progress events this is not preview-
@@ -51,7 +51,7 @@ golden-fixture pinning; those frames can reshape independently of this one):
     {"type": "tool_result", "name": str, "output": str, "status": "ok" | "error"}
         That tool call's result.
     {"type": "team_progress", "event": dict}
-        Live progress from an agent this turn spawned (spawn_agent / run_agent):
+        Live progress from an agent this turn spawned (Agent / run_agent):
         ``event`` is the untouched TeamProgressEvent dict the agent runtime
         publishes on server.agents.event_bus (phases team_started / started /
         turn_start / text / tool_call / tool_result / completed / turn_limit /
@@ -116,7 +116,7 @@ def _utc_now_iso() -> str:
 
 def _round_catalog(session_id: str) -> list[dict]:
     """This round's advertised tools: the core pool, deduplicated by name.
-    The chat-only core set (memory tools included) stays deferred, since nobody attends."""
+    The chat-only core set stays deferred, since nobody attends."""
     from server.chat.tool_pool import assemble_partitioned_pool
 
     advertised, _deferred, _core = assemble_partitioned_pool(session_id=session_id, chat=False)
@@ -300,7 +300,7 @@ async def run_headless_turn(
         # session, but WITHOUT filter_tools_for_agent or
         # get_agent_runtime_tools (see the module docstring). The tools array
         # is the core set, like a chat turn's: a tool the model loads with
-        # tool_search runs through the dispatcher (use_tool). Everything
+        # ToolSearch runs through the dispatcher (UseTool). Everything
         # deferred is folded into a compact index appended to the system
         # prompt below.
         _advertised0, deferred, _core_count = assemble_partitioned_pool(
@@ -324,8 +324,8 @@ async def run_headless_turn(
         )
         if not ws_path:
             system += (
-                "\n\nNo workspace folder is connected. File tools (ws_read_file, ws_grep, "
-                "ws_glob, etc.) are not available."
+                "\n\nNo workspace folder is connected. File tools (Read, Grep, "
+                "Glob, etc.) are not available."
             )
         if system_hint:
             system += "\n\n" + system_hint.strip()
@@ -388,7 +388,6 @@ async def run_headless_turn(
             tool_exec_model_id=model_id,
             # Agents this run spawns inherit the same level.
             effort_label=_effort_label,
-            memory_hooks=lambda msgs: None,
             unattended=True,
             mode="default",
             session_approvals={},
@@ -476,8 +475,8 @@ async def run_headless_turn(
                         # engine relays it mid-batch, so it lands between this
                         # round's tool_call and tool_result events.
                         yield {"type": "team_progress", "event": frame["team_progress"]}
-                    elif "notify_user" in frame:
-                        msg = (frame["notify_user"] or {}).get("message", "")
+                    elif "notify" in frame:
+                        msg = (frame["notify"] or {}).get("message", "")
                         if msg:
                             all_text_parts.append(msg)
                             yield {"type": "text", "text": msg}

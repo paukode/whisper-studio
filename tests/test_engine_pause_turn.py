@@ -92,12 +92,12 @@ def test_max_tokens_midwork_continues(monkeypatch):
 def test_the_continue_row_fits_a_reply_that_holds_no_whole_file():
     """Files are written with the file tools, never printed in the reply, so
     the row speaks of the reply and of a tool call that was cut, not of a
-    code block. Its first sentence is how the gate and compaction know the
-    row is the engine's."""
+    code block. Its first sentence is how the turn's rows and compaction know
+    the row is the engine's."""
     from server.chat.engine.continuation import CONTINUE_AFTER_MAX_TOKENS
-    from server.goals.deliverables import _CONTINUE_PREFIX
+    from server.chat.turn_rows import CONTINUE_PREFIX
 
-    assert CONTINUE_AFTER_MAX_TOKENS.startswith(_CONTINUE_PREFIX)
+    assert CONTINUE_AFTER_MAX_TOKENS.startswith(CONTINUE_PREFIX)
     text = CONTINUE_AFTER_MAX_TOKENS.lower()
     assert "code" not in text and "```" not in text
     assert "tool call" in text and "send it again" in text
@@ -150,7 +150,7 @@ def test_refusal_stop_says_the_tool_calls_did_not_run(monkeypatch):
             [
                 msg_start(),
                 *text_block("Reading the file."),
-                *tool_use_block("toolu_1", "ws_read_file", {"path": "README.md"}, index=1),
+                *tool_use_block("toolu_1", "Read", {"path": "README.md"}, index=1),
                 *msg_end(stop_reason="refusal"),
             ],
         ]

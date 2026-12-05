@@ -10,7 +10,7 @@ check-only run), so a config it rejects (a required-version, an unknown
 setting) reads as not working, with its first error line. The workspace's
 ESLint is not run: its version comes from its package.json, because opening a
 settings page must never execute JavaScript from the workspace (a freshly
-cloned repo may carry its own node_modules). lsp_diagnostics, which does run
+cloned repo may carry its own node_modules). Diagnostics, which does run
 it, reports an ESLint that fails to start. The route is a plain ``def``:
 FastAPI runs it in the threadpool, so the probes' subprocesses never block the
 event loop.
@@ -122,7 +122,7 @@ def _ruff(ws: str | None) -> ToolStatus:
         id="ruff",
         name="Ruff",
         powers=(
-            "Python checks for the assistant: lsp_diagnostics and, while the checks on the "
+            "Python checks for the assistant: Diagnostics and, while the checks on the "
             "assistant's code are on, a check after every Python file it writes"
         ),
         ok=False,
@@ -203,7 +203,7 @@ def _eslint(ws: str | None) -> ToolStatus:
     status = ToolStatus(
         id="eslint",
         name="ESLint",
-        powers="JS/TS checks for the assistant: lsp_diagnostics",
+        powers="JS/TS checks for the assistant: Diagnostics",
         ok=False,
         version=None,
         source="The workspace's node_modules",

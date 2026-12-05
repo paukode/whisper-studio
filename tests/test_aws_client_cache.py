@@ -17,11 +17,9 @@ import pytest
 from server.chat import infra
 from server.index import embedder_cohere
 from server.infrastructure import data_retention
-from server.memory import recall
 
 GETTERS = {
     "chat": (infra._get_bedrock_client, infra._BEDROCK_CLIENTS),
-    "recall": (lambda: recall._get_recall_client("us-east-1"), recall._RECALL_CLIENTS),
     "data_retention": (data_retention._get_control_plane_client, data_retention._clients),
     "cohere": (embedder_cohere._bedrock, embedder_cohere._clients),
 }

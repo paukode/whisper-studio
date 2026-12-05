@@ -131,8 +131,8 @@ describe('agentFeedStore', () => {
       }),
     );
     await useAgentFeedStore.getState().open('a1');
-    useAgentFeedStore.getState().applyLive(ev({ seq: 2, phase: 'tool_call', tool_name: 'ws_grep' }));
-    useAgentFeedStore.getState().applyLive(ev({ seq: 2, phase: 'tool_call', tool_name: 'ws_grep' }));
+    useAgentFeedStore.getState().applyLive(ev({ seq: 2, phase: 'tool_call', tool_name: 'Grep' }));
+    useAgentFeedStore.getState().applyLive(ev({ seq: 2, phase: 'tool_call', tool_name: 'Grep' }));
     const rec = useAgentFeedStore.getState().records.a1;
     expect(rec.events.map((e) => e.seq)).toEqual([1, 2]);
     expect(rec.loading).toBe(false);

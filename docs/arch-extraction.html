@@ -124,7 +124,7 @@
       <li>The first <b>20 rows</b> (<code>_SAMPLE_ROWS</code>) of data, rendered as a Markdown table.</li>
     </ul>
     <p>The injected text opens with a note telling the model it is seeing a sample and can ask for specific
-      rows or columns to see more, which it does through the <code>analyze_document</code> tool (see
+      rows or columns to see more, which it does through the <code>AnalyzeDocument</code> tool (see
       <a href="ref-tools.html">Agent tools</a>). CSV files follow the same rule via <code>extract_csv</code>,
       reporting the total row and column counts alongside the sample. If openpyxl fails, the upload shows
       an <code>[Error extracting ...]</code> line. An <code>.xls</code> file keeps MarkItDown's table,
@@ -220,12 +220,12 @@
       (<code>RETENTION_DAYS</code>) from their last use, and every turn that references them slides
       the window: history rows carry per-message <code>attachmentIds</code>, re-collected each turn
       via <code>collect_history_attachment_ids</code>, so a file re-enters later turns without
-      re-uploading and <code>analyze_document</code> works session-wide on every provider. An upload
+      re-uploading and <code>AnalyzeDocument</code> works session-wide on every provider. An upload
       that is never referenced by a turn keeps only a short grace period
       (<code>UNBOUND_TTL_SECONDS</code>, 3 hours, matching the in-memory <code>ATTACHMENT_TTL</code>).
       Content therefore survives backend restarts, not just the running process, and deleting a
       session deletes its attachments. Document, code and plain-text uploads also keep their
-      original bytes (<code>source_path</code>), so <code>run_python</code> can compute on the real
+      original bytes (<code>source_path</code>), so <code>Python</code> can compute on the real
       file rather than the extracted sample; image and media originals are not kept. Anything not matched by an image, media, or
       known-document extension is treated as plain text if its bytes decode as UTF-8, and rejected only when
       it is genuinely binary.</p>

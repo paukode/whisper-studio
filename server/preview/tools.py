@@ -1,4 +1,9 @@
-"""Bedrock tool-definition schemas for the 14 live-preview tools.
+"""The definitions of the live-preview jobs.
+
+Preview.start, stop, list and logs are the jobs of the Preview tool. Each
+Browser definition is one step of a Browser call: a model sends a list of
+steps (server/tool_surface.py) and server/preview/batch.py checks each step
+against its definition here.
 
 Split into read-only (no approval) and approval-gated groups, see
 server/executors/preview.py for the executor registrations that back this
@@ -7,12 +12,12 @@ split, and server/approval/bootstrap.py for the ApprovalSpecs.
 
 _SESSION_NAME = {
     "type": "string",
-    "description": "The preview session's name (from preview_start / preview_list).",
+    "description": "The preview session's name (from Preview (action start) / Preview (action list)).",
 }
 
 READ_ONLY_TOOLS: list[dict] = [
     {
-        "name": "preview_list",
+        "name": "Preview.list",
         "description": (
             "List running preview sessions (dev server + browser) with their status: this "
             "chat's own, and other chats' as metadata you may inspect but not control."
@@ -20,7 +25,7 @@ READ_ONLY_TOOLS: list[dict] = [
         "input_schema": {"type": "object", "properties": {}, "required": []},
     },
     {
-        "name": "preview_logs",
+        "name": "Preview.logs",
         "description": "Read the dev server's stdout/stderr for a preview session.",
         "input_schema": {
             "type": "object",
@@ -40,8 +45,8 @@ READ_ONLY_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "preview_screenshot",
-        "description": "Capture a screenshot of the preview session's current page. Returns an actual image you can see, downscaled and compressed. Prefer preview_console_logs/preview_network/preview_snapshot for precise checks; use this for visual judgment.",
+        "name": "Browser.screenshot",
+        "description": "Capture a screenshot of the preview session's current page. Returns an actual image you can see, downscaled and compressed. Prefer Browser (action console)/Browser (action network)/Browser (action snapshot) for precise checks; use this for visual judgment.",
         "input_schema": {
             "type": "object",
             "properties": {"session_name": _SESSION_NAME},
@@ -49,7 +54,7 @@ READ_ONLY_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "preview_console_logs",
+        "name": "Browser.console",
         "description": "Read the browser console output (console.log/warn/error) for a preview session.",
         "input_schema": {
             "type": "object",
@@ -68,7 +73,7 @@ READ_ONLY_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "preview_network",
+        "name": "Browser.network",
         "description": "Read network requests made by the preview session's page (method, url, status).",
         "input_schema": {
             "type": "object",
@@ -88,7 +93,7 @@ READ_ONLY_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "preview_snapshot",
+        "name": "Browser.snapshot",
         "description": "Get the accessibility tree of the current page as text: roles, names, and structure. Usually more reliable than a screenshot for confirming layout/content.",
         "input_schema": {
             "type": "object",
@@ -97,7 +102,7 @@ READ_ONLY_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "preview_inspect",
+        "name": "Browser.inspect",
         "description": "Inspect a single element by CSS selector: computed styles, bounding box, text content. Best tool for verifying exact colors, sizes, and spacing.",
         "input_schema": {
             "type": "object",
@@ -120,18 +125,18 @@ READ_ONLY_TOOLS: list[dict] = [
 
 APPROVAL_GATED_TOOLS: list[dict] = [
     {
-        "name": "preview_start",
+        "name": "Preview.start",
         "description": (
             "Start a dev server for a preview session, by name (resolved against "
             ".whisper/launch.json) or with an ad-hoc command. This is how the user SEES a "
             "running app, site, or dev server: it renders in the right-side Live pane. Use it "
-            "instead of terminal_run for anything that serves a page, and never just print a "
-            "localhost URL for the user to open themselves. terminal_run cannot do this: its "
-            "sandbox mode kills the server on timeout and either mode is invisible to the Live "
-            "pane. Does not load a page yet: call preview_navigate next, then "
-            "preview_screenshot / preview_snapshot / preview_console_logs to inspect it. Reuse a "
+            "instead of Terminal (action run) for anything that serves a page, and never just print a "
+            "localhost URL for the user to open themselves. Terminal (action run) cannot do this: its "
+            "hidden mode kills the server on timeout and either mode is invisible to the Live "
+            "pane. Does not load a page yet: call Browser (action navigate) next, then "
+            "Browser (action screenshot) / Browser (action snapshot) / Browser (action console) to inspect it. Reuse a "
             "running session this chat started rather than starting a duplicate, and "
-            "preview_stop it when done; a preview another chat started can be inspected but "
+            "Preview (action stop) it when done; a preview another chat started can be inspected but "
             "never stopped, replaced or driven from here. Prefer a named config in "
             ".whisper/launch.json (same shape as .claude/launch.json): the first start of a new "
             "or changed config's command follows the permission mode, and once the user approves "
@@ -170,7 +175,7 @@ APPROVAL_GATED_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "preview_stop",
+        "name": "Preview.stop",
         "description": (
             "Stop a preview session's dev server and close its browser. Only a preview this "
             "chat started can be stopped."
@@ -182,7 +187,7 @@ APPROVAL_GATED_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "preview_navigate",
+        "name": "Browser.navigate",
         "description": "Navigate the preview session's browser to a URL. Only http:// and https:// are allowed.",
         "input_schema": {
             "type": "object",
@@ -194,7 +199,7 @@ APPROVAL_GATED_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "preview_click",
+        "name": "Browser.click",
         "description": "Click an element on the preview session's current page, by CSS selector.",
         "input_schema": {
             "type": "object",
@@ -213,7 +218,7 @@ APPROVAL_GATED_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "preview_fill",
+        "name": "Browser.fill",
         "description": "Fill an input/textarea, or choose an option of a dropdown (select), on the preview session's current page, by CSS selector.",
         "input_schema": {
             "type": "object",
@@ -232,8 +237,8 @@ APPROVAL_GATED_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "preview_eval",
-        "description": "Execute JavaScript in the preview session's page context and return the result. Use for debugging/inspection only; prefer preview_click/preview_fill for interactions.",
+        "name": "Browser.eval",
+        "description": "Execute JavaScript in the preview session's page context and return the result. Use for debugging/inspection only; prefer Browser (action click)/Browser (action fill) for interactions.",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -251,7 +256,7 @@ APPROVAL_GATED_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "preview_resize",
+        "name": "Browser.resize",
         "description": "Resize the preview session's browser viewport, for responsive/dark-mode testing.",
         "input_schema": {
             "type": "object",

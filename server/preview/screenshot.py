@@ -1,8 +1,10 @@
-"""Screenshot capture: PNG -> downscaled JPEG -> [WS_PREVIEW_IMAGE] sentinel.
+"""Screenshot capture: PNG -> downscaled JPEG -> [WS_PREVIEW_IMAGE] request.
 
-The sentinel is detected in server/tool_executor.py and turned into a real
-Anthropic `image` content block in the tool_result, so the model sees actual
-pixels, not a base64 blob buried in JSON text.
+The request carries one picture. A Browser call puts the pictures of its
+steps into one result (server/preview/batch.py), which
+server/tool_executor.py turns into real `image` content blocks in the
+tool_result, so the model sees actual pixels, not a base64 blob buried in
+JSON text.
 """
 
 from __future__ import annotations

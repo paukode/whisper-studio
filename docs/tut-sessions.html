@@ -18,7 +18,7 @@
     <p class="subtitle">Each conversation is a session. You can export a session to a portable file,
       import the file on a different Mac, or fork the session in place with Branch.</p>
 
-    <p class="lead">A session is a row in the local database. The row contains the chat history and
+    <p class="lead">A session is one file on this Mac, in the folder of its project. The file contains the chat history and
       the recorded transcript, if there is one. The session stays on this Mac until you move it. This
       tutorial shows three procedures: export and import one session, export and import many sessions,
       and fork a session with Branch.</p>
@@ -48,7 +48,7 @@
       the session ID, the title, the export time, and the speaker names. Then there is one
       <code>segment</code> line for each transcript segment. Then there is one <code>message</code>
       line for each chat message. <a href="#branch">Branch</a> copies the same content, but into a
-      database row. The app does not shorten or summarize the content.</p>
+      new session of the app. The app does not shorten or summarize the content.</p>
     <p>The export contains all the rows of the conversation. This includes the cards that the app
       writes into the conversation, for example scheduled task results, agent reports, and messages
       from other sessions. The export does not contain these items:</p>
@@ -170,7 +170,7 @@
           does not change the other session. If you delete one session, the other session stays.</p>
       </li>
     </ol>
-    <p>Branch copies the database row directly. Branch does not write or download a file, so it is
+    <p>Branch copies the stored session directly to a new session. Branch does not download a file, so it is
       fast also for a long session. The content is the same as the content of an export.</p>
 
     <div class="card-grid">
@@ -194,7 +194,7 @@
     <p>The content search uses a full-text index of all the sessions. The app updates the index after
       each change, so the search stays fast. If the list cannot show all the matches, the box shows
       "not all matches shown".</p>
-    <p>The assistant can use the same index with the <code>session_search</code> tool. For example,
+    <p>The assistant can use the same index with the <code>SessionSearch</code> tool. For example,
       ask <em>"what did we decide about the retry policy a few weeks ago?"</em>. The tool finds the
       best match in each session and reads the messages near it. The tool can also read a full
       session. The search does not use a model. The tool returns the stored messages, not a
@@ -219,7 +219,7 @@
       <dt><code class="path">GET /api/sessions/search?q=</code></dt><dd>Returns the sessions that match in message or transcript text, the newest first, each with a snippet. The "Search message content" checkbox uses this route.</dd>
       <dt><code class="path">server/infrastructure/sessions_routes.py</code></dt><dd>The six routes above, and the JSONL line function of the two export routes.</dd>
       <dt><code class="path">server/infrastructure/claude_code_import.py</code></dt><dd>Reads a Claude Code transcript into a chat history for the two import routes.</dd>
-      <dt><code class="path">server/infrastructure/session_search.py</code></dt><dd>The full-text index of the sidebar search and of the <code>session_search</code> tool.</dd>
+      <dt><code class="path">server/infrastructure/session_fts.py</code></dt><dd>The full-text index of the sidebar search and of the <code>SessionSearch</code> tool.</dd>
       <dt><code class="path">src/components/layout/Sidebar.tsx</code></dt><dd>The row menu (Pin or Unpin, Rename, Branch, Export, Open workspace in, Archive or Unarchive, Delete), the search box, select mode, and the Import and Select toolbar. "Open workspace in" (VS Code, Kiro, Finder) shows only for a session that ran in a workspace.</dd>
     </div>
 

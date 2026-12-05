@@ -2,7 +2,7 @@
 
 Config schema v2 (nested by event):
     {"version": 2, "hooks": {
-        "PreToolUse": [{"id": "h_ab12", "matcher": "ws_write_file|ws_edit_file",
+        "PreToolUse": [{"id": "h_ab12", "matcher": "Write.replace|Edit",
                         "command": "...", "timeout": 10, "enabled": true,
                         "on_error": "ignore"}],
         "Stop": [...], ...}}

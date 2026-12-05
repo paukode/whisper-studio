@@ -1,5 +1,5 @@
 """server.chat.compaction_anchors: the deterministic companions of a compaction
-summary (verbatim user messages, the regex anchor index, the session_search
+summary (verbatim user messages, the regex anchor index, the SessionSearch
 recovery pointer) and their attachment to the summary message."""
 
 from __future__ import annotations
@@ -69,20 +69,16 @@ def test_verbatim_user_messages_honours_budget_and_per_message_cap():
 def test_render_summary_extras_carries_pointer_only_with_a_session_id():
     msgs = [{"role": "user", "content": "keep /a/b/c.py"}]
     with_sid = render_summary_extras(msgs, "sess-1")
-    assert "session_search" in with_sid and 'session_id="sess-1"' in with_sid
+    from server.tool_surface import mention
+
+    pointer = mention("SessionSearch")
+    assert pointer in with_sid and 'session_id="sess-1"' in with_sid
     assert "keep /a/b/c.py" in with_sid and "/a/b/c.py" in with_sid
-    assert "session_search" not in render_summary_extras(msgs, "")
+    assert pointer not in render_summary_extras(msgs, "")
     assert recovery_pointer("x").startswith("Recovery:")
 
 
 def test_current_summary_appends_users_and_pointer_without_session_cache(monkeypatch):
-    from unittest.mock import Mock
-
-    from server.memory import session_memory
-
-    cache = Mock(side_effect=AssertionError("stale cache must not be read or written"))
-    monkeypatch.setattr(session_memory, "load_session_memory", cache)
-    monkeypatch.setattr(session_memory, "get_session_memory_path", cache)
     monkeypatch.setattr(compaction, "thresholds_for", lambda *a, **k: (100_000, 120_000))
     monkeypatch.setattr(
         "server.infrastructure.config.load_config",
@@ -91,7 +87,7 @@ def test_current_summary_appends_users_and_pointer_without_session_cache(monkeyp
     monkeypatch.setattr("server.local.runtime.is_local_model", lambda k: False)
     monkeypatch.setattr("server.infrastructure.oneshot.one_shot", lambda *a, **k: "Current summary")
     monkeypatch.setattr(
-        "server.infrastructure.feature_flags.is_enabled", lambda name: name == "session_search"
+        "server.infrastructure.feature_flags.is_enabled", lambda name: name == "SessionSearch"
     )
     msgs = []
     for i in range(6):
@@ -106,7 +102,6 @@ def test_current_summary_appends_users_and_pointer_without_session_cache(monkeyp
     assert "user instruction number 1" in summary
     assert 'session_id="sess-9"' in summary
     assert out[1:] == msgs[4:]
-    cache.assert_not_called()
 
 
 def test_summary_model_key_follows_auxiliary_compaction_setting(monkeypatch):

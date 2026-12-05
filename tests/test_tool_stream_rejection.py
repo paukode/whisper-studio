@@ -14,7 +14,7 @@ from tests.test_engine_openai import FakeEvent, _adapter, _collect, _completed, 
 from tests.test_usage_capture import _Body, _chunk
 
 
-def _start(item_id="item", call_id="call", name="ws_write_file"):
+def _start(item_id="item", call_id="call", name="Write.replace"):
     return FakeEvent(
         type="response.output_item.added",
         item=FakeEvent(type="function_call", id=item_id, call_id=call_id, name=name, arguments=""),
@@ -69,10 +69,10 @@ def test_openai_requires_argument_completion_not_just_response_completion(monkey
 
 
 def test_openai_explicit_empty_arguments_remain_valid(monkeypatch):
-    _, events = _openai_events(monkeypatch, [_start(name="git_status"), _done("{}"), _completed()])
+    _, events = _openai_events(monkeypatch, [_start(name="repo_status"), _done("{}"), _completed()])
     assert isinstance(events[-1], EV.RoundResult)
     assert events[-1].content == [
-        {"type": "tool_use", "id": "call", "name": "git_status", "input": {}}
+        {"type": "tool_use", "id": "call", "name": "repo_status", "input": {}}
     ]
 
 
@@ -80,8 +80,8 @@ def test_duplicate_done_cannot_complete_another_pending_call(monkeypatch):
     _, events = _openai_events(
         monkeypatch,
         [
-            _start("first", "first-call", "git_status"),
-            _start("second", "second-call", "ws_write_file"),
+            _start("first", "first-call", "repo_status"),
+            _start("second", "second-call", "Write.replace"),
             _done("{}", "first"),
             _done("{}", "first"),
             _completed(),
@@ -114,7 +114,7 @@ def test_incomplete_response_blocks_even_a_completed_tool_call(monkeypatch):
     adapter, events = _openai_events(
         monkeypatch,
         [
-            _start(name="git_status"),
+            _start(name="repo_status"),
             _done("{}"),
             FakeEvent(
                 type="response.incomplete",
@@ -157,9 +157,9 @@ def test_mixed_valid_and_invalid_calls_never_reach_the_executor(monkeypatch):
         monkeypatch,
         [
             [
-                _start("first", "first-call", "git_status"),
+                _start("first", "first-call", "repo_status"),
                 _done("{}", "first"),
-                _start("second", "second-call", "ws_write_file"),
+                _start("second", "second-call", "Write.replace"),
                 _done('{"path":', "second"),
                 _completed(),
             ]

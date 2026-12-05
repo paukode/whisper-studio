@@ -1,10 +1,10 @@
-"""rules_write: the assistant records the user's rules under ~/.whisper.
+"""Remember: the assistant records the user's rules under ~/.whisper.
 
 "Remember this" appends one imperative line to the project's rules.md (global
 rules.md when the user says always or no workspace is connected); a fact the
 user asks to have noted goes to the matching WHISPER.md. Writes land in the
 user's own folder, so they go through no approval; the tool is always in the
-catalog and core in chat so the request is never deferred behind tool_search.
+catalog and core in chat so the request is never deferred behind ToolSearch.
 """
 
 import os
@@ -13,6 +13,7 @@ from server.agents.config import WRITE_TOOLS
 from server.chat.tool_partition import CORE_TOOLS
 from server.prompts.rules import global_profile_path, global_rules_dir, project_rules_dir
 from server.rules_tools import RULES_TOOLS, execute_rules_write
+from server.tool_surface import name_of
 
 
 def _connect(monkeypatch, ws):
@@ -25,8 +26,8 @@ def _read(path):
 
 
 def test_tool_is_always_core_and_counted_as_a_write():
-    assert "rules_write" in CORE_TOOLS
-    assert "rules_write" in WRITE_TOOLS
+    assert name_of("Remember") in CORE_TOOLS
+    assert "Remember" in WRITE_TOOLS
     assert RULES_TOOLS[0]["input_schema"]["required"] == ["target", "content"]
 
 
@@ -71,12 +72,28 @@ def test_project_targets_refuse_without_a_workspace(monkeypatch):
     assert out.startswith("Error:") and "no workspace" in out
 
 
-def test_profile_text_appends_as_a_paragraph(monkeypatch):
+def test_the_tool_writes_rules_files_and_nothing_else(monkeypatch):
+    """A fact is a memory file and WHISPER.md is the user's own file: the
+    tool has no target for either."""
+    from server.rules_tools import TARGETS
+
     _connect(monkeypatch, None)
-    execute_rules_write({"target": "global_whisper_md", "content": "# Me\n\nData engineer."})
+    assert TARGETS == ("project_rules", "global_rules")
     out = execute_rules_write({"target": "global_whisper_md", "content": "Works on AWS."})
-    assert out.startswith("Added to")
-    assert _read(global_profile_path()) == "# Me\n\nData engineer.\n\nWorks on AWS.\n"
+    assert out.startswith("Error: target must be one of")
+    description = RULES_TOOLS[0]["description"]
+    assert "Not for a FACT" in description and "memory file" in description
+
+
+def test_project_rules_live_in_the_project_folder(monkeypatch, tmp_path):
+    from server.infrastructure import session_paths
+
+    ws = tmp_path / "app"
+    ws.mkdir()
+    _connect(monkeypatch, str(ws))
+    out = execute_rules_write({"target": "project_rules", "content": "Use uv"})
+    path = os.path.join(session_paths.project_dir(str(ws)), "rules", "rules.md")
+    assert "Added 1 rule" in out and _read(path) == "- Use uv\n"
 
 
 def test_replace_rewrites_the_file(monkeypatch):
@@ -138,7 +155,7 @@ def test_plan_mode_raises_a_card_showing_the_file_as_it_would_be(monkeypatch):
     payload = _approval(
         _in_plan_mode(execute_rules_write, {"target": "global_rules", "content": "Never guess"})
     )
-    assert payload["action"] == "rules_write"
+    assert payload["action"] == "Remember"
     assert payload["original"] == "- Keep it short\n"
     assert payload["content"] == "- Keep it short\n- Never guess\n"
     assert payload["added"] == 1 and payload["mode"] == "append"
@@ -155,11 +172,11 @@ def test_plan_mode_card_asks_and_other_modes_write_directly(monkeypatch):
     payload = _approval(
         _in_plan_mode(execute_rules_write, {"target": "global_rules", "content": "Never guess"})
     )
-    assert resolve_static_decision("rules_write", payload, "write", {}, MODE_PLAN) == "ask"
+    assert resolve_static_decision("Remember", payload, "write", {}, MODE_PLAN) == "ask"
     out = execute_rules_write({"target": "global_rules", "content": "Never guess"})
     assert out.startswith("Added 1 rule"), out
     assert (
-        resolve_static_decision("ws_write_file", {"path": "a"}, "write", {}, MODE_DEFAULT) == "ask"
+        resolve_static_decision("Write.replace", {"path": "a"}, "write", {}, MODE_DEFAULT) == "ask"
     )
 
 
@@ -171,7 +188,7 @@ def test_the_cards_yes_writes_what_the_card_showed(monkeypatch):
     from server.rules_tools import _do_rules_write
 
     register_defaults()
-    spec = registry.get("rules_write")
+    spec = registry.get("Remember")
     assert spec is not None and spec.category == "write" and spec.preview == "diff"
     payload = _approval(
         _in_plan_mode(execute_rules_write, {"target": "global_rules", "content": "Never guess"})

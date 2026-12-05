@@ -1,4 +1,4 @@
-"""An approved ws_run_command runs through the same path as a read-only one.
+"""An approved Bash runs through the same path as a read-only one.
 
 Before, anything that was not read-only (``npm run dev``, ``npm start``,
 ``python3 -m http.server``) became an approval payload carrying only the
@@ -38,9 +38,9 @@ def ws(tmp_path, monkeypatch):
 def _approved_payload(command: str, session_id: str, **extra) -> dict:
     """What the approval executor receives after the user says yes."""
     from server.approval import registry as approval_registry
-    from server.workspace.executors import _exec_ws_run_command
+    from server.workspace.executors import _exec_run_command
 
-    out = _exec_ws_run_command({"command": command, "__session_id__": session_id, **extra}, "", [])
+    out = _exec_run_command({"command": command, "__session_id__": session_id, **extra}, "", [])
     assert out.startswith("[WS_APPROVAL]"), out
     parsed = json.loads(out[len("[WS_APPROVAL]") :])
     return approval_registry.get(parsed["action"]).build_payload(parsed)

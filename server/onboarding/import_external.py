@@ -4,7 +4,7 @@ native formats.
 Whisper already has a native target for everything these tools bring:
 
   - a project instructions file, read by ``server/whisper_md.py`` as
-    ``~/.whisper/rules/<project-slug>/WHISPER.md`` (Claude Code: ``CLAUDE.md``;
+    ``projects/<project>/WHISPER.md`` under the data root (Claude Code: ``CLAUDE.md``;
     Codex: ``AGENTS.md``)
   - a folder-based skills system (``server/folder_skills.py``) that parses the
     identical ``SKILL.md`` YAML-frontmatter convention both tools use. Skills

@@ -24,6 +24,13 @@ import { emptyResponseFallback } from './emptyResponse';
 import { buildHistoryPayload } from './history';
 import { committedToolUse, readSSEStream } from './sseStream';
 
+/** The name of the approved tool in text the model reads: the name the model
+ *  calls it by, as the server sent it. A card from before that field has
+ *  only its action id. */
+export function approvalName(approval: PendingApproval): string {
+  return approval.tool ?? approval.action;
+}
+
 /** What an approval acts on, for the text the model (and the transcript)
  *  reads: the path, else the command, else the card's summary. */
 export function approvalTarget(approval: PendingApproval): string {
@@ -69,25 +76,25 @@ export async function sendApprovalContinuation(
 
   const target = approvalTarget(approval);
   // Nouns stay action-neutral: this text is what the MODEL reasons from, and
-  // the approval registry covers far more than writes: git_push, terminal_run,
-  // GitHub API writes, workspace connects. Calling every one of them a
+  // the approval registry covers far more than writes: Terminal.run,
+  // Cron jobs, workspace connects. Calling every one of them a
   // "filesystem operation" (or a "change") misdescribed the tool it is
   // answering. The action name is already in the string; the verb carries the
   // outcome.
   let content: string;
   if (!accepted) {
-    content = `[User denied] ${approval.action}: ${target}. The user rejected this action; it did not run.`;
+    content = `[User denied] ${approvalName(approval)}: ${target}. The user rejected this action; it did not run.`;
   } else if (outcome) {
     if (outcome.ok) {
       const detail = [outcome.output, outcome.model_note]
         .filter(Boolean)
         .map((part) => `\n\n${part}`)
         .join('');
-      content = `[User approved] ${approval.action}: ${target}. The action succeeded.${detail}`;
+      content = `[User approved] ${approvalName(approval)}: ${target}. The action succeeded.${detail}`;
     } else {
       // A command that ran and failed carries its output next to the exit code.
       const detail = [outcome.error, outcome.output].filter(Boolean).join('\n\n') || 'unknown error';
-      content = `[User approved but the operation FAILED] ${approval.action}: ${target}. Error: ${detail}`;
+      content = `[User approved but the operation FAILED] ${approvalName(approval)}: ${target}. Error: ${detail}`;
     }
   } else {
     // Every accept call site executes the action first and passes its
@@ -95,10 +102,10 @@ export async function sendApprovalContinuation(
     // throw). Reaching here is a caller bug: fail safe rather than tell
     // the model a write happened that nobody performed.
     console.error('sendApprovalContinuation: accepted without an execution outcome');
-    content = `[User approved but the operation was NOT executed] ${approval.action}: ${target}. Treat this action as not performed.`;
+    content = `[User approved but the operation was NOT executed] ${approvalName(approval)}: ${target}. Treat this action as not performed.`;
   }
 
-  // ws_edit_file sets this flag when the old_string matched only after quote
+  // Edit sets this flag when the old_string matched only after quote
   // normalization. Tell the model its match was inexact so it doesn't assume
   // byte-for-byte file state on the next edit. The flag rides only on edit
   // payloads, so this appends nothing for writes/commands/etc.
@@ -198,8 +205,7 @@ export async function sendApprovalContinuation(
     // Tool traces are committed even with no text (mirroring the fresh path's
     // approval-pause commit) so the work the continuation did survives the
     // streaming state being cleared. The same exit as the fresh path: the
-    // message lands and the leg ends idle in one update, with the live
-    // deliveries its text claimed.
+    // message lands and the leg ends idle in one update.
     if (contText || result.pendingArtifact || result.pendingVisuals.length > 0 || result.pendingPlan || contTeamReports || contToolUse.length > 0) {
       store().finishStream({
         role: 'assistant',
@@ -209,7 +215,7 @@ export async function sendApprovalContinuation(
         traces: result.skillTraces.length > 0 ? result.skillTraces : undefined,
         toolUse: contToolUse.length > 0 ? contToolUse : undefined,
         teamReports: contTeamReports,
-        // The continuation can also yield a create_artifact artifact; pin it
+        // The continuation can also yield a Artifact.create artifact; pin it
         // to this message so the artifact card and the model's text live
         // together in one card and tool chips render only once.
         programArtifact: result.pendingArtifact ?? undefined,

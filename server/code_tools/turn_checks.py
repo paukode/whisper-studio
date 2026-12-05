@@ -27,7 +27,7 @@ FLAG = "code_checks"
 router = APIRouter(prefix="/api/code-tools", tags=["code-tools"])
 
 # The tools that write a file the assistant names by path.
-_WRITE_TOOLS = frozenset({"ws_write_file", "ws_edit_file", "ws_create_file", "save_file"})
+_WRITE_TOOLS = frozenset({"Write.replace", "Edit", "Write.create", "SaveFile"})
 
 
 def enabled() -> bool:
@@ -45,7 +45,7 @@ def changed_code_files(messages: list, ws: str | None) -> list[str]:
     """The Python and JS/TS files the current turn wrote, as absolute paths in
     the order it first wrote them. Only files that exist now: one the turn
     wrote and then removed has nothing to check."""
-    from server.goals.deliverables import resolve_path, turn_messages
+    from server.chat.turn_rows import turn_messages
     from server.tool_dispatch import resolved_call
 
     found: list[str] = []
@@ -63,7 +63,9 @@ def changed_code_files(messages: list, ws: str | None) -> list[str]:
             named = str(given.get("destination") or given.get("path") or "")
             if not named:
                 continue
-            resolved = resolve_path(named, ws)
+            resolved = os.path.expanduser(named)
+            if not os.path.isabs(resolved) and ws:
+                resolved = os.path.join(ws, resolved)
             if not os.path.isabs(resolved):
                 continue  # a relative path with no workspace names no file
             full = os.path.realpath(resolved)

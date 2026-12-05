@@ -2,6 +2,7 @@ import functools
 import json
 import logging
 import os
+import re
 import shlex
 
 from fastapi import APIRouter
@@ -31,6 +32,18 @@ def skill_name_key(name: str) -> str:
     """The identity of a skill name: case and '-' versus '_' do not count, so
     'Foo-Bar' and 'foo_bar' are the same skill (and the same file on APFS)."""
     return (name or "").strip().lower().replace("-", "_")
+
+
+# A skill name: letters and digits in groups, with one dash between groups.
+_SKILL_NAME_RE = re.compile(r"^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$")
+SKILL_NAME_RULE = (
+    "A skill name has only letters and digits, with dashes between the words: my-skill"
+)
+
+
+def valid_skill_name(name: str) -> bool:
+    """Whether a new skill, a rename or an import can take ``name``."""
+    return bool(_SKILL_NAME_RE.match(name or ""))
 
 
 def skill_name_taken(name: str, ignore: str = "") -> str | None:
@@ -63,14 +76,6 @@ def frontmatter_name(content: str) -> str:
         if line.startswith("name:"):
             return line.split(":", 1)[1].strip()
     return ""
-
-
-# Transcript-driven skills whose primary text argument can overflow the context
-# window and therefore may need map-reduce condensation (see
-# server.summarize.mapreduce). Applies only to tools loaded from the skills
-# folder; the summarize_transcript built-in takes no text argument (the server
-# passes the transcript separately, condensed upstream in routes.py).
-_TRANSCRIPT_SKILLS = {"meeting_notes"}
 
 
 def load_skills(skills_dir: str = None) -> dict:
@@ -208,41 +213,68 @@ def save_skills_config(config: dict):
         raise
 
 
-def command_runs_trusted_skill(command: str) -> bool:
-    """True if ``command`` runs a file inside a *trusted* folder skill's own
-    directory (e.g. ``python3 /…/skills/agenthub/scripts/x.py`` when the
-    agenthub skill is trusted). Used to auto-approve a trusted skill running its
-    own bundled scripts, without opening a hole for arbitrary commands: the
-    match is scoped to the skill's own directory, and validate_command still
-    applies. Untrusted skills always fall through to the approval card.
+# The approval actions that run a shell command, so can run a skill's script.
+SCRIPT_ACTIONS = ("Bash", "Terminal.run")
 
-    A command TOKEN must resolve to a path inside a trusted skill's directory,
-    not merely contain the directory string somewhere (which a crafted command
-    could carry in an unrelated argument). A command that does not match falls
-    through to the normal approval card, so tightening this only ever asks more,
-    never runs more."""
+
+def skill_of_command(command: str) -> str | None:
+    """The name of the folder skill whose own directory ``command`` runs a
+    file from (``python3 /.../skills/deck/scripts/build.py``), else None.
+
+    A command TOKEN must resolve to a path inside the skill's directory, not
+    merely contain the directory string somewhere (which a crafted command
+    could carry in an unrelated argument)."""
     if not command:
-        return False
-    trusted = set(load_skills_config().get("trusted", []))
-    if not trusted:
-        return False
-    dirs = []
-    for name in trusted:
-        skill = SKILLS.get(name)
-        skill_dir = skill.get("skill_dir") if skill else None
+        return None
+    dirs = {}
+    for name, skill in SKILLS.items():
+        skill_dir = skill.get("skill_dir")
         if skill_dir:
-            dirs.append(os.path.realpath(skill_dir).rstrip(os.sep) + os.sep)
+            dirs[os.path.realpath(skill_dir).rstrip(os.sep) + os.sep] = name
     if not dirs:
-        return False
+        return None
     try:
         tokens = shlex.split(command)
     except ValueError:
-        return False
+        return None
     for token in tokens:
         real = os.path.realpath(os.path.expanduser(token))
-        if any(real.startswith(d) for d in dirs):
-            return True
-    return False
+        for skill_dir, name in dirs.items():
+            if real.startswith(skill_dir):
+                return name
+    return None
+
+
+def is_trusted(name: str) -> bool:
+    return name in load_skills_config().get("trusted", [])
+
+
+def trust(name: str) -> None:
+    """Record that a person let the skill ``name`` run its own scripts."""
+    config = load_skills_config()
+    trusted = config.get("trusted", [])
+    if name not in trusted:
+        config["trusted"] = [*trusted, name]
+        save_skills_config(config)
+
+
+def untrusted_skill_of(action: str, payload: dict) -> str | None:
+    """The skill whose script the command of ``payload`` runs, when no person
+    has trusted that skill yet, else None. The first such run asks a person in
+    every mode but bypassPermissions (server/tool_approvals.py), and the
+    card's Yes trusts the skill (server/approval/router.py)."""
+    if action not in SCRIPT_ACTIONS:
+        return None
+    name = skill_of_command(str(payload.get("command") or ""))
+    return name if name and not is_trusted(name) else None
+
+
+def command_runs_trusted_skill(command: str) -> bool:
+    """True if ``command`` runs a file inside a trusted folder skill's own
+    directory. Such a run needs no card: the match is scoped to the skill's
+    own directory, and validate_command still applies."""
+    name = skill_of_command(command)
+    return bool(name) and is_trusted(name)
 
 
 # ── The skill listing the model sees ──────────────────────────────────────────
@@ -260,14 +292,14 @@ _CHARS_PER_TOKEN = 4
 SKILL_LISTING_HEADER = (
     "## Skills (not loaded)\n"
     "Each skill is a tool that returns its instructions as the tool result. Find one with "
-    "tool_search (select:name), call it with use_tool, and follow what it "
+    "ToolSearch (select:name), call it with UseTool, and follow what it "
     "returns.\n"
 )
 # For a model that calls a found tool by its name (tool_dispatch.uses_dispatcher).
 SKILL_LISTING_HEADER_DIRECT = (
     "## Skills (not loaded)\n"
     "Each skill is a tool that returns its instructions as the tool result. Find one with "
-    "tool_search (select:name), call it by its name, and follow what it returns.\n"
+    "ToolSearch (select:name), call it by its name, and follow what it returns.\n"
 )
 
 
@@ -388,7 +420,7 @@ def _tool_run_skill(skill_name: str, tool_input: dict) -> str:
     body = skill["body"]
     # Folder skills: resolve ${CLAUDE_SKILL_DIR} / relative script refs to
     # absolute paths and prepend the skill's base directory so the model can
-    # run bundled scripts via terminal_run / run_python.
+    # run bundled scripts via Terminal.run / Python.
     skill_dir = skill.get("skill_dir")
     if skill_dir:
         session_id = str(tool_input.get("__session_id__", "") or "")
@@ -429,7 +461,7 @@ def execute_tool(
         return "[MCP tools must be called via execute_mcp_tool]"
     skill = SKILLS.get(tool_name)
     if skill:
-        # Defensive: a transcript-driven skill (meeting_notes) expects a
+        # Defensive: a skill that works on a transcript expects a
         # chunk of text as its primary argument, usually called ``notes``,
         # ``text``, or ``transcript``. The user message hint already
         # asks Claude to pass the transcript, but if the model still
@@ -448,22 +480,6 @@ def execute_tool(
                     if len(current_val) < min(40, len(transcript) // 10):
                         tool_input = {**tool_input, arg_name: transcript}
                     break
-        # A huge literal notes/text arg (the user pasted a wall of text with no
-        # live recording, so the transcript variable is empty and was not
-        # condensed upstream in routes.py) also overflows the context. Condense
-        # it the same way. The live-transcript path is already condensed before
-        # it reaches here.
-        if tool_name in _TRANSCRIPT_SKILLS:
-            from server.summarize.mapreduce import maybe_condense_transcript, threshold
-
-            limit = threshold()
-            # Condense every present transcript-bearing arg that is oversized.
-            # _tool_run_skill renders all of them, so a short earlier key must
-            # not stop us from condensing a later oversized one.
-            for arg_name in ("notes", "text", "transcript"):
-                val = str(tool_input.get(arg_name) or "")
-                if len(val) > limit:
-                    tool_input = {**tool_input, arg_name: maybe_condense_transcript(val)}
         executor_name = skill.get("executor")
         if executor_name:
             if executor_name not in EXECUTORS:

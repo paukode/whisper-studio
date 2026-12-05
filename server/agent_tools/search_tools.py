@@ -1,10 +1,10 @@
-"""Executor for tool_search: finds tools in the full catalog and returns what
+"""Executor for ToolSearch: finds tools in the full catalog and returns what
 the model needs to call them now.
 
 The result is an ordinary tool result at the end of the conversation: each
 match's name, description and input schema. The tools array never changes
 (that would cost the prompt cache for the whole conversation), so the model
-calls a match through the dispatcher (use_tool, server/tool_dispatch.py).
+calls a match through the dispatcher (UseTool, server/tool_dispatch.py).
 """
 
 import json

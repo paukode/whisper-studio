@@ -163,7 +163,7 @@ describe('ChatPanel while a reply streams', () => {
 
     const watch: ChatMessage = {
       role: 'assistant', content: 'watch card', timestamp: '2026-09-25T10:00:06Z',
-      toolUse: [{ toolId: 'ci_started', toolName: 'ci_started', input: { task_id: 't1' }, status: 'complete' }],
+      toolUse: [{ toolId: 'workflow_started', toolName: 'workflow_started', input: { run_id: 't1' }, status: 'complete' }],
     };
     await act(async () => {
       chat.getState().flushStreamSegment({ role: 'assistant', content: 'Reading first.', timestamp: '2026-09-25T10:00:05Z' });
@@ -199,7 +199,7 @@ describe('the new-messages pill', () => {
     await act(async () => {
       chat.getState().setMessages([
         ...chat.getState().messages,
-        { role: 'assistant', content: '', timestamp: at(2), toolUse: [{ toolId: 'tu_1', toolName: 'ws_read_file', input: { path: 'a.ts' }, status: 'complete' }] },
+        { role: 'assistant', content: '', timestamp: at(2), toolUse: [{ toolId: 'tu_1', toolName: 'Read', input: { path: 'a.ts' }, status: 'complete' }] },
         { role: 'assistant', content: 'Found it.', timestamp: at(3) },
         { role: 'assistant', content: 'Done.', timestamp: at(4) },
       ]);

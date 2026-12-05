@@ -25,7 +25,6 @@ from server.chat import router as chat_router
 from server.chat.compact_route import router as compact_router
 from server.chat.compaction_log import router as compaction_log_router
 from server.chat.request_snapshots import router as request_snapshots_router
-from server.ci.routes import router as ci_router
 from server.code_tools.status import router as code_tools_router
 from server.code_tools.turn_checks import router as code_checks_router
 from server.costs.routes import router as cost_router
@@ -48,7 +47,6 @@ from server.infrastructure.sessions import router as sessions_router
 from server.lsp_proxy import router as lsp_proxy_router
 from server.mcp import mcp_manager
 from server.mcp_routes import router as mcp_router
-from server.memory import init_memory
 from server.memory.router import memory_router
 from server.migrations.runner import run_migrations
 from server.model_browser import router as model_browser_router
@@ -211,18 +209,15 @@ _EXECUTOR_MODULES = (
     "server.executors.web",
     "server.executors.code",
     "server.executors.content",
-    "server.executors.terminal_run",
-    "server.executors.tool_script",  # run_tool_script (programmatic tool calling)
-    "server.documents.executors",  # create_docx / create_pptx / create_xlsx / create_pdf
-    "server.prompt_tools",  # verify_change / create_program / github_actions
+    "server.executors.terminal",
+    "server.executors.tool_script",  # ToolScript (programmatic tool calling)
+    "server.documents.executors",  # InspectDocument
+    "server.prompt_tools",  # VerifyChange / Artifact.build / ActionsSetup
     "server.executors.preview",  # metadata-only — dispatch is in tool_router.py
-    "server.search",  # ws_grep / ws_glob
-    "server.index",  # workspace_semantic_search
-    "server.git.executor",
-    "server.git.gh_executor",  # github / github_api / github_api_write
-    "server.memory.executor",
-    "server.rules_tools",  # rules_write (the user's rules under ~/.whisper)
-    "server.agent_tools.skill_tools",  # skill_list, for tool scripts (chat uses tool_router.py)
+    "server.search",  # Grep / Glob
+    "server.index",  # SemanticSearch
+    "server.rules_tools",  # Remember (the user's rules under ~/.whisper)
+    "server.agent_tools.skill_tools",  # Skill.list, for tool scripts (chat uses tool_router.py)
 )
 
 for _modname in _EXECUTOR_MODULES:
@@ -248,10 +243,10 @@ def _warm_transcription_models() -> None:
     (Whisper still loads lazily on first record).
     """
     from server.asr import get_backend, resolve_name
-    from server.infrastructure.config import get as config_get
+    from server.infrastructure.config import get as config_value
     from server.models_manager import catalog
 
-    if resolve_name(config_get("transcription_backend")) != "parakeet":
+    if resolve_name(config_value("transcription_backend")) != "parakeet":
         return
     # Warm only when the weights are already on disk. preload() would otherwise
     # trigger the 2.3 GB download at boot — on a fresh install downloading is
@@ -397,6 +392,21 @@ async def lifespan(app):
     # scanned/older PDFs during folder indexing. Harmless; keep ERROR+ only.
     logging.getLogger("pdfminer").setLevel(logging.ERROR)
     run_migrations()
+    # Migration 028 moved every transcript out of the database: give the
+    # space back once (a no-op when the file holds little free space).
+    from server.infrastructure.storage_migration import compact_database
+    from server.migrations.runner import DB_PATH as _SESSIONS_DB
+
+    if compact_database(_SESSIONS_DB):
+        log.info("sessions.db compacted")
+    # The session files are the sessions; the table is their index. A file
+    # that was copied in, restored or removed while the app was closed shows
+    # in the session list from this start on.
+    from server.infrastructure.sessions import sync_index
+
+    _added, _removed = sync_index()
+    if _added or _removed:
+        log.info("Session index: %d added, %d removed to match the files", _added, _removed)
     _seed_bundled_models()
     # Close any compaction bracket a crash left open, so the per-session
     # compaction logs never claim an in-flight compaction that died silently.
@@ -409,7 +419,6 @@ async def lifespan(app):
     _report_old_config()
     init_skills()
     init_plugins(app)
-    init_memory()
     # Start the git file watcher and point it at the connected workspace.
     # Watches .git/HEAD, .git/config, and the current branch ref — pushes
     # invalidations to the SSE subscribers so the UI updates within ~1s
@@ -535,7 +544,6 @@ app.include_router(permissions_router)
 app.include_router(hooks_router)
 app.include_router(goals_router)
 app.include_router(workflows_router)
-app.include_router(ci_router)
 app.include_router(tasks_router)
 app.include_router(background_tasks_router)
 app.include_router(notifications_router)

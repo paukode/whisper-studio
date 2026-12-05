@@ -64,9 +64,6 @@ class TurnUsage:
         try:
             probe = getattr(ctx.adapter, "inflight_usage", None)
             usage = probe() if callable(probe) else None
-            if usage is None and ctx.claims is not None:
-                # Finished, but stopped while the claim guard sent its held text.
-                usage = ctx.claims.held_usage()
             if usage is None:
                 return None
             self._add(usage, round_num)

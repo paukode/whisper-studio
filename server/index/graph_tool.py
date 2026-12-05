@@ -1,10 +1,10 @@
-"""``workspace_graph_query`` — the chat model's typed-relationship lookup tool.
+"""``GraphQuery``: the chat model's typed-relationship lookup tool.
 
 Read-only, concurrent-safe. Given an entity name, returns the typed facts about it
 (who it works with, what it owns, where it is located, …) aggregated across files,
 each with a source citation the user can open in the side panel. This is the
 assistant-queryable face of the knowledge graph — distinct from
-``workspace_semantic_search``, which retrieves passages by meaning.
+``SemanticSearch``, which retrieves passages by meaning.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ def _cite(ws: str, path: str, start: int | None, end: int | None) -> str:
     return file_link(path, href)
 
 
-@register_executor("workspace_graph_query", read_only=True, concurrent_safe=True)
+@register_executor("GraphQuery", read_only=True, concurrent_safe=True)
 def exec_workspace_graph_query(tool_input, transcript, current_attachments):
     ws = get_workspace_path()
     if not ws:
@@ -36,7 +36,7 @@ def exec_workspace_graph_query(tool_input, transcript, current_attachments):
         return (
             "This workspace has not been indexed yet, so the knowledge graph is "
             "unavailable. Ask the user to index it (and enable typed relations) "
-            "from the workspace dialog. Until then, use workspace_semantic_search."
+            "from the workspace dialog. Until then, use SemanticSearch."
         )
     entity = (tool_input.get("entity") or "").strip()
     if not entity:
@@ -55,7 +55,7 @@ def exec_workspace_graph_query(tool_input, transcript, current_attachments):
         return (
             f"No typed relationships found for {entity!r}. Typed relations must be "
             "enabled and indexed for this workspace; otherwise use "
-            "workspace_semantic_search to find passages mentioning it."
+            "SemanticSearch to find passages mentioning it."
         )
 
     lines = [f"Typed relationships for {entity!r}:", ""]

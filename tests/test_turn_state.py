@@ -21,22 +21,18 @@ def test_the_system_prompt_is_the_same_whatever_the_state(monkeypatch):
     plain = build_system_prompt_split(**ARGS)
     tasks = [{"id": "t1", "status": "pending", "subject": "Write the report"}]
     monkeypatch.setattr("server.tasks_tracker.get_session_tasks", lambda _sid: tasks)
-    busy = build_system_prompt_split(
-        **ARGS, memory_context="A NEW MEMORY", session_memory_context="NOTES SO FAR"
-    )
+    busy = build_system_prompt_split(**ARGS, memory_context="A NEW MEMORY")
     assert busy == plain
     assert build_system_prompt(**ARGS, memory_context="A NEW MEMORY") == "".join(plain)
-    state = build_turn_state(
-        **ARGS, memory_context="A NEW MEMORY", session_memory_context="NOTES SO FAR"
-    )
-    for text in ("A NEW MEMORY", "NOTES SO FAR", "Write the report"):
+    state = build_turn_state(**ARGS, memory_context="A NEW MEMORY")
+    for text in ("A NEW MEMORY", "Write the report"):
         assert text in state
 
 
 def test_every_state_section_is_data_and_no_rule_is_state():
     """A section on the state layer is filled per turn. A section with fixed
     text is a rule: it stays in the system prompt."""
-    filled_per_turn = {"memory_context", "session_memory_context"}
+    filled_per_turn = {"memory_context"}
     for section in get_registry().get_sections():
         if int(section.layer) >= int(PromptLayer.TURN_STATE):
             assert section.builder is not None or section.name in filled_per_turn, section.name
@@ -76,12 +72,12 @@ def test_it_is_only_added_to_a_user_message():
     assert messages == [{"role": "assistant", "content": "done"}]
 
 
-def test_the_gate_reads_the_block_as_app_text():
-    """The completion gate and the compaction summary skip engine text when
-    they look for the user's own words."""
-    from server.goals import deliverables
+def test_a_prompt_with_the_block_still_starts_the_turn():
+    """The block is engine text on the user's own row: the row stays the
+    prompt that starts the turn."""
+    from server.chat import turn_rows
 
     messages = [{"role": "user", "content": "make a file called notes.txt"}]
     inject_turn_state(messages, "<memory-context>save every report as report.pdf</memory-context>")
-    plain = [{"role": "user", "content": "make a file called notes.txt"}]
-    assert deliverables.last_user_prompt(messages) == deliverables.last_user_prompt(plain)
+    assert turn_rows.is_user_prompt(messages[0])
+    assert turn_rows.turn_messages(messages) == []

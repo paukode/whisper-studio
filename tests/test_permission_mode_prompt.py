@@ -109,8 +109,11 @@ def test_questions_before_long_work_come_before_the_keep_working_rules():
     assert (
         BASE.index(ASK_BEFORE_LONG_WORK) < BASE.index(KEEP_WORKING) < BASE.index(ACT_BEFORE_ASKING)
     )
-    assert "ask_user_question" in ASK_BEFORE_LONG_WORK
-    assert "ask_user_question" in CORE_TOOLS
+    from server.tool_surface import name_of
+
+    ask = name_of("AskUser")
+    assert ask in ASK_BEFORE_LONG_WORK
+    assert ask in CORE_TOOLS
 
 
 def test_workspace_denial_line_does_not_order_a_question():
@@ -150,7 +153,7 @@ def _decision(mode: str, category: str = "write", approvals=None, given=None) ->
     """What the approval gate does with a call in the connected workspace."""
     from server.security.permissions import resolve_static_decision
 
-    tool = {"write": "ws_write_file", "delete": "ws_delete_file"}[category]
+    tool = {"write": "Write.replace", "delete": "DeleteFile"}[category]
     return resolve_static_decision(tool, given or _IN_WORKSPACE, category, approvals or {}, mode)
 
 
@@ -259,12 +262,15 @@ def test_plan_text_names_exactly_the_tools_the_executor_refuses():
 
     from server.chat.tool_pool import assemble_full_catalog
     from server.tool_executor import _PLAN_MODE_BLOCKED
+    from server.tool_surface import name_of
 
     _, dynamic = build_system_prompt_split(ws_path=None, session_id="plan-names", plan_mode=True)
     text = dynamic[dynamic.index("PLAN MODE ACTIVE") :].split("\n\n")[0]
+    # The text names tools as the model calls them (server/tool_surface.py).
     known = {t["name"] for t in assemble_full_catalog()}
-    named = set(re.findall(r"[a-z]+(?:_[a-z]+)+", text)) & known
-    assert named - {"create_plan"} == set(_PLAN_MODE_BLOCKED)
+    named = set(re.findall(r"[A-Z][A-Za-z]+", text)) & known
+    blocked = {name_of(handler) for handler in _PLAN_MODE_BLOCKED}
+    assert named - {name_of("Plan")} == blocked
     assert "'[Plan Mode]'" in text
 
 
@@ -344,3 +350,18 @@ def test_chat_route_builds_the_prompt_for_the_live_mode(monkeypatch, mode):
     else:
         assert GUARDED_MODE.strip() in text
         assert BYPASS_MODE.strip() not in text
+
+
+def test_plan_mode_runs_a_read_only_command_and_refuses_a_write():
+    """Git reads go through the shell, so plan mode lets a read-only command
+    run and refuses any other, like the write tools."""
+    from server.tool_executor import _PLAN_MODE_BLOCKED, plan_mode_blocks
+
+    for command in ("git status --short", "git log --oneline -1", "ls -la", "grep -rn TODO ."):
+        assert not plan_mode_blocks("Bash", {"command": command}), command
+    for command in ("touch x", "ls README.md && touch x", "git commit -m x", "rm -rf build", ""):
+        assert plan_mode_blocks("Bash", {"command": command}), command
+    assert plan_mode_blocks("Bash", None)
+    for name in _PLAN_MODE_BLOCKED - {"Bash"}:
+        assert plan_mode_blocks(name, {"path": "a"}), name
+    assert not plan_mode_blocks("Read", {"path": "a"})

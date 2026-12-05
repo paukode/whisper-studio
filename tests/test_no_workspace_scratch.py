@@ -62,9 +62,9 @@ def test_a_turn_that_lost_its_workspace_is_not_moved_to_the_scratch_folder(scrat
 
 
 def test_a_new_file_with_no_workspace_is_made_in_the_scratch_folder(scratch):
-    out = _call(executors._exec_ws_create_file, {"path": "build/model.py", "content": "x = 1\n"})
+    out = _call(executors._exec_create_file, {"path": "build/model.py", "content": "x = 1\n"})
     payload = _approval(out)
-    assert payload["action"] == "create" and payload["path"] == "build/model.py"
+    assert payload["action"] == "Write.create" and payload["path"] == "build/model.py"
 
     outcome = asyncio.run(_do_write({**payload, "session_id": SID}))
     assert outcome.ok, outcome.error
@@ -76,7 +76,7 @@ def test_a_new_file_with_no_workspace_is_made_in_the_scratch_folder(scratch):
 
 def test_a_place_the_user_named_still_wins(scratch, tmp_path):
     kind, target = state.resolve_write_destination(
-        "ws_create_file",
+        "Write.create",
         {
             "path": "notes.txt",
             "destination_path": str(tmp_path / "out" / "notes.txt"),
@@ -106,9 +106,9 @@ def test_the_write_tools_do_not_raise_the_folder_picker(scratch):
     with open(os.path.join(scratch, "a.txt"), "w") as f:
         f.write("old\n")
     for fn, given in (
-        (executors._exec_ws_write_file, {"path": "a.txt", "content": "new\n"}),
-        (executors._exec_ws_edit_file, {"path": "a.txt", "old_string": "old", "new_string": "new"}),
-        (executors._exec_ws_delete_file, {"path": "a.txt"}),
+        (executors._exec_write_file, {"path": "a.txt", "content": "new\n"}),
+        (executors._exec_edit_file, {"path": "a.txt", "old_string": "old", "new_string": "new"}),
+        (executors._exec_delete_file, {"path": "a.txt"}),
     ):
         out = _call(fn, given)
         assert not out.startswith("[WS_WORKSPACE_PROMPT]"), out
@@ -118,11 +118,11 @@ def test_the_write_tools_do_not_raise_the_folder_picker(scratch):
 def test_reading_a_relative_path_reads_the_scratch_folder(scratch):
     with open(os.path.join(scratch, "a.txt"), "w") as f:
         f.write("hello scratch\n")
-    assert "hello scratch" in _call(executors._exec_ws_read_file, {"path": "a.txt"})
+    assert "hello scratch" in _call(executors._exec_read_file, {"path": "a.txt"})
 
 
 def test_a_command_with_no_workspace_runs_in_the_scratch_folder(scratch):
-    out = _call(executors._exec_ws_run_command, {"command": "pwd"})
+    out = _call(executors._exec_run_command, {"command": "pwd"})
     assert "No workspace connected" not in out
     assert os.path.realpath(scratch) in out
 

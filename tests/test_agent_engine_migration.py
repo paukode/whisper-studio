@@ -15,6 +15,7 @@ import subprocess
 
 from server.agents.config import AgentConfig
 from server.agents.runtime import run_agent
+from server.tool_surface import name_of
 from tests.golden_harness import FakeBedrockClient, msg_end, msg_start, text_block, tool_use_block
 
 
@@ -32,7 +33,7 @@ def test_agent_stamp_reaches_route_tool_through_new_loop(monkeypatch):
         [
             [
                 msg_start(),
-                *tool_use_block("t1", "ws_grep", {"pattern": "x"}),
+                *tool_use_block("t1", "Grep", {"pattern": "x"}),
                 *msg_end(stop_reason="tool_use"),
             ],
             [msg_start(), *text_block("Found it."), *msg_end(stop_reason="end_turn")],
@@ -106,7 +107,7 @@ def test_spawned_agent_does_not_perturb_parent_session_goal_state(monkeypatch, t
     monkeypatch.setattr("server.workspace.get_workspace_path", lambda: None)
 
     # session_id is the PARENT chat session's own id, exactly as
-    # execute_spawn_agent/spawn_agent already thread it through.
+    # execute_spawn_agent/Agent already thread it through.
     result = asyncio.run(
         run_agent(
             "handle a subtask",
@@ -133,11 +134,11 @@ def test_read_only_agent_cannot_reach_write_tools_via_new_tool_catalog(monkeypat
     )
     monkeypatch.setattr("server.chat.engine.anthropic._get_bedrock_client", lambda: fake_stream)
     _mock_tools = [
-        {"name": "ws_read_file", "description": "d", "input_schema": {"type": "object"}},
-        {"name": "ws_write_file", "description": "d", "input_schema": {"type": "object"}},
+        {"name": "Read", "description": "d", "input_schema": {"type": "object"}},
+        {"name": "Write.replace", "description": "d", "input_schema": {"type": "object"}},
     ]
     monkeypatch.setattr(
-        "server.chat.tool_pool.assemble_full_catalog", lambda *a, **k: list(_mock_tools)
+        "server.chat.tool_pool.assemble_definitions", lambda *a, **k: list(_mock_tools)
     )
     monkeypatch.setattr("server.workspace.get_workspace_path", lambda: None)
 
@@ -150,8 +151,9 @@ def test_read_only_agent_cannot_reach_write_tools_via_new_tool_catalog(monkeypat
     # The real wire request (TurnContext.tool_catalog -> filter_tools_for_agent)
     # must never have offered the write tool to the model.
     sent_tool_names = {t["name"] for t in fake_stream.requests[0].get("tools", [])}
-    assert "ws_write_file" not in sent_tool_names
-    assert "ws_read_file" in sent_tool_names
+    # The model sees the surface of what the agent may run (server/tool_surface.py).
+    assert name_of("Write.replace") not in sent_tool_names
+    assert name_of("Read") in sent_tool_names
 
 
 # ── worktree isolation for a detached agent still works end-to-end ─────────
@@ -159,7 +161,7 @@ def test_read_only_agent_cannot_reach_write_tools_via_new_tool_catalog(monkeypat
 
 def test_worktree_isolation_end_to_end_through_new_loop(monkeypatch, tmp_path):
     """A full round trip through the NEW inner loop: enter an isolated
-    worktree, auto-approve a real ws_create_file write inside it (Phase 0's
+    worktree, auto-approve a real Write.create write inside it (Phase 0's
     unattended WS_APPROVAL handling), finish naturally, and harvest the
     change back onto the originating repo — proving the outer run_agent()
     shell (worktree enter/harvest) still works unmodified with the new loop
@@ -184,7 +186,7 @@ def test_worktree_isolation_end_to_end_through_new_loop(monkeypatch, tmp_path):
         [
             [
                 msg_start(),
-                *tool_use_block("c1", "ws_create_file", {"path": "new.txt", "content": "hi\n"}),
+                *tool_use_block("c1", "Write", {"path": "new.txt", "content": "hi\n"}),
                 *msg_end(stop_reason="tool_use"),
             ],
             [msg_start(), *text_block("Created new.txt."), *msg_end(stop_reason="end_turn")],
@@ -244,7 +246,7 @@ def test_worktree_kept_not_applied_on_turn_limit_exit(monkeypatch, tmp_path):
         [
             [
                 msg_start(),
-                *tool_use_block("t1", "ws_create_file", {"path": "x.txt", "content": "x"}),
+                *tool_use_block("t1", "Write", {"path": "x.txt", "content": "x"}),
                 *msg_end(stop_reason="tool_use"),
             ],
             [msg_start(), *text_block("Out of turns."), *msg_end(stop_reason="end_turn")],
@@ -290,7 +292,7 @@ def test_ephemeral_agent_type_resolves_through_new_loop(monkeypatch):
         {
             "name": "readme_summarizer",
             "description": "summarizes docs",
-            "tools": ["ws_read_file"],
+            "tools": ["Read"],
             "read_only": True,
             "system_prompt": "You summarize README files concisely.",
         },
@@ -303,11 +305,11 @@ def test_ephemeral_agent_type_resolves_through_new_loop(monkeypatch):
     )
     monkeypatch.setattr("server.chat.engine.anthropic._get_bedrock_client", lambda: fake_stream)
     _mock_tools = [
-        {"name": "ws_read_file", "description": "d", "input_schema": {"type": "object"}},
-        {"name": "ws_write_file", "description": "d", "input_schema": {"type": "object"}},
+        {"name": "Read", "description": "d", "input_schema": {"type": "object"}},
+        {"name": "Write.replace", "description": "d", "input_schema": {"type": "object"}},
     ]
     monkeypatch.setattr(
-        "server.chat.tool_pool.assemble_full_catalog", lambda *a, **k: list(_mock_tools)
+        "server.chat.tool_pool.assemble_definitions", lambda *a, **k: list(_mock_tools)
     )
     monkeypatch.setattr("server.workspace.get_workspace_path", lambda: None)
 
@@ -332,4 +334,4 @@ def test_ephemeral_agent_type_resolves_through_new_loop(monkeypatch):
     # ...and its read_only + tools whitelist actually restricted the pool —
     # write tools never reached the model, only the whitelisted read tool.
     sent_tool_names = {t["name"] for t in fake_stream.requests[0].get("tools", [])}
-    assert sent_tool_names == {"ws_read_file"}
+    assert sent_tool_names == {name_of("Read")}

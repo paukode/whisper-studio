@@ -47,19 +47,19 @@ def _approve(out: str) -> str:
 
 
 def _edit(path: str, old: str, new: str) -> str:
-    return _call(executors._exec_ws_edit_file, path=path, old_string=old, new_string=new)
+    return _call(executors._exec_edit_file, path=path, old_string=old, new_string=new)
 
 
 def test_a_second_edit_after_the_sessions_own_edit_needs_no_reread(ws):
     (ws / "a.txt").write_text("one\ntwo\n")
-    _call(executors._exec_ws_read_file, path="a.txt")
+    _call(executors._exec_read_file, path="a.txt")
     _approve(_edit("a.txt", "one", "uno"))
     _approve(_edit("a.txt", "two", "dos"))
     assert (ws / "a.txt").read_text() == "uno\ndos\n"
 
 
 def test_a_file_the_session_created_can_be_edited_at_once(ws):
-    _approve(_call(executors._exec_ws_create_file, path="new.txt", content="alpha\n"))
+    _approve(_call(executors._exec_create_file, path="new.txt", content="alpha\n"))
     _approve(_edit("new.txt", "alpha", "beta"))
     assert (ws / "new.txt").read_text() == "beta\n"
 
@@ -67,36 +67,38 @@ def test_a_file_the_session_created_can_be_edited_at_once(ws):
 def test_a_change_from_outside_still_asks_for_a_reread(ws):
     f = ws / "a.txt"
     f.write_text("one\n")
-    _call(executors._exec_ws_read_file, path="a.txt")
+    _call(executors._exec_read_file, path="a.txt")
     _approve(_edit("a.txt", "one", "uno"))
     f.write_text("changed elsewhere\n")
     later = os.path.getmtime(f) + 5
     os.utime(f, (later, later))
-    assert _call(executors._exec_ws_write_file, path="a.txt", content="x\n") == (
-        "Error: The file changed on disk since it was read. Read it again with ws_read_file, "
-        "then repeat this call."
+    from server.tool_surface import mention
+
+    assert _call(executors._exec_write_file, path="a.txt", content="x\n") == (
+        "Error: The file changed on disk since it was read. Read it again with "
+        f"{mention('Read')}, then repeat this call."
     )
 
 
 def test_a_relative_read_and_an_absolute_edit_are_one_file(ws):
     (ws / "a.txt").write_text("one\n")
-    _call(executors._exec_ws_read_file, path="a.txt")
+    _call(executors._exec_read_file, path="a.txt")
     out = _edit(str(ws / "a.txt"), "one", "uno")
     assert out.startswith("[WS_APPROVAL]"), out
 
 
 def test_a_read_after_a_write_returns_the_content_not_the_stub(ws):
     (ws / "a.txt").write_text("one\n")
-    _call(executors._exec_ws_read_file, path="a.txt")
+    _call(executors._exec_read_file, path="a.txt")
     _approve(_edit("a.txt", "one", "uno"))
-    assert "uno" in _call(executors._exec_ws_read_file, path="a.txt")
+    assert "uno" in _call(executors._exec_read_file, path="a.txt")
 
 
 def test_another_session_still_has_to_read_before_a_whole_file_write(ws):
     (ws / "a.txt").write_text("one\n")
-    _call(executors._exec_ws_read_file, path="a.txt")
+    _call(executors._exec_read_file, path="a.txt")
     _approve(_edit("a.txt", "one", "uno"))
-    other = executors._exec_ws_write_file(
+    other = executors._exec_write_file(
         {"path": "a.txt", "content": "x\n", "__session_id__": "other"}, [], []
     )
     assert other.startswith("Error: Read the file first")

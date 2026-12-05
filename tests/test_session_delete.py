@@ -56,7 +56,7 @@ def test_delete_cascades_to_tasks_and_keeps_the_cost_rows():
         output_tokens=20,
         source="chat",
     )
-    tasks_tracker.create_task(sid, subject="a task")
+    tasks_tracker.set_session_tasks(sid, [{"content": "a task", "status": "pending"}])
 
     # Sanity: everything is present before the delete.
     assert client.get(f"/api/sessions/{sid}").status_code == 200

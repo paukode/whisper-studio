@@ -10,7 +10,7 @@ from fastapi import Request
 from fastapi.responses import Response
 
 from .. import router
-from ..filesystem import _ws_folder_listing, _ws_list_dir, _ws_search_files
+from ..filesystem import _list_dir, _ws_folder_listing, _ws_search_files
 from ..paths import _resolve_path, _ws_validate_path
 from ..state import get_workspace_path
 
@@ -152,7 +152,7 @@ async def ws_mkdir(request: Request):
 
 
 @router.get("/list-dir")
-async def ws_list_dir_endpoint(path: str = ""):
+async def list_dir_endpoint(path: str = ""):
     """List immediate children of a directory within the workspace (lazy loading)."""
     ws = get_workspace_path()
     if not ws:
@@ -170,7 +170,7 @@ async def ws_list_dir_endpoint(path: str = ""):
                 media_type="application/json",
             )
     try:
-        entries = await asyncio.to_thread(_ws_list_dir, ws, path)
+        entries = await asyncio.to_thread(_list_dir, ws, path)
     except PermissionError as e:
         return _permission_denied(e)
     return {"entries": entries}

@@ -6,13 +6,17 @@ def plan_mode_text(blocked) -> str:
     refuses while plan mode is active (server/tool_executor.py
     _PLAN_MODE_BLOCKED): the text names exactly those, so the two cannot
     drift."""
-    names = ", ".join(sorted(blocked))
+    from server.tool_surface import mention
+
+    # The model reads the names it calls the tools by (server/tool_surface.py).
+    names = ", ".join(sorted({mention(name) for name in blocked}))
     return (
         "\n\nPLAN MODE ACTIVE: You are in read-only planning mode. "
         "You may read files and analyze the codebase, but you MUST NOT use these tools: "
         f"{names}. Each one is refused with '[Plan Mode]' and changes nothing, so do not send "
-        "it. This rule comes before the WRITE APPROVAL rule of the permission mode. "
-        "When you have designed the plan, call the create_plan tool with the FULL detailed plan "
+        "it. The one exception: Bash runs a read-only command (git status, git log, git "
+        "diff, ls, grep, cat), and refuses a command that writes. This rule comes before the WRITE APPROVAL rule of the permission mode. "
+        "When you have designed the plan, call the Plan tool with the FULL detailed plan "
         "in `markdown`, a short `title`, and a one-line `summary`. Then reply with ONLY that "
         "one-line summary: do NOT write the plan body in your message. The plan is saved and "
         "shown to the user in the side pane, where they can review and approve it."

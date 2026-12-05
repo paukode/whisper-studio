@@ -16,10 +16,10 @@ in server/agents/config.py:
     server/infrastructure/config.py layers the PROJECT config layer over the
     USER layer for regular settings.
 
-  - EPHEMERAL types: built in-memory at ``spawn_agent`` call time from an
+  - EPHEMERAL types: built in-memory at ``Agent`` call time from an
     inline definition the calling model supplies directly in the tool call
     (server/agent_tools/spawn.py), never written to disk unless later
-    promoted via the ``promote_agent_type`` tool
+    promoted via the ``PromoteAgentType`` tool
     (server/agent_tools/promote.py).
 
 SECURITY INVARIANT (do not weaken): every AgentConfig built here — from a
@@ -124,9 +124,7 @@ def build_agent_config(
 
     Resolution order for read_only: an explicit ``read_only`` always wins;
     otherwise a non-empty ``tools`` list implies "just these tools, writes
-    included if listed" (read_only=False, matching the built-in
-    memory_extractor pattern of an explicit whitelist with no read_only
-    flag); only when NEITHER is given does ``default_read_only`` apply.
+    included if listed" (read_only=False: an explicit whitelist with no read_only flag); only when NEITHER is given does ``default_read_only`` apply.
 
     SECURITY: when the resolved config is read_only, its own allowed_tools
     whitelist (if any) is intersected against the WRITE_TOOLS/registry
@@ -264,8 +262,8 @@ def load_custom_agent_types(workspace_path: str | None = None) -> dict[str, Agen
 
 @dataclass(frozen=True)
 class EphemeralAgentDef:
-    """The raw fields an inline spawn_agent ``agent_definition`` supplied, kept
-    verbatim so promote_agent_type can RE-DERIVE (never blindly reuse) the
+    """The raw fields an inline Agent ``agent_definition`` supplied, kept
+    verbatim so PromoteAgentType can RE-DERIVE (never blindly reuse) the
     AgentConfig at promote time."""
 
     name: str
@@ -278,7 +276,7 @@ class EphemeralAgentDef:
 
 _lock = threading.Lock()
 
-# session_id -> {name: EphemeralAgentDef} — lets promote_agent_type look an
+# session_id -> {name: EphemeralAgentDef}: lets PromoteAgentType look an
 # ephemeral definition up later by the name the model gave it. Deliberately
 # simple: in-process only, no persistence, no cross-session visibility.
 _SESSION_EPHEMERAL: dict[str, dict[str, EphemeralAgentDef]] = {}
@@ -301,7 +299,7 @@ def _prune_runtime_ephemeral_locked() -> None:
 
 
 def register_ephemeral_type(session_id: str, definition: dict) -> tuple[str, AgentConfig, dict]:
-    """Build an ephemeral AgentConfig from an inline spawn_agent definition.
+    """Build an ephemeral AgentConfig from an inline Agent definition.
 
     Returns ``(resolution_key, config, meta)``: resolution_key is a unique
     string usable anywhere an ``agent_type`` name is accepted (including the

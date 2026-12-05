@@ -22,7 +22,6 @@ from server.cron_scheduler import CRON_TOOLS
 from server.documents.tools import DOCUMENT_TOOLS
 from server.executors import is_concurrent_safe as _executor_concurrent_safe
 from server.executors.tools import CORE_EXECUTOR_TOOLS
-from server.git.tools import get_git_tools
 from server.lsp import LSP_TOOLS
 from server.mcp import mcp_manager
 from server.notebook import NOTEBOOK_TOOLS
@@ -41,35 +40,29 @@ from server.workspace import (
 # Tools known to be concurrent-safe that are not in the executor registry
 # (dispatched by server/tool_router.py or by specialized handlers).
 _BUILTIN_CONCURRENT_SAFE = {
-    "lsp_diagnostics",
-    "lsp_hover",
-    "lsp_references",
-    "task_list",
-    "task_get",
-    "cron_list",
-    "notebook_read",
-    "skill_list",
-    "tool_search",
-    "list_mcp_resources",
-    "read_mcp_resource",
-    "config_get",
-    "list_agents",
-    "memory_read",
-    "memory_list",
-    "session_search",
-    "read_artifact",
+    "Diagnostics",
+    "Cron.list",
+    "NotebookRead",
+    "Skill.list",
+    "ToolSearch",
+    "McpResources.list",
+    "McpResources.read",
+    "Config.get",
+    "ListAgents",
+    "SessionSearch",
+    "Artifact.read",
     # The preview tools that only read (server/preview/router.py runs them
     # with no approval card): each returns what the page or the dev server
     # shows now and changes neither, so several checks of one page run in one
     # round. The ones that drive the page (navigate, click, fill, eval,
     # resize, start, stop) stay serial.
-    "preview_list",
-    "preview_logs",
-    "preview_screenshot",
-    "preview_console_logs",
-    "preview_network",
-    "preview_snapshot",
-    "preview_inspect",
+    "Preview.list",
+    "Preview.logs",
+    "Browser.screenshot",
+    "Browser.console",
+    "Browser.network",
+    "Browser.snapshot",
+    "Browser.inspect",
 }
 
 
@@ -138,48 +131,44 @@ def fixed_for_turn(assemble):
 
 
 def assemble_full_catalog(*, ultracode: bool = False) -> list[dict]:
-    """Two-step tool assembly: collect, then sort and merge.
+    """The catalog a model sees: the tool surface (server/tool_surface.py) of
+    the definitions. Also the single source of truth for ToolSearch,
+    which must see every tool regardless of deferral."""
+    from server.tool_surface import to_surface
+
+    return to_surface(assemble_definitions(ultracode=ultracode))
+
+
+def assemble_definitions(*, ultracode: bool = False) -> list[dict]:
+    """Two-step assembly of the tool definitions, one for each tool id:
+    collect, then sort and merge. The jobs of a merged tool are still apart
+    here (Cron.create, Cron.list), so the result never goes to a model as it
+    is.
 
     Collect: all registered tools from all sources.
     Sort and merge: built-ins sorted, MCP sorted, concatenated, deduplicated.
 
     This is the PRE-PARTITION catalog: also the single source of truth for
-    tool_search, which must see every tool regardless of deferral.
+    ToolSearch, which must see every tool regardless of deferral.
     """
     # Collect the full catalog
     builtin_tools = list(TOOLS)  # skill-based tools
     builtin_tools += CORE_EXECUTOR_TOOLS
     builtin_tools += PROMPT_TOOLS
     builtin_tools += get_global_workspace_tools()
-    # git_clone is the one git tool that works WITHOUT a connected workspace
-    # (by design, it creates one). Always include it so the assistant can
-    # respond to "clone this repo" from a fresh state.
-    from server.git.tools import GIT_WRITE_TOOLS
-
-    for t in GIT_WRITE_TOOLS:
-        if t["name"] == "git_clone":
-            builtin_tools.append(t)
-            break
-    # Workspace, worktree, git, and GitHub tools are in the catalog
+    # Workspace and worktree tools are in the catalog
     # UNCONDITIONALLY: the catalog is deliberately independent of whether a
     # workspace is connected right now. Their executors gate at execution
-    # ("No workspace connected", "not a git repo", or a folder picker), so a
+    # ("No workspace connected", or a folder picker), so a
     # mid-session connect/disconnect no longer rewrites the tools array and
     # invalidates the prompt-prefix cache (register always, refuse at
     # execution). The write-tool variants come last so the workspace schemas
     # win the dedup on shared names.
     builtin_tools += get_workspace_tools()
     builtin_tools += get_worktree_tools()
-    builtin_tools += get_git_tools()
-    from server.git.gh_tools import get_github_tools
-
-    builtin_tools += get_github_tools()
     builtin_tools += get_workspace_write_tools()
-    # Document tools (create_docx/pptx/xlsx/pdf, office_script,
-    # inspect_document) follow the same contract as the write tools above:
-    # advertised with or without a connected workspace, since each executor
-    # answers "no workspace" with its own folder-picker prompt rather than
-    # an error.
+    # InspectDocument is advertised with or without a connected workspace,
+    # like the write tools above.
     builtin_tools += DOCUMENT_TOOLS
     builtin_tools += TASK_TOOLS
     from server.tasks.tools import BACKGROUND_TASK_TOOLS
@@ -189,9 +178,9 @@ def assemble_full_catalog(*, ultracode: bool = False) -> list[dict]:
     builtin_tools += CRON_TOOLS
     builtin_tools += LSP_TOOLS
     builtin_tools += ASK_USER_TOOLS
-    # read_artifact / edit_artifact: change a delivered app in place instead of
+    # Artifact.read / Artifact.edit: change a delivered app in place instead of
     # regenerating it. Deferred until an artifact exists (activated by
-    # create_artifact and by history replay), discoverable via tool_search.
+    # Artifact.create and by history replay), discoverable via ToolSearch.
     from server.artifacts import ARTIFACT_TOOLS
 
     builtin_tools += ARTIFACT_TOOLS
@@ -212,22 +201,11 @@ def assemble_full_catalog(*, ultracode: bool = False) -> list[dict]:
 
     builtin_tools += plugin_tools()
 
-    # Workflow runtime + CI tools surface ONLY in ultracode mode (the real
-    # ultracode): CI autofix hands its fix off to the workflow runtime.
+    # The workflow runtime surfaces ONLY in ultracode mode.
     if ultracode:
-        from server.ci.tools import CI_TOOLS
         from server.workflows.tools import WORKFLOW_TOOLS
 
         builtin_tools += WORKFLOW_TOOLS
-        builtin_tools += CI_TOOLS
-
-    # Memory tools (feature-flag gated)
-    from server.infrastructure.feature_flags import is_enabled as _ff_enabled
-
-    if _ff_enabled("auto_memory"):
-        from server.memory.tools import MEMORY_TOOLS
-
-        builtin_tools += MEMORY_TOOLS
 
     # The user's rules and instructions (server/rules_tools.py): always in
     # the catalog, so "remember this" works in every mode and session.

@@ -1,4 +1,4 @@
-"""When ``preview_start`` needs no approval: an approved ``.whisper/launch.json`` config.
+"""When ``Preview.start`` needs no approval: an approved ``.whisper/launch.json`` config.
 
 The user's rule: whatever permission mode is selected, a preview should be
 allowed to start. It covers a call that names a launch config, so the command
@@ -16,7 +16,7 @@ resolved config into the call's payload when the tool is dispatched
 ``server.preview.manager.start_preview_session`` runs it, and the exemption
 holds only while launch.json still resolves to it.
 
-Every place that decides a preview_start reads these helpers, so the rule lives
+Every place that decides a Preview.start reads these helpers, so the rule lives
 here once:
 
   - ``server.security.permissions.approval_floor`` checks the hard floors
@@ -43,14 +43,14 @@ from __future__ import annotations
 import os
 import shlex
 
-PREVIEW_START = "preview_start"
+PREVIEW_START = "Preview.start"
 PREVIEW_CATEGORY = "preview"
 # The payload key the resolved config is frozen under.
 PIN_KEY = "launch_config"
 
 
 def _config_name(tool_name: str, tool_input: dict) -> str | None:
-    """The launch config a preview_start names, or None for any other tool and
+    """The launch config a Preview.start names, or None for any other tool and
     for an ad-hoc call (a truthy ``runtimeExecutable``, which is exactly the
     branch ``start_preview_session`` takes)."""
     if tool_name != PREVIEW_START or tool_input.get("runtimeExecutable"):
@@ -64,7 +64,7 @@ def _config_name(tool_name: str, tool_input: dict) -> str | None:
 def resolve_named(tool_name: str, tool_input: dict) -> dict | None:
     """``{"command", "port", "workspace"}`` as .whisper/launch.json has it now.
 
-    None when the call is not a named preview_start, no workspace is connected,
+    None when the call is not a named Preview.start, no workspace is connected,
     or the name does not resolve (that call fails at execution).
     """
     name = _config_name(tool_name, tool_input)
@@ -104,7 +104,7 @@ def pinned_config(tool_input: dict) -> dict | None:
 
 
 def pin_launch_config(payload: dict) -> None:
-    """Freeze the config a named preview_start resolves to into its payload.
+    """Freeze the config a named Preview.start resolves to into its payload.
 
     Called where the tool is dispatched, after the model's own input is copied
     in, so a model-supplied value never survives.
@@ -124,7 +124,7 @@ def display_command(tool_input: dict) -> str | None:
 
 
 def floor_commands(tool_name: str, tool_input: dict) -> list[str]:
-    """The command lines the hard floors must see for a named preview_start.
+    """The command lines the hard floors must see for a named Preview.start.
 
     Both the config launch.json resolves to now and the pinned one, since the
     pin is what runs. Each argv is joined with plain spaces, not shell quoting,
@@ -182,7 +182,7 @@ def _exempt_target(tool_name: str, tool_input: dict) -> dict | None:
 
 
 def starts_without_approval(tool_name: str, tool_input: dict) -> bool:
-    """True when this call is a named preview_start of a command a person approved."""
+    """True when this call is a named Preview.start of a command a person approved."""
     target = _exempt_target(tool_name, tool_input)
     if target is None:
         return False
@@ -224,7 +224,7 @@ def approval_trusts_it(tool_input: dict) -> bool:
 
 
 def trust_approved(payload: dict) -> None:
-    """A person approved this preview_start card: trust the pinned command.
+    """A person approved this Preview.start card: trust the pinned command.
 
     The pin is what the card showed and what runs, so it is what gets trusted,
     for the workspace it was resolved from. An ad-hoc call, or a payload with

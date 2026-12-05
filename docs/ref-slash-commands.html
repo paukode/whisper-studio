@@ -47,12 +47,12 @@
         <tr><td><code>/model &lt;name&gt;</code></td><td>Switch the chat model for the rest of the session.</td></tr>
         <tr><td><code>/effort &lt;level&gt;</code></td><td>Set thinking depth for models that support it.</td></tr>
         <tr><td><code>/plan</code></td><td>Toggle plan mode (a read-only, research-first assistant).</td></tr>
-        <tr><td><code>/memory on|off|status</code></td><td>Toggle cross-session memory, or report its state.</td></tr>
+        <tr><td><code>/memory on|off|status</code></td><td>Set memory to on or off (the same switch as the "Memory" row of the More menu), or report its state.</td></tr>
         <tr><td><code>/goal &lt;text&gt;</code></td><td>Set a session goal, send it as the first message, and work toward it.</td></tr>
         <tr><td><code>/goal clear</code></td><td>End the active goal.</td></tr>
         <tr><td><code>/goal gate [add|remove|clear]</code></td><td>List or edit the shell commands that must pass before the goal counts as done.</td></tr>
         <tr><td><code>/workflow &lt;saved-name&gt;</code></td><td>Launch a saved ultracode workflow run in this session.</td></tr>
-        <tr><td><code>/skill-name [text]</code></td><td>Run an enabled skill on the text. With no text, the skill runs on the current conversation.</td></tr>
+        <tr><td><code>/skill-name [text]</code></td><td>Run an enabled skill on the text. With no text, the skill runs on the current conversation. You can also put <code>/skill-name</code> inside a sentence.</td></tr>
         <tr><td><code>/server:prompt [arguments]</code></td><td>Run a prompt of a connected MCP server, and send its text with your message.</td></tr>
         <tr><td><code>/skills</code></td><td>Open the Skills settings.</td></tr>
         <tr><td><code>/mcp</code></td><td>Open the "MCP servers" settings.</td></tr>
@@ -66,7 +66,6 @@
         <tr><td><code>/settings</code></td><td>Open the Settings panel.</td></tr>
         <tr><td><code>/doctor</code></td><td>Run AWS, workspace, sessions database, and config diagnostics.</td></tr>
         <tr><td><code>/doctor context</code></td><td>Open a report of what the system prompt actually costs and caches.</td></tr>
-        <tr><td><code>/ci [branch] | /ci autofix [branch]</code></td><td>Watch a CI run to completion, or propose an autofix for a failing one.</td></tr>
         <tr><td><code>/help</code></td><td>Show the full command reference in a dialog.</td></tr>
       </tbody>
     </table></div>
@@ -118,17 +117,20 @@
     <p><code>/plan</code> toggles <b>plan mode</b>: a read-only stance where the assistant investigates and
       proposes a plan without writing files, running commands, or taking other write actions. The
       write tools stay advertised and are refused when called, with a note steering the model to
-      <code>create_plan</code> instead. Run the command again to leave plan mode, which puts the
+      <code>Plan</code> instead. Run the command again to leave plan mode, which puts the
       session in Auto. To carry out the latest plan, press <b>Approve</b> on the plan card or type
       <code>plan approved</code>: this leaves plan mode (Auto) and starts the implementation. It is the same permission mode described in
       <a href="tut-permissions.html">Permissions &amp; approvals</a>, so any write step still surfaces
       an approval card once you leave plan mode.</p>
 
     <h3 id="memory">/memory</h3>
-    <p><code>/memory on</code> and <code>/memory off</code> flip cross-session memory, and
-      <code>/memory status</code> reports whether it is currently on. Memory is what lets the assistant carry
-      durable facts between conversations; see the <a href="tut-memory.html">Memory &amp; WHISPER.md</a>
-      guide for what gets remembered and how to curate it.</p>
+    <p><code>/memory on</code> and <code>/memory off</code> set the memory switch, and
+      <code>/memory status</code> reports its state. It is the same switch as the "Memory" row of
+      the More menu (config key <code>memory</code>). While memory is on, the prompt contains the
+      memory instructions and the indexes of the memory files, and the assistant saves facts as
+      plain files. While memory is off, the prompt contains neither, and the files stay on disk.
+      See the <a href="tut-memory.html">Memory &amp; WHISPER.md</a>
+      guide for what the assistant saves and how to edit it.</p>
 
     <h3 id="goal">/goal</h3>
     <p><code>/goal &lt;text&gt;</code> sets a <b>session goal</b> that the goal loop keeps working toward:
@@ -182,9 +184,18 @@
     <h3 id="skill">/skill-name</h3>
     <p>Each enabled <a href="tut-skills.html">skill</a> is in the menu as
       <code>/skill-name</code>. Type your text after the name, for example
-      <code>/meeting_notes tidy these</code>. The skill runs on that text. With no text, the skill
-      runs on the current conversation. The chat bubble shows <code>/skill-name</code> and your
-      text. The server adds a line that asks the model to call the skill.</p>
+      <code>/my-skill tidy these notes</code>. The skill runs on that text. With no text, the skill
+      runs on the current conversation. The server adds a line that asks the model to call the
+      skill.</p>
+    <p>You can also name a skill inside a sentence, for example
+      <code>tidy these notes with /my-skill</code>. Type <code>/</code> after a space and the menu
+      shows the skills. The model gets the full sentence. If a sentence names more than one skill,
+      the first skill runs.</p>
+    <p>The menu shows a skill name with hyphens. A name with hyphens and a name with underscores
+      are the same skill. A pick from the menu puts the name in the chat box, and the skill runs
+      when you send the message.</p>
+    <p>In a sent message, <code>/skill-name</code> is a link. Click it to show the skill in
+      Finder: the folder of a folder skill, or the file of a one-file skill.</p>
     <p>A skill with the same name as a built-in command cannot run from <code>/</code>. The
       built-in command runs.</p>
 
@@ -214,6 +225,9 @@
       settings, where you add, enable, and disable your
       <a href="tut-mcp-plugins.html">MCP servers</a>. The menu and <code>/help</code> show the two
       commands.</p>
+    <p>When you type <code>/skills</code>, the menu also lists all enabled skills below the
+      command. Type a colon and a word after it (<code>/skills:notes</code>) to make the list shorter,
+      then pick a skill. <code>/mcp</code> does the same for the prompts of your MCP servers.</p>
 
     <h2 id="mentions">Mentions</h2>
     <p>Type <code>@</code> at any position in the message to open the mention menu. The menu has the
@@ -267,7 +281,7 @@
       the <code>description</code> from the frontmatter of the file. Refer to
       <a href="tut-subagents.html#custom-types">Custom agent types</a>.</p>
     <p>The mention stays in the text. The server adds a line that asks the model to call
-      <code>spawn_agent</code> with that <code>agent_type</code>. The model writes the task of the
+      <code>Agent</code> with that <code>agent_type</code>. The model writes the task of the
       agent from your message. The turn waits for the result of the agent.</p>
 
     <h3 id="resources">MCP resources</h3>
@@ -360,16 +374,6 @@
       system prompt, how much of it is cached, and any stale or duplicate tool references. Use it when
       turns feel expensive or slow to see where the tokens go.</p>
 
-    <h3 id="ci">/ci</h3>
-    <p><code>/ci [branch]</code> watches the branch's latest GitHub Actions run to a terminal state,
-      streaming its status into a card in the chat. With no branch, it uses the current branch of the
-      connected workspace, which must be a git repository. <code>/ci autofix [branch]</code> goes further: it
-      reads the failing logs, posts a diagnosis, and emits an <b>approvable</b> workflow that fixes the
-      problem and then runs verification, using the <a href="arch-ultracode.html">ultracode workflow
-      runtime</a>. Both need an open session and the GitHub CLI (<code>gh</code>) installed and
-      authenticated; without it the command reports that CI is unavailable. See
-      <a href="arch-ultracode.html#ci-autofix">The ultracode workflow runtime</a>.</p>
-
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></svg></span>
       <div class="callout__body"><p><b>There is no <code>/hooks</code> command.</b> Blocking hooks
@@ -381,8 +385,7 @@
 
     <h3 id="help">/help</h3>
     <p><code>/help</code> opens a dialog with the built-in commands in groups (General, AI &amp;
-      Model, Workspace, Settings, Debug). The AI &amp; Model group shows <code>/workflow</code>,
-      <code>/ci</code>, and <code>/goal</code>, each with its icon and a description of one line. The
+      Model, Workspace, Settings, Debug). The AI &amp; Model group shows <code>/workflow</code> and <code>/goal</code>, each with its icon and a description of one line. The
       Settings group shows <code>/skills</code> and <code>/mcp</code>. The app makes the dialog from
       the same list as the slash menu. Thus, the dialog always matches your build. The dialog does not
       show the skills and the MCP prompts.</p>

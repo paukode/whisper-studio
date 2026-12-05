@@ -18,7 +18,7 @@ const STATUS = {
     {
       id: 'ruff',
       name: 'Ruff',
-      powers: 'Python checks for the assistant: lsp_diagnostics, and a check after every Python file it writes',
+      powers: 'Python checks for the assistant: Diagnostics, and a check after every Python file it writes',
       ok: true,
       version: '0.14.2',
       source: 'Bundled with the app',
@@ -29,7 +29,7 @@ const STATUS = {
     {
       id: 'eslint',
       name: 'ESLint',
-      powers: 'JS/TS checks for the assistant: lsp_diagnostics',
+      powers: 'JS/TS checks for the assistant: Diagnostics',
       ok: false,
       version: null,
       source: "The workspace's node_modules",

@@ -57,21 +57,6 @@ function persistSelectedModel(model: string): void {
   }
 }
 
-/** Hydrate the Memory toggle from its backend feature flag, so the toolbar
- *  shows the real state and what the active mode leaves out of it (Local mode
- *  recalls memories but records none). Re-read after a mode switch. Rejects
- *  when the flags cannot be read, so the toggle never shows a guessed state
- *  without saying so. */
-async function loadMemoryFlag(): Promise<void> {
-  const flags = await get<Record<string, { enabled?: boolean; local_mode_note?: string | null }>>(
-    '/api/feature-flags',
-  );
-  useSettingsStore.setState({
-    autoMemory: !!flags.auto_memory?.enabled,
-    autoMemoryNote: flags.auto_memory?.local_mode_note || null,
-  });
-}
-
 /** The thinking level for on-device models, kept apart from the cloud effort
  *  level so switching between a cloud and a local model changes neither.
  *  Medium is the default on a fresh install; persisted like the context window. */
@@ -167,10 +152,9 @@ export interface SettingsState {
   effortLevel: string;
   /** Thinking level for on-device models (none | low | medium | high | max). */
   localThinkingLevel: string;
-  autoMemory: boolean;
-  /** What the active mode leaves out of auto memory (Local mode recalls but
-   *  records nothing), from the flag's `local_mode_note`; null when nothing. */
-  autoMemoryNote: string | null;
+  /** The memory switch of the composer (the config key `memory`): on puts
+   *  the memory instructions and the memory indexes in the prompt. */
+  memoryOn: boolean;
   /** Local-model context window (tokens). Drives the chat-input slider; changing
    *  it reloads the on-device model at the new size. Persisted to localStorage. */
   localContextWindow: number;
@@ -190,7 +174,7 @@ export interface SettingsState {
    *  the UI never shows a mode the server does not enforce. Rejects on
    *  failure with the store unchanged. */
   setPermissionMode: (mode: string) => Promise<void>;
-  setAutoMemory: (on: boolean) => void;
+  setMemoryOn: (on: boolean) => void;
   /** Set the index/RAG model mode (cloud | hybrid | local), persisting to config. */
   setModelMode: (mode: AppConfig['modelMode']) => void;
   /** Set a hybrid-mode per-capability backend override, persisting to config. */
@@ -269,9 +253,8 @@ export const useSettingsStore = create<SettingsState>()((set, _get) => ({
   skills: [],
   effortLevel: DEFAULT_EFFORT,
   localThinkingLevel: readLocalThinkingLevel(),
-  // Global memory defaults ON (matches config.example.json feature_flags.auto_memory).
-  autoMemory: true,
-  autoMemoryNote: null,
+  // Memory defaults ON (matches config.example.json `memory`).
+  memoryOn: true,
   localContextWindow: readLocalContextWindow(),
 
   loadConfig: async () => {
@@ -298,16 +281,13 @@ export const useSettingsStore = create<SettingsState>()((set, _get) => ({
       set({
         config,
         effortLevel: normalizeEffort(config.effortLevel),
+        memoryOn: d.memory !== false,
       });
 
       // The permission mode the server enforces lives in permissions.json.
       const perms = await get<{ mode?: string }>('/api/permissions', { schema: PermissionsResponseSchema });
       set((state) => ({ config: { ...state.config, permissionMode: perms.mode ?? 'default' } }));
 
-      // Hydrate the global-memory toggle from its backend feature flag so the
-      // toolbar reflects the real state (and the on-by-default config value),
-      // rather than only the store's initial default.
-      await loadMemoryFlag();
     } catch (err) {
       console.warn('Failed to load config:', err);
       useUIStore.getState().addToast({
@@ -440,17 +420,16 @@ export const useSettingsStore = create<SettingsState>()((set, _get) => ({
     set((state) => ({ config: { ...state.config, permissionMode: mode } }));
   },
 
-  setAutoMemory: (on) => {
-    // Optimistic: flip the toolbar immediately, then persist the backend
-    // feature flag (the actual control for memory recall/extraction). Roll
-    // back the toggle if the write fails so the UI never lies about state.
-    const prev = useSettingsStore.getState().autoMemory;
-    set({ autoMemory: on });
-    void put('/api/feature-flags/auto_memory', { enabled: on }).catch(() => {
-      set({ autoMemory: prev });
+  setMemoryOn: (on) => {
+    // Optimistic: flip the toolbar immediately, then save the setting. Roll
+    // back the switch if the write fails so the UI never lies about state.
+    const prev = useSettingsStore.getState().memoryOn;
+    set({ memoryOn: on });
+    void put('/api/config', { memory: on }).catch(() => {
+      set({ memoryOn: prev });
       useUIStore.getState().addToast({
         type: 'error',
-        message: 'Could not update global memory',
+        message: 'Could not update memory',
         duration: 3000,
       });
     });
@@ -472,9 +451,6 @@ export const useSettingsStore = create<SettingsState>()((set, _get) => ({
         const s = useSettingsStore.getState();
         void s.loadModels();
         void s.loadDataRetention();
-        loadMemoryFlag().catch((err: unknown) => {
-          useUIStore.getState().addToast({ type: 'error', message: `Could not read the memory setting: ${toError(err).message}` });
-        });
       })
       .catch(() => {
         set((s) => ({ config: { ...s.config, modelMode: prev } }));

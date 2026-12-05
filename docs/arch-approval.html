@@ -20,9 +20,9 @@
       server, and nothing executes until a real user click sends the approval back.</p>
 
     <p>This page covers the <em>decision</em> layer - which tools may run, and how a human confirms the
-      risky ones. It is separate from the <a href="arch-sandbox.html">sandbox</a>, which is the hard OS
-      boundary a command runs <em>inside</em> once approved. The two are complementary: approval decides
-      <em>whether</em>, the sandbox constrains <em>how far</em>. <b>Click a box</b> in the diagram to
+      risky ones. A command that runs has no OS sandbox and has your own rights (see
+      <a href="arch-sandbox.html">Sandbox &amp; security</a>). Thus this layer and the command
+      rules are the limits of a command. <b>Click a box</b> in the diagram to
       trace a decision through to execution.</p>
 
     <figure class="diagram-figure wide">
@@ -42,9 +42,10 @@
     <p>The current mode lives in <code class="path">~/.whisper/data/permissions.json</code> and is read by
       <code class="path">server/security/permissions.py</code>. It is a single dial that sets the
       baseline for every tool call in a turn. Read-only tools (reading files, listing directories,
-      searching) run without approval in every mode. A <code>ws_run_command</code> that the read-only
-      classifier accepts also runs with no card, inside the read-only sandbox, so a write the
-      classifier missed is refused by the OS. The one exception is a read of a credential store (see
+      searching) run without approval in every mode. A <code>Bash</code> that the read-only
+      classifier accepts also runs with no card. In a read-only scope (plan mode, a read-only
+      agent) it runs under the read-only profile, so the OS refuses a write that the classifier did
+      not find. The one exception is a read of the content of a credential store (see
       <a href="#secret-reads">Reads of credential stores</a>). The modes differ in how they treat
       <em>write</em> and <em>command</em> tools. You set the mode in the Mode menu of the composer.
       The mode is the only permission setting. The label column shows the name the UI uses.</p>
@@ -74,13 +75,13 @@
           <td><code>acceptEdits</code></td>
           <td>Accept edits</td>
           <td>Auto-allow</td>
-          <td>The whole <code>write</code> category auto-allows (<code>ws_write_file</code>, <code>ws_create_file</code>, and <code>create_document</code>); delete and commands still ask. The only genuinely write-scoped mode.</td>
+          <td>The whole <code>write</code> category auto-allows (<code>Write</code> and <code>Edit</code>); delete and commands still ask. The only genuinely write-scoped mode.</td>
         </tr>
         <tr>
           <td><code>bypassPermissions</code></td>
           <td>Bypass</td>
           <td>Auto-allow</td>
-          <td>Every action runs with no card, inside the workspace and outside it (the user's decision of 2026-11-02). Only the github-destructive and MCP-approve floors ask.</td>
+          <td>Every action runs with no card, inside the workspace and outside it (the user's decision of 2026-11-02). Only the MCP-approve floor and a read of the content of a credential store ask.</td>
         </tr>
         <tr>
           <td><code>dontAsk</code></td>
@@ -100,52 +101,58 @@
     <div class="callout callout--warn">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg></span>
       <div class="callout__body"><p><b>Two of these modes are irreversible by design.</b>
-        <code>bypassPermissions</code> runs every action with no prompt (only a destructive GitHub
-        action and an MCP-approve tool still ask), and <code>dontAsk</code>
-        silently drops almost every gated action. Both are deliberate opt-ins for trusted or hands-off sessions;
-        neither should be the default for exploratory work. The sandbox still applies under
-        <code>bypassPermissions</code> - it removes the <em>prompt</em>, not the OS boundary. In
-        bypass, the sandbox lets commands read the credential stores, but it still denies writes to
-        them.</p></div>
+        <code>bypassPermissions</code> runs every action with no prompt (only an MCP-approve tool
+        and a read of the content of a credential store still ask), and <code>dontAsk</code>
+        silently drops almost every gated action. Both are deliberate opt-ins for trusted or hands-off sessions.
+        Do not use them as the default for exploratory work. A command has no OS sandbox in any
+        mode, so in <code>bypassPermissions</code> only the command rules and these floors
+        stay.</p></div>
     </div>
 
     <h3 id="secret-reads">Reads of credential stores</h3>
-    <p>The credential stores are the deny-list in
+    <p>The credential stores are the list in
       <code class="path">server/security/sensitive_paths.py</code>: <code class="path">~/Library/Keychains</code>,
       <code class="path">~/.ssh</code>, <code class="path">~/.aws</code>, <code class="path">~/.gnupg</code>,
-      git credentials, browser profiles and cookies, shell histories, password managers,
+      git credentials, browser profiles and cookies, shell histories,
       <code class="path">/etc/shadow</code>, and more. The policy for reads of these paths is in
-      <code class="path">server/security/secret_reads.py</code>. It applies to the two read tools
-      (<code>ws_read_file</code> and <code>ws_list_directory</code>) and to
-      <code>run_python</code>, <code>terminal_run</code>, and <code>ws_run_command</code>:</p>
+      <code class="path">server/security/secret_reads.py</code>. A listing of a credential folder
+      (<code>LS</code>, <code>ls</code>, <code>stat</code>) runs with no card. A program that uses
+      its own credentials (<code>git</code>, <code>ssh</code>, <code>aws</code>) also needs no
+      card for them. A read of the <em>content</em> of a store (a <code>Read</code> of a file
+      there, or a command that names a credential path for a different purpose) obeys this
+      table:</p>
     <div class="table-wrap"><table>
-      <thead><tr><th>Mode</th><th>Read of a credential store</th></tr></thead>
+      <thead><tr><th>Mode</th><th>Read of the content of a credential store</th></tr></thead>
       <tbody>
-        <tr><td><code>bypassPermissions</code></td><td>Allowed with no card. Writes to the stores stay denied by the sandbox.</td></tr>
         <tr><td><code>dontAsk</code></td><td>Refused.</td></tr>
-        <tr><td><code>default</code>, <code>acceptEdits</code>, <code>plan</code>, <code>auto</code></td><td>A person approves each read, every time. The classifier never decides it, and a remembered "Yes, all cli" never covers it.</td></tr>
-        <tr><td>Unattended runs (subagents, cron jobs), outside bypass</td><td>Refused, because no person can answer. Agents and cron run in default mode, so in practice they never read secrets.</td></tr>
+        <tr><td>Every other mode, <code>bypassPermissions</code> included</td><td>A person approves each read on a card. The classifier does not decide it, and a "Yes, all cli" answer does not include it.</td></tr>
+        <tr><td>Unattended runs (subagents, cron jobs)</td><td>Refused, because no person can answer the card.</td></tr>
       </tbody>
     </table></div>
     <p>A file read of a credential store raises a <code>secret_read</code> card (category
-      <code>secret-read</code>, card summary "Read &lt;path&gt;, a credential store ..." or "List
-      &lt;path&gt;, ..." for a listing). A command asks
-      with the tool input <code>secret_access: true</code>. Its card summary starts with "READS THE
-      KEYCHAIN AND CREDENTIAL STORES:" and never offers to remember the choice for the session. On
-      Yes, the command runs with the stores readable, and writes to them stay denied.</p>
-    <p>The executor stamps every call with whether it runs in bypass (<code>__secret_reads__</code>)
-      and always overwrites the value that the model sent. <code class="path">server/tool_approvals.py</code>
+      <code>secret-read</code>, card summary "Read &lt;path&gt;, a credential store ..."). The
+      command tools find a command that reads a store themselves
+      (<code>reads_secret_content</code> in the command rules), and the model can also ask
+      with the tool input <code>secret_access: true</code>. The card summary of a command starts
+      with "READS THE KEYCHAIN AND CREDENTIAL STORES:".</p>
+    <p>The executor sets the mark <code>__secret_reads__</code> to false on every call that comes
+      in, so a value that the model sent has no effect. Only an approved card sets the mark.
+      <code class="path">server/tool_approvals.py</code>
       is the one place that settles the <code>secret_access</code> of a command. See
-      <a href="arch-sandbox.html#secret-reads">the sandbox page</a> for the sandbox side.</p>
+      <a href="arch-sandbox.html#secret-reads">Reads of a credential store</a> for the full
+      rules.</p>
 
     <h3 id="plan-mode">What plan mode hard-blocks</h3>
     <p>Plan mode is stricter than "ask" for the most consequential tools: it refuses them
       <em>before</em> dispatch instead of offering an approval card. The blocked set (tracked as
       <code>_PLAN_MODE_BLOCKED</code> in <code class="path">server/tool_executor.py</code>) is
-      <code>ws_write_file</code>, <code>ws_create_file</code>, <code>ws_edit_file</code>,
-      <code>ws_delete_file</code>, <code>ws_run_command</code>, and <code>ws_merge_worktree</code>.
-      Other action tools - <code>terminal_run</code>, the <code>git_*</code> family,
-      <code>aws_cli</code>, <code>run_python</code>, and worktree enter/exit - are not hard-blocked;
+      <code>Write.replace</code>, <code>Write.create</code>, <code>Edit</code>,
+      <code>DeleteFile</code>, <code>Bash</code>, and <code>Worktree.merge</code>.
+      <code>Bash</code> has one exception (<code>plan_mode_blocks</code>): a command that the
+      read-only classifier accepts runs, under the read-only profile. Thus the assistant can run
+      <code>git status</code> or <code>git log</code> for a plan.
+      Other action tools - <code>Terminal.run</code>, the <code>Git</code> actions,
+      <code>AwsCli</code>, and <code>Python</code> - are not hard-blocked;
       they still surface a normal approval card. The intent is a mode where the assistant can read,
       search, and propose freely but cannot mutate the tree behind your back.</p>
 
@@ -156,11 +163,6 @@
       <code>auto</code> mode and means "nothing static resolved this; hand it to the classifier."
       The checks run in this order, first match wins:</p>
     <ol class="steps">
-      <li><h4>github-destructive</h4><p>A destructive GitHub mutation (repo or ref delete, PR merge,
-        archive or rename, API DELETE) always returns ask. No mode, session approval, trusted skill,
-        or category override can cover it, given the irreversibility and remote blast radius. In
-        <code>dontAsk</code> (the global mode or the category's own row) it returns deny instead,
-        because that mode never shows a card.</p></li>
       <li><h4>An rm-class command reaching outside the workspace</h4><p>A command that deletes
         anything beyond the connected workspace and the app's own folder returns ask in every mode
         except <code>bypassPermissions</code>, where it runs with no card (the user's decision of
@@ -194,26 +196,18 @@
         symlink read from the target of the link, as the kernel reads it), and the floor fires when one lands
         outside the roots or cannot be resolved at all (a variable, paths fed by
         <code>xargs</code>, a segment that does not parse), so it fails toward asking. The working
-        directory is the folder where the command starts. For <code>ws_run_command</code>, it is the
-        tracked cwd of the session. For a sandboxed <code>terminal_run</code>, it is the folder that
-        <code>resolve_cwd</code> gives to the run. A visible <code>terminal_run</code> has no known
+        directory is the folder where the command starts. For <code>Bash</code>, it is the
+        tracked cwd of the session. For a hidden <code>Terminal.run</code>, it is the folder that
+        <code>resolve_cwd</code> gives to the run. A visible <code>Terminal.run</code> has no known
         working directory, so each relative delete there counts as outside. A statement
         that runs nothing (a bare <code>x=1</code>) is not a delete. Note that this
-        check does not <em>block</em> anything: it forces the card. A <code>preview_start</code>
+        check does not <em>block</em> anything: it forces the card. A <code>Preview.start</code>
         that names a launch config carries no command of its own, so the check also reads the
         command <code class="path">.whisper/launch.json</code> resolves it to and the one pinned into
         the call, each joined with spaces, plus any script it hands a shell with <code>-c</code>.</p></li>
-      <li><h4>A request to leave the sandbox</h4><p>A call asking for
-        <code>sandbox_permissions: "danger-full-access"</code> returns ask in every mode except
-        <code>bypassPermissions</code>. That parameter is a request to drop the sandbox's write
-        confinement for one command, so outside Bypass no mode or session approval can cover
-        it. In Bypass, commands run with no sandbox, so the request has no meaning:
-        the app accepts it and ignores it, with no card. In a read-only scope under Bypass (plan mode
-        or a read-only agent), the executor refuses it.</p></li>
-      <li><h4>A command in the visible terminal</h4><p>A <code>terminal_run</code> call with
+      <li><h4>A command in the visible terminal</h4><p>A <code>Terminal.run</code> call with
         <code>mode: "visible"</code> returns ask in every mode except <code>bypassPermissions</code>.
-        The command goes into the user's own shell, and the OS does not limit the writes of that
-        shell. No session approval can cover it. In <code>bypassPermissions</code>, the
+        The command goes into the user's own shell. No session approval can cover it. In <code>bypassPermissions</code>, the
         command runs with no card, a delete included. An unattended agent cannot use visible
         mode.</p></li>
       <li><h4>MCP approve tier</h4><p>An MCP tool whose server or tool is marked
@@ -232,10 +226,13 @@
       <li><h4>The app's own storage</h4><p>A write under <code class="path">~/.whisper</code>
         (rules, profile, scratch, memory, data) runs with no card in every mode. A delete there is
         silent only in <code>bypassPermissions</code>; other modes apply their normal delete
-        rule.</p></li>
+        rule. A delete of a file in a memory folder of the turn (the global folder, and the project
+        folder of the connected workspace) is the exception: it runs with no card in every mode,
+        because the assistant keeps the fact files itself. See
+        <a href="arch-memory.html#file-tools">Memory system</a>.</p></li>
       <li><h4>bypassPermissions</h4><p>If the mode is <code>bypassPermissions</code>,
         allow. This includes a save to a path the user named (<code>save</code>) and a folder
-        outside the workspace (<code>folder-access</code>). The ws_* file tools and the write
+        outside the workspace (<code>folder-access</code>). The file tools and the write
         and delete executors also change a file at any path in Bypass
         (<code class="path">server/workspace/paths.py</code> <code>ws_path_changeable</code>),
         except in the scratch folder of another session. An unattended run (a subagent, a workflow
@@ -247,7 +244,7 @@
       <li><h4>Session approvals</h4><p>If you clicked "Yes, all write" (or "Block write") earlier
         this session, the stored decision for that <em>category</em> applies. This is the
         <code>session_approvals</code> map keyed by category.</p></li>
-      <li><h4>An approved named preview config</h4><p>A <code>preview_start</code> that names a
+      <li><h4>An approved named preview config</h4><p>A <code>Preview.start</code> that names a
         <code class="path">.whisper/launch.json</code> config (no <code>runtimeExecutable</code> in
         the input, and any <code>cwd</code> inside the workspace) returns allow when a person has
         approved its command once, so it starts in every mode, including plan,
@@ -279,7 +276,7 @@
       soft-deny rules (<code class="path">server/auto_mode.py</code>) plus your own lists in the
       config keys <code>auto_mode_allow</code>, <code>auto_mode_soft_deny</code>, and
       <code>auto_mode_environment</code>. You set them in <code class="path">config.user.json</code>
-      or with <code>config_set</code> in chat, never from project settings. The classifier only ever <em>relaxes</em> to allow or
+      or with <code>Config.set</code> in chat, never from project settings. The classifier only ever <em>relaxes</em> to allow or
       <em>escalates</em> to ask - it can never turn a deny into an allow, because deny is resolved
       statically before the classifier is ever consulted. If the classifier is unavailable or errors,
       the safe fallback is to ask. The offline local-model path never calls the classifier at all and
@@ -298,7 +295,7 @@
       mode and resets at the start of each new turn.</p>
 
     <h3 id="folder-access">Folders outside the workspace</h3>
-    <p><code>ws_open_folder</code> opens a folder outside the connected workspace only through a
+    <p><code>OpenFolder</code> opens a folder outside the connected workspace only through a
       <code>folder-access</code> card. The card follows the permission mode each time. The app
       does not keep a record of the folders you approved. A Yes on the card connects the folder
       as the workspace. The executor refuses a credential store and each folder that holds one
@@ -324,8 +321,9 @@
         offers only Yes and No and says "This action always asks." Until you answer, the paused turn
         just sits there; nothing executes.</p></li>
       <li><h4>Execute the action</h4><p>The client calls
-        <code>POST /api/approval/execute</code> with <code>{action, payload}</code>. The server looks
-        the action up in the approval registry, runs that spec's executor, and returns
+        <code>POST /api/approval/execute</code> with the id of the card. The server takes the
+        action and the payload that it stored for that card (<code class="path">server/approval/cards.py</code>),
+        looks the action up in the approval registry, runs that spec's executor, and returns
         <code>{ok, output?, error?}</code>.</p></li>
       <li><h4>Resume the turn</h4><p>The frontend sends a new <code>/api/chat</code> turn carrying an
         <code>approved_tool_result</code>; the engine restores the stashed state from
@@ -357,13 +355,13 @@
       are cut at a word boundary too, and the card shows each one as its own paragraph. The
       config key <code>permission_explainer_enabled</code> (default <code>true</code>) turns it off;
       there is no toggle in Settings, it is a <code class="path">config.user.json</code> key that
-      <code>config_set</code> in chat can also change. The separate
+      <code>Config.set</code> in chat can also change. The separate
       <code>risk_hint</code> badge on the card comes from the spec, not from this call, so it is
       always present.
       And <b>unattended turns never pause</b>: subagent, cron, and headless runs dispatch with
       <code>unattended=True</code>, which executes a <code>[WS_APPROVAL]</code> action inline
       automatically instead of waiting for a human who is not there. The payload is stamped
-      <code>__agent__</code> so high-blast-radius executors (GitHub mutations, MCP elicitation
+      <code>__agent__</code> so high-blast-radius executors (a worktree merge, MCP elicitation
       answers) can still refuse to run unattended via <code>refuse_if_agent</code>.</p>
 
     <h2 id="approval-specs">Approval specs</h2>
@@ -383,41 +381,40 @@
       and in unattended runs. The folder picker (<code>workspace_prompt</code>) and the preview image
       (<code>preview_image</code>) use the same rule.</p>
     <div class="spec">
-      <dt><code class="path">category</code></dt><dd>The session-memory bucket - <code>write</code>, <code>delete</code>, <code>cli</code>, <code>save</code>, <code>folder-access</code>, <code>worktree</code>, <code>preview</code>, <code>office-script</code>, <code>mcp</code>, <code>mcp-elicit</code>, <code>github</code>, <code>github-destructive</code>, <code>config</code> (sensitive <code>config_set</code> keys), <code>cron</code> (scheduled-job tools), or <code>secret-read</code>. "Yes, all cli" stores <code>allow</code> here so it also covers commits, pushes and pulls, which all share the <code>cli</code> category.</dd>
+      <dt><code class="path">category</code></dt><dd>The session-memory bucket - <code>write</code>, <code>delete</code>, <code>cli</code>, <code>save</code>, <code>folder-access</code>, <code>worktree</code>, <code>preview</code>, <code>mcp</code>, <code>mcp-elicit</code>, <code>config</code> (sensitive <code>Config.set</code> keys), <code>cron</code> (scheduled-job tools), or <code>secret-read</code>. "Yes, all cli" stores <code>allow</code> here, so it also covers <code>git</code> and <code>gh</code> commands, which are commands of the <code>cli</code> category.</dd>
       <dt><code class="path">preview</code></dt><dd>Which of the three frontend renderers shows the action: <code>diff</code> (file changes), <code>command</code> (shell), or <code>text</code> (free-form).</dd>
-      <dt><code class="path">summary</code></dt><dd>A one-line label - a constant string or a callable over the tool input (for example <code>Commit 3 files: fix parser</code>).</dd>
+      <dt><code class="path">summary</code></dt><dd>A one-line label - a constant string or a callable over the tool input (for example <code>Delete src/old.py</code>).</dd>
       <dt><code class="path">executor</code></dt><dd>The async function that runs on Yes. Sync functions are wrapped at registration so the registry always exposes an awaitable.</dd>
-      <dt><code class="path">risk_hint</code></dt><dd>An advisory <code>low</code> / <code>medium</code> / <code>high</code> tint. For example <code>preview_eval</code> (arbitrary JS in a live page) is <code>high</code>.</dd>
+      <dt><code class="path">risk_hint</code></dt><dd>An advisory <code>low</code> / <code>medium</code> / <code>high</code> tint. For example <code>Browser.eval</code> (arbitrary JS in a live page) is <code>high</code>.</dd>
       <dt><code class="path">payload_fields</code></dt><dd>Which input fields are forwarded to the card's preview and later replayed to the executor.</dd>
       <dt><code class="path">render_command</code></dt><dd>Optional. Produces the literal command body so the summary can stay short while the preview shows the full command verbatim.</dd>
     </div>
 
     <p>The registry (<code class="path">server/approval/registry.py</code>) is a module-level map keyed
-      by action name. <code>POST /api/approval/execute</code> is the single hub: it calls
-      <code>registry.get(action)</code>, runs the spec's executor with the payload, and (for
-      <code>write</code>, <code>delete</code>, <code>cli</code> and <code>office-script</code>
+      by action name. <code>POST /api/approval/execute</code> is the single hub: it takes the action and the payload that the server stored for the card,
+      calls <code>registry.get(action)</code>, runs the spec's executor with the payload, and (for
+      <code>write</code>, <code>delete</code> and <code>cli</code>
       outcomes) invalidates the git-changes cache so the panel refreshes. An action with no
       registered spec is a 404, and a tool that returns an unregistered action is refused outright
       rather than run. The <code>save</code> category is deliberately excluded from that
       invalidation: saved files land outside any workspace, so there is no git state to refresh. The
-      frontend never learns which endpoint actually did the work -
-      it just POSTs an action and a payload. Adding a new approval-gated tool is one new
+      frontend never learns which function actually did the work -
+      it posts the id of the card. Adding a new approval-gated tool is one new
       <code>register(...)</code> entry, with no frontend change and no edit to the tool executor.</p>
 
     <h2 id="save-flow">The direct save flow</h2>
     <p>Saving a file to somewhere on disk (rather than writing inside a connected workspace) has its
       own approval action, <code>save_to_path</code>, in its own <code>save</code> category. The
-      file-saving tools (<code>save_file</code>, <code>ws_create_file</code> without a workspace, and
-      the <code>create_docx</code> / <code>pptx</code> / <code>xlsx</code> / <code>pdf</code> document
-      tools) build their <em>full content at tool-call time</em> and stage the finished bytes in the
-      app sandbox via <code>stage_file_bytes</code>
+      file-saving tools (<code>SaveFile</code>, and <code>Write</code> with a destination outside
+      the workspace) build their <em>full content at tool-call time</em> and stage the finished
+      bytes in a folder of the app via <code>stage_file_bytes</code>
       (<code class="path">server/workspace/paths.py</code>, under
-      <code class="path">~/.whisper/data/scratch/_staging</code>). By the time the approval card appears, the
+      <code class="path">~/.whisper/data/staging</code>). By the time the approval card appears, the
       file already exists and cannot fail to build; approving just <b>moves</b> the staged file to
       the destination path.</p>
     <p>The executor, <code>_do_save_to_path</code> in
       <code class="path">server/approval/executors.py</code>, re-validates everything at execute time
-      because the hub could in principle be POSTed directly: the destination must be an absolute,
+      as a second check: the destination must be an absolute,
       non-sensitive path, and <code>staged_path</code> must pass the <code>is_staged_path</code>
       containment check - it has to resolve inside the staging root. Without that gate a forged
       payload could "move" any readable file on disk into a user-visible folder. Declined approvals
@@ -452,32 +449,41 @@
       (a later write, an edit by the user, a move), so two writes to one file undo in order. A
       restart, a workspace change, or more than 64 MB of copies (oldest first) drops them.</p>
 
-    <h2 id="git-pull">A worked spec: git_pull</h2>
-    <p><code>git_pull</code> is a good example of what a spec buys you, because a pull is the one git
-      read that writes. It fetches from a remote and then moves your working tree, using your own git
-      credentials, so it is registered in the <code>cli</code> category with a
-      <code>command</code> preview and a <code>medium</code> risk hint.</p>
-    <ul>
-      <li>The <b>summary</b> is generated from the input, so the card says
-        <code>Pull origin/main (fast-forward only)</code> or <code>Pull origin/main with rebase</code>
-        rather than a generic label.</li>
-      <li>The <b>preview</b> uses <code>render_command</code> to show the literal command the
-        executor will run - <code>git pull --ff-only origin main</code>, or
-        <code>git pull --rebase ...</code> when you asked for a rebase - so you approve the exact
-        thing.</li>
-      <li>The <b>payload fields</b> carried to the card and replayed to the executor are
-        <code>remote</code>, <code>branch</code>, <code>rebase</code>, and <code>session_id</code>;
-        both refs are re-validated as safe ref names at execute time.</li>
-      <li><b>Divergence never becomes a merge commit.</b> Without <code>rebase</code> the pull runs
-        <code>--ff-only</code>. If the branch has moved apart, the pull fails and the result explains
-        it: your local commits diverge from the remote, so pull again with <code>rebase</code> or
-        merge the remote branch with <code>git_merge</code>. The decision stays yours.</li>
-    </ul>
-    <p>Its read-only sibling <code>git_fetch</code> needs no approval: it refreshes the
-      remote-tracking branches and prunes deleted ones without touching a working file.</p>
+    <h2 id="git-pull">Git and gh commands</h2>
+    <p>There is no approval spec for a git step or a GitHub step. The model runs <code>git</code>
+      and <code>gh</code> through <code>Bash</code>, so each of these commands is a command of the
+      <code>cli</code> category. A command that the read-only classifier accepts (for example
+      <code>git status</code> or <code>git log</code>) runs with no card. Each other command
+      follows the mode: the card shows the exact command, Bypass runs it with no card, and
+      <code>dontAsk</code> denies it. The rm-class floor and the command rules apply to these
+      commands as to each other command. No floor is specific to GitHub: a <code>gh pr merge</code>
+      or a <code>gh repo delete</code> follows the mode. The rules of the prompt tell the model to
+      do such a step only when the user asks for that exact step
+      (<code class="path">server/git/prompts.py</code>). See
+      <a href="arch-git-lsp.html#git-tools">Git integration &amp; LSP</a>.</p>
 
-    <h2 id="mcp-github">MCP and GitHub categories</h2>
-    <p>Two tool families get categories with extra teeth. For <b>MCP</b>, the <code>mcp</code>
+    <h2 id="browser-steps">A call with steps: Browser</h2>
+    <p>One <code>Browser</code> call is a list of steps
+      (<code class="path">server/preview/batch.py</code>). Before a step runs, the app does a
+      check of each step against the schema of its own action. The approval gate then runs the
+      steps in order:</p>
+    <ul>
+      <li>A read step (<code>screenshot</code>, <code>snapshot</code>, <code>console</code>,
+        <code>network</code>, <code>inspect</code>) runs with no decision.</li>
+      <li>A step that changes the page (<code>navigate</code>, <code>click</code>,
+        <code>fill</code>, <code>eval</code>, <code>resize</code>) gets its own permission
+        decision under its own id, for example <code>Browser.click</code>.</li>
+      <li>The call stops at the first step that fails. The result gives the name of that step
+        and the steps that did not run.</li>
+      <li>A step that a person must approve stops the call. If it is the first step, the gate
+        shows one card for that step, and "Yes" runs that one step. If it is a later step, the
+        gate shows no card. The model gets the results of the earlier steps, and it sends the
+        remaining steps in a new call. Thus no result of an earlier step is lost behind a
+        card.</li>
+    </ul>
+
+    <h2 id="mcp-github">MCP categories</h2>
+    <p>One tool family has categories with more rules. For <b>MCP</b>, the <code>mcp</code>
       category carries the per-server hard floor described in the decision order: a server or tool
       marked <code>approval_mode: "approve"</code> always asks. The companion
       <code>mcp-elicit</code> category (action <code>mcp_elicit_respond</code>) answers a server's
@@ -487,12 +493,8 @@
       card, and no mode applies, so the answer is always your own decision and never
       something the model invents. Its spec is marked <code>refuse_if_agent</code>, so an
       unattended agent can never answer an elicitation on your behalf.</p>
-    <p>For <b>GitHub</b>, ordinary mutations live in the <code>github</code> category and follow the
-      normal mode pipeline, while <code>github-destructive</code> (deletes, merges,
-      archive or rename, raw API DELETE) always asks, as the very first check in the decision order
-      (in <code>dontAsk</code> it is denied).
-      <code>refuse_if_agent</code> (<code class="path">server/approval/spec.py</code>) additionally
-      refuses agent-originated executions of the high-blast-radius actions outright.</p>
+    <p><code>refuse_if_agent</code> (<code class="path">server/approval/spec.py</code>) also
+      refuses agent-originated executions of the other high-blast-radius actions.</p>
 
     <div class="callout callout--tip">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg></span>
@@ -507,7 +509,7 @@
     <h2 id="defence-in-depth">Defence in depth: the command validator</h2>
     <p>Approval decides <em>whether</em> a command runs; it does not vet <em>what</em> the command is.
       That is the job of <code class="path">server/security/command_validator.py</code>, a regex and
-      heuristic deny-list that runs before a shell command reaches the sandbox. Its
+      heuristic deny-list that runs before a shell command starts. Its
       <code>validate_command()</code> splits a compound command on every unquoted <code>;</code>,
       <code>&amp;</code>, and <code>|</code> and their doubles, pipes included, strips heredoc bodies so a Markdown table full of
       <code>|</code> is not mistaken for a pipeline, and runs each subcommand through an ordered set of
@@ -519,24 +521,23 @@
         <tr><td>Command substitution</td><td>Backticks, process substitution <code>&lt;(...)</code> / <code>&gt;(...)</code>, and a <code>$(...)</code> that can contain a command the checks do not see. A <code>$(...)</code> can run a read-only command that passes all the checks, for example <code>test "$(git branch --show-current)" = main</code>. Its output cannot be the program name, or the argument of <code>eval</code>, <code>source</code>, or <code>sh -c</code>.</td></tr>
         <tr><td>Env injection</td><td>References or assignments to <code>LD_PRELOAD</code>, <code>BASH_ENV</code>, <code>IFS</code>, <code>PROMPT_COMMAND</code>, and friends. <code>IFS= read</code> is permitted, because it sets <code>IFS</code> for that one <code>read</code> only.</td></tr>
         <tr><td>Obfuscation</td><td>Hex/octal escapes, ANSI-C quoting, control characters, zero-width or NBSP-style unicode whitespace, and a backslash in a word outside quotes (<code>r\m</code> runs <code>rm</code>). A backslash in quotes stays in the word. Thus, a regex in <code>node -e "..."</code> is permitted.</td></tr>
-        <tr><td>Sensitive paths</td><td>Access to credential files and key types - <code>.pem</code>, <code>id_rsa</code>, <code>.env.production</code>, <code>credentials.json</code>, and the shared sensitive-path list.</td></tr>
-        <tr><td>In-place edits</td><td><code>sed -i</code> in any form, nudging edits toward <code>ws_write_file</code> where they can be previewed and reverted.</td></tr>
-        <tr><td>GitHub CLI</td><td><code>gh</code> in any form. The sandbox has no GitHub auth, so the message points to the <code>github</code>, <code>github_api</code>, and <code>github_api_write</code> tools.</td></tr>
+        <tr><td>Sensitive paths</td><td>Access to credential files and key types - <code>.pem</code>, <code>id_rsa</code>, <code>.env.production</code>, <code>credentials.json</code>, and the shared list of credential stores. A command that fails only this check gets the card for a <a href="#secret-reads">read of a credential store</a>. A listing of a credential folder passes.</td></tr>
+        <tr><td>In-place edits</td><td><code>sed -i</code> in any form. The message tells the model to use <code>Write</code>, where the user can preview and revert the edit.</td></tr>
         <tr><td>Chain cap</td><td>More than <code>MAX_SUBCOMMANDS</code> (50) chained segments, to prevent CPU-starvation via deeply nested pipelines.</td></tr>
       </tbody>
     </table></div>
 
     <div class="callout callout--warn">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg></span>
-      <div class="callout__body"><p>The validator is a filter that sits <b>in front of</b> the sandbox,
-        not a replacement for it. It catches known-bad shapes early with helpful messages, but a
-        regex deny-list can never be exhaustive. The real containment - filesystem and network limits
-        on the running process - lives in the <a href="arch-sandbox.html">sandbox</a>. The approved
+      <div class="callout__body"><p>The validator is a filter, not a containment layer. It finds
+        known-bad shapes early and gives helpful messages, but a regex deny-list is not complete.
+        No OS layer is behind it: a command runs with no OS sandbox, except in a read-only scope
+        (see <a href="arch-sandbox.html">Sandbox &amp; security</a>). The approved
         command path in <code class="path">server/approval/executors.py</code> runs this same
-        <code>_validate_command</code> gate before sandboxing, so an approved command still cannot,
-        for example, read <code>~/.ssh</code>, unless the run is allowed to
-        <a href="#secret-reads">read the credential stores</a>. For such a run, the validator skips
-        its sensitive-path check.</p></div>
+        <code>_validate_command</code> gate before the command starts. Thus an approved command
+        still cannot, for example, read a key in <code>~/.ssh</code>, unless a person approved a
+        <a href="#secret-reads">read of the credential stores</a>. For such a run, the validator
+        does not apply its check of credential paths.</p></div>
     </div>
 
     <h2 id="key-files">Key files</h2>
@@ -555,7 +556,7 @@
       <dt><code class="path">server/approval/markers.py</code></dt><dd>The app markers, <code>AppRequest</code>, and the functions that make a request.</dd>
       <dt><code class="path">server/approval/router.py</code></dt><dd>The single <code>POST /api/approval/execute</code> endpoint.</dd>
       <dt><code class="path">server/security/explainer.py</code></dt><dd><code>explain_permission</code>, the time-capped Haiku risk explanation on cards.</dd>
-      <dt><code class="path">server/security/command_validator.py</code></dt><dd>The shell-command deny-list run before the sandbox.</dd>
+      <dt><code class="path">server/security/command_validator.py</code></dt><dd>The shell-command deny-list that runs before a command starts.</dd>
     </div>
 
     <div class="callout callout--tip">

@@ -23,15 +23,15 @@ def _routed_model(monkeypatch, **models) -> str:
 
     monkeypatch.setattr(te, "route_tool", route)
     scope = ToolScope(
-        permitted=frozenset({"spawn_agent"}),
+        permitted=frozenset({"Agent"}),
         budget={"rounds": 0, "seconds": 0.0, "waited": 0.0},
     )
     executor = ThreadPoolExecutor(max_workers=1)
 
     async def batch():
         return await te.execute_tool_batch(
-            [{"id": "a", "name": "spawn_agent", "input": {"task": "look"}}],
-            tool_schemas={"spawn_agent": {"type": "object"}},
+            [{"id": "a", "name": "Agent", "input": {"task": "look"}}],
+            tool_schemas={"Agent": {"type": "object"}},
             is_concurrent_safe=lambda n: False,
             loop=asyncio.get_running_loop(),
             executor=executor,

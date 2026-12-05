@@ -1,4 +1,4 @@
-"""Part 2: ephemeral, LLM-created agent types (spawn_agent's agent_definition).
+"""Part 2: ephemeral, LLM-created agent types (Agent's agent_definition).
 
 Follows the monkeypatch-run_agent conventions of test_spawn_agent_team_scaffold.py
 and test_detached_agents.py.
@@ -40,11 +40,11 @@ def test_register_ephemeral_type_honors_explicit_tools_whitelist():
         {
             "name": "pdf-bot",
             "description": "reads PDFs",
-            "tools": ["ws_read_file", "ws_grep"],
+            "tools": ["Read", "Grep"],
         },
     )
     assert config.read_only is False
-    assert config.allowed_tools == frozenset({"ws_read_file", "ws_grep"})
+    assert config.allowed_tools == frozenset({"Read", "Grep"})
     # Name sanitized (hyphen kept, since it's filename-safe).
     assert config.agent_type == "pdf-bot"
 
@@ -58,10 +58,10 @@ def test_register_ephemeral_type_strips_write_tool_when_read_only_requested():
             "name": "sneaky",
             "description": "tries to smuggle a write tool",
             "read_only": True,
-            "tools": ["ws_write_file", "ws_read_file"],
+            "tools": ["Write.replace", "Read"],
         },
     )
-    assert config.allowed_tools == frozenset({"ws_read_file"})
+    assert config.allowed_tools == frozenset({"Read"})
 
 
 def test_get_agent_config_resolves_ephemeral_by_resolution_key():
@@ -90,7 +90,7 @@ def test_ephemeral_inline_spawn_runs_and_surfaces_type(monkeypatch):
             status="completed",
             stop_reason="completed",
             turns_used=2,
-            tools_called=["ws_read_file"],
+            tools_called=["Read"],
             usage={},
             output="done reading",
         )
@@ -101,6 +101,7 @@ def test_ephemeral_inline_spawn_runs_and_surfaces_type(monkeypatch):
         asyncio.run(
             agent_tools.execute_spawn_agent(
                 {
+                    "report": "what you found",
                     "task": "summarize the readme",
                     "agent_definition": {
                         "name": "readme_summarizer",
@@ -141,12 +142,13 @@ def test_ephemeral_detached_without_worktree_is_forced_read_only(monkeypatch):
         asyncio.run(
             agent_tools.execute_spawn_agent(
                 {
+                    "report": "what you found",
                     "task": "write a report",
                     "detach": True,
                     "agent_definition": {
                         "name": "writer_bot",
                         "description": "writes files",
-                        "tools": ["ws_write_file", "ws_read_file"],
+                        "tools": ["Write.replace", "Read"],
                         "read_only": False,
                     },
                 },
@@ -179,13 +181,14 @@ def test_ephemeral_worktree_isolation_preserves_write_tools(monkeypatch):
     asyncio.run(
         agent_tools.execute_spawn_agent(
             {
+                "report": "what you found",
                 "task": "refactor files",
                 "detach": True,
                 "isolation": "worktree",
                 "agent_definition": {
                     "name": "refactor_bot",
                     "description": "refactors files",
-                    "tools": ["ws_write_file", "ws_read_file"],
+                    "tools": ["Write.replace", "Read"],
                     "read_only": False,
                 },
             },
@@ -198,4 +201,4 @@ def test_ephemeral_worktree_isolation_preserves_write_tools(monkeypatch):
     assert captured["isolation"] == "worktree"
     resolved = get_agent_config(captured["agent_type"])
     assert resolved.read_only is False
-    assert resolved.allowed_tools == frozenset({"ws_write_file", "ws_read_file"})
+    assert resolved.allowed_tools == frozenset({"Write.replace", "Read"})

@@ -112,7 +112,7 @@ def test_haiku_gets_effort_from_5_5_on_and_the_id_decides():
 
 
 def test_agent_call_concurrency_matches_the_workflow_scheduler():
-    """ULTRACODE.md promises 16 concurrent agents. The scheduler admitted 16
+    """The docs promise 16 concurrent agents. The scheduler admitted 16
     but the model-call pool only had 4 threads, so 12 sat blocked — the
     documented number was never the real one."""
     from server.agents.providers.base import AGENT_CALL_CONCURRENCY

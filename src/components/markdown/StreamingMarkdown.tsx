@@ -29,7 +29,7 @@ export interface StreamingMarkdownProps {
  * During streaming, updates DOM directly via ref to avoid full React re-renders.
  * Handles unclosed code fences during streaming by closing them before parsing.
  *
- * Security: the content can carry untrusted text (web_fetch, MCP or file
+ * Security: the content can carry untrusted text (WebFetch, MCP or file
  * output the model quotes), so the HTML is sanitized by DOMPurify before it
  * reaches the DOM. HTML preview is rendered in sandboxed iframes only.
  */
@@ -60,7 +60,7 @@ export const StreamingMarkdown: React.FC<StreamingMarkdownProps> = ({
   // Parse markdown to HTML, memoized for the non-streaming (final) render.
   // renderMarkdownSafe = marked + DOMPurify. Same sanitization path used
   // by MarkdownRenderer; necessary because the streamed content can
-  // include web_fetch results / MCP tool output that an attacker can
+  // include WebFetch results / MCP tool output that an attacker can
   // shape via prompt injection.
   const finalHtml = useMemo(() => {
     if (isStreaming) return '';
@@ -132,7 +132,7 @@ export const StreamingMarkdown: React.FC<StreamingMarkdownProps> = ({
 
   // During streaming, update DOM directly to avoid full React re-renders.
   // Content is sanitized via DOMPurify in renderMarkdownSafe (necessary
-  // because streams can carry web_fetch / MCP-tool output shaped by an
+  // because streams can carry WebFetch / MCP-tool output shaped by an
   // attacker through prompt injection).
   useEffect(() => {
     if (!isStreaming || !containerRef.current) return;

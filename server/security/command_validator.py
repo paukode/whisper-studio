@@ -8,7 +8,6 @@ validate_command() runs all validators against each subcommand after
 splitting compound commands on ;, &&, ||.
 """
 
-import os
 import re
 
 from server.security.sensitive_paths import validator_path_patterns
@@ -253,7 +252,7 @@ def _vet_substitutions(command: str, secret_reads: bool) -> tuple[str, str | Non
                 "Write the command out instead."
             )
         if not _HEREDOC_TEXT.match(inner):
-            warning = validate_command(inner, secret_reads=secret_reads)
+            warning = validate_command(inner, secret_reads=secret_reads, _nested=True)
             if warning:
                 return command, f"{warning} (inside {shown})"
             if not _is_read_only_command(inner.strip()):
@@ -415,8 +414,68 @@ _SENSITIVE_FILENAMES = re.compile(
 )
 
 
-def check_sensitive_paths(command: str) -> str | None:
+# The security CLI printing or exporting what the Keychain holds.
+_KEYCHAIN_READ = re.compile(
+    r"\bsecurity\s+(?:find-(?:generic|internet)-password|find-identity|dump-keychain|export)\b"
+)
+
+# Programs that look at a credential folder and never print a file's content.
+_LISTING_PROGRAMS = frozenset({"ls", "stat", "test", "[", "du"})
+# find actions that run a program on, delete, or write out what find matched.
+_FIND_ACTS = re.compile(r"\s-(?:exec|execdir|ok|okdir|delete|fprint\w*|fls)\b")
+# Programs that authenticate with a key file named after -i.
+_KEY_USERS = frozenset({"ssh", "scp", "sftp"})
+
+
+def _secret_reference(text: str) -> str | None:
+    """The warning for a credential path or file type named in ``text``."""
+    for pattern in _SENSITIVE_PATHS:
+        if pattern.search(text):
+            return f"Blocked: access to sensitive path ({pattern.pattern})"
+    if _KEYCHAIN_READ.search(text):
+        return "Blocked: reads a secret from the Keychain"
+    match = _SENSITIVE_FILE_EXTENSIONS.search(text)
+    if match:
+        return f"Blocked: access to sensitive file type ({match.group().strip()})"
+    match = _SENSITIVE_FILENAMES.search(text)
+    if match:
+        return f"Blocked: access to sensitive file ({match.group().strip()})"
+    return None
+
+
+def _uses_without_reading(stripped: str) -> bool:
+    """True when the statement names a credential path but cannot show its
+    content: it lists or tests the folder (ls, stat, test, du, a find with no
+    action), loads a key into the agent (ssh-add), or logs in with a key
+    (``ssh -i KEY``). A redirect makes it a read or a write, so it never
+    counts. Every other program that names a credential path needs a person's
+    yes (server/security/secret_reads.py)."""
+    if "<" in stripped or ">" in stripped:
+        return False
+    toks = stripped.split()
+    i = 0
+    while i < len(toks) and (_ENV_ASSIGN.match(toks[i]) or toks[i] in _CMD_WRAPPERS):
+        i += 1
+    if i >= len(toks):
+        return False
+    prog, args = toks[i].rsplit("/", 1)[-1], toks[i + 1 :]
+    if prog in _LISTING_PROGRAMS or prog == "ssh-add":
+        return True
+    if prog == "find":
+        return not _FIND_ACTS.search(stripped)
+    if prog in _KEY_USERS:
+        rest = [a for n, a in enumerate(args) if not (n and args[n - 1] == "-i")]
+        return _secret_reference(" ".join(rest)) is None
+    return False
+
+
+def check_sensitive_paths(command: str, listing_ok: bool = False) -> str | None:
     """Detect access to sensitive files, directories, and credential file types.
+
+    ``listing_ok`` lets through a statement that only lists a credential
+    folder or uses a key without showing it (_uses_without_reading).
+    validate_command sets it only for a command with no pipe and no
+    substitution, where the listing cannot feed a reader.
 
     Unlike the expansion/substitution validators, this matcher removes quote
     CHARACTERS but PRESERVES their contents. Single/double quotes do not stop
@@ -427,16 +486,10 @@ def check_sensitive_paths(command: str) -> str | None:
     """
     # Drop only the quote characters, keeping the path they wrapped.
     stripped = command.replace("'", "").replace('"', "")
-    for pattern in _SENSITIVE_PATHS:
-        if pattern.search(stripped):
-            return f"Blocked: access to sensitive path ({pattern.pattern})"
-    match = _SENSITIVE_FILE_EXTENSIONS.search(stripped)
-    if match:
-        return f"Blocked: access to sensitive file type ({match.group().strip()})"
-    match = _SENSITIVE_FILENAMES.search(stripped)
-    if match:
-        return f"Blocked: access to sensitive file ({match.group().strip()})"
-    return None
+    warning = _secret_reference(stripped)
+    if warning and listing_ok and _uses_without_reading(stripped):
+        return None
+    return warning
 
 
 # ---------------------------------------------------------------------------
@@ -454,7 +507,7 @@ _SED_INPLACE = re.compile(r"\bsed\s+(?:\S+\s+)*(?:-i|--in-?place\b)")
 def check_sed_inplace(command: str) -> str | None:
     """Detect sed -i (in-place edit) which modifies files directly."""
     if _SED_INPLACE.search(command):
-        return "Blocked: sed -i modifies files in-place. Use ws_write_file for file edits."
+        return "Blocked: sed -i modifies files in-place. Use Write for file edits."
     return None
 
 
@@ -493,53 +546,6 @@ _ENV_ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _CMD_WRAPPERS = frozenset({"env", "command", "sudo", "nohup", "time", "exec", "builtin"})
 
 
-def _github_tools_usable() -> bool:
-    """Whether the authenticated GitHub tools can run this turn.
-
-    github / github_api / github_api_write are always in the catalog
-    (server/chat/tool_pool.py); their executors refuse to run until a
-    workspace that is a git repository is connected."""
-    # Lazy: server.workspace pulls fastapi, and this module is imported from
-    # places that must stay cheap to import.
-    from server.workspace.state import get_workspace_path
-
-    ws = get_workspace_path()
-    return bool(ws) and os.path.exists(os.path.join(ws, ".git"))
-
-
-def check_gh_command(command: str) -> str | None:
-    """Block the GitHub CLI in the command sandbox.
-
-    The sandbox has no GitHub auth (the credential file is denied, and any env
-    token is stripped), so `gh` there fails silently or misleads, this is the
-    exact path behind the false 'closed the PR' incident. The authenticated
-    github / github_api / github_api_write tools are the only correct path.
-
-    When those tools are NOT in the catalog, naming them is a dead end: the
-    model retries `gh` through the shell, exhausts itself, and hands the user
-    a link to click. Say what would actually unblock it instead."""
-    toks = command.strip().split()
-    i = 0
-    while i < len(toks) and (_ENV_ASSIGN.match(toks[i]) or toks[i] in _CMD_WRAPPERS):
-        i += 1
-    if i < len(toks):
-        prog = toks[i].rsplit("/", 1)[-1]
-        if prog == "gh":
-            if _github_tools_usable():
-                return (
-                    "`gh` is unavailable in the command sandbox (no GitHub auth). Use the "
-                    "github, github_api, or github_api_write tools; they run gh authenticated."
-                )
-            return (
-                "`gh` is unavailable in the command sandbox (no GitHub auth), and the "
-                "authenticated github tools refuse to run until a workspace that is a "
-                "git repository is connected. Do not retry "
-                "`gh` through the shell. Ask the user to connect the repository as the "
-                "workspace, then use the github / github_api / github_api_write tools."
-            )
-    return None
-
-
 _VALIDATORS: list[callable] = [
     check_subcommand_cap,
     check_dangerous_patterns,
@@ -549,7 +555,6 @@ _VALIDATORS: list[callable] = [
     check_obfuscated_flags,
     check_sensitive_paths,
     check_sed_inplace,
-    check_gh_command,
 ]
 
 
@@ -575,7 +580,24 @@ def check_root_deletes(command: str) -> str | None:
     return None
 
 
-def validate_command(command: str, secret_reads: bool = False) -> str | None:
+_PIPE = re.compile(r"\|(?!\|)(?<!\|\|)")
+
+
+def _is_plain(command: str) -> bool:
+    """No pipe and no substitution: nothing reads what a statement prints."""
+    bare = re.sub(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"", "q", command)
+    return not _PIPE.search(bare) and "$(" not in command and "`" not in command
+
+
+def reads_secret_content(command: str) -> bool:
+    """Whether ``command`` needs a person's yes to read a credential store:
+    it passes every other check only with ``secret_reads``. The command
+    tools ask for the card themselves when this is true, so the model does
+    not have to learn it from a refusal."""
+    return validate_command(command) is not None and validate_command(command, True) is None
+
+
+def validate_command(command: str, secret_reads: bool = False, _nested: bool = False) -> str | None:
     """Validate a command by splitting into subcommands and running all validators.
 
     ``secret_reads`` (a run allowed to read the credential stores, see
@@ -587,6 +609,7 @@ def validate_command(command: str, secret_reads: bool = False) -> str | None:
     # Strip them first so document text, markdown tables full of `|`, etc.,
     # isn't mistaken for command chaining or dangerous patterns.
     command = strip_heredoc_bodies(command)
+    listing_ok = not _nested and _is_plain(command)
 
     # Check the cap on the full command first (before splitting)
     cap_warning = check_subcommand_cap(command)
@@ -609,7 +632,10 @@ def validate_command(command: str, secret_reads: bool = False) -> str | None:
                 continue  # Already checked on the full command
             if secret_reads and validator is check_sensitive_paths:
                 continue
-            warning = validator(sub)
+            if validator is check_sensitive_paths:
+                warning = check_sensitive_paths(sub, listing_ok=listing_ok)
+            else:
+                warning = validator(sub)
             if warning:
                 return warning
     return None

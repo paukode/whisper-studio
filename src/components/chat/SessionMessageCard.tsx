@@ -11,7 +11,7 @@ interface SessionMessageCardProps {
 
 /**
  * Inline rendering for a `role: 'session_message'` ChatMessage: a text
- * message another chat session sent this one via send_session_message.
+ * message another chat session sent this one via SendMessage.session.
  *
  * Same contract as CronEventCard: the live SSE event and
  * the persisted chat_history row carry the same payload, so live-render and

@@ -1,13 +1,13 @@
 """Inline visuals for chat: hand-authored SVG diagrams and Vega-Lite charts.
 
 Two emitters, one card. Both are pure side-effect tools routed in
-tool_router.py (like create_artifact) rather than registered executors: they
+tool_router.py (like Artifact.create) rather than registered executors: they
 compute nothing, they just hand a payload to the UI. Neither is
 approval-gated — nothing is written, nothing is executed on the host, and the
 chart spec is evaluated inside a sandboxed iframe.
 
-`create_visual` renders model-authored SVG inline in the message, so it costs
-one model turn and no runtime. `create_chart` renders a Vega-Lite spec in the
+`Visual.diagram` renders model-authored SVG inline in the message, so it costs
+one model turn and no runtime. `Visual.chart` renders a Vega-Lite spec in the
 chart host page, which carries a vendored offline Vega runtime.
 """
 
@@ -30,7 +30,7 @@ _MULTI_VIEW_KEYS = ("layer", "facet", "hconcat", "vconcat", "concat", "repeat", 
 
 
 CREATE_VISUAL_TOOL = {
-    "name": "create_visual",
+    "name": "Visual.diagram",
     "description": (
         "Render a hand-authored SVG diagram inline in the chat, with buttons to "
         "download it as SVG or PNG and copy it to the clipboard. Use whenever an "
@@ -38,8 +38,8 @@ CREATE_VISUAL_TOOL = {
         "diagrams, comparisons, timelines, state machines, sequence and pipeline "
         "diagrams, or when the user asks to 'visualise', 'draw', 'diagram' or "
         "'show me' a concept. Prefer this over ASCII art and over describing a "
-        "diagram in prose. For charts of actual data use create_chart instead; "
-        "for an interactive HTML app use create_program."
+        "diagram in prose. For charts of actual data use Visual instead; "
+        "for an interactive HTML app use Artifact (action build)."
     ),
     "input_schema": {
         "type": "object",
@@ -86,16 +86,16 @@ CREATE_VISUAL_TOOL = {
 
 
 CREATE_CHART_TOOL = {
-    "name": "create_chart",
+    "name": "Visual.chart",
     "description": (
         "Render a chart of real data inline in the chat, with buttons to download "
         "it as SVG or PNG and copy it to the clipboard. Takes a Vega-Lite v6 "
         "spec. Use for any request to chart, plot, graph or visualise data, "
         "including data read from an attached spreadsheet or CSV and figures "
-        "computed with run_python. Colours, fonts, grid and legend styling are "
+        "computed with Python. Colours, fonts, grid and legend styling are "
         "applied automatically from the app theme, so specify encodings, not "
         "appearance. For a concept diagram with no underlying data use "
-        "create_visual instead."
+        "Visual instead."
     ),
     "input_schema": {
         "type": "object",
@@ -359,7 +359,7 @@ def _lint_svg_geometry(svg: str) -> str | None:
     return (
         "Error: the SVG has coordinate problems that would render badly:\n"
         f"{listed}\n"
-        "Fix the coordinates and call create_visual once more with the full "
+        "Fix the coordinates and call Visual once more with the full "
         "corrected SVG: grow the viewBox height if content needs room, keep "
         "everything inside the canvas with ~20px padding, and separate "
         "overlapping boxes."
@@ -391,7 +391,7 @@ def validate_chart_spec(spec) -> tuple[dict | None, str | None]:
 
     The error text goes back to the model as the tool result, which gives a
     self-repair round with no extra machinery: it sees exactly what was wrong
-    and calls create_chart again.
+    and calls Visual.chart again.
     """
     if isinstance(spec, str):
         try:

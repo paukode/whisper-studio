@@ -1,6 +1,6 @@
 """Bring a finished agent's worktree work back into the spawning workspace.
 
-Worktree-isolated agents may leave their work COMMITTED (they have git tools),
+Worktree-isolated agents may leave their work COMMITTED (they run git),
 UNCOMMITTED, or a mix. A branch merge is a no-op when nothing was committed,
 and a HEAD-relative diff misses whatever the agent committed, either way the
 work stranded in ``.whisper/worktrees/agent-*``.

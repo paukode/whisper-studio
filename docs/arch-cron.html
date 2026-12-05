@@ -106,7 +106,7 @@
         <a href="#unified-engine">below</a>). A
         per-job Anthropic model override takes precedence: when the job's <code>model</code> field resolves
         to a configured Anthropic Bedrock id (validated by <code>_validate_job_model()</code>, accepted by
-        <code>cron_create</code> / <code>cron_update</code> and <code>PUT /api/cron/{id}</code>), that model
+        <code>Cron.create</code> / <code>Cron.update</code> and <code>PUT /api/cron/{id}</code>), that model
         runs; otherwise the run uses the configured Haiku model, then Sonnet, then the first
         configured model. A run does <em>not</em> inherit the originating session's model. The
         per-job override accepts Anthropic models only: a non-Anthropic key is rejected at create
@@ -116,7 +116,7 @@
         prompt and should act autonomously, and passes the
         global prompt rules through <code>append_rules()</code>. The run takes the round limit and
         the time limit from Settings &gt; Costs (the Budgets card), shared by every verify continuation
-        below (each gets what is left, never a fresh budget), and <code>ask_user_question</code> is
+        below (each gets what is left, never a fresh budget), and <code>AskUser</code> is
         dropped from the tool list, because an unattended run cannot answer it.</p></li>
       <li><h4>Verifies the finish</h4><p>Every natural finish is judged by the completion verifier
         (<code>server/goals/cron_verify.py</code>), which reads the transcript with the run's final reply
@@ -160,7 +160,7 @@
     </ul>
 
     <h2 id="unified-engine">One engine for chat, cron, agents, and headless</h2>
-    <p><code class="path">server/cron_run.py</code> runs the job on the shared turn engine (<code>server.chat.engine.runner.run_turn</code>) that interactive
+    <p><code class="path">server/cron_runner.py</code> runs the job on the shared turn engine (<code>server.chat.engine.runner.run_turn</code>) that interactive
       chat, subagents, and headless runs all use, so run limits, provider-aware compaction, hooks,
       and cost accounting are one implementation rather than four. What makes a cron run different is
       one flag: <code>TurnContext.unattended=True</code>. An unattended turn resolves pause-inducing
@@ -179,7 +179,7 @@
       assembles the same core set
       (<code>assemble_partitioned_pool</code>), and appends the deferred-tool index
       (<code>build_deferred_index</code>) to the system prompt. The run finds the other tools with
-      <code>tool_search</code> and calls them with <code>use_tool</code>. The tools array of a run
+      <code>ToolSearch</code> and calls them with <code>UseTool</code>. The tools array of a run
       does not change.</p>
 
     <h2 id="run-history">Run history</h2>
@@ -204,16 +204,16 @@
       history and publishes the same payload live to the <a href="arch-agents.html">event bus</a> as a
       <code>{type:"cron_event"}</code> event so any open SSE stream renders it immediately. The row
       shows up as a compact <code>cron_event</code> card in the conversation.</p>
-    <p>A running job also publishes live progress. Alongside the final card, <code class="path">server/cron_run.py</code>
+    <p>A running job also publishes live progress. Alongside the final card, <code class="path">server/cron_runner.py</code>
       publishes live progress through <code>emit_progress()</code> in
       <code class="path">server/cron_events.py</code>: TeamProgressEvent-shaped frames (<code>started</code> /
       <code>turn_start</code> / <code>tool_call</code> / <code>tool_result</code> / <code>completed</code> /
       <code>failed</code> / <code>stopped</code>) go onto the event bus as <code>{type:"cron_progress"}</code>
       and are forwarded to the session SSE as <code>team_progress</code>, so the run renders as a live
       agent row in the existing <a href="arch-agents.html">agent rows</a> fold.</p>
-    <p>A cron run that calls <code>notify_user</code> also writes a durable row to
+    <p>A cron run that calls <code>Notify</code> also writes a durable row to
       the <code>notifications</code> table (recorded with source <code>chat</code>, like every
-      <code>notify_user</code> call) (<a href="arch-persistence.html">migration 008</a>), so a report
+      <code>Notify</code> call) (<a href="arch-persistence.html">migration 008</a>), so a report
       delivered while you were away waits behind the header bell, which reads the log over
       <code>GET /api/notifications</code>.</p>
     <p>These cards are UI-only. They are filtered out by <code>visible_chat_history</code> before the next
@@ -234,8 +234,8 @@
 
     <h2 id="endpoints">Endpoints and tools</h2>
     <p>The same logic backs both the assistant's tools and the cron panel's REST API. Claude gets
-      <code>cron_create</code>, <code>cron_update</code>, <code>cron_run</code>, <code>cron_list</code>,
-      and <code>cron_delete</code>; the panel calls the routes below (all under the
+      <code>Cron.create</code>, <code>Cron.update</code>, <code>Cron.run</code>, <code>Cron.list</code>,
+      and <code>Cron.delete</code>; the panel calls the routes below (all under the
       <code>/api/cron</code> prefix).</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Route</th><th>Method</th><th>Purpose</th></tr></thead>
@@ -267,7 +267,7 @@
       <dt><code class="path">server/cron_scheduler.py</code></dt><dd>Scheduler lifecycle, execution, inline-in-chat delivery, and the assistant tools.</dd>
       <dt><code class="path">server/cron_routes.py</code></dt><dd>The /api/cron/* HTTP handlers, registered on the shared cron_scheduler router.</dd>
       <dt><code class="path">server/cron_history.py</code></dt><dd>Lease-based run history in <code>sessions.db</code>, boot reconciliation, and pruning.</dd>
-      <dt><code class="path">server/cron_run.py</code></dt><dd>The unattended run: model resolution (per-job override, then the Haiku-first default chain), <code>run_turn</code> on the unified engine with <code>unattended=True</code> approval auto-execution, the completion verifier, and live <code>cron_progress</code> frames.</dd>
+      <dt><code class="path">server/cron_runner.py</code></dt><dd>The unattended run: model resolution (per-job override, then the Haiku-first default chain), <code>run_turn</code> on the unified engine with <code>unattended=True</code> approval auto-execution, the completion verifier, and live <code>cron_progress</code> frames.</dd>
       <dt><code class="path">server/cron_events.py</code></dt><dd>Live run progress (<code>emit_progress</code>) and stop: <code>request_stop</code> cancels the run's registered <code>asyncio</code> task.</dd>
       <dt><code class="path">&lt;data root&gt;/cron_jobs.json</code></dt><dd>The persisted job list, mutated under a lock via atomic temp-file writes.</dd>
     </div>
@@ -277,7 +277,7 @@
       <div class="callout__body"><p><b>Related:</b> the <a href="tut-cron.html">Scheduled tasks tutorial</a>
         walks through creating jobs and reading result cards; <a href="arch-agents.html">Sub-agents &amp;
         the event bus</a> covers the pub/sub delivery path; and <a href="arch-persistence.html">Persistence</a>
-        explains the <code>sessions.db</code> that holds both chat history and the <code>cron_runs</code>
+        explains the session files that hold the chat history and the <code>sessions.db</code> that holds the <code>cron_runs</code>
         table.</p></div>
     </div>
   </main>

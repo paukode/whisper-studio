@@ -36,7 +36,7 @@ WORKFLOW_MAX_AGENTS = 1000
 DEFAULT_WORKFLOW_BUDGET_TOKENS = 600_000
 # The smallest budget a run may ask for. Below it a run with a handful of
 # agents runs out mid-run (one agent can write tens of thousands of output
-# tokens), so workflow_run refuses it up front with a message instead.
+# tokens), so Workflow.run refuses it up front with a message instead.
 MIN_WORKFLOW_BUDGET_TOKENS = 100_000
 _LINE_LIMIT = 10 * 1024 * 1024
 
@@ -90,7 +90,7 @@ def parse_workflow(source: str, *, timeout: float = 10) -> dict:
     extract+validate its ``meta`` literal WITHOUT executing it. Returns
     {name, description, phases}. Raises ValueError on a problem with the
     script and NodeNotFoundError when there is no node to run it. Safe to call
-    from a worker thread (used by the workflow_run tool for the approval
+    from a worker thread (used by the Workflow.run tool for the approval
     preview)."""
     import json
     import subprocess
@@ -335,12 +335,15 @@ class WorkflowRun:
         if not isinstance(args, dict):
             return await self._error(mid, rpc.ERR_INTERNAL, "tool args must be an object")
         from server.chat.tool_pool import assemble_full_catalog
-        from server.tool_inputs import ToolInputError, schemas_for_tools, validate_tool_input
+        from server.tool_dispatch import resolve_script_call
+        from server.tool_inputs import ToolInputError, schemas_for_tools
 
         try:
             # The ultracode catalog: it is the full one plus the workflow
-            # tools, so a script may read workflow_status and workflow_list.
-            validate_tool_input(
+            # tools, so a script may read a workflow's status and list. A
+            # script names a tool as a model does (server/tool_surface.py);
+            # from here on the call has its id.
+            name, args = resolve_script_call(
                 name, args, schemas_for_tools(assemble_full_catalog(ultracode=True))
             )
         except ToolInputError as exc:
@@ -372,8 +375,8 @@ class WorkflowRun:
                 rpc.ERR_INTERNAL,
                 f"tool '{name}' is not read-only and cannot be called from a tool "
                 "script. Read-only tools (file reads, greps, searches, git status/"
-                "diff, web fetch/search, aws_boto3, run status reads such as "
-                "workflow_status, task_status and task_output, MCP tools marked "
+                "diff, web fetch/search, AwsRead, run status reads such as "
+                "Workflow (action status), Job (action status) and Job (action output), MCP tools marked "
                 "read-only) run "
                 "here; anything that writes or needs approval must be called directly "
                 "as a normal tool.",
@@ -640,7 +643,7 @@ class WorkflowRun:
 
     def live_counters(self) -> dict:
         """The ledger as it stands mid-run. The workflow_runs row holds the
-        counters only from the run's end, so workflow_status reads these for
+        counters only from the run's end, so Workflow.status reads these for
         a live run (it showed 0 agents and $0 while agents had finished)."""
         return {
             "agents_spawned": self.agents_spawned,

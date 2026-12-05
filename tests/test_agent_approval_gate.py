@@ -30,13 +30,13 @@ def test_merged_env_strips_github_tokens(monkeypatch):
     monkeypatch.setenv("GH_ENTERPRISE_TOKEN", "ghe_x")
     monkeypatch.setenv("WS_KEEP_ME", "yes")
 
-    env = sandbox._merged_env(None)
+    env = sandbox.command_env(None)
     assert "GH_TOKEN" not in env
     assert "GITHUB_TOKEN" not in env
     assert "GH_ENTERPRISE_TOKEN" not in env
     assert env["WS_KEEP_ME"] == "yes"  # non-credential vars survive
 
-    env2 = sandbox._merged_env({"EXTRA": "1"})
+    env2 = sandbox.command_env({"EXTRA": "1"})
     assert env2["EXTRA"] == "1"
     assert "GH_TOKEN" not in env2  # denylist still applies with extras
 

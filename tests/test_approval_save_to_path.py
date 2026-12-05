@@ -121,7 +121,7 @@ def test_rejects_sensitive_path(tmp_path, monkeypatch):
     fake_denied = tmp_path / "denied"
     fake_denied.mkdir()
     monkeypatch.setattr(
-        "server.security.sensitive_paths.expanded_sandbox_paths",
+        "server.security.sensitive_paths.credential_store_paths",
         lambda: [str(fake_denied)],
     )
     staged = stage_file_bytes(b"should not land", "secret.txt")
@@ -142,3 +142,17 @@ def test_never_requires_a_connected_workspace(tmp_path, monkeypatch):
     dest = str(tmp_path / "no_workspace_needed.txt")
     outcome = _run(_do_save_to_path({"path": dest, "staged_path": staged}))
     assert outcome.ok is True
+
+
+def test_outcome_carries_the_revision_hint(tmp_path):
+    """The model is told to send the next revision to the same path instead
+    of a new file name."""
+    from server.workspace.state import REVISION_HINT
+
+    staged = stage_file_bytes(b"bytes", "notes.docx")
+    dest = str(tmp_path / "notes.docx")
+    outcome = _run(
+        _do_save_to_path({"path": dest, "filename": "notes.docx", "staged_path": staged})
+    )
+    assert outcome.ok, outcome.error
+    assert REVISION_HINT in outcome.output

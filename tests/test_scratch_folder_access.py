@@ -22,6 +22,7 @@ import os
 import pytest
 
 from server.approval.executors import _do_delete, _do_write
+from server.infrastructure import session_paths
 from server.workspace import executors, paths, state
 from server.workspace.paths import _ws_path_allowed, get_scratch_dir, own_scratch_dir
 
@@ -32,6 +33,7 @@ SID = "sess-1"
 def roots(tmp_path, monkeypatch):
     """A connected workspace and a scratch folder, both under tmp_path."""
     monkeypatch.setattr(paths, "DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("WHISPER_DATA_DIR", str(tmp_path / "data"))
     ws = tmp_path / "ws"
     ws.mkdir()
     for target in (state, executors):
@@ -64,7 +66,7 @@ def test_own_scratch_folder_counts_as_inside(roots, tmp_path):
 
 def test_another_sessions_scratch_folder_is_outside(roots):
     ws, scratch = roots
-    other = os.path.join(paths.scratch_root(), "other-session", "x.py")
+    other = os.path.join(session_paths.scratch_dir("other-session"), "x.py")
     assert not _ws_path_allowed(other, ws, SID)
     assert _ws_path_allowed(other, ws, "other-session")
     # Without a session no scratch folder is reachable; the workspace still is.
@@ -81,19 +83,19 @@ def test_an_id_that_names_no_plain_folder_gets_no_scratch(roots, bad):
 
 def test_staging_area_stays_out_of_reach(roots):
     """Approvals move finished files out of staging; nothing else may touch
-    it, so it is not reachable even though it lives under the scratch root."""
+    it, so it is not reachable."""
     ws, _ = roots
     assert not _ws_path_allowed(os.path.join(paths._staging_root(), "abc", "f.txt"), ws, SID)
 
 
-# ── ws_create_file: where a new file goes ─────────────────────────────────
+# ── Write.create: where a new file goes ─────────────────────────────────
 
 
 def test_create_in_scratch_is_a_workspace_style_write(roots):
     ws, scratch = roots
     target = os.path.join(scratch, "probe.py")
-    payload = _approval(_call(executors._exec_ws_create_file, {"path": target, "content": "1"}))
-    assert payload["action"] == "create"
+    payload = _approval(_call(executors._exec_create_file, {"path": target, "content": "1"}))
+    assert payload["action"] == "Write.create"
     assert payload["path"] == target
     assert payload["session_id"] == SID
 
@@ -101,17 +103,17 @@ def test_create_in_scratch_is_a_workspace_style_write(roots):
 def test_create_with_absolute_path_inside_workspace_uses_the_relative_form(roots):
     ws, _ = roots
     payload = _approval(
-        executors._exec_ws_create_file(
+        executors._exec_create_file(
             {"path": os.path.join(ws, "src", "a.py"), "content": "x"}, [], []
         )
     )
-    assert payload["action"] == "create"
+    assert payload["action"] == "Write.create"
     assert payload["path"] == os.path.join("src", "a.py")
 
 
 def test_create_outside_both_roots_goes_to_the_save_approval(roots, tmp_path):
     dest = tmp_path / "elsewhere" / "notes.txt"
-    out = executors._exec_ws_create_file({"path": str(dest), "content": "hello"}, [], [])
+    out = executors._exec_create_file({"path": str(dest), "content": "hello"}, [], [])
     payload = _approval(out)
     assert payload["action"] == "save_to_path"
     assert payload["path"] == os.path.realpath(str(dest))
@@ -120,7 +122,7 @@ def test_create_outside_both_roots_goes_to_the_save_approval(roots, tmp_path):
 
 
 def test_system_paths_are_refused_outright(roots):
-    out = executors._exec_ws_create_file({"path": "/dev/null", "content": "x"}, [], [])
+    out = executors._exec_create_file({"path": "/dev/null", "content": "x"}, [], [])
     assert out.startswith("Error:")
     assert "[WS_" not in out
 
@@ -134,16 +136,16 @@ def test_read_write_edit_delete_reach_a_scratch_file(roots):
     with open(probe, "w") as f:
         f.write("print(1)\n")
 
-    assert "print(1)" in _call(executors._exec_ws_read_file, {"path": probe})
-    assert "probe.py" in _call(executors._exec_ws_list_dir, {"path": scratch})
-    written = _approval(_call(executors._exec_ws_write_file, {"path": probe, "content": "2\n"}))
-    assert (written["action"], written["path"]) == ("write", probe)
+    assert "print(1)" in _call(executors._exec_read_file, {"path": probe})
+    assert "probe.py" in _call(executors._exec_list_dir, {"path": scratch})
+    written = _approval(_call(executors._exec_write_file, {"path": probe, "content": "2\n"}))
+    assert (written["action"], written["path"]) == ("Write.replace", probe)
     edited = _approval(
-        _call(executors._exec_ws_edit_file, {"path": probe, "old_string": "1", "new_string": "3"})
+        _call(executors._exec_edit_file, {"path": probe, "old_string": "1", "new_string": "3"})
     )
     assert edited["path"] == probe
-    deleted = _approval(_call(executors._exec_ws_delete_file, {"path": probe}))
-    assert (deleted["action"], deleted["path"]) == ("delete", probe)
+    deleted = _approval(_call(executors._exec_delete_file, {"path": probe}))
+    assert (deleted["action"], deleted["path"]) == ("DeleteFile", probe)
     # Each card carries the session, so its Yes re-checks the same folder.
     assert {written["session_id"], edited["session_id"], deleted["session_id"]} == {SID}
 
@@ -158,20 +160,21 @@ def test_another_sessions_scratch_folder_is_refused_for_every_file_tool(roots):
     with open(other, "w") as f:
         f.write("theirs\n")
     calls = (
-        (executors._exec_ws_read_file, {}),
-        (executors._exec_ws_write_file, {"content": "y"}),
-        (executors._exec_ws_edit_file, {"old_string": "theirs", "new_string": "y"}),
-        (executors._exec_ws_delete_file, {}),
-        (executors._exec_ws_create_file, {"content": "y", "path": other + ".new"}),
+        (executors._exec_read_file, {}),
+        (executors._exec_write_file, {"content": "y"}),
+        (executors._exec_edit_file, {"old_string": "theirs", "new_string": "y"}),
+        (executors._exec_delete_file, {}),
+        (executors._exec_create_file, {"content": "y", "path": other + ".new"}),
     )
     for fn, extra in calls:
         out = _call(fn, {"path": other, **extra})
         assert out.startswith("Error:"), (fn.__name__, out)
         assert "another session's scratch folder" in out
         assert "theirs" not in out
-    listed = _call(executors._exec_ws_list_dir, {"path": other_dir})
+    listed = _call(executors._exec_list_dir, {"path": other_dir})
     assert listed.startswith("Error:") and "notes.txt" not in listed
-    assert _call(executors._exec_ws_list_dir, {"path": paths.scratch_root()}).startswith("Error:")
+    sessions_area = os.path.dirname(os.path.dirname(other_dir))
+    assert _call(executors._exec_list_dir, {"path": sessions_area}).startswith("Error:")
     with open(other) as f:
         assert f.read() == "theirs\n"
     assert not os.path.exists(other + ".new")
@@ -184,9 +187,9 @@ def test_modify_outside_both_roots_is_a_plain_refusal(roots, tmp_path):
     other = tmp_path / "other.txt"
     other.write_text("x")
     calls = (
-        (executors._exec_ws_write_file, {"content": "y"}),
-        (executors._exec_ws_edit_file, {"old_string": "x", "new_string": "y"}),
-        (executors._exec_ws_delete_file, {}),
+        (executors._exec_write_file, {"content": "y"}),
+        (executors._exec_edit_file, {"old_string": "x", "new_string": "y"}),
+        (executors._exec_delete_file, {}),
     )
     for fn, extra in calls:
         out = _call(fn, {"path": str(other), **extra})
@@ -201,8 +204,8 @@ def test_read_and_list_work_anywhere_outside_both_roots(roots, tmp_path):
     other = tmp_path / "elsewhere"
     other.mkdir()
     (other / "notes.txt").write_text("hello\n")
-    assert "hello" in executors._exec_ws_read_file({"path": str(other / "notes.txt")}, [], [])
-    assert "notes.txt" in executors._exec_ws_list_dir({"path": str(other)}, [], [])
+    assert "hello" in executors._exec_read_file({"path": str(other / "notes.txt")}, [], [])
+    assert "notes.txt" in executors._exec_list_dir({"path": str(other)}, [], [])
 
 
 def test_read_by_absolute_path_needs_no_workspace(roots, tmp_path, monkeypatch):
@@ -211,23 +214,22 @@ def test_read_by_absolute_path_needs_no_workspace(roots, tmp_path, monkeypatch):
     other = tmp_path / "elsewhere"
     other.mkdir()
     (other / "notes.txt").write_text("hello\n")
-    assert "hello" in executors._exec_ws_read_file({"path": str(other / "notes.txt")}, [], [])
-    assert "notes.txt" in executors._exec_ws_list_dir({"path": str(other)}, [], [])
-    assert executors._exec_ws_read_file({"path": "notes.txt"}, [], []) == "No workspace connected."
+    assert "hello" in executors._exec_read_file({"path": str(other / "notes.txt")}, [], [])
+    assert "notes.txt" in executors._exec_list_dir({"path": str(other)}, [], [])
+    assert executors._exec_read_file({"path": "notes.txt"}, [], []) == "No workspace connected."
 
 
 def test_a_tilde_path_reads_the_home_folder(roots, tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     (tmp_path / "home-note.txt").write_text("home\n")
-    assert "home" in executors._exec_ws_read_file({"path": "~/home-note.txt"}, [], [])
+    assert "home" in executors._exec_read_file({"path": "~/home-note.txt"}, [], [])
 
 
-def test_credential_stores_ask_outside_bypass_and_system_paths_are_never_read(
-    roots, tmp_path, monkeypatch
-):
-    """A secret path is read in Bypass (tool_executor's stamp) and otherwise
-    becomes a secret_read card (server/security/secret_reads.py); the kernel
-    pseudo-filesystems are never read."""
+def test_credential_content_asks_and_system_paths_are_never_read(roots, tmp_path, monkeypatch):
+    """Reading a secret path becomes a secret_read card in every mode, and
+    runs once a person approved it; listing its folder shows names with no
+    card (server/security/secret_reads.py). The kernel pseudo-filesystems
+    are never read."""
     from server.approval.markers import APPROVAL, is_app_request
     from server.security.secret_reads import SECRET_READ_ACTION, SECRET_READS_KEY
 
@@ -235,25 +237,22 @@ def test_credential_stores_ask_outside_bypass_and_system_paths_are_never_read(
     ssh = tmp_path / ".ssh"
     ssh.mkdir()
     (ssh / "id_rsa").write_text("secret")
-    for out, tool in (
-        (executors._exec_ws_read_file({"path": str(ssh / "id_rsa")}, [], []), "ws_read_file"),
-        (executors._exec_ws_list_dir({"path": str(ssh)}, [], []), "ws_list_directory"),
-    ):
-        assert is_app_request(out, APPROVAL)
-        request = json.loads(out[len(APPROVAL) :])
-        assert request["action"] == SECRET_READ_ACTION and request["tool"] == tool
-        assert "secret" not in out.replace(SECRET_READ_ACTION, "")
-    stamped = {"path": str(ssh / "id_rsa"), SECRET_READS_KEY: True}
-    assert "secret" in executors._exec_ws_read_file(stamped, [], [])
-    stamped = {"path": str(ssh), SECRET_READS_KEY: True}
-    assert "id_rsa" in executors._exec_ws_list_dir(stamped, [], [])
-    assert executors._exec_ws_read_file({"path": "/dev/null"}, [], []).startswith("Error:")
+    out = executors._exec_read_file({"path": str(ssh / "id_rsa")}, [], [])
+    assert is_app_request(out, APPROVAL)
+    request = json.loads(out[len(APPROVAL) :])
+    assert request["action"] == SECRET_READ_ACTION and request["tool"] == "Read"
+    assert "secret" not in out.replace(SECRET_READ_ACTION, "")
+    listing = executors._exec_list_dir({"path": str(ssh)}, [], [])
+    assert "id_rsa" in listing and not is_app_request(listing, APPROVAL)
+    approved = {"path": str(ssh / "id_rsa"), SECRET_READS_KEY: True}
+    assert "secret" in executors._exec_read_file(approved, [], [])
+    assert executors._exec_read_file({"path": "/dev/null"}, [], []).startswith("Error:")
 
 
 def test_folder_picker_only_when_no_workspace_is_connected(roots, monkeypatch):
     for target in (state, executors):
         monkeypatch.setattr(target, "get_workspace_path", lambda: None)
-    out = executors._exec_ws_write_file({"path": "a.txt", "content": "x"}, [], [])
+    out = executors._exec_write_file({"path": "a.txt", "content": "x"}, [], [])
     assert out.startswith("[WS_WORKSPACE_PROMPT]")
 
 
@@ -297,7 +296,7 @@ def test_a_dangling_symlink_is_listed_not_fatal(roots):
         f.write("abc")
     os.symlink("/nonexistent/target", os.path.join(ws, "broken"))
 
-    listed = _call(executors._exec_ws_list_dir, {"path": "."})
+    listed = _call(executors._exec_list_dir, {"path": "."})
 
     assert "a.txt  (3 bytes)" in listed
     assert "broken  (broken link to /nonexistent/target)" in listed

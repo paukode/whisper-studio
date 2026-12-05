@@ -8,21 +8,19 @@ Decisions: "allow" | "ask" | "deny"
 Modes:
   "default"            read-only tools auto-allow; write tools ask
   "auto"               read-only auto-allow; write tools go through Haiku classifier
-  "plan"               read-only auto-allow; ws_write_file/ws_create_file/ws_edit_file/
-                        ws_delete_file/ws_run_command/ws_merge_worktree are hard-blocked
+  "plan"               read-only auto-allow; Write.replace/Write.create/Edit/
+                        DeleteFile/Bash/Worktree.merge are hard-blocked
                         pre-dispatch (see _PLAN_MODE_BLOCKED in tool_executor.py); memory
-                        writes run with no card, a rules_write raises a card; other
-                        action tools (terminal_run, git_*, aws_cli, run_python, worktree
+                        writes run with no card, a Remember raises a card; other
+                        action tools (Terminal.run, Bash, AwsCli, Python, worktree
                         enter/exit) still go through the normal approval card
-  "acceptEdits"        ws_write_file/ws_create_file auto-allow; delete+commands ask
+  "acceptEdits"        Write.replace/Write.create auto-allow; delete+commands ask
   "bypassPermissions": everything allowed, no prompts
   "dontAsk"            read-only auto-allow; write tools auto-deny silently
 
 The ApprovalSpec categories (server/approval/bootstrap.py: write, delete,
-cli, worktree, preview, github, github-destructive, ...) only key the session
-approvals ("Yes, all" / "Block all" for one session). "github-destructive"
-always asks, whatever the mode or a blanket session approval says, see
-resolve_static_decision below. A command input that deletes outside the
+cli, worktree, preview, ...) only key the session
+approvals ("Yes, all" / "Block all" for one session). A command input that deletes outside the
 connected workspace and the app's own folders
 (server/security/delete_scope.py) asks in every mode but bypassPermissions.
 
@@ -43,7 +41,7 @@ of the no-card allow, per the user's table (bypassPermissions allows, dontAsk
 denies, auto lets the classifier decide, every other mode asks), and an
 unattended run with no person to ask is refused (server/tool_approvals.py).
 
-A preview_start that names a .whisper/launch.json config whose command a person
+A Preview.start that names a .whisper/launch.json config whose command a person
 has approved once starts in every mode (server/preview/start_policy.py); a new
 or changed config, and an ad-hoc preview command, follow the mode.
 
@@ -57,6 +55,7 @@ calling the classifier.
 import json
 import logging
 import os
+import re
 
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
@@ -82,8 +81,8 @@ VALID_MODES = {MODE_DEFAULT, MODE_AUTO, MODE_PLAN, MODE_ACCEPT_EDITS, MODE_BYPAS
 
 # Floors that bypassPermissions lifts (the user's decision of 2026-11-02:
 # Bypass works like Claude Code's bypass). Every other floor keeps asking in
-# every mode: github-destructive and mcp-approve.
-BYPASS_LIFTED_FLOORS = frozenset({"rm", "sandbox-escalation", "visible-terminal"})
+# every mode: mcp-approve.
+BYPASS_LIFTED_FLOORS = frozenset({"rm", "visible-terminal"})
 
 
 # ── Auto-mode circuit breaker ───────────────────────────────────────────────
@@ -224,18 +223,15 @@ def approval_floor(
     """The hard floor this call hits, or None.
 
     A floor that applies always asks a human: no trusted-skill flag, session
-    approval ("Yes, all" / "Block") or mode default decides it. Returns which floor ("github-destructive", "rm",
-    "sandbox-escalation", "visible-terminal", "mcp-approve"). Any floor marks
+    approval ("Yes, all" / "Block") or mode default decides it. Returns which floor ("rm", "visible-terminal",
+    "mcp-approve"). Any floor marks
     the approval card's request ``always_asks``, so the card never offers a
-    remember-for-session choice that would then be ignored. One floor is
-    stricter in dontAsk: resolve_static_decision denies a github-destructive
-    call there, since that mode never shows a card.
+    remember-for-session choice that would then be ignored.
 
     ``mode`` is the session's permission mode. In bypassPermissions the
     floors in BYPASS_LIFTED_FLOORS do not apply (the user's decision of
     2026-11-02: Bypass works like Claude Code's bypass, so a delete outside
-    the workspace, a sandbox escalation and a visible terminal run show no
-    card). github-destructive and mcp-approve keep asking in every mode. ``mode``
+    the workspace and a visible terminal run show no card). mcp-approve keeps asking in every mode. ``mode``
     None (a caller that only asks whether any floor could apply) lifts
     nothing.
     """
@@ -254,31 +250,27 @@ def bypass_now() -> bool:
     return get_mode() == MODE_BYPASS
 
 
+# Stamped by server/tool_executor.py on every attended call input: whether
+# the turn runs in bypassPermissions. The executor overwrites it on every
+# call, so a model or a hook cannot set it.
+BYPASS_KEY = "__bypass__"
+
+
 def bypass_call(call_input: dict | None) -> bool:
     """Whether a dispatched tool call runs in bypassPermissions.
 
     An attended call carries server/tool_executor.py's stamp of the turn's
-    mode (secret_reads.SECRET_READS_KEY). An unattended one (``__agent__``: a
-    subagent, a workflow script) carries no mode of its own, so the app's
-    mode decides (bypass_now)."""
+    mode (BYPASS_KEY). An unattended one (``__agent__``: a subagent, a
+    workflow script) carries no mode of its own, so the app's mode decides
+    (bypass_now)."""
     call_input = call_input or {}
     if call_input.get("__agent__"):
         return bypass_now()
-    from server.security.secret_reads import stamped
-
-    return stamped(call_input)
+    return bool(call_input.get(BYPASS_KEY))
 
 
 def _floor(tool_name: str, tool_input: dict, category: str) -> str | None:
     """The hard floor this call hits before the mode is applied, or None."""
-    # Destructive GitHub mutations (repo/ref delete, PR merge, archive/rename,
-    # API DELETE) ALWAYS require an explicit human approval, no bypass mode,
-    # autopilot, trusted-skill or blanket session approval may cover them,
-    # given the irreversibility and remote blast radius. Checked before
-    # everything else in resolve_static_decision.
-    if category == "github-destructive":
-        return "github-destructive"
-
     # rm (and its close cousins, see delete_sites) reaching outside the
     # connected workspace and the app's own folders: outside bypassPermissions
     # no trusted-skill flag, blanket "allow all commands" session approval,
@@ -291,9 +283,9 @@ def _floor(tool_name: str, tool_input: dict, category: str) -> str | None:
     # directory come from the call (_delete_roots), and an operand the
     # command line cannot resolve counts as outside. Checked against whatever
     # shell command the tool input actually carries, so it applies uniformly
-    # to ws_run_command, terminal_run, and any future command-shaped tool
+    # to Bash, Terminal.run, and any future command-shaped tool
     # without needing its own category or tool-name special case. A
-    # preview_start that names a launch config carries no command of its own,
+    # Preview.start that names a launch config carries no command of its own,
     # so the one .whisper/launch.json resolves it to, and the one pinned into
     # the call, are checked too (never instead of a "command" key the input
     # may also carry).
@@ -311,17 +303,7 @@ def _floor(tool_name: str, tool_input: dict, category: str) -> str | None:
         if any(deletes_beyond(command, cwd, roots) for command in commands):
             return "rm"
 
-    # Sandbox escalation (sandbox_permissions="danger-full-access"): the same
-    # floor as rm. The parameter's entire meaning is "run this ONE command
-    # outside the workspace-write OS sandbox, with a human reading the
-    # justification first", so outside bypassPermissions no trusted-skill
-    # flag, blanket session approval or dontAsk default may cover it. Without this, "Yes, all cli" would
-    # silently convert every later escalated call into an unconfined
-    # auto-run. In bypassPermissions it runs (approval_floor lifts it).
-    if str(tool_input.get("sandbox_permissions") or "").strip() == "danger-full-access":
-        return "sandbox-escalation"
-
-    # A terminal_run typed into the user's visible terminal. That shell runs
+    # A Terminal.run typed into the user's visible terminal. That shell runs
     # with no OS write confinement, so outside bypassPermissions only a person
     # reading the command keeps a write outside the workspace from happening:
     # a "Yes, all cli" or the Auto classifier never runs it with no
@@ -333,7 +315,7 @@ def _floor(tool_name: str, tool_input: dict, category: str) -> str | None:
     # MCP tool calls: a dedicated tier on top of (not instead of) everything
     # below. A server/tool marked `approval_mode: "approve"` in
     # mcp_servers.json (server.mcp.MCPManager.get_tool_approval_tier_for_
-    # tool_name) is a hard floor, like github-destructive, no bypass mode,
+    # tool_name) is a hard floor: no bypass mode,
     # trusted-skill, or blanket session approval may skip it, because the
     # user explicitly marked that server as one they don't fully trust.
     # Every other tier ("auto", "prompt", "writes") falls straight through to
@@ -350,9 +332,9 @@ def _floor(tool_name: str, tool_input: dict, category: str) -> str | None:
 
 
 def _visible_terminal(tool_name: str, tool_input: dict) -> bool:
-    """A terminal_run typed into the user's own visible terminal."""
+    """A Terminal.run typed into the user's own visible terminal."""
     return (
-        "terminal_run" in (tool_name, tool_input.get("action"))
+        "Terminal.run" in (tool_name, tool_input.get("action"))
         and str(tool_input.get("mode") or "").strip() == "visible"
     )
 
@@ -367,8 +349,8 @@ def _delete_roots(tool_name: str, tool_input: dict) -> tuple[str | None, list[st
     command runs in the workspace. No workspace means no working directory for
     a relative operand, so such a delete counts as outside.
 
-    A sandbox terminal_run starts where its executor puts it
-    (server.executors.terminal_run.resolve_cwd), and the floor reads that same
+    A sandbox Terminal.run starts where its executor puts it
+    (server.executors.terminal.resolve_cwd), and the floor reads that same
     folder. A visible one is typed into the user's shell, which runs wherever
     an earlier command or the user left it and ignores ``cwd``: it has no
     known working directory, so every relative delete there counts as outside.
@@ -380,8 +362,8 @@ def _delete_roots(tool_name: str, tool_input: dict) -> tuple[str | None, list[st
     roots = ([ws] if ws else []) + list(app_storage_roots())
     if _visible_terminal(tool_name, tool_input):
         return None, roots
-    if "terminal_run" in (tool_name, tool_input.get("action")):
-        from server.executors.terminal_run import resolve_cwd
+    if "Terminal.run" in (tool_name, tool_input.get("action")):
+        from server.executors.terminal import resolve_cwd
 
         return resolve_cwd(tool_input.get("cwd"), ws), roots
     cwd = tool_input.get("cwd")
@@ -423,10 +405,20 @@ def targets_app_storage(tool_input: dict) -> bool:
     return False
 
 
+def _targets_memory(tool_input: dict) -> bool:
+    """Whether the call's file target is in a memory folder of this turn."""
+    raw = tool_input.get("path")
+    if not isinstance(raw, str) or not os.path.isabs(os.path.expanduser(raw.strip())):
+        return False
+    from server.memory.memdir import in_turn_memory
+
+    return in_turn_memory(os.path.expanduser(raw.strip()))
+
+
 # Approval categories whose payload "path" (or "destination_path") names the
 # file the action writes, saves or deletes. Only these carry a file target
 # that can land on one of the app's own config files.
-FILE_WRITE_CATEGORIES = frozenset({"write", "delete", "save", "office-script"})
+FILE_WRITE_CATEGORIES = frozenset({"write", "delete", "save"})
 
 
 def targets_app_config(tool_input: dict) -> bool:
@@ -484,6 +476,65 @@ def targets_app_config(tool_input: dict) -> bool:
     return False
 
 
+# The inputs of the command tools that hold text a shell or an interpreter
+# runs: Bash and Terminal.run (command), Python (code), Terminal.send (input).
+_COMMAND_TEXT_FIELDS = ("command", "code", "input")
+
+
+def _spellings(path: str) -> set[str]:
+    """``path`` as a command may write it: as given, resolved, and from ~."""
+    home = os.path.expanduser("~")
+    out = set()
+    for form in {path, os.path.realpath(path)}:
+        out.add(form.casefold())
+        if form.startswith(home + os.sep):
+            out.add(("~" + form[len(home) :]).casefold())
+            out.add(("$HOME" + form[len(home) :]).casefold())
+    return out
+
+
+def command_targets_app_config(tool_input: dict) -> bool:
+    """Whether a command's text names one of the app's own grant and config
+    files or directories (server.infrastructure.paths.app_config_paths /
+    app_config_dirs).
+
+    Commands run with no OS sandbox (server/sandbox.py), so nothing else
+    keeps one from rewriting permissions.json or a hook. The text matches
+    when it holds a config file's path or a config directory's path in any
+    spelling, or a config file's NAME together with the path of the folder
+    that file is in (``cd ~/.whisper/data && echo {} > permissions.json``).
+    A command the read-only classifier passes never reaches this check: it
+    runs with no card, and reading these files is free."""
+    text = " ".join(
+        str(tool_input.get(f)) for f in _COMMAND_TEXT_FIELDS if isinstance(tool_input.get(f), str)
+    ).casefold()
+    if not text:
+        return False
+    from server.infrastructure.paths import app_config_dirs, app_config_paths
+
+    for directory in app_config_dirs():
+        if any(s in text for s in _spellings(directory)):
+            return True
+    for config in app_config_paths():
+        if any(s in text for s in _spellings(config)):
+            return True
+        name = os.path.basename(config).casefold()
+        named = re.search(rf"(?<![\w.-]){re.escape(name)}(?![\w-])", text)
+        if named and any(s in text for s in _spellings(os.path.dirname(config))):
+            return True
+    return False
+
+
+def changes_app_config(category: str, tool_input: dict) -> bool:
+    """Whether the call may change the app's own grant and config files: a
+    file write that targets one (targets_app_config), or a command that
+    names one (command_targets_app_config). Such a call follows the
+    app-config table (_app_config_decision), never a blanket session answer."""
+    if category in FILE_WRITE_CATEGORIES:
+        return targets_app_config(tool_input)
+    return command_targets_app_config(tool_input)
+
+
 def _app_config_decision(mode: str) -> str | None:
     """How a write to one of the app's own config files behaves per mode (the
     user's table): bypassPermissions allows with no card, dontAsk denies, auto
@@ -514,42 +565,40 @@ def resolve_static_decision(
     Returns "allow" | "ask" | "deny", or None when mode is "auto" and nothing
     else resolved it (the caller then falls back to the classifier).
 
-    Evaluation order: hard floors (github-destructive, MCP server marked
-    approve, and outside bypass a delete outside the workspace, sandbox
-    escalation and a visible terminal run; see approval_floor;
-    github-destructive is denied instead when the mode is dontAsk) → app
+    Evaluation order: hard floors (MCP server marked
+    approve, and outside bypass a delete outside the workspace and a
+    visible terminal run; see approval_floor) → app
     storage (a write under ~/.whisper is allowed in every mode, a delete there
     only in bypassPermissions; see targets_app_storage) → bypassPermissions
     (allows everything left, anywhere on the machine) → trusted skill script →
-    session approvals ("yes/no for all this session") → a preview_start naming
+    session approvals ("yes/no for all this session") → a Preview.start naming
     an approved launch.json config (allow) → dontAsk → acceptEdits (write
     category only) → auto (defer) → ask.
     """
     floor = approval_floor(tool_name, tool_input, category, mode)
     if floor is not None:
-        # A destructive GitHub call never runs without a person, and Don't ask
-        # means nobody is there to ask, so it is denied there (stricter than
-        # the card).
-        if floor == "github-destructive" and mode == MODE_DONT_ASK:
-            return "deny"
         return "ask"
 
     # The app's own grant and config files (server.infrastructure.paths.
-    # app_config_paths / app_config_dirs): a write, save or delete of one
-    # decides what the assistant may do next, so it follows the permission mode
+    # app_config_paths / app_config_dirs): a write, save or delete of one,
+    # or a command that names one, decides what the assistant may do next, so it follows the permission mode
     # (the user's table: bypass allow, dontAsk deny, auto classifier, every
     # other mode ask) instead of the no-card allow the rest of the folder gets.
     # Checked before the app storage rule below and before the session-approval
     # step, so a blanket "yes for all writes" never covers these files.
-    if category in FILE_WRITE_CATEGORIES and targets_app_config(tool_input):
+    if changes_app_config(category, tool_input):
         return _app_config_decision(mode)
 
     # The app's own folders (~/.whisper: rules, profile, scratch, memory,
     # data) are where these writes belong, so no mode asks for them. Checked
     # before the mode: "in any permission mode" is the user's rule. A delete
     # there is silent only in bypassPermissions; every other mode applies its
-    # normal delete rule.
-    if targets_app_storage(tool_input) and (category != "delete" or mode == MODE_BYPASS):
+    # normal delete rule, but for a fact file of a memory folder
+    # (server/memory/memdir.py): the assistant keeps that folder itself, so
+    # it removes a fact there with no card, as it writes one.
+    if targets_app_storage(tool_input) and (
+        category != "delete" or mode == MODE_BYPASS or _targets_memory(tool_input)
+    ):
         return "allow"
 
     # Bypass allows everything the floors above left, inside the workspace
@@ -564,7 +613,7 @@ def resolve_static_decision(
     if session_approvals.get(category) == "deny":
         return "deny"
 
-    # A preview_start naming a .whisper/launch.json config whose command a
+    # A Preview.start naming a .whisper/launch.json config whose command a
     # person approved once starts whatever the mode says
     # (server/preview/start_policy.py): it stands in for the mode defaults
     # below, so the floors and session approvals above still decide first and

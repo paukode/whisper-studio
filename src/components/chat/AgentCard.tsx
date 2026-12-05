@@ -1,8 +1,8 @@
 /**
  * AgentCard: inline grouping of consecutive agent-orchestration tool calls.
  *
- * Replaces a vertical stack of standalone per-call rows (spawn_agent,
- * send_message xN, list_agents) with a single collapsible
+ * Replaces a vertical stack of standalone per-call rows (Agent,
+ * SendMessage.agent xN, ListAgents) with a single collapsible
  * card. The header shows the agents icon, "Agent · <task>", the step count
  * and a status mark. Body, when expanded, lists every step with its own
  * collapsible output.
@@ -24,16 +24,16 @@ import { ICON, iconFor } from '@/components/chat/activityIcons';
 
 /**
  * Tool names whose consecutive runs collapse into one AgentCard. The full
- * AGENT_TOOLS set on the backend includes utility tools (config_get,
- * skill_invoke, etc.) that aren't agent-orchestration: keep those out
+ * AGENT_TOOLS set on the backend includes utility tools (Config.get,
+ * Skill.run, etc.) that aren't agent-orchestration: keep those out
  * of the grouping so they continue to render as standalone chips.
  */
 const AGENT_GROUP_TOOLS = new Set<string>([
-  'spawn_agent',
-  'send_message',
-  'list_agents',
-  'team_create',
-  'team_delete',
+  'Agent',
+  'SendMessage.agent',
+  'ListAgents',
+  'Team.create',
+  'Team.delete',
 ]);
 
 function isAgentGroupTool(name: string): boolean {
@@ -65,25 +65,29 @@ export function groupAgentTools(tools: ToolUseEvent[]): GroupedTool[] {
 
 /** Tool names that should never collapse into an ActivityRow because
  *  they have their own dedicated chrome (workspace folder picker,
- *  ask_user_question, emitted program). The list is small on purpose:
+ *  AskUser, emitted program). The list is small on purpose:
  *  most tools are "internal" reads/writes/searches that benefit from
  *  collapsing into a single activity row. */
 const ACTIVITY_EXEMPT_TOOLS: ReadonlySet<string> = new Set([
   'ws_workspace_prompt',
-  'ask_user_question',
-  'create_artifact',
-  'ws_open_folder',
-  // Renders an actual image (PreviewScreenshotCard): bundling it with other
-  // calls would hide the one thing the tool exists to show, so it draws as a
-  // row of its own that opens on the picture.
-  'preview_screenshot',
+  'AskUser',
+  'Artifact.create',
+  'OpenFolder',
   // Workflow runtime cards have their own interactive UI.
   'workflow_preview',
   'workflow_started',
-  // CI watch + autofix cards render their own status/findings UI.
-  'ci_started',
-  'ci_diagnosis',
 ]);
+
+/** A Browser call with a screenshot step renders actual images
+ *  (PreviewScreenshotCard): bundling it with other calls would hide the one
+ *  thing the step exists to show, so it draws as a row of its own that
+ *  opens on the pictures. */
+function takesScreenshot(tool: ToolUseEvent): boolean {
+  if (tool.toolName !== 'Browser') return false;
+  if (tool.previewImages?.length) return true;
+  const steps = (tool.input as { actions?: unknown } | undefined)?.actions;
+  return Array.isArray(steps) && steps.some((s) => (s as { action?: unknown } | null)?.action === 'screenshot');
+}
 
 /**
  * Second-pass grouping: walk the output of ``groupAgentTools`` and bundle
@@ -111,13 +115,7 @@ export type ActivityEntry = { kind: 'activity'; tools: ToolUseEvent[] };
 /** Task-management tool calls collapse into a TaskCard: the inline,
  *  live-updating task list rendered in the conversation (the floating
  *  Tasks panel was retired in its favour). */
-const TASK_CARD_TOOLS: ReadonlySet<string> = new Set([
-  'task_create',
-  'task_update',
-  'task_list',
-  'task_get',
-  'task_stop',
-]);
+const TASK_CARD_TOOLS: ReadonlySet<string> = new Set(['Tasks']);
 
 export type TasksEntry = { kind: 'tasks'; tools: ToolUseEvent[] };
 
@@ -154,7 +152,7 @@ export function groupForActivity(
   // spinning forever (its completion landed in a separate, later card).
   //
   // An order-significant interruption (an agent group, or an exempt
-  // interactive card: ask_user_question / create_artifact / …) is a phase
+  // interactive card: AskUser / Artifact.create / …) is a phase
   // boundary: we reset `taskRun` to null there so any task calls AFTER it start
   // a fresh card at their correct later position, rather than folding back up
   // above the interrupting card. Plain activity (reads/writes/greps) is NOT a
@@ -195,7 +193,7 @@ export function groupForActivity(
       taskRun.push(entry);
       continue;
     }
-    if (ACTIVITY_EXEMPT_TOOLS.has(entry.toolName)) {
+    if (ACTIVITY_EXEMPT_TOOLS.has(entry.toolName) || takesScreenshot(entry)) {
       // Exempt interactive card (question / artifact / picker): a phase
       // boundary too, so trailing task calls don't bury it.
       flushPending();
@@ -229,16 +227,16 @@ function statusGlyph(status: ToolUseEvent['status']) {
 }
 
 /** Pull the human-readable subject from a group's most informative tool:
- *  the first team_create.team_name or spawn_agent.task, else the literal
+ *  the first Team.create.team_name or Agent.task, else the literal
  *  "Agent activity". */
 function deriveAgentTitle(tools: ToolUseEvent[]): string {
   for (const t of tools) {
     const input = (t.input ?? {}) as Record<string, unknown>;
-    if (t.toolName === 'team_create') {
+    if (t.toolName === 'Team.create') {
       const name = (input.team_name as string | undefined) ?? '';
       if (name.trim()) return name.trim();
     }
-    if (t.toolName === 'spawn_agent') {
+    if (t.toolName === 'Agent') {
       const task = (input.task as string | undefined) ?? '';
       if (task.trim()) {
         // Trim long tasks so the header stays one line.
@@ -252,17 +250,17 @@ function deriveAgentTitle(tools: ToolUseEvent[]): string {
 
 function summariseStepInput(tool: ToolUseEvent): string | null {
   const input = (tool.input ?? {}) as Record<string, unknown>;
-  if (tool.toolName === 'spawn_agent') {
+  if (tool.toolName === 'Agent') {
     const task = (input.task as string | undefined) ?? '';
     const type = (input.agent_type as string | undefined) ?? 'general';
     return task ? `[${type}] ${task.split('\n')[0].slice(0, 80)}` : `[${type}]`;
   }
-  if (tool.toolName === 'send_message') {
+  if (tool.toolName === 'SendMessage.agent') {
     const target = (input.to_agent_id as string | undefined) ?? (input.broadcast ? 'all agents' : '?');
     const content = ((input.content as string | undefined) ?? '').split('\n')[0];
     return content ? `to ${target}: ${content.slice(0, 80)}` : `to ${target}`;
   }
-  if (tool.toolName === 'team_create') {
+  if (tool.toolName === 'Team.create') {
     const agents = (input.agents as Array<{ name?: string }> | undefined) ?? [];
     return `${agents.length} agents`;
   }

@@ -1,7 +1,7 @@
 """
 Git prompts: inject git context into system prompts.
 
-Generates the git status block and the git tool instructions block.
+Generates the git status block and the git rules block.
 """
 
 import subprocess
@@ -76,39 +76,36 @@ def build_git_status_prompt(workspace_path: str) -> str:
 
 
 def build_git_instructions_prompt() -> str:
-    """Static git workflow instructions for the system prompt.
+    """Static git and GitHub rules for the system prompt.
 
-    Always included when git tools are in the tool pool so the LLM knows the
-    expected commit message style, PR body format, and safety rules. Static
-    (no dynamic git state), so it is registered on the cached WORKSPACE layer,
-    NOT alongside build_git_status_prompt on the dynamic layer.
-
-    Scope rule: per-tool usage guidance belongs in that tool's ``description``,
-    where it loads with the tool instead of on every turn. Only three things earn
-    a place here: intent disambiguation where guessing wrong is not reversible,
-    the shape of output the user expects, and constraints that span tools so no
-    single description can hold them.
+    Static (no dynamic git state), so it is registered on the cached
+    WORKSPACE layer, NOT alongside build_git_status_prompt on the dynamic
+    layer. git and gh have no tool of their own: both run through Bash, so
+    the permission mode decides each command and these rules say when one is
+    wanted.
     """
-    return """# Commits
+    return """# Git and GitHub
 
-Match the repository's existing style: read recent messages with git_log before
-writing one. Say why the change was made rather than restating the diff, and
-stage the files you actually touched rather than everything.
+git and gh run through Bash with the user's own credentials. There is no
+separate git or GitHub tool.
 
-# Pull requests
+- Commit or push only when the user asks. A request to write or draft a
+  commit message or a pull request text is a request for the text only.
+- If the current branch is the default branch, make a new branch before you
+  commit work for a pull request.
+- Do not commit files that likely hold secrets (.env, credentials, key
+  files). If the user asks for one of them by name, warn the user first.
+- Stage the files you changed, not everything. Match the style of the
+  repository's recent commit messages (`git log`) and say why the change
+  was made.
+- Never force-push, rewrite published history, skip hooks (--no-verify) or
+  change git config unless the user asks for that exact step.
+- Use `gh` for pull requests, issues, releases, checks and the GitHub API.
+  Never close, merge or delete a pull request, an issue, a branch, a
+  release or a repository unless the user asks for that exact step.
+- Report a git or gh step as done only after its command succeeded.
 
-Read the request literally here, because pushing cannot be undone from this side:
-- "write a PR message", "draft a PR", "write PR description" → produce the text
-  only. Do not push. Do not open a PR.
-- "commit and write a PR message" → commit, then produce the text only.
-- "create a PR", "open a PR", "submit a PR", "push and create PR" → push the
-  branch and open it.
-Never push or open a PR the user did not ask for. When drafting, read every
-commit on the branch rather than only the newest. Branch first if the current
-branch is the default one.
-
-Title: short, under 70 chars
-Body:
+Pull request title: short, under 70 characters. Body:
 ## Summary
 <1-3 bullet points>
 
@@ -118,23 +115,10 @@ Body:
 ## Test plan
 <bulleted checklist>
 
-# Constraints that span tools
+Whisper's dev server watches the workspace tree, so a git command that
+rewrites files across it (`git switch`, `git checkout`, `git merge`,
+`git rebase`, `git reset --hard`, `git stash pop` or `apply`) can trigger a
+reload that ends the chat session. Confirm with the user before you run one.
 
-Whisper's dev server watches the workspace tree, so any git operation that
-rewrites files across it can trigger a reload that ends the chat session. The
-tools whose descriptions carry that warning (git_checkout, git_merge, git_stash
-pop/apply) must be confirmed with the user before you call them.
-
-Do git and GitHub work through the git_* and github tools, never by shelling out
-through ws_run_command, terminal_run, or any other command tool. The shell path
-skips the approval cards, skips the verification the github tools perform, and is
-not authenticated for GitHub, which is how it has produced confident but false
-"I closed the PR" claims. That includes `git worktree add`, checkout, merge,
-rebase, and `reset --hard`.
-
-Syncing with the remote is git_fetch (refresh remote-tracking branches) and
-git_pull (bring the current branch up to date). Both run with the user's own
-credentials; the sandbox has none, so a shelled `git fetch` fails there with a
-permission error while the tools succeed. Never ask the user to run a fetch or
-pull for you.
+Never ask the user to run a fetch or pull for you.
 """

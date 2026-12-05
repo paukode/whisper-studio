@@ -23,7 +23,7 @@ and answers two questions:
     byte-identical large payload is replaced by a stub that points at the
     earlier result instead of re-entering the context in full.
 
-Pollers (task_status, ci_status, sleep, ...) legitimately repeat, so they are
+Pollers (Job.status, Sleep, ...) legitimately repeat, so they are
 exempt from the identical-call checks; caps still apply to them.
 """
 
@@ -42,44 +42,39 @@ STUB_MIN_CHARS = 512  # duplicate payloads at or above this size become a stub
 _HISTORY_LIMIT = 256
 
 DEFAULT_CAPS: dict[str, int] = {
-    "web_search": 50,
-    "spawn_agent": 50,
-    "team_create": 20,
-    # Sleep-polling background work wastes a round per check; task_wait and
-    # workflow_wait block in one call instead. The cap ends a runaway poll.
-    "sleep": 10,
+    "WebSearch": 50,
+    "Agent": 50,
+    "Team.create": 20,
+    # Sleep-polling background work wastes a round per check; Job.wait and
+    # Workflow.wait block in one call instead. The cap ends a runaway poll.
+    "Sleep": 10,
 }
 
-# From this many sleep calls in one turn on, each result carries a note that
+# From this many Sleep calls in one turn on, each result carries a note that
 # points at the wait tools, before the cap refuses the call.
 SLEEP_NOTE_FROM = 3
 
 _WAIT_INSTEAD = (
-    "To wait for background work, call task_wait (shell commands, agents) or "
-    "workflow_wait (workflow runs): each blocks in one call until the work ends. "
+    "To wait for background work, call Job (action wait) (shell commands, agents) or "
+    "Workflow (action wait) (workflow runs): each blocks in one call until the work ends. "
     "Or end the turn: completion wakes you."
 )
 
 # Tools whose repeated identical invocation is the point (polling a background
-# task, waiting, checking CI, re-listing). Exempt from streak and cycle checks.
+# task, waiting, re-listing). Exempt from streak and cycle checks.
 REPEATABLE_TOOLS: frozenset[str] = frozenset(
     {
-        "task_status",
-        "task_output",
-        "task_wait",
-        "workflow_wait",
-        "task_list",
-        "task_get",
-        "sleep",
+        "Job.status",
+        "Job.output",
+        "Job.wait",
+        "Workflow.wait",
+        "Sleep",
         "receive_messages",
-        "list_agents",
-        "ci_status",
-        "workflow_status",
-        "cron_list",
-        "git_status",
-        "preview_screenshot",
-        "preview_logs",
-        "ask_user_question",
+        "ListAgents",
+        "Workflow.status",
+        "Cron.list",
+        "Preview.logs",
+        "AskUser",
     }
 )
 
@@ -225,7 +220,7 @@ def before_call(scope: str, tool_name: str, tool_input: dict | None) -> GuardDec
         if cap and st.counts[tool_name] > cap:
             advice = (
                 _WAIT_INSTEAD
-                if tool_name == "sleep"
+                if tool_name == "Sleep"
                 else "Work with the results you already have and give the user your answer."
             )
             return GuardDecision(
@@ -305,9 +300,9 @@ def after_call(
         st.calls.append(_Call(tool_name, args, result, error=is_error))
         if len(st.calls) > _HISTORY_LIMIT:
             del st.calls[: len(st.calls) - _HISTORY_LIMIT]
-        if tool_name == "sleep" and st.counts.get("sleep", 0) >= SLEEP_NOTE_FROM:
+        if tool_name == "Sleep" and st.counts.get("Sleep", 0) >= SLEEP_NOTE_FROM:
             return (
-                f"\n\n[Loop guard note: sleep call number {st.counts['sleep']} this turn. "
+                f"\n\n[Loop guard note: Sleep call number {st.counts['Sleep']} this turn. "
                 f"{_WAIT_INSTEAD}]",
                 None,
             )

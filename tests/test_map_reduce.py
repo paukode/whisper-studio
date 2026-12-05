@@ -12,7 +12,6 @@ and never touch the network or a local model. What matters:
 import pytest
 
 import server.chat.infra as chat_infra
-import server.skills as sk
 import server.summarize.mapreduce as mr
 from server.infrastructure import oneshot
 
@@ -256,44 +255,6 @@ def test_missing_explicit_cloud_key_never_uses_another_model(monkeypatch):
             source="condensation",
         )
     client.assert_not_called()
-
-
-def test_execute_tool_condenses_later_oversized_key(monkeypatch):
-    sk.SKILLS = sk.load_skills()
-    monkeypatch.setattr(mr, "one_shot", lambda s, u, **k: "DECISIONS: shipped.")
-    monkeypatch.setattr(mr, "resolve_map_engine", lambda config=None: "haiku")
-    monkeypatch.setattr(mr, "load_config", lambda *a, **k: {})
-    monkeypatch.setitem(mr._DEFAULTS, "threshold_chars", 4000)
-    monkeypatch.setitem(mr._DEFAULTS, "chunk_chars", 1500)
-    big = _big(400)
-    # 'notes' is short but present; the oversized 'text' must still be condensed.
-    out = sk.execute_tool("meeting_notes", {"notes": "short", "text": big}, transcript="")
-    assert "[NOTE: The transcript was too long" in out
-    assert big not in out
-
-
-def test_execute_tool_condenses_huge_literal_notes(monkeypatch):
-    sk.SKILLS = sk.load_skills()
-    monkeypatch.setattr(mr, "one_shot", lambda s, u, **k: "DECISIONS: shipped it.")
-    monkeypatch.setattr(mr, "resolve_map_engine", lambda config=None: "haiku")
-    monkeypatch.setattr(mr, "load_config", lambda *a, **k: {})  # force _DEFAULTS
-    monkeypatch.setitem(mr._DEFAULTS, "threshold_chars", 4000)
-    monkeypatch.setitem(mr._DEFAULTS, "chunk_chars", 1500)
-    big = _big(400)
-    out = sk.execute_tool("meeting_notes", {"notes": big}, transcript="")
-    assert "[NOTE: The transcript was too long" in out  # condensed, not raw
-    assert "DECISIONS: shipped it." in out
-    assert len(out) < len(big)
-
-
-def test_execute_tool_small_notes_untouched(monkeypatch):
-    sk.SKILLS = sk.load_skills()
-    calls = []
-    monkeypatch.setattr(mr, "one_shot", lambda *a, **k: calls.append(1) or "x")
-    monkeypatch.setattr(mr, "load_config", lambda *a, **k: {})
-    out = sk.execute_tool("meeting_notes", {"notes": "quick sync, all good"}, transcript="")
-    assert calls == []  # small input is never condensed
-    assert "quick sync, all good" in out
 
 
 # --- local map-model resolution (follow the active/resident model) -----------

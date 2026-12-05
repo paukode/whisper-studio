@@ -1,9 +1,9 @@
 """Ruff for the assistant's Python.
 
-``check_file`` backs ``lsp_diagnostics`` for a Python file. ``after_write``
+``check_file`` backs ``Diagnostics`` for a Python file. ``after_write``
 runs after every successful assistant write, create or edit of a Python file
 in the workspace, and ``after_save`` after a Python file saved to an absolute
-path (save_file, ws_create_file with a destination or with no workspace); each
+path (SaveFile, Write.create with a destination or with no workspace); each
 returns a note for the tool result:
 
 - ruff always checks the file and the model gets the findings;
@@ -56,7 +56,7 @@ def _check_argv(path: str, *, fix: bool = False) -> list[str]:
     """``ruff check`` on one file. A check-only run passes ``--no-fix``: ruff
     applies fixes by default when the config it resolves sets ``fix = true``,
     and that config can sit above the workspace or be the user's global one,
-    so without the flag lsp_diagnostics (read-only, allowed in plan mode) or
+    so without the flag Diagnostics (read-only, allowed in plan mode) or
     the check of an unconfigured workspace would rewrite the file."""
     args = ["check", "--no-cache", "--force-exclude", "--output-format", "json"]
     args.append("--fix" if fix else "--no-fix")
@@ -138,7 +138,7 @@ def check(ws: str, full_path: str, rel: str) -> tuple[int | None, str]:
 
 
 def check_file(ws: str, full_path: str, rel: str) -> str:
-    """lsp_diagnostics for a Python file."""
+    """Diagnostics for a Python file."""
     return check(ws, full_path, rel)[1]
 
 

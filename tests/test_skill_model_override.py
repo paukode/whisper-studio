@@ -8,7 +8,7 @@ import server.skills as sk
 
 
 def _write_skill(dirpath, name, body_model=None):
-    lines = ["---", f"name: {name}", "description: test skill", "executor: run_python"]
+    lines = ["---", f"name: {name}", "description: test skill", "executor: Python"]
     if body_model:
         lines.append(f"model: {body_model}")
     lines += [

@@ -53,8 +53,7 @@ async def background_task_output(task_id: str, tail_lines: int = OUTPUT_TAIL_LIN
 @router.post("/{task_id}/stop")
 async def stop_background_task(task_id: str):
     """Stop a running row of any kind: a shell command by its process group,
-    an agent by its coroutine or its team, a workflow by its run, a CI watch
-    by its cancel flag."""
+    an agent by its coroutine or its team, and a workflow by its run."""
     task = registry.get_task(task_id)
     if not task:
         return _err(404, f"no background task {task_id}")

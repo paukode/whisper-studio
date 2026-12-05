@@ -3,7 +3,6 @@
 import asyncio
 
 from server.chat.engine.events import RoundResult, Usage
-from server.memory.review_fork import ReviewFork, run_review
 from server.security.secret_reads import SECRET_READS_KEY
 from server.workflows.runtime import WorkflowRun
 from tests.test_engine_openai import FakeEvent, _adapter, _collect, _completed, _fast_release
@@ -35,7 +34,7 @@ def test_script_subcalls_replace_forged_server_owned_context(monkeypatch):
         "__agent__": False,
         SECRET_READS_KEY: True,
     }
-    asyncio.run(run._handle_tool(1, {"name": "ws_read_file", "args": forged}))
+    asyncio.run(run._handle_tool(1, {"name": "Read", "args": forged}))
     assert replies == [{"output": "read result"}]
     assert len(observed) == 1
     received = observed[0][1]
@@ -47,55 +46,6 @@ def test_script_subcalls_replace_forged_server_owned_context(monkeypatch):
     assert forged["__session_id__"] == "forged-session"
 
 
-def test_learning_review_preflights_every_allowed_call_before_a_write(monkeypatch):
-    observed = []
-
-    async def route(name, args, **kwargs):
-        observed.append((name, dict(args)))
-        return "deleted", []
-
-    monkeypatch.setattr("server.tool_router.route_tool", route)
-    monkeypatch.setattr("server.costs.tracker.record_turn", lambda **kwargs: None)
-
-    class Adapter:
-        provider = "anthropic"
-
-        async def stream_round(self, *args):
-            yield RoundResult(
-                stop_reason="tool_use",
-                content=[
-                    {
-                        "type": "tool_use",
-                        "id": "first",
-                        "name": "memory_delete",
-                        "input": {"filename": "first.md"},
-                    },
-                    {"type": "tool_use", "id": "second", "name": "memory_delete", "input": {}},
-                ],
-                usage=Usage(),
-            )
-
-    schema = {
-        "type": "object",
-        "properties": {"filename": {"type": "string"}},
-        "required": ["filename"],
-    }
-    fork = ReviewFork(
-        adapter=Adapter(),
-        tools=[{"name": "memory_delete", "input_schema": schema}],
-        core_count=1,
-        messages=[{"role": "user", "content": "review"}],
-        model_key="probe",
-        model_id="probe",
-        session_id="review-context-test",
-        ws_path=None,
-        loop=None,
-        executor=None,
-    )
-    asyncio.run(run_review(fork, max_rounds=1))
-    assert observed == []
-
-
 def test_openai_incomplete_output_item_blocks_early_release(monkeypatch):
     _fast_release(monkeypatch)
     incomplete_item = FakeEvent(
@@ -104,7 +54,7 @@ def test_openai_incomplete_output_item_blocks_early_release(monkeypatch):
             type="function_call",
             id="item",
             call_id="call",
-            name="git_status",
+            name="repo_status",
             arguments="{}",
             status="incomplete",
         ),
@@ -113,7 +63,7 @@ def test_openai_incomplete_output_item_blocks_early_release(monkeypatch):
         monkeypatch,
         [
             [
-                _start(name="git_status"),
+                _start(name="repo_status"),
                 _done("{}"),
                 incomplete_item,
                 0.4,

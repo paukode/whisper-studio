@@ -1,14 +1,14 @@
 """Model-facing tools for the unified background-task registry.
 
-``task_status`` and ``task_output`` give the model a structured way to check
-on background work instead of reading an output file directly. ``task_cancel`` stops a running task.
+``Job.status`` and ``Job.output`` give the model a structured way to check
+on background work instead of reading an output file directly. ``Job.stop`` stops a running task.
 
-Named ``task_cancel`` (not ``task_stop``) because ``task_stop`` belongs to the
-unrelated in-conversation todo tracker (server/tasks_tracker.py); descriptions
-say "background task" explicitly to keep the two families apart for the model.
+The task list of a session is a different thing (``Tasks``,
+server/tasks_tracker.py); descriptions say "background task" explicitly to
+keep the two apart for the model.
 
-``task_status``/``task_output`` are read-only so subagents keep them under the
-read_only filter; ``task_cancel`` is write-classified and therefore stripped
+``Job.status``/``Job.output`` are read-only so subagents keep them under the
+read_only filter; ``Job.stop`` is write-classified and therefore stripped
 for agents — deliberate containment.
 """
 
@@ -24,15 +24,15 @@ DEFAULT_TAIL_LINES = 200
 
 BACKGROUND_TASK_TOOLS: list[dict] = [
     {
-        "name": "task_status",
+        "name": "Job.status",
         "description": (
             "Check on background tasks (shell commands, detached agents, or "
             "workflow runs — NOT the todo list). Without task_id: lists this "
             "session's background tasks plus anything running elsewhere. With "
             "task_id: full status for that task. Do not poll: a task event "
             "reaches the conversation when a background task finishes, so end "
-            "the turn or do other work. To block until tasks finish, call "
-            "task_wait."
+            "the turn or do other work. To block until tasks finish, use "
+            "Job (action wait)."
         ),
         "input_schema": {
             "type": "object",
@@ -45,7 +45,7 @@ BACKGROUND_TASK_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "task_output",
+        "name": "Job.output",
         "description": (
             "Read a background task's output (shell command output, or an "
             "agent task's progress log). Returns the last tail_lines lines "
@@ -65,14 +65,14 @@ BACKGROUND_TASK_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "task_wait",
+        "name": "Job.wait",
         "description": (
             "Wait until background tasks (shell commands, detached agents, or "
             "workflow runs) finish, then return their status and result. mode "
             "'all' (default) waits for every task_id, 'any' returns when the "
             "first one finishes. Returns early with timed_out true after "
             "timeout_seconds (default 600, at most 1800); call it again to keep "
-            "waiting. Use this instead of sleep or repeated task_status calls. "
+            "waiting. Use this instead of Sleep or repeated Job (action status) calls. "
             "Time spent here does not count against an agent's time limit."
         ),
         "input_schema": {
@@ -95,10 +95,10 @@ BACKGROUND_TASK_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "task_cancel",
+        "name": "Job.stop",
         "description": (
             "Stop a RUNNING background task (shell command, detached agent, or "
-            "workflow run — NOT a todo-list item; those use task_stop). The "
+            "workflow run, NOT an item of the task list, which Tasks writes). The "
             "task records status 'stopped' and a task event fires in the "
             "session."
         ),
@@ -132,7 +132,7 @@ def _public_view(task: dict) -> dict:
     return view
 
 
-@register_executor("task_status", read_only=True, concurrent_safe=True)
+@register_executor("Job.status", read_only=True, concurrent_safe=True)
 def _exec_task_status(tool_input, transcript, current_attachments):
     session_id = tool_input.pop("__session_id__", "")
     task_id = (tool_input.get("task_id") or "").strip()
@@ -163,17 +163,17 @@ def _exec_task_status(tool_input, transcript, current_attachments):
 def _ownership_error(task: dict, session_id: str) -> str | None:
     """Model-facing containment: a session's model may only read/cancel its
     OWN background work. Cross-session visibility stays metadata-only via
-    task_status; the human panel (REST) is not restricted."""
+    Job.status; the human panel (REST) is not restricted."""
     owner = task.get("session_id") or ""
     if owner and session_id and owner != session_id:
         return (
             f"Task {task['task_id']} belongs to another session; this session "
-            "can only inspect it via task_status."
+            "can only inspect it via Job (action status)."
         )
     return None
 
 
-@register_executor("task_output", read_only=True, concurrent_safe=True)
+@register_executor("Job.output", read_only=True, concurrent_safe=True)
 def _exec_task_output(tool_input, transcript, current_attachments):
     session_id = tool_input.pop("__session_id__", "")
     task_id = (tool_input.get("task_id") or "").strip()
@@ -201,7 +201,7 @@ def _exec_task_output(tool_input, transcript, current_attachments):
     return header + text
 
 
-@register_executor("task_cancel", read_only=False, concurrent_safe=False)
+@register_executor("Job.stop", read_only=False, concurrent_safe=False)
 def _exec_task_cancel(tool_input, transcript, current_attachments):
     session_id = tool_input.pop("__session_id__", "")
     task_id = (tool_input.get("task_id") or "").strip()

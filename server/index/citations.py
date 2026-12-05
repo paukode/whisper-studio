@@ -11,7 +11,7 @@ the client splits there before decoding. The optional ``&L=`` param is additive:
 a link without it (``file_link``, a fact with no line provenance) opens the file
 at the top.
 
-Every emitter (the ``workspace_semantic_search`` and ``workspace_graph_query``
+Every emitter (the ``SemanticSearch`` and ``GraphQuery``
 tools and the grounding block) uses this so display text stays human-readable (relative) while the href is canonical
 (absolute), which also means the same file cited from either place opens one dock
 panel instead of two.

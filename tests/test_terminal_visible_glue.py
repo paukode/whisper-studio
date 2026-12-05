@@ -10,7 +10,7 @@ run was typed in at all.
 Now a long or multi-line command is sourced from a script file through one
 short line, every payload starts with Ctrl-U, a shell that runs a script is
 busy, and the assistant's own timed-out run refuses further visible runs
-until it ends (terminal_send target='visible' sends it Ctrl-C).
+until it ends (Terminal.send target='visible' sends it Ctrl-C).
 """
 
 import asyncio
@@ -21,7 +21,7 @@ import time
 import pytest
 
 from server import terminal as t
-from server.executors.terminal_run import _foreground_program, do_terminal_run, do_terminal_send
+from server.executors.terminal import _foreground_program, do_terminal_run, do_terminal_send
 
 
 def _buffer(session) -> str:
@@ -160,7 +160,7 @@ def test_a_script_whose_child_reads_raw_keys_is_busy(tmp_path):
     )
 
     async def body(s, shell_pgrp):
-        from server.executors.terminal_run import _line_editor_reading
+        from server.executors.terminal import _line_editor_reading
 
         os.write(s.master_fd, f"/bin/bash --noprofile --norc {job}\n".encode())
         assert await _wait_for(
@@ -173,24 +173,6 @@ def test_a_script_whose_child_reads_raw_keys_is_busy(tmp_path):
         assert await asyncio.to_thread(_foreground_program, s) == "bash"
 
     _in_terminal(body)
-
-
-def test_scripts_live_where_a_sandboxed_command_cannot_write(tmp_path):
-    """The visible shell sources the script unconfined, so it is not in the
-    scratch folder or temp: the OS sandbox denies writes to its folder even
-    for a workspace that holds the data root."""
-    from server.infrastructure.paths import data_root
-    from server.sandbox import _generate_macos_profile
-
-    folder = t.command_script_dir()
-    assert not folder.startswith(tempfile.gettempdir())
-    profile = _generate_macos_profile(
-        data_root(), write_mode="workspace", scratch_dir=str(tmp_path)
-    )
-    deny = f'(deny file-write* (subpath "{folder}"))'
-    allow = f'(allow file-write* (subpath "{os.path.realpath(data_root())}"))'
-    assert deny in profile
-    assert profile.index(deny) > profile.index(allow)
 
 
 def test_a_nested_shell_at_its_prompt_is_idle():
@@ -237,7 +219,9 @@ def test_a_timed_out_visible_run_refuses_further_runs_until_stopped(
         assert "TIMED OUT" in text
         assert "still running in the visible terminal" in text
         assert "refused until it ends" in text
-        assert "terminal_send" in text and "target='visible'" in text
+        from server.tool_surface import mention
+
+        assert mention("Terminal.send") in text and "target='visible'" in text
         assert s.pending_run is not None
 
         # A further visible run is refused cleanly: nothing is typed in.
@@ -250,7 +234,7 @@ def test_a_timed_out_visible_run_refuses_further_runs_until_stopped(
         await asyncio.sleep(0.3)
         assert "must-not-type" not in _buffer(s)[len(before) :]
 
-        # Ctrl-C through terminal_send target='visible' stops it.
+        # Ctrl-C through Terminal.send target='visible' stops it.
         ok, text = await do_terminal_send(
             {"session_id": "s1", "input": "\x03", "target": "visible", "timeout": 2}
         )

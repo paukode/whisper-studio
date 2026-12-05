@@ -68,20 +68,22 @@ def test_the_database_the_app_runs_on_has_neither_column():
 # ── A stored history that does not parse is never overwritten ────────────────
 
 
-def test_appending_to_a_session_with_a_corrupt_history_raises_and_keeps_the_row():
+def test_appending_to_a_session_with_a_corrupt_file_raises_and_keeps_the_file():
     import pytest
 
-    from server.infrastructure import sessions
+    from server.infrastructure import session_paths, sessions
 
     sessions._ensure_db()
     sessions._append_message_sync("corrupt", {"role": "user", "content": "hello"})
-    with sessions._get_conn() as conn:
-        conn.execute("UPDATE sessions SET chat_history = '{not json' WHERE id = 'corrupt'")
-    with pytest.raises(ValueError, match="Session corrupt"):
+    path = session_paths.session_file("corrupt")
+    with open(path, "a") as f:
+        f.write("{not json\n")
+    with open(path) as f:
+        before = f.read()
+    with pytest.raises(ValueError, match="not valid JSON"):
         sessions._append_message_sync("corrupt", {"role": "user", "content": "again"})
-    with sessions._get_conn() as conn:
-        raw = conn.execute("SELECT chat_history FROM sessions WHERE id = 'corrupt'").fetchone()[0]
-    assert raw == "{not json"
+    with open(path) as f:
+        assert f.read() == before
 
 
 def test_a_migration_without_its_fields_stops_discovery(monkeypatch):

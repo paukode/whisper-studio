@@ -5,7 +5,7 @@ The composer lists both from GET /api/mcp/servers. A prompt runs as
 sends as an attachment of the message, so later turns still see it. A
 resource is mentioned as ``@server:uri``: server/chat/mentions.py reads it
 into the message. The model reaches the same resources through the
-list_mcp_resources and read_mcp_resource tools (server/agent_tools/mcp_tools.py).
+McpResources.list and McpResources.read tools (server/agent_tools/mcp_tools.py).
 """
 
 import asyncio

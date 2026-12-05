@@ -77,21 +77,3 @@ def test_local_mode_grounding_never_asks_the_cloud_to_rewrite(user_layer, monkey
     asyncio.run(routes._run_grounding(["docs"], "and its risks?", history, False))
     # The heuristic (Tier 1+2) path ran with the raw question as the primary query.
     assert seen["query"] == "and its risks?"
-
-
-def test_local_mode_turns_dream_consolidation_off_and_says_why(user_layer):
-    _set_mode(user_layer, "local")
-    assert is_enabled("dream_consolidation") is False
-    assert "Local mode" in get_flag_states()["dream_consolidation"]["inactive_reason"]
-
-
-def test_local_mode_keeps_memory_recall_and_says_recording_is_off(user_layer):
-    """Recall is local file reads and keeps working; recording new memories
-    runs on a cloud model, and the flag's state says so instead of the Memory
-    row reading plain On."""
-    _set_mode(user_layer, "local")
-    state = get_flag_states()["auto_memory"]
-    assert is_enabled("auto_memory") is True and state["inactive_reason"] is None
-    assert "records no new ones" in state["local_mode_note"]
-    _set_mode(user_layer, "hybrid")
-    assert get_flag_states()["auto_memory"]["local_mode_note"] is None

@@ -59,84 +59,6 @@ def test_is_local_model_id_discriminates_on_sentinel_prefix():
 # ── Local memory stays offline ───────────────────────────────────────────────
 
 
-def test_select_memories_skips_cloud_for_local(monkeypatch):
-    """With >MAX_SELECTIONS memory files, the cloud path would rank via Haiku.
-    For a local model id it must NOT — recall stays fully offline."""
-    import server.memory.recall as R
-
-    class _F:
-        def __init__(self, i):
-            self.path = f"/mem/{i}.md"
-            self.filename = f"{i}.md"
-            self.mtime = float(i)
-
-    async def _boom(*a, **k):
-        raise AssertionError("Haiku side-query must not run for a local model")
-
-    monkeypatch.setattr(R, "_query_selector", _boom)
-
-    entries = [("global", _F(i)) for i in range(6)]
-    out = asyncio.run(R._select_entries("q", entries, model_id="local:gemma-4-12b-it-qat-q4_0"))
-    assert len(out) == R.MAX_SELECTIONS  # most-recent files, no ranking, no cloud
-
-
-def test_session_memory_summarizes_on_device_for_local(monkeypatch, tmp_path):
-    """A local turn auto-updates session memory through the on-device model
-    (runtime.complete), not the cloud memory_extractor agent, and writes the file."""
-    import server.infrastructure.feature_flags as FF
-    import server.memory.session_memory as SM
-
-    monkeypatch.setattr(FF, "is_enabled", lambda flag: flag == "session_memory")
-    target = tmp_path / "sess.md"
-    monkeypatch.setattr(SM, "get_session_memory_path", lambda sid: str(target))
-
-    used = {"local": False}
-
-    def fake_complete(key, system_prompt, user, max_tokens=1500):
-        used["local"] = True
-        assert key == "local_gemma"
-        return "## Goals\n- ship the context slider\n## Decisions\n## Context\n## Blockers\n"
-
-    monkeypatch.setattr(L, "complete", fake_complete)
-
-    # > LOCAL_TOKEN_THRESHOLD_CHARS so the lean local cadence fires (no tool calls needed).
-    msgs = [{"role": "user", "content": "x" * (SM.LOCAL_TOKEN_THRESHOLD_CHARS + 100)}]
-    asyncio.run(
-        SM.maybe_update_session_memory(
-            messages=msgs,
-            session_id="local-sum-test",
-            model_id="local:gemma-4-12b-it-qat-q4_0",
-        )
-    )
-
-    assert used["local"]  # summarised on-device
-    assert "ship the context slider" in target.read_text()
-
-
-def test_session_memory_below_local_threshold_does_nothing(monkeypatch, tmp_path):
-    """Lean cadence: a small local turn does not trigger a summary (so we don't
-    round-trip the model server after every short turn)."""
-    import server.infrastructure.feature_flags as FF
-    import server.memory.session_memory as SM
-
-    monkeypatch.setattr(FF, "is_enabled", lambda flag: flag == "session_memory")
-    monkeypatch.setattr(SM, "get_session_memory_path", lambda sid: str(tmp_path / "s.md"))
-
-    def boom(*a, **k):
-        raise AssertionError("should not summarise below the local threshold")
-
-    monkeypatch.setattr(L, "complete", boom)
-
-    msgs = [{"role": "user", "content": "tiny"}]
-    asyncio.run(
-        SM.maybe_update_session_memory(
-            messages=msgs,
-            session_id="local-sum-test-2",
-            model_id="local:gemma-4-12b-it-qat-q4_0",
-        )
-    )  # no exception ⇒ complete() never called
-
-
 def test_local_system_prompt_is_lean_and_keeps_context(monkeypatch):
     # Stub out the user's global rules: they are user-editable, so asserting
     # on the prompt tail or length with them injected would break on an edit.
@@ -189,9 +111,11 @@ def test_local_system_prompt_notes_connected_workspace_when_tools_on(monkeypatch
     monkeypatch.setattr(rules, "load_global_instructions", lambda: "")
     p = L.build_local_system_prompt(tools=True, ws_path="/Users/me/proj")
     # The model must be told a workspace is connected at the path so it reaches
-    # it via ws_* tools instead of claiming no project was provided.
+    # it via the file tools instead of claiming no project was provided.
+    from server.tool_surface import mention
+
     assert "/Users/me/proj" in p
-    assert "ws_read_file" in p
+    assert mention("Read") in p
 
 
 def test_local_workspace_note_says_unnamed_code_means_the_workspace(monkeypatch):
@@ -232,7 +156,6 @@ def _run_local_chat(monkeypatch, body):
     """Call local_chat_response with a captured llama_server.ensure_serving,
     returning {n_ctx, model_key} (the engine turn is cut short by raising from
     the fake server start — n_ctx threading is what these tests pin)."""
-    import asyncio
 
     from server.local import route as R
     from server.local import serving
@@ -256,7 +179,6 @@ def _run_local_chat(monkeypatch, body):
         transcript="",
         whisper_md_context="",
         memory_context="",
-        session_memory_context="",
         plan_mode=False,
         mode="default",
         ws_path=None,

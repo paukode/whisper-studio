@@ -252,7 +252,7 @@ def _skill_call_hint(skill: str, ultracode: bool, model_key: str) -> str:
     """How the model calls the skill a /skill-name request asked for. A skill
     is not in the tools array (server/chat/tool_partition.py). For a model
     that uses the dispatcher the hint carries the schema; a Claude model
-    loads the skill with tool_search and calls it by its name."""
+    loads the skill with ToolSearch and calls it by its name."""
     from server.chat.tool_partition import core_names
     from server.chat.tool_pool import assemble_full_catalog
     from server.tool_dispatch import call_now_hint, uses_dispatcher
@@ -267,7 +267,7 @@ async def _record_turn_workspace(session_id: str, latch) -> None:
     a session begun from the empty composer creates its row in the same
     instant as its first turn. It is read through the turn's workspace latch,
     as the turn's own tools see it, so a folder the turn connected itself
-    (git_clone) counts, while a turn whose folder the user let go of mid-turn
+    (OpenFolder) counts, while a turn whose folder the user let go of mid-turn
     (a disconnect, or another folder connected from the UI, perhaps for
     another session) records nothing. A turn with no folder keeps the last."""
     token = set_turn_latch(latch)
@@ -893,10 +893,6 @@ async def chat_endpoint(request: Request):
         from server.tasks.wake import WAKE_PROMPT
 
         question = WAKE_PROMPT
-    # What the user typed, before mentions are inlined and the transcript,
-    # attachments and grounding join it in one message: what the completion
-    # gate reads as their ask. A continuation takes it back from the pause.
-    asked = question if approved_tool_result is None else None
 
     # Same-session double-stream guard, claimed HERE — synchronously, before
     # any `await` past parsing the body, and before ANY of the turn's own
@@ -996,11 +992,10 @@ async def chat_endpoint(request: Request):
     async def _build_turn():
         # These prelude names are REASSIGNED below (condensation rewrites the
         # transcript, mention-resolution rewrites the question, fallback
-        # resolution rewrites the model, the workspace latch is taken, and a
-        # continuation takes the typed ask back from the pause): without
+        # resolution rewrites the model, and the workspace latch is taken): without
         # nonlocal each assignment would shadow the closure variable and the
         # earlier reads would raise UnboundLocalError.
-        nonlocal question, transcript, model_key, ws_latch, asked
+        nonlocal question, transcript, model_key, ws_latch
         _status("preparing")
         _setup_t0 = time.monotonic()
         # The turn's tools run under this latch: a disconnect (or a switch in
@@ -1012,7 +1007,7 @@ async def chat_endpoint(request: Request):
         # ── Grounding router + parallel retrieval kickoff ─────────────────────
         # Route index-vs-LLM instantly (regex plus one index listing; no model
         # calls, no embedder), then start retrieval NOW so it runs concurrently
-        # with the rest of turn setup (condensation, memory recall, prompt
+        # with the rest of turn setup (condensation, prompt
         # build) instead of serializing in front of the provider invoke. The
         # task is awaited at the injection point below with whatever budget
         # remains. @index/@docs markers are extracted here so the router sees
@@ -1196,33 +1191,13 @@ async def chat_endpoint(request: Request):
         # The project's instructions and rules from ~/.whisper/rules/<slug>/.
         whisper_md_context = get_whisper_md_context(ws_path)
 
-        # Memory recall — select relevant memories for this query
-        memory_context = ""
-        session_memory_context = ""
+        # The memory indexes of this turn (server/memory/memdir.py): the
+        # global one, and the project one when a workspace is connected.
+        # Empty while the composer's memory switch is off.
         from server.infrastructure.feature_flags import is_enabled as _is_ff_enabled
+        from server.memory.memdir import index_context as _memory_index_context
 
-        # Both tiers when a workspace is open; global-only in plain chat.
-        if _is_ff_enabled("auto_memory"):
-            try:
-                from server.memory.extract import publish_memory_event
-                from server.memory.recall import recall_memory_context
-
-                memory_context, _recalled_n = await recall_memory_context(
-                    question, ws_path, model_id=model_id, session_id=session_id
-                )
-                if _recalled_n:
-                    # Surface on the session's long-lived event stream (the chat
-                    # SSE has not started streaming yet at this point).
-                    publish_memory_event(session_id, action="recalled", count=_recalled_n)
-            except Exception as _mem_err:
-                log.warning("Memory recall failed: %s", _mem_err)
-        if _is_ff_enabled("session_memory"):
-            try:
-                from server.memory.session_memory import get_session_memory_context
-
-                session_memory_context = get_session_memory_context(session_id)
-            except Exception as e:
-                log.debug("session memory context unavailable: %s", e)
+        memory_context = _memory_index_context(ws_path)
 
         # Prompt caching (cloud/Bedrock only): when enabled, build the system prompt
         # as a (static, dynamic) split so the static prefix can be cached alongside
@@ -1260,7 +1235,6 @@ async def chat_endpoint(request: Request):
             plan_mode=plan_mode,
             whisper_md_context=whisper_md_context,
             memory_context=memory_context,
-            session_memory_context=session_memory_context,
             ultracode=ultracode_active,
             deferred_tool_index=_deferred_index,
             permission_mode=mode,
@@ -1275,7 +1249,6 @@ async def chat_endpoint(request: Request):
             plan_mode=plan_mode,
             whisper_md_context=whisper_md_context,
             memory_context=memory_context,
-            session_memory_context=session_memory_context,
             ultracode=ultracode_active,
             deferred_tool_index=_deferred_index,
             permission_mode=mode,
@@ -1344,7 +1317,7 @@ async def chat_endpoint(request: Request):
                 tools=_advertised0,
                 messages=messages,
                 texts=[question, *attachment_texts],
-                local_prompt_parts=(whisper_md_context, memory_context, session_memory_context),
+                local_prompt_parts=(whisper_md_context, memory_context),
                 ws_path=ws_path or "",
             )
             transcript = await asyncio.get_running_loop().run_in_executor(
@@ -1367,7 +1340,7 @@ async def chat_endpoint(request: Request):
         if approved_tool_result:
             # Continuation turn. `approved_tool_result` accepts two shapes:
             #   1. A single dict {tool_use_id, content}     — approval flow,
-            #                                                 single ask_user_question
+            #                                                 single AskUser
             #   2. A list of those dicts                     — multi-question batch
             #                                                 submit (tabbed card)
             if isinstance(approved_tool_result, list):
@@ -1380,7 +1353,6 @@ async def chat_endpoint(request: Request):
             approval_cards.close_answered(
                 session_id, [str(a.get("tool_use_id") or "") for a in answers]
             )
-            asked = (paused or {}).get("asked")
             _latched_turn = (paused or {}).get("latched")
             if not paused:
                 log.warning(
@@ -1389,10 +1361,6 @@ async def chat_endpoint(request: Request):
                     session_id,
                     len(answers),
                 )
-            # A question card answered, or skipped with its Skip buttons.
-            from server.chat import ask_habit
-
-            ask_habit.note_answers((paused or {}).get("messages") or messages, answers)
             messages = resume_messages(messages, answers, paused)
             if paused:
                 # An approved action's output comes back from its card, so
@@ -1559,14 +1527,6 @@ async def chat_endpoint(request: Request):
             if skipped_cards:
                 # The skipped approval cards cannot run later either.
                 approval_cards.close_answered(session_id, skipped_cards)
-                # A question card left for a new message counts as skipped.
-                from server.chat import ask_habit
-
-                ask_habit.note_cards(
-                    (superseded_pause or {}).get("messages") or messages,
-                    skipped_cards,
-                    answered=False,
-                )
                 messages = resume_with_message(messages, skipped_cards, superseded_pause)
 
         # On-device models bypass Bedrock entirely (isolated local runtime). Branch
@@ -1584,10 +1544,8 @@ async def chat_endpoint(request: Request):
             session_id=session_id,
             approved_tool_result=approved_tool_result,
             transcript=transcript,
-            asked=asked,
             whisper_md_context=whisper_md_context,
             memory_context=memory_context,
-            session_memory_context=session_memory_context,
             plan_mode=plan_mode,
             mode=mode,
             ws_path=ws_path,
@@ -1612,7 +1570,7 @@ async def chat_endpoint(request: Request):
         # provider split happens at adapter selection, and the compaction
         # summarizer routes through one_shot with the session's own model.
 
-        # Tool access (analyze_document) covers EVERY attachment bound to this
+        # Tool access (AnalyzeDocument) covers EVERY attachment bound to this
         # session, not just this turn's ids — the durable store is the source of
         # truth (text/outline only; image bytes stay out of the tool dict), with
         # this turn's hot in-memory records overlaid.
@@ -1650,25 +1608,21 @@ async def chat_endpoint(request: Request):
         # return (or a project's SessionStart hook loading conventions) is injected
         # into the conversation so the model actually reads it this turn.
         _status("preparing")
-        from server.security import bypass_sandbox
-
-        # A Bypass turn's hooks run with no OS sandbox.
-        with bypass_sandbox.entered(bypass_sandbox.is_bypass(mode)):
-            _session_ctx = await run_hooks(
-                "SessionStart",
-                {"event": "SessionStart", "session_id": session_id, "model_id": model_id},
-                workspace=ws_path,
-            )
-            _prompt_ctx = await run_hooks(
-                "UserPromptSubmit",
-                {
-                    "event": "UserPromptSubmit",
-                    "session_id": session_id,
-                    "model_id": model_id,
-                    "tool_input": {"question": question[:500]},
-                },
-                workspace=ws_path,
-            )
+        _session_ctx = await run_hooks(
+            "SessionStart",
+            {"event": "SessionStart", "session_id": session_id, "model_id": model_id},
+            workspace=ws_path,
+        )
+        _prompt_ctx = await run_hooks(
+            "UserPromptSubmit",
+            {
+                "event": "UserPromptSubmit",
+                "session_id": session_id,
+                "model_id": model_id,
+                "tool_input": {"question": question[:500]},
+            },
+            workspace=ws_path,
+        )
         _injected_contexts = [*_session_ctx.contexts, *_prompt_ctx.contexts]
         if _injected_contexts and messages and messages[-1].get("role") == "user":
             _note = "\n\n".join(f"[Hook context] {c}" for c in _injected_contexts)
@@ -1684,7 +1638,6 @@ async def chat_endpoint(request: Request):
         # adapter, and hands it off.
         from server.chat.engine.policy import CHAT_POLICY
         from server.chat.engine.runner import TurnContext, run_turn
-        from server.goals.deliverables import verified_deliveries
 
         # Same latched, workspace-aware metadata the effort was resolved from
         # (_model_meta above) — NOT a fresh global lookup. A model defined only in
@@ -1756,8 +1709,6 @@ async def chat_endpoint(request: Request):
             heartbeat=_heartbeat,
             is_disconnected=request.is_disconnected,
             midturn_inbox=True,
-            earlier_deliveries=verified_deliveries(chat_history),
-            asked=asked,
         )
         # The tools array of the first round is the array of every round.
         from server.chat.engine.runner import _assemble_round_tools

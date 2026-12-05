@@ -15,10 +15,10 @@ from server.chat.engine.local import _ANNOUNCE_NUDGE, LocalAdapter, _announces_n
 from tests.test_engine_local import _assert_alternates, _fake_rounds, _run_local_turn
 
 ANNOUNCE = "Let me first list the files in your workspace. I'll then read and analyze them."
-LIST_CALL = {"id": "call_1", "name": "ws_list_directory", "input": {"path": "."}}
+LIST_CALL = {"id": "call_1", "name": "LS", "input": {"path": "."}}
 TOOLS = [
     {
-        "name": "ws_list_directory",
+        "name": "LS",
         "description": "List a directory.",
         "input_schema": {"type": "object", "properties": {"path": {"type": "string"}}},
     }
@@ -57,7 +57,7 @@ def test_an_announced_step_is_retried_once_and_the_call_is_made(monkeypatch):
     # The model's own words go back as its turn, then the nudge.
     assert retry[-2] == {"role": "assistant", "content": ANNOUNCE}
     assert retry[-1] == {"role": "user", "content": _ANNOUNCE_NUDGE}
-    assert [ev.name for ev in events if isinstance(ev, ToolCall)] == ["ws_list_directory"]
+    assert [ev.name for ev in events if isinstance(ev, ToolCall)] == ["LS"]
     # The user sees the announcement once, and the round records it with the call.
     assert _shown(events) == ANNOUNCE
     result = events[-1]
@@ -152,7 +152,7 @@ def test_a_full_turn_continues_after_the_retried_call(monkeypatch):
         capture=capture,
     )
 
-    assert [t["name"] for t in capture["tool_uses"]] == ["ws_list_directory"]
+    assert [t["name"] for t in capture["tool_uses"]] == ["LS"]
     assert "item.name, which does not exist" in blob
     assert blob.count("Let me first list the files") == 1
     assert len(fake.payloads) == 3

@@ -29,8 +29,8 @@ export interface WaitState {
 
 /** Tools that wait instead of work: the time they run is not thinking. */
 const WAIT_TOOLS: Record<string, WaitKind> = {
-  sleep: 'sleep',
-  ask_user_question: 'user',
+  Sleep: 'sleep',
+  AskUser: 'user',
 };
 
 /** The wait kind of a tool, or null for a tool that does work. */

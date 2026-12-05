@@ -67,7 +67,9 @@ def test_oversized_document_gets_outline_and_note():
     texts, _ = render_attachment_blocks([aid])
     assert len(texts) == 1
     assert texts[0].startswith("[File: doc.md]\n[Outline]\n1. Intro")
-    assert "analyze_document" in texts[0]
+    from server.tool_surface import mention
+
+    assert mention("AnalyzeDocument") in texts[0]
     # The inline slice is capped; the tail is not shipped.
     assert len(texts[0]) < MAX_ATTACHMENT_CHARS + 500
 

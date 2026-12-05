@@ -27,7 +27,6 @@ SOURCE_LABELS: dict[str, str] = {
     "classifier": "Auto-mode classifier",
     "explainer": "Permission explainer",
     "evaluator": "Goal evaluator",
-    "ci_diagnose": "CI diagnosis",
     "activity_label": "Activity labels",
     "condensation": "Transcript condensation",
     "ocr": "OCR",

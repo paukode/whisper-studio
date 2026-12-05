@@ -33,61 +33,37 @@ export interface TaskCardProps {
   historical?: boolean;
 }
 
-/** Fallback: derive the cumulative task list from a message's task tool calls
- *  (used only until the session store is populated from todo_update / hydrate). */
-function deriveTasks(tools: ToolUseEvent[]): SessionTask[] {
-  const map = new Map<string, SessionTask>();
-  let placeholderSeq = 0;
-
-  const upsert = (task: { id?: unknown; subject?: unknown; status?: unknown }, fallbackId?: string) => {
-    const id = String(task.id ?? fallbackId ?? `pending-${placeholderSeq++}`);
-    const prev = map.get(id);
-    map.set(id, {
-      id,
-      subject: typeof task.subject === 'string' && task.subject ? task.subject : prev?.subject ?? '(task)',
-      status: typeof task.status === 'string' && task.status ? task.status : prev?.status ?? 'pending',
-    });
-  };
-
-  for (const t of tools) {
-    let parsed: Record<string, unknown> | null = null;
-    if (t.result) {
-      try { parsed = JSON.parse(t.result) as Record<string, unknown>; } catch { parsed = null; }
-    }
-    const input = (t.input ?? {}) as Record<string, unknown>;
-    const resultTask = parsed?.task as Record<string, unknown> | undefined;
-
-    switch (t.toolName) {
-      case 'task_create':
-        if (resultTask) upsert(resultTask, String(parsed?.task_id ?? ''));
-        else upsert({ subject: input.subject, status: 'pending' });
-        break;
-      case 'task_update':
-        if (resultTask) upsert(resultTask);
-        else if (input.task_id) upsert({ id: input.task_id, status: input.status });
-        break;
-      case 'task_get':
-        if (resultTask) upsert(resultTask);
-        break;
-      case 'task_list': {
-        const list = parsed?.tasks;
-        if (Array.isArray(list)) {
-          for (const task of list) upsert(task as Record<string, unknown>);
-        }
-        break;
-      }
-      case 'task_stop':
-        if (input.task_id) map.delete(String(input.task_id));
-        break;
-    }
-  }
-
-  return [...map.values()].filter((t) => t.status !== 'deleted');
+/** The list a Tasks call wrote: its items, in order. A call the tracker
+ *  refused wrote nothing. */
+function listOf(t: ToolUseEvent): SessionTask[] | null {
+  if (typeof t.result === 'string' && t.result.startsWith('Error:')) return null;
+  const items = (t.input as { items?: unknown } | undefined)?.items;
+  if (!Array.isArray(items)) return null;
+  return items.map((item, n) => {
+    const o = (item ?? {}) as Record<string, unknown>;
+    return {
+      id: String(n + 1),
+      subject: typeof o.content === 'string' && o.content ? o.content : '(task)',
+      status: typeof o.status === 'string' && o.status ? o.status : 'pending',
+    };
+  });
 }
 
-/** True for any task tracker tool call (task_create/update/get/list/stop). */
+/** Fallback: the task list after a run of tool calls. Each Tasks call holds
+ *  the whole list, so the newest call that wrote one is the list (used only
+ *  until the session store is populated from todo_update / hydrate). */
+function deriveTasks(tools: ToolUseEvent[]): SessionTask[] {
+  for (let i = tools.length - 1; i >= 0; i--) {
+    if (!isTaskTool(tools[i])) continue;
+    const list = listOf(tools[i]);
+    if (list) return list;
+  }
+  return [];
+}
+
+/** True for a call of the task list tool. */
 function isTaskTool(t: ToolUseEvent): boolean {
-  return typeof t.toolName === 'string' && t.toolName.startsWith('task_');
+  return t.toolName === 'Tasks';
 }
 
 /** Change-detection key for a task list: completed/total plus whether anything

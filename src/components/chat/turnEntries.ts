@@ -3,19 +3,16 @@ import { CARD_TOOLS } from './activityLabel';
 
 /**
  * The cards that can land with no user row before them, each with the model
- * tools that also produce it. A slash command (useSlashCommands.tsx: /workflow,
- * /ci, /ci autofix) or the CI card's Autofix button appends them on their own
- * and marks them standalone; rows saved before that mark existed carry none,
- * and without a boundary they would join the bubble of whatever turn came
- * last. The model's own workflow_run, ci_watch and ci_autofix calls return
- * the same cards as side effects in the middle of its turn (sseEventCards
- * commits each one as a row of its own), and those belong to that turn.
+ * tool that also produces it. The /workflow command (useSlashCommands.tsx)
+ * appends them on its own and marks them standalone; rows saved before that
+ * mark existed carry none, and without a boundary they would join the bubble
+ * of whatever turn came last. The model's own Workflow.run call returns the
+ * same cards as side effects in the middle of its turn (sseEventCards commits
+ * each one as a row of its own), and those belong to that turn.
  */
 const CARD_PRODUCERS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
-  ['workflow_preview', new Set(['workflow_run', 'ci_autofix'])],
-  ['workflow_started', new Set(['workflow_run'])],
-  ['ci_started', new Set(['ci_watch'])],
-  ['ci_diagnosis', new Set(['ci_autofix'])],
+  ['workflow_preview', new Set(['Workflow.run'])],
+  ['workflow_started', new Set(['Workflow.run'])],
 ]);
 
 /** One assistant turn on screen: a maximal run of consecutive assistant rows.
@@ -41,14 +38,14 @@ export interface MessageEntry {
 
 export type DisplayEntry = TurnEntry | MessageEntry;
 
-/** A row whose only tool rows are workflow and CI cards. */
+/** A row whose only tool rows are workflow cards. */
 function isCardRow(m: ChatMessage): boolean {
   const tools = m.toolUse ?? [];
   return tools.length > 0 && tools.every((t) => CARD_PRODUCERS.has(t.toolName));
 }
 
 /** A row of the gate's own cards only (a hook's or the security check's
- *  refusal, plan mode, a goal check): none of them returns a workflow or CI
+ *  refusal, plan mode, a goal check): none of them returns a workflow
  *  card, so a card after it comes from the calls of the row before it. */
 function isGateCardRow(m: ChatMessage): boolean {
   const tools = m.toolUse ?? [];
@@ -71,13 +68,12 @@ function producedBy(card: ChatMessage, caller: ChatMessage | null): boolean {
  * every other row passed through. A turn streams as several store rows (prose
  * before a tool call is committed as its own row, and so is every card), and
  * those rows STAY separate in the store: their indices drive edit, delete,
- * regenerate, the task checkpoints and the deliveries that settle on the last
- * assistant row. Only the display joins them.
+ * regenerate and the task checkpoints. Only the display joins them.
  *
  * A standalone row (a slash command's card or intro, the Autofix button's
  * rows; ChatMessage.standalone) is an entry of its own, and the next
  * assistant row starts a new one: a turn streaming while a slash command ran
- * goes on in a bubble below it. An unmarked workflow or CI card row joins
+ * goes on in a bubble below it. An unmarked workflow card row joins
  * the turn only when the row before it (past any cards that joined the same
  * way, and past the gate's refusal cards that the same round committed
  * between them) holds the model call that returns that card; any other (a

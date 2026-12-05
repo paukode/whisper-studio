@@ -166,18 +166,18 @@ describe('a turn saves picture sizes on the row that holds them', () => {
   it("keys a screenshot by its step's place in toolUse", () => {
     const read: ToolUseEvent = {
       toolId: 'r1',
-      toolName: 'ws_read_file',
+      toolName: 'Read',
       input: { path: '/repo/a.ts' },
       result: 'const a = 1;',
       status: 'complete',
     };
     const shot: ToolUseEvent = {
       toolId: 's1',
-      toolName: 'preview_screenshot',
-      input: {},
+      toolName: 'Browser',
+      input: { session_name: 'site', actions: [{ action: 'screenshot' }] },
       result: 'Screenshot of the preview',
       status: 'complete',
-      previewImage: { media_type: 'image/png', data: 'iVBORw0KGgo=' },
+      previewImages: [{ media_type: 'image/png', data: 'iVBORw0KGgo=', caption: 'Screenshot' }],
     };
     const message = assistant({ toolUse: [read, shot], mediaSizes: { 'shot-1': { w: 320 } } });
     getActiveChatStore().getState().setMessages([message]);
@@ -198,11 +198,11 @@ describe('a turn saves picture sizes on the row that holds them', () => {
   it('saves a resize inside a turn of several tool-only rows on its own row', () => {
     const shot = (id: string): ToolUseEvent => ({
       toolId: id,
-      toolName: 'preview_screenshot',
-      input: {},
+      toolName: 'Browser',
+      input: { session_name: 'site', actions: [{ action: 'screenshot' }] },
       result: 'Screenshot of the preview',
       status: 'complete',
-      previewImage: { media_type: 'image/png', data: 'iVBORw0KGgo=' },
+      previewImages: [{ media_type: 'image/png', data: 'iVBORw0KGgo=', caption: 'Screenshot' }],
     });
     const user: ChatMessageType = { role: 'user', content: 'Check the page', timestamp: '2026-09-25T09:59:00.000Z' };
     const first = assistant({ content: '', toolUse: [shot('s1')] });

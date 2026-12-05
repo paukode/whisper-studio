@@ -23,7 +23,7 @@ class _Adapter:
 
 @pytest.fixture
 def snap_root(tmp_path, monkeypatch):
-    monkeypatch.setattr(snap, "data_root", lambda: str(tmp_path))
+    monkeypatch.setenv("WHISPER_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(snap, "_last_sweep", 0.0)
     return tmp_path
 
@@ -33,7 +33,7 @@ def _record(session="sess-1", round_num=0, tools=None, messages=None):
         session_id=session,
         round_num=round_num,
         adapter=_Adapter(),
-        tools=tools if tools is not None else [{"name": "ws_read_file", "input_schema": {}}],
+        tools=tools if tools is not None else [{"name": "Read", "input_schema": {}}],
         messages=messages if messages is not None else [{"role": "user", "content": "hi"}],
         effort_label="high",
     )
@@ -41,14 +41,14 @@ def _record(session="sess-1", round_num=0, tools=None, messages=None):
 
 def test_snapshot_roundtrips_the_full_request(snap_root):
     _record()
-    sdir = snap_root / "request_snapshots" / "sess-1"
+    sdir = snap_root / "sessions" / "sess-1" / "requests"
     files = list(sdir.iterdir())
     assert len(files) == 1
     with gzip.open(files[0], "rt") as f:
         data = json.load(f)
     assert data["round"] == 0
     assert data["model_key"] == "opus5.0"
-    assert data["tool_names"] == ["ws_read_file"]
+    assert data["tool_names"] == ["Read"]
     assert data["tools"][0]["input_schema"] == {}
     assert data["messages"] == [{"role": "user", "content": "hi"}]
     assert data["request_env"]["system_static"] == "STATIC"
@@ -67,12 +67,12 @@ def test_snapshot_never_raises(snap_root, monkeypatch):
 
 def test_bad_session_id_is_refused(snap_root):
     _record(session="../evil")
-    assert not (snap_root / "request_snapshots").exists()
+    assert not (snap_root / "sessions").exists()
 
 
 def test_retention_prunes_old_snapshots(snap_root):
     _record(round_num=0)
-    sdir = snap_root / "request_snapshots" / "sess-1"
+    sdir = snap_root / "sessions" / "sess-1" / "requests"
     old = next(iter(sdir.iterdir()))
     stale = time.time() - (snap.RETENTION_DAYS + 1) * 86400
     os.utime(old, (stale, stale))
@@ -87,45 +87,45 @@ def test_a_write_also_drops_the_expired_snapshots_of_other_sessions(snap_root, m
     # write can drop its snapshots: months of them stayed on disk.
     _record(session="ended", round_num=0)
     _record(session="recent", round_num=0)
-    root = snap_root / "request_snapshots"
+    root = snap_root / "sessions"
     stale = time.time() - (snap.RETENTION_DAYS + 1) * 86400
-    for old in (root / "ended").iterdir():
+    for old in (root / "ended" / "requests").iterdir():
         os.utime(old, (stale, stale))
     monkeypatch.setattr(snap, "_last_sweep", 0.0)
     _record(session="live", round_num=0)
-    assert not (root / "ended").exists()
-    assert len(list((root / "recent").iterdir())) == 1
-    assert len(list((root / "live").iterdir())) == 1
+    assert not (root / "ended" / "requests").exists()
+    assert len(list((root / "recent" / "requests").iterdir())) == 1
+    assert len(list((root / "live" / "requests").iterdir())) == 1
 
 
 def test_the_sweep_of_other_sessions_runs_once_per_interval(snap_root):
     _record(session="ended", round_num=0)
-    root = snap_root / "request_snapshots"
+    root = snap_root / "sessions"
     stale = time.time() - (snap.RETENTION_DAYS + 1) * 86400
-    for old in (root / "ended").iterdir():
+    for old in (root / "ended" / "requests").iterdir():
         os.utime(old, (stale, stale))
     # The write above swept a moment ago, so this one does not sweep again.
     _record(session="live", round_num=0)
-    assert (root / "ended").exists()
+    assert (root / "ended" / "requests").exists()
 
 
 def test_per_session_cap_keeps_newest(snap_root, monkeypatch):
     monkeypatch.setattr(snap, "MAX_PER_SESSION", 3)
     for i in range(5):
         _record(round_num=i)
-    sdir = snap_root / "request_snapshots" / "sess-1"
+    sdir = snap_root / "sessions" / "sess-1" / "requests"
     assert len(list(sdir.iterdir())) <= 3
 
 
 def test_oversized_messages_are_replaced_not_dropped(snap_root, monkeypatch):
     monkeypatch.setattr(snap, "MAX_SNAPSHOT_BYTES", 1000)
     _record(messages=[{"role": "user", "content": "x" * 5000}])
-    sdir = snap_root / "request_snapshots" / "sess-1"
+    sdir = snap_root / "sessions" / "sess-1" / "requests"
     with gzip.open(next(iter(sdir.iterdir())), "rt") as f:
         data = json.load(f)
     assert isinstance(data["messages"], str) and "omitted" in data["messages"]
     # The envelope survives even when the messages were too big to keep.
-    assert data["tool_names"] == ["ws_read_file"]
+    assert data["tool_names"] == ["Read"]
 
 
 def test_listing_and_read_back_endpoints(snap_root):
@@ -196,14 +196,13 @@ def test_local_snapshots_hold_the_exact_bodies_posted_including_the_retry(snap_r
         loop=None,
         executor=None,
         tool_exec_model_id="",
-        memory_hooks=lambda msgs: None,
     )
 
     async def go():
         return [c async for c in run_turn(ctx)]
 
     asyncio.run(go())
-    snaps = _read_all(snap_root / "request_snapshots" / "snap-local")
+    snaps = _read_all(snap_root / "sessions" / "snap-local" / "requests")
     assert len(posted) == 2
     assert [s["attempt"] for s in snaps] == [0, 1]
     assert [s["wire_request"] for s in snaps] == posted
@@ -219,7 +218,7 @@ def test_a_wire_body_that_cannot_be_built_is_recorded_as_the_finding(snap_root):
     snap.record_request_snapshot(
         session_id="sess-1", round_num=0, adapter=_Adapter(), tools=[], messages=[], wire=boom
     )
-    (data,) = _read_all(snap_root / "request_snapshots" / "sess-1")
+    (data,) = _read_all(snap_root / "sessions" / "sess-1" / "requests")
     assert "can only join str" in data["wire_request"]["error"]
 
 
@@ -233,6 +232,6 @@ def test_oversized_wire_messages_are_replaced_like_the_canonical_ones(snap_root,
         messages=[{"role": "user", "content": "x" * 5000}],
         wire={"model": "m", "messages": [{"role": "user", "content": "x" * 5000}]},
     )
-    (data,) = _read_all(snap_root / "request_snapshots" / "sess-1")
+    (data,) = _read_all(snap_root / "sessions" / "sess-1" / "requests")
     assert data["wire_request"]["model"] == "m"
     assert "omitted" in data["wire_request"]["messages"]

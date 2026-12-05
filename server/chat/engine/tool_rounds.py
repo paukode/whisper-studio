@@ -7,9 +7,8 @@ runs, relays the agent event bus to the client as team_progress frames; it
 gates the finished states (process_tool_results, which also decides the size
 of each result once, server/chat/result_store.py) and sends the frames they
 produced; it stashes a turn that stopped for an approval or a question in the paused store; and on the way to the next round
-it appends the results to the message list, lets the claim guard settle the
-sentences it held back, and compacts the conversation once it has grown past
-the threshold. The loop keeps
+it appends the results to the message list and compacts the conversation
+once it has grown past the threshold. The loop keeps
 the exits: it ends the stream when the phase reports a pause or no result to
 send back.
 
@@ -59,11 +58,8 @@ def _route_event(ev: dict) -> dict | None:
     double delivery."""
     if ev.get("type") in (
         "cron_event",
-        "memory_event",
         "task_event",
         "cron_progress",
-        "ci_progress",
-        "ci_result",
         "session_message",
         # A finished agent's report row (server/tasks/events.py
         # emit_agent_report): the session stream delivers it, and relabelled
@@ -77,6 +73,9 @@ def _route_event(ev: dict) -> dict | None:
         "workflow_event",
     ):
         return None
+    if ev.get("type") == "tool_step":
+        # The step of a Browser call that runs now (server/preview/batch.py).
+        return {"tool_step": {k: v for k, v in ev.items() if k != "type"}}
     return {"team_progress": ev}
 
 
@@ -161,45 +160,61 @@ async def run_tool_round(
         ),
         context=_batch_context,
     )
+    _gate_task: asyncio.Task | None = None
+
+    async def _relay(task: asyncio.Task):
+        """The frames of the events published while ``task`` runs."""
+        while not task.done():
+            try:
+                _ev = await asyncio.wait_for(_event_queue.get(), timeout=0.05)
+            except TimeoutError:
+                continue
+            _payload = _route_event(_ev)
+            if _payload is not None:
+                yield f"data: {ndjson_dumps(_payload)}\n\n"
+        while not _event_queue.empty():
+            _payload = _route_event(_event_queue.get_nowait())
+            if _payload is not None:
+                yield f"data: {ndjson_dumps(_payload)}\n\n"
+
     try:
         try:
-            while not _batch_task.done():
-                try:
-                    _ev = await asyncio.wait_for(_event_queue.get(), timeout=0.05)
-                    _payload = _route_event(_ev)
-                    if _payload is not None:
-                        yield f"data: {ndjson_dumps(_payload)}\n\n"
-                except TimeoutError:
-                    pass
-            while not _event_queue.empty():
-                _ev = _event_queue.get_nowait()
-                _payload = _route_event(_ev)
-                if _payload is not None:
-                    yield f"data: {ndjson_dumps(_payload)}\n\n"
+            async for _frame in _relay(_batch_task):
+                yield _frame
             states = _batch_task.result()
+            # The gate runs pre-approved actions (a command, the steps of a
+            # Browser call), so what they publish is relayed live too.
+            _gate_task = asyncio.create_task(
+                process_tool_results(
+                    states,
+                    session_approvals=ctx.session_approvals,
+                    config=ctx.session_config,
+                    model_id=(
+                        ctx.model_id if ctx.tool_exec_model_id is None else ctx.tool_exec_model_id
+                    ),
+                    recent_messages=[m for m in messages if m.get("role") == "assistant"][-3:],
+                    mode=ctx.mode,
+                    # The auto-mode breaker keys on the turn scope (like the
+                    # goal store); the classifier and explainer bill to the
+                    # chat session.
+                    session_id=scope_id,
+                    cost_session_id=session_id,
+                    unattended=ctx.unattended,
+                    # Pre-approved actions run in there, under the batch's latch.
+                    workspace_latch=ctx.ws_latch,
+                ),
+            )
+            async for _frame in _relay(_gate_task):
+                yield _frame
+            (
+                tool_results,
+                sse_events,
+                has_pending_approval,
+                has_user_question,
+            ) = _gate_task.result()
         finally:
             _agent_event_bus.unsubscribe(_agent_channel, _event_queue)
 
-        (
-            tool_results,
-            sse_events,
-            has_pending_approval,
-            has_user_question,
-        ) = await process_tool_results(
-            states,
-            session_approvals=ctx.session_approvals,
-            config=ctx.session_config,
-            model_id=ctx.model_id if ctx.tool_exec_model_id is None else ctx.tool_exec_model_id,
-            recent_messages=[m for m in messages if m.get("role") == "assistant"][-3:],
-            mode=ctx.mode,
-            # The auto-mode breaker keys on the turn scope (like the goal
-            # store); the classifier and explainer bill to the chat session.
-            session_id=scope_id,
-            cost_session_id=session_id,
-            unattended=ctx.unattended,
-            # Pre-approved actions run in there, under the batch's latch.
-            workspace_latch=ctx.ws_latch,
-        )
         outcome.tool_results = tool_results
 
         for evt in sse_events:
@@ -212,7 +227,6 @@ async def run_tool_round(
                 "messages": list(messages),
                 "pending_tool_results": list(tool_results),
                 "provider": ctx.adapter.provider,
-                "asked": ctx.asked,
                 # When the model last spoke: a card answered an hour or more
                 # later finds no prompt cache, and the continuation then
                 # clears old tool results (compaction.clear_idle_tool_results).
@@ -242,29 +256,6 @@ async def run_tool_round(
             return
 
         messages.append({"role": "user", "content": tool_results})
-        for _frame in ctx.claims.after_tools(messages):
-            yield _frame
-        # A claim the guard held back this round goes to the model with the
-        # results (an engine row's prefix, so the claim check counts it), and
-        # the model fixes or retracts it in its next round. No card shows it.
-        _claim_note = ctx.claims.send_back()
-        if _claim_note:
-            from server.chat.loop_hints import inject_reminder
-
-            inject_reminder(messages, f"[completion gate] {_claim_note}")
-
-        # The user's own chat turn started to build and asked nothing: one
-        # reminder goes with these results (server/chat/ask_first.py).
-        if ctx.midturn_inbox and not ctx.unattended and not ctx.plan_mode:
-            from server.chat import ask_habit
-            from server.chat.ask_first import reminder_for
-            from server.chat.loop_hints import inject_reminder
-
-            _ask_note = reminder_for(messages, tool_uses)
-            # Quiet once the user skipped question cards in a row (ask_habit.py).
-            if _ask_note and not ask_habit.quiet():
-                inject_reminder(messages, _ask_note)
-
         # Too many pictures from tools in one request: the oldest go. This is
         # the one step that changes earlier results while a turn runs, and
         # only once the request holds more than MAX_TOOL_PICTURES of them.
@@ -300,7 +291,7 @@ async def run_tool_round(
             messages = compacted
             # Restore any attachment the summary swallowed. The REACTIVE
             # path (the prompt-too-long rescue in runner.py) deliberately
-            # does not re-inject (it must shrink; analyze_document has
+            # does not re-inject (it must shrink; AnalyzeDocument has
             # session-wide access as the fallback).
             messages = ensure_attachments_present(messages, session_id)
         outcome.messages = messages
@@ -309,3 +300,5 @@ async def run_tool_round(
         # running. A batch that finished is left alone.
         if not _batch_task.done():
             _batch_task.cancel()
+        if _gate_task is not None and not _gate_task.done():
+            _gate_task.cancel()

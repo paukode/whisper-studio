@@ -1,4 +1,4 @@
-"""Detached spawn_agent: cap, read-only default, and next-turn injection."""
+"""Detached Agent: cap, read-only default, and next-turn injection."""
 
 import asyncio
 import json
@@ -30,7 +30,12 @@ def test_spawn_agent_detach_returns_task_id_immediately(monkeypatch):
     out = json.loads(
         asyncio.run(
             agent_tools.execute_spawn_agent(
-                {"task": "count the stars", "detach": True, "context": "be brief"},
+                {
+                    "report": "what you found",
+                    "task": "count the stars",
+                    "detach": True,
+                    "known": "be brief",
+                },
                 "sess-d",
                 "global.anthropic.claude-opus-4-8",
                 effort_label="high",
@@ -40,7 +45,9 @@ def test_spawn_agent_detach_returns_task_id_immediately(monkeypatch):
     assert out["task_id"] == "task123abc"
     assert out["detached"] is True
     # The hint teaches waiting (completion wakes the chat), never polling.
-    assert "task_wait" in out["hint"]
+    from server.tool_surface import mention
+
+    assert mention("Job.wait") in out["hint"]
     # safety default: detached agents run read-only, with effort inherited
     assert started["read_only"] is True
     assert started["effort_label"] == "high"
@@ -55,7 +62,9 @@ def test_spawn_agent_detach_cap(monkeypatch):
         registry.create_task("agent", session_id="sess-cap", title=f"a{i}")
     out = json.loads(
         asyncio.run(
-            agent_tools.execute_spawn_agent({"task": "one more", "detach": True}, "sess-cap", None)
+            agent_tools.execute_spawn_agent(
+                {"report": "what you found", "task": "one more", "detach": True}, "sess-cap", None
+            )
         )
     )
     assert "cap reached" in out["error"]
@@ -145,7 +154,7 @@ def test_run_detached_drains_final_events_into_output_file(monkeypatch, tmp_path
     async def _fake_run_agent(task, **kwargs):
         ch = kwargs["event_channel"]
         event_bus.publish(
-            ch, {"phase": "tool_call", "tool_name": "ws_grep", "tool_input_preview": "q"}
+            ch, {"phase": "tool_call", "tool_name": "Grep", "tool_input_preview": "q"}
         )
         event_bus.publish(ch, {"phase": "completed", "turns_used": 3})
         return SimpleNamespace(
@@ -159,5 +168,5 @@ def test_run_detached_drains_final_events_into_output_file(monkeypatch, tmp_path
         tagents._run_detached(tid, "task", "general", "s-drain", "model-x", out_path, None, False)
     )
     content = open(out_path).read()
-    assert "[tool_call] ws_grep q" in content
+    assert "[tool_call] Grep q" in content
     assert "[completed] turns_used=3" in content

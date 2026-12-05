@@ -5,13 +5,13 @@ or route deps. The decorators fire at import time, so the package `__init__.py`
 must import this module for tool registration to take effect.
 
 Also home to:
-- execute_ws_open_folder: the bridge tool_router.py calls
+- execute_open_folder: the bridge tool_router.py calls
 - _normalize_quotes + _replace_with_normalization: quote-tolerant matching
-  used by ws_edit_file
+  used by Edit
 - _WORKTREES: in-memory worktree registry, cleared on a workspace switch
 
-ws_run_command asks read_only._is_read_only_command whether a command may skip
-the approval card; one that does runs under the read-only OS sandbox.
+Bash asks read_only._is_read_only_command whether a command may skip
+the approval card.
 """
 
 import base64
@@ -24,7 +24,6 @@ from dataclasses import dataclass
 from server import file_state
 from server.approval.markers import approval_request
 from server.executors import register_executor
-from server.security import bypass_sandbox
 from server.security import secret_reads as secret_reads_policy
 from server.security.permissions import bypass_call
 
@@ -35,7 +34,7 @@ from .commands import (
     _needs_stdin_redirect,
     _validate_command,
 )
-from .filesystem import _ws_list_dir
+from .filesystem import _list_dir
 from .paths import (
     _WS_BINARY_EXTS,
     _is_system_path,
@@ -67,8 +66,8 @@ def outside_roots_error(path: str, ws: str, session_id: str) -> str:
     A plain tool result, never the folder picker: the workspace the user
     connected is not in question, only the path is, and the model can act on
     this on its own (a path inside the workspace or its own scratch folder, a
-    save the user approves, or terminal_run's escalation) without pausing the
-    turn. Reading is a different matter: ws_read_file and ws_list_directory
+    save the user approves, or Terminal.run's escalation) without pausing the
+    turn. Reading is a different matter: Read and LS
     read anywhere but other sessions' scratch folders (see resolve_read_path)."""
     if in_other_scratch(os.path.join(ws, path), session_id):
         return other_scratch_error(path, session_id)
@@ -78,9 +77,8 @@ def outside_roots_error(path: str, ws: str, session_id: str) -> str:
         f"Error: {path} is outside the connected workspace ({ws}) and outside "
         f"{places}. The ws_* file tools "
         "change files only in those two places (reading works anywhere). To write "
-        "elsewhere, pass the absolute path to ws_create_file or save_file, which asks "
-        "the user to approve the save, or use terminal_run with "
-        "sandbox_permissions='danger-full-access'."
+        "elsewhere, pass the absolute path to Write or SaveFile, which asks "
+        "the user to approve the save."
     )
 
 
@@ -99,7 +97,7 @@ SECRET_READ_NEEDED = "secret read needs approval"
 
 
 def resolve_read_path(
-    path: str, ws: str | None, session_id: str, secret_reads: bool = False
+    path: str, ws: str | None, session_id: str, secret_reads: bool = False, listing: bool = False
 ) -> tuple[str | None, str | None]:
     """Where a ws_* read tool reads from: ``(full path, refusal)``.
 
@@ -109,9 +107,10 @@ def resolve_read_path(
     path needs the workspace to resolve against. The exceptions are other
     sessions' scratch folders (a session works only in its own) and the kernel
     pseudo-filesystems, refused with a plain error, and the credential stores
-    (server/security/sensitive_paths.py): read with ``secret_reads`` (Bypass,
-    or a person's yes), else refused with SECRET_READ_NEEDED so the tool asks
-    (server/security/secret_reads.py)."""
+    (server/security/sensitive_paths.py): their content is read only with
+    ``secret_reads`` (a person's yes), else refused with SECRET_READ_NEEDED so
+    the tool asks (server/security/secret_reads.py). ``listing`` (names only,
+    no content) needs no yes."""
     raw = os.path.expanduser((path or "").strip())
     if os.path.isabs(raw):
         full = raw
@@ -127,7 +126,7 @@ def resolve_read_path(
         return None, f"Error: {path} is not a readable location."
     from server.security.sensitive_paths import is_sensitive_path
 
-    if is_sensitive_path(full) and not secret_reads:
+    if is_sensitive_path(full) and not (secret_reads or listing):
         return None, SECRET_READ_NEEDED
     return full, None
 
@@ -135,7 +134,7 @@ def resolve_read_path(
 def open_folder_now(path: str) -> str:
     """Create the folder if needed, connect it, and return connection info.
 
-    The part of ws_open_folder that actually DOES the thing, split out so the
+    The part of OpenFolder that actually DOES the thing, split out so the
     approval executor (server/approval/executors.py::_do_folder_access) runs
     the very action the user approved. ``path`` must already be expanded and
     realpath'd.
@@ -157,7 +156,7 @@ def open_folder_now(path: str) -> str:
         path = connect_workspace(path)
     except ValueError as e:
         return json.dumps({"error": str(e)})
-    entries = _ws_list_dir(path)
+    entries = _list_dir(path)
     return json.dumps(
         {
             "opened": True,
@@ -168,7 +167,7 @@ def open_folder_now(path: str) -> str:
     )
 
 
-def execute_ws_open_folder(tool_input: dict) -> str:
+def execute_open_folder(tool_input: dict) -> str:
     """Resolve the folder the user named, connect it as the workspace (creating
     it only when asked), and return connection info.
 
@@ -205,9 +204,9 @@ def execute_ws_open_folder(tool_input: dict) -> str:
                     "error": f"No folder is named exactly {raw!r}, but these are close.",
                     "candidates": candidates,
                     "hint": (
-                        "Ask the user which one they meant (ask_user_question, options = these "
+                        "Ask the user which one they meant (AskUser, options = these "
                         "exact names; for a single name, ask whether they meant it, with the "
-                        "options Yes and No), then call ws_open_folder again with that path. Never "
+                        "options Yes and No), then call OpenFolder again with that path. Never "
                         "offer names that are not in this list. Pass create=true only if the "
                         "user asks for a new folder."
                     ),
@@ -220,7 +219,7 @@ def execute_ws_open_folder(tool_input: dict) -> str:
                     "available": browse_names(raw, recents=recents),
                     "hint": (
                         "The name was probably misheard or mistyped. Ask the user which of the "
-                        "available folders they meant (ask_user_question with two or more of "
+                        "available folders they meant (AskUser with two or more of "
                         "those exact names, the closest ones), or for the full path. Never invent folder "
                         "names, and never create a folder unless the user asked for a new one "
                         "(then pass create=true with the full path)."
@@ -236,9 +235,9 @@ def execute_ws_open_folder(tool_input: dict) -> str:
         return json.dumps(
             {
                 "error": (
-                    f"A workspace is already connected at '{existing}'. Use ws_read_file, "
-                    "ws_write_file, and ws_create_file to work with it. If the user explicitly "
-                    "asked to open or switch to this other folder, call ws_open_folder again "
+                    f"A workspace is already connected at '{existing}'. Use Read, "
+                    "Write, and Write to work with it. If the user explicitly "
+                    "asked to open or switch to this other folder, call OpenFolder again "
                     "with switch=true."
                 ),
                 "resolved_path": path,
@@ -254,7 +253,7 @@ def execute_ws_open_folder(tool_input: dict) -> str:
                 "path": path,
                 "reason": "open this folder as the workspace",
                 # The approval executor creates the folder if it does not
-                # exist yet (ws_open_folder has always been allowed to), then
+                # exist yet (OpenFolder has always been allowed to), then
                 # connects it.
                 "create": True,
             }
@@ -275,8 +274,8 @@ def _flag(value) -> bool:
 
 # result_cap=0 (result_store.UNCAPPED): the read keeps its own limit below,
 # and its result is never saved to a file in its place.
-@register_executor("ws_read_file", read_only=True, concurrent_safe=True, result_cap=0)
-def _exec_ws_read_file(tool_input, transcript, current_attachments):
+@register_executor("Read", read_only=True, concurrent_safe=True, result_cap=0)
+def _exec_read_file(tool_input, transcript, current_attachments):
     session_id = tool_input.pop("__session_id__", "")
     ws = get_workspace_path() or scratch_work_root(session_id)
     path = tool_input.get("path", "")
@@ -284,7 +283,7 @@ def _exec_ws_read_file(tool_input, transcript, current_attachments):
         path, ws, session_id, secret_reads=secret_reads_policy.stamped(tool_input)
     )
     if refusal == SECRET_READ_NEEDED:
-        return secret_reads_policy.read_request("ws_read_file", tool_input, session_id)
+        return secret_reads_policy.read_request("Read", tool_input, session_id)
     if refusal:
         return refusal
     if not os.path.isfile(full):
@@ -332,7 +331,7 @@ def _exec_ws_read_file(tool_input, transcript, current_attachments):
     return result
 
 
-# What one ws_read_file call may return: about 25,000 tokens at 4 characters
+# What one Read call may return: about 25,000 tokens at 4 characters
 # a token. A read with no range also refuses a file over READ_WHOLE_MAX_BYTES
 # before it opens it.
 READ_MAX_CHARS = 100_000
@@ -343,21 +342,17 @@ def _too_large_to_read(path: str, size: str) -> str:
     return (
         f"Error: {path} is too large to read whole ({size}; the limit for one read is "
         f"about {READ_MAX_CHARS // 4:,} tokens or {READ_WHOLE_MAX_BYTES // 1024} KB). "
-        "Read a range with offset and limit, or search the file with ws_grep for "
+        "Read a range with offset and limit, or search the file with Grep for "
         "the part you need."
     )
 
 
-@register_executor("ws_list_directory", read_only=True, concurrent_safe=True)
-def _exec_ws_list_dir(tool_input, transcript, current_attachments):
+@register_executor("LS", read_only=True, concurrent_safe=True)
+def _exec_list_dir(tool_input, transcript, current_attachments):
     session_id = tool_input.pop("__session_id__", "")
     ws = get_workspace_path() or scratch_work_root(session_id)
     path = tool_input.get("path", "").strip() or "."
-    full, refusal = resolve_read_path(
-        path, ws, session_id, secret_reads=secret_reads_policy.stamped(tool_input)
-    )
-    if refusal == SECRET_READ_NEEDED:
-        return secret_reads_policy.read_request("ws_list_directory", tool_input, session_id)
+    full, refusal = resolve_read_path(path, ws, session_id, listing=True)
     if refusal:
         return refusal
     if not os.path.isdir(full):
@@ -384,17 +379,17 @@ def _exec_ws_list_dir(tool_input, transcript, current_attachments):
     return "\n".join(entries) if entries else "(empty directory)"
 
 
-# ws_grep and ws_glob executors have been moved to server/search/ package.
+# Grep and Glob executors have been moved to server/search/ package.
 # They are registered via import in server/search/__init__.py.
 
 
-@register_executor("ws_write_file", read_only=False, concurrent_safe=False)
-def _exec_ws_write_file(tool_input, transcript, current_attachments):
+@register_executor("Write.replace", read_only=False, concurrent_safe=False)
+def _exec_write_file(tool_input, transcript, current_attachments):
     # With no folder connected the session's scratch folder is the working
     # folder (scratch_work_root); the picker is left for a call with no session.
     ws = get_workspace_path() or scratch_work_root(tool_input.get("__session_id__", ""))
     if not ws:
-        return _workspace_prompt_payload("ws_write_file", tool_input)
+        return _workspace_prompt_payload("Write.replace", tool_input)
     session_id = tool_input.pop("__session_id__", "")
     path = tool_input.get("path", "")
     content = _normalize_lf(tool_input.get("content", ""))
@@ -402,7 +397,7 @@ def _exec_ws_write_file(tool_input, transcript, current_attachments):
     if not ws_path_changeable(full, ws, session_id, bypass_call(tool_input)):
         return outside_roots_error(path, ws, session_id)
     if not os.path.isfile(full):
-        return f"File not found: {path}. Use ws_create_file for new files."
+        return f"File not found: {path}. Use Write for new files."
     # Write gate: must have a full prior read, file must not have changed
     allowed, reason = file_state.check_write_allowed(session_id, full)
     if not allowed:
@@ -414,7 +409,7 @@ def _exec_ws_write_file(tool_input, transcript, current_attachments):
         return f"Error reading original: {e}"
     payload = json.dumps(
         {
-            "action": "write",
+            "action": "Write.replace",
             "path": path,
             "content": content,
             "original": original,
@@ -424,7 +419,7 @@ def _exec_ws_write_file(tool_input, transcript, current_attachments):
     return approval_request(payload)
 
 
-# ── Quote normalization for ws_edit_file ──────────────────────────────
+# ── Quote normalization for Edit ──────────────────────────────
 # Maps typographic/smart quotes to their ASCII equivalents for matching.
 # When old_string contains typographic quotes, we normalize them for the
 # search but preserve the original quoting style in the replacement.
@@ -448,12 +443,12 @@ def _normalize_quotes(text: str) -> str:
     return text
 
 
-@register_executor("ws_edit_file", read_only=False, concurrent_safe=False)
-def _exec_ws_edit_file(tool_input, transcript, current_attachments):
+@register_executor("Edit", read_only=False, concurrent_safe=False)
+def _exec_edit_file(tool_input, transcript, current_attachments):
     """Edit a file by exact string replacement with quote normalization."""
     ws = get_workspace_path() or scratch_work_root(tool_input.get("__session_id__", ""))
     if not ws:
-        return _workspace_prompt_payload("ws_edit_file", tool_input)
+        return _workspace_prompt_payload("Edit", tool_input)
     session_id = tool_input.pop("__session_id__", "")
     path = tool_input.get("path", "")
     old_string = tool_input.get("old_string", "")
@@ -471,7 +466,7 @@ def _exec_ws_edit_file(tool_input, transcript, current_attachments):
     if not os.path.isfile(full):
         return f"File not found: {path}"
 
-    # No read gate here, unlike ws_write_file: the edit replaces text that
+    # No read gate here, unlike Write.replace: the edit replaces text that
     # must match the file on disk exactly (server/file_state.py).
     try:
         with open(full, errors="replace") as f:
@@ -517,7 +512,7 @@ def _exec_ws_edit_file(tool_input, transcript, current_attachments):
     new_content = _normalize_lf(new_content)
 
     payload_data = {
-        "action": "write",
+        "action": "Edit",
         "path": path,
         "content": new_content,
         "original": original,
@@ -601,9 +596,9 @@ def _stage_and_request_save(dest: str, filename: str, data: bytes) -> str:
     return approval_request(payload)
 
 
-@register_executor("ws_create_file", read_only=False, concurrent_safe=False)
-def _exec_ws_create_file(tool_input, transcript, current_attachments):
-    resolved = resolve_write_destination("ws_create_file", tool_input)
+@register_executor("Write.create", read_only=False, concurrent_safe=False)
+def _exec_create_file(tool_input, transcript, current_attachments):
+    resolved = resolve_write_destination("Write.create", tool_input)
     if isinstance(resolved, str):
         return resolved
     kind, target = resolved
@@ -620,10 +615,10 @@ def _exec_ws_create_file(tool_input, transcript, current_attachments):
     if os.path.isdir(full):
         return f"Directory already exists: {path}. You don't need to create directories: they are created automatically when you create files inside them. Proceed to create the files directly."
     if os.path.isfile(full):
-        return f"File already exists: {path}. Use ws_write_file to modify it."
+        return f"File already exists: {path}. Use Write to modify it."
     payload = json.dumps(
         {
-            "action": "create",
+            "action": "Write.create",
             "path": path,
             "content": content,
             "session_id": tool_input.get("__session_id__", ""),
@@ -632,7 +627,7 @@ def _exec_ws_create_file(tool_input, transcript, current_attachments):
     return approval_request(payload)
 
 
-@register_executor("save_file", read_only=False, concurrent_safe=False)
+@register_executor("SaveFile", read_only=False, concurrent_safe=False)
 def _exec_save_file(tool_input, transcript, current_attachments):
     """One-shot 'save this file somewhere', never connects a persistent
     workspace (get_workspace_path() is not even consulted here) and never
@@ -680,11 +675,11 @@ def _exec_save_file(tool_input, transcript, current_attachments):
     return _stage_and_request_save(dest, filename, data)
 
 
-@register_executor("ws_delete_file", read_only=False, concurrent_safe=False)
-def _exec_ws_delete_file(tool_input, transcript, current_attachments):
+@register_executor("DeleteFile", read_only=False, concurrent_safe=False)
+def _exec_delete_file(tool_input, transcript, current_attachments):
     ws = get_workspace_path() or scratch_work_root(tool_input.get("__session_id__", ""))
     if not ws:
-        return _workspace_prompt_payload("ws_delete_file", tool_input)
+        return _workspace_prompt_payload("DeleteFile", tool_input)
     session_id = tool_input.pop("__session_id__", "")
     path = tool_input.get("path", "")
     full = os.path.join(ws, path)
@@ -698,13 +693,13 @@ def _exec_ws_delete_file(tool_input, transcript, current_attachments):
     except Exception:
         original = "(binary or unreadable)"
     payload = json.dumps(
-        {"action": "delete", "path": path, "original": original, "session_id": session_id}
+        {"action": "DeleteFile", "path": path, "original": original, "session_id": session_id}
     )
     return approval_request(payload)
 
 
-@register_executor("ws_run_command", read_only=False, concurrent_safe=False)
-def _exec_ws_run_command(tool_input, transcript, current_attachments):
+@register_executor("Bash", read_only=False, concurrent_safe=False)
+def _exec_run_command(tool_input, transcript, current_attachments):
     # With no folder connected the command runs in the session's scratch
     # folder, which is then also the only tree a confined run may write.
     ws = get_workspace_path() or scratch_work_root(tool_input.get("__session_id__", ""))
@@ -715,15 +710,17 @@ def _exec_ws_run_command(tool_input, transcript, current_attachments):
         return "No command provided."
     session_id = tool_input.pop("__session_id__", "")
     run_in_background = bool(tool_input.get("run_in_background", False))
-    # Bypass reads the credential stores with no card; anywhere else a
-    # request for them goes to the approval gate (server/security/secret_reads.py).
-    bypass = secret_reads_policy.stamped(tool_input)
-    asked = secret_reads_policy.requested(tool_input)
+    # A command that reads the content of a credential store goes to the
+    # approval gate in every mode, asked for or found by the command check
+    # (server/security/secret_reads.py).
+    from server.security.command_validator import reads_secret_content
 
-    # Read-only commands execute directly, no approval needed. The read-only
-    # sandbox refuses any write the classifier missed.
-    if _is_read_only_command(command) and (bypass or not asked):
-        warning = _validate_command(command, secret_reads=bypass)
+    approved = secret_reads_policy.stamped(tool_input)
+    asked = secret_reads_policy.requested(tool_input) or reads_secret_content(command)
+
+    # Read-only commands execute directly, no approval needed.
+    if _is_read_only_command(command) and (approved or not asked):
+        warning = _validate_command(command, secret_reads=approved)
         if warning:
             return f"Error: {warning}"
         try:
@@ -732,8 +729,7 @@ def _exec_ws_run_command(tool_input, transcript, current_attachments):
                 ws,
                 session_id=session_id,
                 run_in_background=run_in_background,
-                write_mode="readonly",
-                secret_reads=bypass,
+                secret_reads=approved,
                 wake_on_finish=not tool_input.get("__agent__"),
             ).text
         except Exception as e:
@@ -748,7 +744,7 @@ def _exec_ws_run_command(tool_input, transcript, current_attachments):
     from server.cwd_tracker import get_cwd
 
     request = {
-        "action": "command",
+        "action": "Bash",
         "command": command,
         "cwd": get_cwd(session_id, ws) if session_id else ws,
         "session_id": session_id,
@@ -764,7 +760,7 @@ _AUTO_BACKGROUND_SECONDS = 30
 
 @dataclass
 class CommandRun:
-    """What one ws_run_command execution produced for the model."""
+    """What one Bash execution produced for the model."""
 
     text: str
     background: bool = False
@@ -779,27 +775,19 @@ def run_workspace_command(
     *,
     session_id: str = "",
     run_in_background: bool = False,
-    write_mode: str = "open",
     secret_reads: bool = False,
     wake_on_finish: bool = False,
 ) -> CommandRun:
-    """The one execution path for ws_run_command, read-only and approved alike.
+    """The one execution path for Bash, read-only and approved alike.
 
     The caller has already validated ``command``. Starts it at once as a
     background task when asked to; otherwise waits up to
     _AUTO_BACKGROUND_SECONDS and, if it is still running then, hands the SAME
     process to a background task (no restart, no kill) and returns its handle
     so the model polls instead of blocking. Blocking: call it off the event
-    loop. ``write_mode`` is the sandbox's: "readonly" for a command that skipped
-    approval, "workspace" for one a mode, a session answer, a rule, the
-    classifier or an agent let through, "open" for one a person approved on
-    its card (server.approval.executors._do_command). A confined run is
-    confined to the workspace itself, not to the tracked cwd, so a session
-    that cd'd out of the workspace still cannot write there; the session's own
-    scratch folder is writable beside it, and holds its package caches.
-    ``secret_reads`` lets it read the credential stores (server/security/
-    secret_reads.py); without it, a failure that looks like the sandbox hid
-    one says how to ask. ``wake_on_finish``: a chat turn runs it (not an agent
+    loop. It runs with no OS sandbox, except in a read-only scope
+    (server/sandbox.py), where ``secret_reads`` (a read a person approved)
+    lets it read the credential stores. ``wake_on_finish``: a chat turn runs it (not an agent
     or a cron job), so a command that ends up in the background reports back
     to that chat when it finishes (server/tasks/wake.py).
     """
@@ -816,7 +804,6 @@ def run_workspace_command(
     # the workspace is disconnected or switched while it runs.
     cwd_generation = generation()
     effective_cwd = get_cwd(session_id, ws) if session_id else ws
-    scratch_dir = own_scratch_dir(session_id)
     redirected = _apply_stdin_redirect(command) if _needs_stdin_redirect(command) else command
     exec_command = wrap_command_for_cwd(redirected)
 
@@ -826,9 +813,6 @@ def run_workspace_command(
             exec_command,
             effective_cwd,
             session_id,
-            write_mode,
-            write_root=ws,
-            scratch_dir=scratch_dir,
             secret_reads=secret_reads,
             wake_on_finish=wake_on_finish,
         )
@@ -840,9 +824,6 @@ def run_workspace_command(
         cwd=effective_cwd,
         session_id=session_id,
         timeout=_AUTO_BACKGROUND_SECONDS,
-        write_mode=write_mode,
-        write_root=ws,
-        scratch_dir=scratch_dir,
         secret_reads=secret_reads,
         wake_on_finish=wake_on_finish,
     )
@@ -864,20 +845,14 @@ def run_workspace_command(
     if meaning:
         output += f"\n(exit code {result.returncode}: {meaning})"
     elif result.returncode not in (0, None):
-        # Said for every failure, so neither the model nor the claim check
-        # (server/goals/evidence.py) reads a failed command as done.
+        # Said for every failure, so the model does not read a failed command
+        # as done.
         output += f"\n(exit code {result.returncode})"
-    if result.returncode not in (0, None) and not bypass_sandbox.active():
-        # A sandboxed run that failed on something the OS refused: say which
-        # sandbox it was and how to ask for more, the way terminal_run does.
-        # A Bypass run had no sandbox, so no OS refusal to explain.
-        from server.sandbox import classify_sandbox_denial
+    if result.returncode not in (0, None):
+        # A read-only scope's run that failed on a write the OS refused.
+        from server.sandbox import classify_denial
 
-        hint = classify_sandbox_denial(output, write_mode)
-        if hint:
-            output += "\n" + hint
-    if not secret_reads and result.returncode not in (0, None):
-        hint = secret_reads_policy.denial_hint(command, output)
+        hint = classify_denial(output)
         if hint:
             output += "\n" + hint
     if result.returncode not in (0, None):
@@ -910,8 +885,8 @@ def _left_running_message(task_id: str, output_path: str | None) -> str:
     return (
         f"[Left running] The command returned, but processes it started in the "
         f"background are still running, tracked as task_id={task_id}. Their output "
-        f"keeps going to {output_path}; check them with task_status or task_output "
-        f"{{'task_id': '{task_id}'}} and stop them with task_cancel."
+        f"keeps going to {output_path}; check them with Job (action status) or Job (action output) "
+        f"{{'task_id': '{task_id}'}} and stop them with Job (action stop)."
     )
 
 
@@ -920,16 +895,12 @@ def _start_background_command(
     exec_command: str,
     cwd: str,
     session_id: str = "",
-    write_mode: str = "open",
     *,
-    write_root: str | None = None,
-    scratch_dir: str | None = None,
     secret_reads: bool = False,
     wake_on_finish: bool = False,
 ) -> str:
     """Start a command in the background and return a status message.
-    Raises RuntimeError when it could not start (no OS sandbox, a spawn
-    error), so the caller reports an error, not a started task."""
+    Raises RuntimeError when it could not start (a spawn error), so the caller reports an error, not a started task."""
     from server.tasks.shell import start_shell_task
 
     task_info = start_shell_task(
@@ -937,9 +908,6 @@ def _start_background_command(
         cwd=cwd,
         session_id=session_id,
         exec_command=exec_command,
-        write_mode=write_mode,
-        write_root=write_root,
-        scratch_dir=scratch_dir,
         secret_reads=secret_reads,
         wake_on_finish=wake_on_finish,
     )
@@ -962,15 +930,15 @@ def _background_started_message(
             "The command is running in the background. When it finishes, its result "
             "comes back to you in this conversation on its own (a new turn starts if "
             "none is running), so do not poll it or wait for it with sleep: go on with "
-            "other work, or end your turn and say what is running. task_status and "
-            f"task_output {{'task_id': '{task_id}'}} read it earlier if you need to. "
+            "other work, or end your turn and say what is running. Job (action status) and "
+            f"Job (action output) {{'task_id': '{task_id}'}} read it earlier if you need to. "
             f"Raw output file: {output_path}"
         )
     return head + (
         "The command is running in the background. Do other work in the meantime. "
-        f"To wait for it, call task_wait {{'task_ids': ['{task_id}']}}: it blocks in "
-        "one call until the command ends, so do not poll with sleep or task_status. "
-        f"Read its output with task_output {{'task_id': '{task_id}'}}. "
+        f"To wait for it, call Job (action wait) {{'task_ids': ['{task_id}']}}: it blocks in "
+        "one call until the command ends, so do not poll with sleep or Job (action status). "
+        f"Read its output with Job (action output) {{'task_id': '{task_id}'}}. "
         f"Raw output file: {output_path}"
     )
 
@@ -982,8 +950,8 @@ def _background_started_message(
 _WORKTREES: dict[str, dict] = {}  # name -> {"branch": its whisper/<name> branch}
 
 
-@register_executor("ws_create_worktree", read_only=False, concurrent_safe=False)
-def _exec_ws_create_worktree(tool_input, transcript, current_attachments):
+@register_executor("Worktree.create", read_only=False, concurrent_safe=False)
+def _exec_create_worktree(tool_input, transcript, current_attachments):
     ws = get_workspace_path()
     if not ws:
         return "No workspace connected."
@@ -1032,8 +1000,8 @@ def _exec_ws_create_worktree(tool_input, transcript, current_attachments):
         return f"Worktree error: {e}"
 
 
-@register_executor("ws_diff_worktree", read_only=True, concurrent_safe=True)
-def _exec_ws_diff_worktree(tool_input, transcript, current_attachments):
+@register_executor("Worktree.diff", read_only=True, concurrent_safe=True)
+def _exec_diff_worktree(tool_input, transcript, current_attachments):
     ws = get_workspace_path()
     if not ws:
         return "No workspace connected."
@@ -1061,7 +1029,7 @@ def _merge_argv(name: str, branch: str) -> list[str]:
     """The merge, as argv, never a shell string. Git ref names permit
     shell-active characters (brace expansion `{a,b}`, `;`, `(`) and quotes, so
     the branch and the name go to git as literal argv elements, the same way
-    do_git_merge and the sibling worktree ops do. The `-m` message keeps a
+    the sibling worktree ops do. The `-m` message keeps a
     descriptive merge commit."""
     return ["git", "merge", "--no-ff", branch, "-m", f"Merge worktree {name}"]
 
@@ -1081,10 +1049,10 @@ def _current_branch(ws: str) -> tuple[str | None, str | None]:
     return result.stdout.strip(), None
 
 
-@register_executor("ws_merge_worktree", read_only=False, concurrent_safe=False)
-def _exec_ws_merge_worktree(tool_input, transcript, current_attachments):
+@register_executor("Worktree.merge", read_only=False, concurrent_safe=False)
+def _exec_merge_worktree(tool_input, transcript, current_attachments):
     """Ask to merge a worktree branch into the current branch. The merge runs
-    in do_ws_merge_worktree once the permission mode or a person allows it."""
+    in do_merge_worktree once the permission mode or a person allows it."""
     session_id = tool_input.pop("__session_id__", "")
     ws = get_workspace_path()
     if not ws:
@@ -1098,7 +1066,7 @@ def _exec_ws_merge_worktree(tool_input, transcript, current_attachments):
         return f"Error: {err}"
     return approval_request(
         {
-            "action": "ws_merge_worktree",
+            "action": "Worktree.merge",
             "name": name,
             "branch": info["branch"],
             "target": target,
@@ -1107,7 +1075,7 @@ def _exec_ws_merge_worktree(tool_input, transcript, current_attachments):
     )
 
 
-def do_ws_merge_worktree(payload: dict) -> tuple[bool, str]:
+def do_merge_worktree(payload: dict) -> tuple[bool, str]:
     """Run an allowed worktree merge. The branch comes from the worktree
     registry, not the payload, and the merge runs only into the branch the
     card named."""

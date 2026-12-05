@@ -101,7 +101,7 @@ async def _await_done(run_id, timeout=20):
 # The GET /api/workflows/runs listing (added with the Settings "Runs" section)
 # was removed with that section: a run's home is the chat card that launched
 # it plus the Background Tasks panel; history stays reachable through the
-# model's workflow_status/workflow_list tools.
+# model's Workflow.status/Workflow.list tools.
 
 
 def test_runs_listing_route_is_gone():

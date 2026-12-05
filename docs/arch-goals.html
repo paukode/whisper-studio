@@ -103,12 +103,12 @@
         named that exact path; a file the reply only says is somewhere must be new when the turn tried
         to write it and failed; a folder written to must hold something new; a removed file must be
         gone (one taken out of git only must be untracked); a card must have been made, by a
-        <code>create_artifact</code> or <code>edit_artifact</code> call this turn or by an earlier turn
+        <code>Artifact.create</code> or <code>Artifact.edit</code> call this turn or by an earlier turn
         of the session. Every other act must be one that a call of this turn did and that succeeded,
         or that an agent reported this turn (<code class="path">server/goals/acts.py</code> reads
         what each call did from what it is and what it was given: a git, gh or glab command line,
         also behind runners such as <code>npx</code> and <code>python -m</code>, the
-        <code>github</code> tool's arguments, an API call's method and endpoint, an MCP tool's verb
+        arguments of the <code>GitHub</code> tool (action <code>run</code>), an API call's method and endpoint, an MCP tool's verb
         and arguments; never words that merely appear in its arguments or result). The act must name
         the claim's target (the pull request its own result names, never a number in its body) and
         go where the claim says: an email is not a chat post, a pull request comment or a message to
@@ -117,8 +117,8 @@
         the remote already had did nothing. <code class="path">server/goals/call_results.py</code>
         reads whether each call finished: one that failed, was refused or denied, still waits for
         approval or for input, ran past its time limit, or still runs in the background did nothing
-        yet; a background command counts once a later <code>task_status</code> or
-        <code>task_output</code> shows it finished with exit 0. A command whose result started the turn
+        yet; a background command counts once a later <code>Job.status</code> or
+        <code>Job.output</code> shows it finished with exit 0. A command whose result started the turn
         (a <code>task_report</code> row) counts as a call of that turn. For the check, the turn
         starts when that command started.</p>
         <p>A claim the turn did not back rests on earlier work only as a recap. The conversation must
@@ -243,10 +243,10 @@
       <li>Each gate runs in the workspace with a <b>300 second</b> timeout; a timeout counts as a failure
         with no exit code. When the session's workspace folder no longer exists, the gate fails with
         "workspace not found" and nothing runs.</li>
-      <li>Each gate runs under the macOS sandbox, like a confined terminal command: it may write only in
-        the workspace, the session's scratch folder and temp, and it cannot read the credential stores.
-        Without the sandbox the gate is refused, nothing runs, and the gate counts as failed with the
-        reason as its output.</li>
+      <li>Each gate runs as <code>/bin/sh -c</code> with your own rights and with no OS sandbox. In a
+        read-only scope the gate runs under the read-only profile. If <code>sandbox-exec</code> is
+        not available there, the gate does not run and counts as failed, with the reason as its
+        output.</li>
       <li>On failure the feedback embeds the exit code and the last 3,000 characters of output for the
         first two failing gates, then names how many more also failed, and ends by saying the gate re-runs
         at the next turn boundary. So a gate whose input the model just repaired passes next time.</li>
@@ -291,22 +291,21 @@
         signal than a test that has to pass, and a red gate settles the question before the judge is
         asked.</p></div>
     </div>
-    <p>Its instructions are strict by design: it is told to weigh a <code>verify_change</code> result's
+    <p>Its instructions are strict by design: it is told to weigh a <code>VerifyChange</code> result's
       <code>VERIFY PASS</code> or <code>VERIFY FAIL</code> above any prose, and to be skeptical of "done!"
       with no supporting tool output.</p>
 
     <div class="callout callout--tip">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
       <div class="callout__body"><p>The evaluator weighs a deterministic signal above prose: the
-        built-in <code>verify_change</code> tool (<code class="path">server/prompt_tools/verify_change.py</code>) runs the repo's
+        built-in <code>VerifyChange</code> tool (<code class="path">server/prompt_tools/verify.py</code>) runs the repo's
         real verification gate and ends with exactly <code>VERIFY PASS</code> or <code>VERIFY FAIL:
-        &lt;reason&gt;</code>. That is the same line a generated <a href="arch-ultracode.html">CI autofix
-        workflow</a> finishes on, proof beats a confident-sounding summary.</p></div>
+        &lt;reason&gt;</code>. Proof is better than a summary that only sounds sure.</p></div>
     </div>
 
     <h2 id="ui-verify">Full-stack goals: verifying the UI</h2>
     <p>For a change that touches rendered UI, that verification is not just tsc-and-tests: the
-      built-in <code>verify_change</code> tool's <code>ui_facing</code> branch drives the
+      built-in <code>VerifyChange</code> tool's <code>ui_facing</code> branch drives the
       <a href="arch-preview.html">live preview</a>: it spins up your dev server, loads the changed view,
       checks the browser console for errors, drives the changed interaction, and captures a screenshot before
       emitting its verdict. Because the gate weights that verdict above prose, a goal on full-stack work will
@@ -316,12 +315,14 @@
       limits: it needs the preview tools available, and parallel UI checks each spin their own dev server).</p>
 
     <h2 id="store">Where the goal lives</h2>
-    <p>The goal is stored on the session itself. The <code>sessions</code> table carries two
-      additive columns, <code>goal</code> (the text) and
-      <code>goal_state</code> (JSON: whether the goal is active, the consecutive-block counter, the total
-      evaluation count, the last verdict and feedback, when it was set, and the quality gates with their
-      failure counts). <code class="path">server/goals/store.py</code> reads and writes them. See
-      <a href="arch-persistence.html">Persistence</a>.</p>
+    <p>The goal is stored with the session, in the file <code class="path">goal.json</code> in
+      the folder of the session. The file holds the goal text and a small state: whether the goal
+      is active, the consecutive-block counter, the total
+      evaluation count, the last verdict and feedback, when it was set, and the quality gates
+      with their failure counts.
+      <code class="path">server/goals/store.py</code> reads and writes the file. When you delete
+      the session, the app deletes the file with the folder. See
+      <a href="arch-persistence.html#project-folders">Persistence</a>.</p>
     <p>The store keys on whatever id it is handed, and the engine hands it
       <code>turn_scope_id</code> when a caller set one. That is what keeps a sub-agent's inner turn (scoped
       <code>agent:&lt;id&gt;</code>) or a cron run (<code>cron:&lt;job&gt;</code>) from resetting the parent
@@ -332,7 +333,7 @@
     <p>The same idea guards scheduled work. <code class="path">server/goals/cron_verify.py</code> lets a
       <a href="arch-cron.html">cron</a> run verify it actually achieved its prompt before reporting
       <code>ok</code>: it reads the run's history with the reply the run finished on (the engine's own
-      history stops before that reply), folds any <code>notify_user</code> bodies in as a synthetic
+      history stops before that reply), folds any <code>Notify</code> bodies in as a synthetic
       assistant message, runs the evaluator, and continues the run (up to two continuations, each with
       its last reply in view) if the goal is unmet. A run that never
       meets its goal is marked <code>failed</code> and its report is prefixed <code>[UNVERIFIED]</code>.

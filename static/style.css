@@ -1056,6 +1056,12 @@ input.segment-speaker {
 }
 /* The user's message stands out as a tinted bubble with its corner toward
    the right edge; the answer is plain text on the page (below). */
+/* A /skill-name in a sent message: a link that shows the skill in Finder. */
+.skill-link {
+    font: inherit; color: var(--accent); background: none; border: 0; padding: 0;
+    cursor: pointer; text-decoration: underline; text-underline-offset: 2px;
+}
+.skill-link:hover { text-decoration-thickness: 2px; }
 .chat-msg.user {
     background: var(--chat-user-bg);
     color: var(--text-heading);
@@ -1439,22 +1445,6 @@ input.segment-speaker {
 .workflow-ok { color: var(--success); }
 .workflow-err { color: var(--accent-record); }
 
-/* CI watch + autofix cards (WS-J) reuse .workflow-card for the frame. */
-.ci-jobs { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
-.ci-job {
-    display: inline-flex; align-items: center; gap: 6px; font-size: 13px;
-    background: var(--bg-inset); padding: 3px 9px; border-radius: var(--radius-lg);
-}
-.ci-job-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
-.ci-findings { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.ci-finding { font-size: 13px; line-height: 1.4; }
-.ci-finding-cat {
-    display: inline-block; margin-right: 6px; font-size: 11px; text-transform: uppercase;
-    letter-spacing: 0.03em; padding: 1px 6px; border-radius: var(--radius-lg);
-    background: var(--bg-inset); color: var(--text-secondary, inherit);
-}
-.ci-finding-fix { display: flex; align-items: baseline; gap: 6px; color: var(--text-secondary, inherit); margin-top: 2px; }
-.ci-finding-fix-mark { display: inline-flex; align-self: center; flex-shrink: 0; color: var(--text-muted); }
 
 /* Goal banner (WS-E completion gate), sits just above the composer. */
 .goal-banner {
@@ -1653,7 +1643,7 @@ input.segment-speaker {
 .agent-step.stopped { border-color: var(--border); box-shadow: none; }
 
 /* Agent activity card: groups consecutive agent-orchestration tool calls
- * (spawn_agent / send_message×N / team_create / team_results) into a
+ * (Agent / SendMessage.agent×N / Team.create / team_results) into a
  * single bordered block so a multi-step agent run doesn't flood the chat
  * with one chip per step. Heavier than an activity row, since it
  * represents a unit of delegated work, not just one call. */
@@ -1981,7 +1971,7 @@ input.segment-speaker {
 
 /* ─── Session message card ────────────────────────────────────────────────
  * Inline rendering for a ChatMessage with role='session_message': a text
- * message another chat session sent this one via send_session_message.
+ * message another chat session sent this one via SendMessage.session.
  * Reuses the same accent-bordered "background-delivered card" language as
  * cron-event-fired, so cross-session messages read as part of the same
  * family of background-originated cards. */
@@ -3906,49 +3896,6 @@ input.segment-speaker {
     font-size: var(--fs-caption); color: var(--text-secondary);
     margin-top: 2px; line-height: 1.45;
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-}
-
-/* Verified deliveries: what the server confirmed a reply delivered (a file
-   saved, a push, a PR, a message sent), as quiet chips under the text that
-   claimed it. Same pill as the index explorer's .xpl-chip; the row wraps and
-   long labels truncate, so a narrow column never scrolls sideways. */
-.delivery-row {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
-    margin: 8px 0 2px; min-width: 0;
-}
-.delivery-caption {
-    display: inline-flex; align-items: center; gap: 4px;
-    font-size: var(--fs-caption); font-weight: 600;
-    letter-spacing: 0.4px; text-transform: uppercase;
-    color: var(--text-secondary);
-}
-.delivery-caption svg { color: var(--accent-live); flex-shrink: 0; }
-.delivery-chip {
-    display: inline-flex; align-items: center; gap: 5px;
-    max-width: 100%; min-width: 0; overflow: hidden;
-    padding: 2px 9px; border-radius: var(--radius-lg);
-    background: var(--bg-secondary); border: 1px solid var(--border);
-    font-size: var(--fs-caption); line-height: 1.5;
-    color: var(--text-secondary);
-    transition: border-color 0.15s, color 0.15s;
-}
-/* A chip is not inline prose: drop the assistant bubble's link underline. */
-.chat-msg.assistant a.delivery-chip {
-    color: var(--text-secondary); text-decoration: none; cursor: pointer;
-}
-.chat-msg.assistant a.delivery-chip:hover { border-color: var(--accent); color: var(--accent); }
-.chat-msg.assistant a.delivery-chip:hover .delivery-label { color: var(--accent); }
-.delivery-glyph { display: inline-flex; flex-shrink: 0; }
-/* The detail gives way first: the label keeps its width and is cut only when
-   it alone is wider than the chip (the glyph and its gap take 17px). */
-.delivery-label {
-    flex: 0 0 auto; max-width: min(32ch, calc(100% - 17px));
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    font-weight: 500; color: var(--text-primary);
-}
-.delivery-detail {
-    flex: 0 1 auto; min-width: 0; max-width: 40ch;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 
 /* Reset approvals button */
@@ -6000,7 +5947,7 @@ button.ws-git-status-badge:hover {
 .agent-pane-report { padding: 8px 12px; border-top: 1px solid var(--border); }
 .agent-pane-report > summary { font-size: var(--fs-caption); color: var(--text-muted); cursor: pointer; margin-bottom: 6px; }
 
-/* notify_user title header inside a toast */
+/* Notify title header inside a toast */
 .whisper-toast__title {
     display: block;
     font-weight: 650;
@@ -6009,7 +5956,7 @@ button.ws-git-status-badge:hover {
 
 /* ============================================================
  * Notifications bell, header dropdown over the durable
- * notify_user log (/api/notifications). Same elevated-panel
+ * Notify log (/api/notifications). Same elevated-panel
  * look as the background-tasks panel.
  * ============================================================ */
 .notif-bell-wrap { position: relative; }

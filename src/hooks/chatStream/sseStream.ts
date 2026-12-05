@@ -82,7 +82,7 @@ export function committedToolUse(t: SkillTrace): ToolUseEvent {
     input: t.input ?? {},
     result: t.output || (notRun ? NOT_RUN_RESULT : undefined),
     status: t.status === 'error' ? 'error' : notRun ? 'stopped' : 'complete',
-    previewImage: t.previewImage,
+    previewImages: t.previewImages,
     ...(t.resolved ? { isError: t.status === 'error', exitCode: t.exitCode ?? null } : {}),
     ...(t.meta ? { meta: t.meta } : {}),
     ...(t.round !== undefined ? { round: t.round } : {}),
@@ -190,7 +190,7 @@ export async function readSSEStream(
   // frame cuts its thinking back to here.
   let roundThinkingStart = 0;
   let refusal: string | null = null;
-  // The ask_user_question calls of this round, one card once the stream has
+  // The AskUser calls of this round, one card once the stream has
   // paused on them (see commitQuestions).
   const roundQuestions: Array<{ question: string; options: string[]; toolUseId: string }> = [];
   // Not const: each flushed segment restarts the thinking clock, so a "Thinking
@@ -256,10 +256,10 @@ export async function readSSEStream(
   const commitQuestions = () => {
     if (roundQuestions.length === 0) return;
     const st = store();
-    // The steps already stand for every ask_user_question call of the round,
+    // The steps already stand for every AskUser call of the round,
     // so their own traces would only be duplicate chips.
     const toolUseEntries: ToolUseEvent[] = skillTraces
-      .filter((t) => t.name !== 'ask_user_question')
+      .filter((t) => t.name !== 'AskUser')
       .map(committedToolUse);
     st.addMessage({
       role: 'assistant',
@@ -268,9 +268,8 @@ export async function readSSEStream(
       userQuestions: [...roundQuestions],
       toolUse: toolUseEntries.length > 0 ? toolUseEntries : undefined,
       // Team activity from before the questions stays with its traces on
-      // this message, and the deliveries with the prose.
+      // this message.
       teamReports: st.takeTeamReports(),
-      deliveries: st.takeDeliveries(),
       _thinkingMs: thinkingMs > 0 ? Math.round(thinkingMs) : undefined,
       _thinkingText: thinkingText || undefined,
       // The answer resumes this turn on the settings it ran on.
@@ -405,6 +404,13 @@ export async function readSSEStream(
             });
           }
 
+          // ── tool_step (the step of a Browser call that starts now) ──
+          if (parsed.tool_step) {
+            const { tool_use_id: stepOf, ...step } = parsed.tool_step;
+            const trace = skillTraces.find((t) => t.id === stepOf);
+            if (trace) store().updateStreamToolUse(rowKey(trace), { step });
+          }
+
           // ── skill_result (tool complete) ──
           if (parsed.skill_result) {
             const toolName = parsed.skill_result;
@@ -417,7 +423,7 @@ export async function readSSEStream(
             const meta = toolMetaFromFrame(parsed.meta);
             store().setLastTool(toolName, toolOutput, isError);
 
-            const previewImage = parsed.preview_image;
+            const previewImages = parsed.preview_images?.length ? parsed.preview_images : undefined;
 
             // By id when the frame carries one. An untagged frame matches the
             // FIRST not-yet-resolved trace with its name: such tools complete
@@ -433,7 +439,7 @@ export async function readSSEStream(
               trace.status = isError ? 'error' : 'complete';
               trace.exitCode = exitCode;
               if (meta) trace.meta = meta;
-              if (previewImage) trace.previewImage = previewImage;
+              if (previewImages) trace.previewImages = previewImages;
             } else if (parsed.tool_use_id) {
               // A card frame the call raised (a hook's refusal, a cron row,
               // a workflow preview) arrives before its result and commits
@@ -444,7 +450,7 @@ export async function readSSEStream(
                 isError,
                 exitCode,
                 ...(meta ? { meta: () => meta } : {}),
-                ...(previewImage ? { previewImage } : {}),
+                ...(previewImages ? { previewImages } : {}),
               });
             }
 
@@ -455,12 +461,11 @@ export async function readSSEStream(
               isError,
               exitCode,
               ...(meta ? { meta } : {}),
-              ...(previewImage ? { previewImage } : {}),
+              ...(previewImages ? { previewImages } : {}),
             });
 
             // Refresh git panel after git write operations
-            if (toolName.startsWith('git_') &&
-                !['git_status','git_diff','git_log','git_branch_list','git_show','git_blame','git_stash_list'].includes(toolName)) {
+            if (toolName.startsWith('Git.')) {
               // Dispatch custom event for git panel refresh
               window.dispatchEvent(new CustomEvent('whisper-git-refresh'));
             }
@@ -471,7 +476,7 @@ export async function readSSEStream(
             // here covers tools that bypass that path (e.g. acceptEdits or
             // bypassPermissions modes where writes complete inline) and is
             // a no-op for read-only tools because the listener is debounced.
-            if (!isError && (toolName === 'ws_create_file' || toolName === 'ws_write_file')) {
+            if (!isError && (toolName === 'Write.create' || toolName === 'Write.replace')) {
               window.dispatchEvent(new CustomEvent('whisper-workspace-refresh'));
             }
           }
@@ -584,6 +589,7 @@ export async function readSSEStream(
               cardId: req.card_id,
               toolUseId: req.tool_use_id,
               action: req.action,
+              tool: req.tool,
               category: req.category,
               preview: req.preview,
               summary: req.summary,
@@ -608,7 +614,7 @@ export async function readSSEStream(
           }
 
           // ── user_question (ask_user tool) ──
-          // The round's ask_user_question calls arrive as consecutive frames
+          // The round's AskUser calls arrive as consecutive frames
           // and the server pauses the turn right after them. They are kept
           // until the stream ends and then become ONE card (commitQuestions),
           // so a pick can never answer a round whose other questions are
@@ -625,7 +631,7 @@ export async function readSSEStream(
             });
           }
 
-          // ── program_artifact (create_artifact tool) ──
+          // ── program_artifact (Artifact.create tool) ──
           //
           // We do NOT add a separate assistant message here, even though the
           // artifact data has arrived. Two reasons:
@@ -636,8 +642,8 @@ export async function readSSEStream(
           //      lands above the explanation in chat history.
           //   2. The accumulated skillTraces were going to be attached
           //      twice — once on the early artifact message, once on the
-          //      final text message — which renders the same `web_fetch`
-          //      and `create_artifact` tool chips on two consecutive cards.
+          //      final text message: which renders the same `WebFetch`
+          //      and `Artifact.create` tool chips on two consecutive cards.
           //
           // Instead, stash the artifact and let the final-message path
           // attach it. The user sees the artifact card render right after
@@ -656,7 +662,7 @@ export async function readSSEStream(
             };
           }
 
-          // ── viz_artifact (create_visual / create_chart) ──
+          // ── viz_artifact (Visual.diagram / Visual.chart) ──
           // Deferred to the final message for the same reason as artifacts:
           // the model's explanation streams after the tool call, and the
           // picture belongs below the sentence that introduces it.
@@ -677,7 +683,7 @@ export async function readSSEStream(
             }
           }
 
-          // ── plan_generated (create_plan tool) ──
+          // ── plan_generated (Plan tool) ──
           // Stash for the final message (like the artifact) AND open the plan
           // in the dock immediately so the user sees it as soon as it's saved.
           if (parsed.plan_generated) {
@@ -696,9 +702,9 @@ export async function readSSEStream(
             window.dispatchEvent(new CustomEvent('whisper-workspace-refresh'));
           }
 
-          // ── notify_user ──
-          if (parsed.notify_user) {
-            const n = parsed.notify_user as Record<string, string>;
+          // ── notify ──
+          if (parsed.notify) {
+            const n = parsed.notify as Record<string, string>;
             const msg = n.message ?? '';
             // Honor the tool's declared status (success/warning/error) and title;
             // warnings and errors linger longer.
@@ -707,7 +713,7 @@ export async function readSSEStream(
                 ? n.status
                 : ('info' as const);
             const duration = type === 'warning' || type === 'error' ? 9000 : 5000;
-            // persist:false — notify_user is already recorded in the durable
+            // persist:false: Notify is already recorded in the durable
             // log at the route_tool choke point; persisting here would
             // double-log every notification under a second source.
             useUIStore
@@ -824,17 +830,10 @@ export async function readSSEStream(
             store().foldTeamEvent(parsed.team_progress as TeamProgressEvent);
           }
 
-          // ── deliveries (claims the server verified, one frame a sentence) ──
-          // Held with the live segment the same way: StreamingMessage shows
-          // the chips under the text, and the message committing it takes them.
-          if (parsed.deliveries) {
-            store().addLiveDeliveries(parsed.deliveries.items);
-          }
-
           // ── team_results ──
           // The final structured payload from execute_team_create. Fold it
           // into the same turn-local report; it reaches the conversation on
-          // the committed assistant message alongside the team_create trace,
+          // the committed assistant message alongside the Team.create trace,
           // where the agent rows render it.
           if (parsed.team_results) {
             store().foldTeamResults(parsed.team_results);
@@ -866,7 +865,7 @@ export async function readSSEStream(
 
           // ── session_message (live cross-session message) ──
           // Emitted by server/agent_tools/cross_session.py's
-          // send_session_message when another session messages this one
+          // SendMessage.session when another session messages this one
           // while this session's turn is actively streaming. Same nested
           // shape the backend persists into chat_history, so live-push and
           // resume render identically (see SessionMessageCard).

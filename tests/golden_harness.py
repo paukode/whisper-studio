@@ -21,10 +21,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 # Deterministic executor registry: the app imports every executor module at
-# startup; tests import modules piecemeal, so whether analyze_document (etc.)
+# startup; tests import modules piecemeal, so whether AnalyzeDocument (etc.)
 # is registered would otherwise depend on which tests ran first in the
 # session — making the pinned skill_result frames order-dependent.
-import server.executors.content  # noqa: F401 — registers analyze_document et al.
+import server.executors.content  # noqa: F401: registers AnalyzeDocument et al.
 
 FIXTURES_DIR = os.path.join(os.path.dirname(__file__), "golden_fixtures")
 
@@ -184,9 +184,8 @@ def run_chat_turn(monkeypatch, fake_client, body):
     # Keep the turn on the cloud Anthropic branch regardless of local config.
     monkeypatch.setattr(local_route, "local_chat_response", lambda **kw: None)
 
-    # Hermetic: post-turn fire-and-forget hooks (memory extraction, session
-    # memory, dream consolidation, title gen) must not run — they would build
-    # their own REAL bedrock clients in the background. Closing the coroutine
+    # Hermetic: a fire-and-forget task (title generation) must not run: it
+    # would build its own REAL bedrock client in the background. Closing the coroutine
     # suppresses the un-awaited warning. Patched at the source module so both
     # the route's own spawns and the engine's post-turn hooks are covered.
     import server.infrastructure.async_tasks as async_tasks_mod

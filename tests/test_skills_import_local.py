@@ -141,8 +141,8 @@ def test_import_local_rejects_path_escape(skills_dir):
 
 
 def test_import_local_rejects_reserved_name(skills_dir):
-    # Frontmatter name collides with a reserved built-in prefix (git_*).
-    tree = [("pack/gitthing/SKILL.md", _skill_md("git_helper", "nope"))]
+    # The frontmatter name is the name of a built-in tool (AskUser).
+    tree = [("pack/gitthing/SKILL.md", _skill_md("ask_user", "nope"))]
     res = si.import_local(tree, ["pack/gitthing"])
     assert res["imported"] == []
     assert res["errors"] and "reserved" in res["errors"][0]["reason"]

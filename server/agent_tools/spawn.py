@@ -20,9 +20,9 @@ log = logging.getLogger("whisper-studio")
 DETACHED_PER_SESSION_CAP = 8
 
 # Max concurrently-RUNNING live (non-detached) agents per session, counting
-# every team_create member and every blocking spawn_agent call, nested or
-# not. Without this, one team_create can fan out arbitrarily wide, and a
-# team member that itself calls team_create adds its own members to the
+# every Team.create member and every blocking Agent call, nested or
+# not. Without this, one Team.create can fan out arbitrarily wide, and a
+# team member that itself calls Team.create adds its own members to the
 # same unbounded total — the exact shape of a real incident where one
 # request queued 56 agent slots and blew a $600 cost cap.
 #
@@ -44,7 +44,7 @@ def _try_reserve_agent_slot(session_id: str) -> bool:
     Synchronous and await-free by design: asyncio only switches between
     coroutines at an ``await``, so a check-then-increment with no ``await``
     in between can't race even when many siblings are scheduled together
-    (e.g. team_create's ``asyncio.gather``). Call ``_release_agent_slot``
+    (e.g. Team.create's ``asyncio.gather``). Call ``_release_agent_slot``
     exactly once for every reservation that returns True, in a ``finally``.
     """
     running = _active_agent_counts.get(session_id, 0)
@@ -61,8 +61,8 @@ def _release_agent_slot(session_id: str) -> None:
 def _concurrency_limit_message() -> str:
     return (
         f"[Concurrency limit] {MAX_CONCURRENT_AGENTS_PER_SESSION} agents are "
-        "already running in this session. Wait for some to finish (task_status "
-        "/ list_agents) before starting more, or shrink this team."
+        "already running in this session. Wait for some to finish (Job (action status) "
+        "/ ListAgents) before starting more, or shrink this team."
     )
 
 
@@ -89,16 +89,16 @@ def _budget_exceeded_message(session_id: str) -> str | None:
 def _persist_agent_result(
     session_id: str, task: str, agent_type: str, model_id: str | None, result
 ) -> None:
-    """Write a finished team/spawn_agent's result into the durable task
+    """Write a finished team/Agent's result into the durable task
     registry (server/tasks/registry.py), keyed by its OWN agent_id — the same
     store a detached agent already lands in (server/tasks/agents.py), so
-    task_output/task_status can find it later exactly the same way regardless
+    Job.output/Job.status can find it later exactly the same way regardless
     of how the agent was started. Without this, a live agent's output existed
     only in the tool result the calling turn already read once: gone the
     moment it's out of context (compaction, a later round, a fresh turn) —
     which is what forced a real incident to spawn a whole EXTRA agent whose
     only job was asking already-finished siblings to repeat themselves,
-    something task_output could not do because they were never in this store.
+    something Job.output could not do because they were never in this store.
     Best-effort: a registry write failure here must never fail the agent run
     it's merely recording.
     """
@@ -202,7 +202,6 @@ def _spawn_label(task: str, max_len: int = 60) -> str:
 def _start_detached_from_tool(
     task: str,
     agent_type: str,
-    context: str,
     session_id: str,
     model_id: str | None,
     effort_label: str | None,
@@ -217,18 +216,17 @@ def _start_detached_from_tool(
             {
                 "error": (
                     f"detached-agent cap reached ({DETACHED_PER_SESSION_CAP} running). "
-                    "Wait for completions (task_status) or stop one (task_cancel)."
+                    "Wait for completions (Job (action status)) or stop one (Job (action stop))."
                 )
             }
         )
-    full_task = f"{context}\n\n{task}".strip() if context else task
     # SAFETY DEFAULT: a detached run has no human present, and agents
     # auto-approve the [WS_APPROVAL] write gate — so detached agents run
     # under the read-only tool filter UNLESS they write into their own
     # isolated worktree (blast radius = the worktree, reviewable/mergeable).
     read_only = isolation != "worktree"
     task_id = start_detached_agent(
-        full_task,
+        task,
         agent_type=agent_type,
         session_id=session_id,
         model_id=model_id,
@@ -251,7 +249,7 @@ def _start_detached_from_tool(
                 )
                 + "Do not poll it. End the turn or do other work: its "
                 "completion wakes you with the report. To block until it "
-                "finishes, call task_wait with this task_id."
+                "finishes, call Job (action wait) with this task_id."
             ),
         }
     )
@@ -279,7 +277,7 @@ async def execute_spawn_agent(
 
     ``detach: true`` runs it in the background instead: the tool returns a
     task_id immediately, progress and completion ride the unified task
-    registry (task_status/task_output + a task card + next-turn injection).
+    registry (Job.status/Job.output + a task card + next-turn injection).
 
     ``agent_definition`` (instead of a registered ``agent_type`` name) builds
     an EPHEMERAL AgentConfig at call time (server/agents/custom_config.py),
@@ -306,11 +304,18 @@ async def execute_spawn_agent(
     # Progress cards go where this turn drains them (a workflow run uses its
     # own channel so a concurrent chat turn never adopts its agents).
     progress_channel = event_channel or session_id
+    # The one text the agent reads, built from the parts of the brief
+    # (server/agents/brief.py). A brief with an empty required part starts
+    # no agent.
+    from server.agents.brief import compose
     from server.agents.model_resolve import resolve_model_override
     from server.agents.runtime import run_agent
+    from server.tool_inputs import ToolInputError
 
-    task = tool_input.get("task", "")
-    context = tool_input.get("context", "")
+    try:
+        task = compose(tool_input)
+    except ToolInputError as exc:
+        return f"Error: {exc}"
     isolation = tool_input.get("isolation") or "none"
 
     agent_definition = tool_input.get("agent_definition")
@@ -320,10 +325,10 @@ async def execute_spawn_agent(
     requested_model = tool_input.get("model") or ((agent_definition or {}).get("model") or None)
     model_id, model_key, model_warning = resolve_model_override(requested_model, model_id)
     if model_warning:
-        log.warning("spawn_agent model override: %s", model_warning)
+        log.warning("Agent model override: %s", model_warning)
 
     if parent_agent_id is not None:
-        # Nested: this spawn_agent call was made FROM INSIDE another agent's
+        # Nested: this Agent call was made FROM INSIDE another agent's
         # own turn (server.tool_router.route_tool read the ambient
         # server.agents.runtime.agent_nesting_ctx). No fresh team wrapper —
         # the child's live progress nests directly under the PARENT's own
@@ -345,7 +350,6 @@ async def execute_spawn_agent(
                 effort_label=effort_label,
                 parent_agent_id=parent_agent_id,
                 session_id=session_id,
-                context=context,
                 depth=depth + 1,
                 # Without an explicit override the child inherits the parent's
                 # (session) model rather than its agent-type default, so the
@@ -387,7 +391,7 @@ async def execute_spawn_agent(
 
     if tool_input.get("detach"):
         out = _start_detached_from_tool(
-            task, agent_type, context, session_id, model_id, effort_label, isolation
+            task, agent_type, session_id, model_id, effort_label, isolation
         )
         if ephemeral_meta or requested_model:
             payload = json.loads(out)
@@ -402,8 +406,8 @@ async def execute_spawn_agent(
         return out
 
     # Live (non-detached) spawns share the same session-wide concurrency cap
-    # and pre-flight budget check as team_create members — a blocking
-    # spawn_agent call is still a new agent starting, and detached agents
+    # and pre-flight budget check as Team.create members: a blocking
+    # Agent call is still a new agent starting, and detached agents
     # already have their own separate cap above, so these checks sit after
     # that branch returns.
     _budget_msg = _budget_exceeded_message(session_id)
@@ -413,20 +417,21 @@ async def execute_spawn_agent(
         return json.dumps({"status": "failed", "output": _concurrency_limit_message()})
 
     # Wrap the single agent in a one-member "team" so its live events fold
-    # into an agent row (the same view team_create gets) instead of the
+    # into an agent row (the same view Team.create gets) instead of the
     # detail-less AgentCard summary. Without a team_id the frontend fold drops
-    # every per-agent event, so a bare spawn_agent was only ever
+    # every per-agent event, so a bare Agent was only ever
     # clickable-when-done and showed no state.
     # Registering in _teams (with the run wrapped in a named task) is what lets
     # Stop in the task list or agent pane cancel it (cancel_task, then
-    # stop_team) exactly like a team_create fan-out.
+    # stop_team) exactly like a Team.create fan-out.
     import asyncio
 
     from server.agent_tools.teams import _teams
     from server.agents.event_bus import event_bus
 
     team_id = uuid.uuid4().hex[:8]
-    agent_label = _spawn_label(task)
+    # The row is named after the task alone, not the whole brief.
+    agent_label = _spawn_label(str(tool_input.get("task") or ""))
     _teams[team_id] = {
         "name": agent_label,
         "description": "",
@@ -460,7 +465,6 @@ async def execute_spawn_agent(
             task,
             agent_type=agent_type,
             session_id=session_id,
-            context=context,
             agent_name=agent_label,
             team_id=team_id,
             event_channel=event_channel,
@@ -537,6 +541,8 @@ async def execute_spawn_agent(
             },
         )
 
+    from server.tool_surface import mention
+
     result_payload = {
         "agent_id": result.agent_id,
         "agent_type": result.agent_type,
@@ -544,7 +550,8 @@ async def execute_spawn_agent(
         "status": result.status,
         "stop_reason": result.stop_reason,
         "turns_used": result.turns_used,
-        "tools_called": result.tools_called,
+        # The parent model reads these: the names it calls the tools by.
+        "tools_called": [mention(name) for name in result.tools_called],
         "usage": result.usage,
         "output": result.output,
         "relay": RELAY_NOTE,
@@ -608,7 +615,7 @@ def execute_send_message(tool_input: dict, session_id: str, from_id: str = "main
                         "note": (
                             "The agent was not running. It has been resumed with its stored "
                             "context; its reply lands in this session as an agent report "
-                            f"(task_output {to_id} shows progress)."
+                            f"(Job (action output) {to_id} shows progress)."
                         ),
                     }
                 )

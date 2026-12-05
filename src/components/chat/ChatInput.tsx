@@ -271,7 +271,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
   const allIndexPaths = useMemo(() => indexes.map((i) => i.path), [indexes]);
   // When a workspace is connected, deprioritize the index: default to an empty
   // selection so the model answers from the workspace and only searches the
-  // index on demand (workspace_semantic_search stays available). With no
+  // index on demand (SemanticSearch stays available). With no
   // workspace, keep the RAG default of searching every index. `?? default` so
   // an explicit deselect-all is still honored.
   const defaultIndexSel = useMemo(() => (wsConnected ? [] : allIndexPaths), [wsConnected, allIndexPaths]);
@@ -311,8 +311,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
   // Live permission mode for the Mode dropdown's current-state badge.
   // Falls back to 'default' to match the backend's initial value.
   const permissionMode = useSettingsStore((s) => s.config.permissionMode ?? 'default');
-  const autoMemory = useSettingsStore((s) => s.autoMemory);
-  const setAutoMemory = useSettingsStore((s) => s.setAutoMemory);
+  const memoryOn = useSettingsStore((s) => s.memoryOn);
+  const setMemoryOn = useSettingsStore((s) => s.setMemoryOn);
   const skills = useSettingsStore((s) => s.skills);
   const mcpServers = useMcpStore((s) => s.servers);
   // What the connected MCP servers offer the menus: prompts for `/`,
@@ -396,8 +396,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
     models,
     setEffortLevel,
     selectedModel,
-    autoMemory,
-    setAutoMemory,
+    memoryOn,
+    setMemoryOn,
     openSettings,
     addToast,
     sessionId,
@@ -510,12 +510,11 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
         }
       }
 
-      // `/skill-name` and `/server:prompt` (composerMenus.parseSlashSend). An
+      // `/skill-name`, at the start or inside the sentence, and a leading
+      // `/server:prompt` (composerMenus.parseSlashSend). An
       // MCP prompt runs first: its text becomes an attachment of the message,
       // and a prompt that cannot run keeps the text in the composer.
-      const slashSend = trimmed.startsWith('/')
-        ? parseSlashSend(trimmed, { skills, prompts: mcpPrompts })
-        : null;
+      const slashSend = parseSlashSend(trimmed, { skills, prompts: mcpPrompts });
       let promptAttachment: { id: string; filename: string } | null = null;
       if (slashSend?.kind === 'prompt') {
         try {
@@ -551,12 +550,12 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
       // is sent a forced tool_choice; several models reject one). The bubble
       // shows the command and the user's own text.
       const skill = slashSend?.kind === 'skill' ? slashSend : null;
-      const messageToSend = skill ? skill.rest || SKILL_COMMAND_PLACEHOLDER : trimmed;
+      const messageToSend = skill ? skill.text || SKILL_COMMAND_PLACEHOLDER : trimmed;
       const send = {
         attachmentIds: currentAttachmentIds,
         attachmentNames: currentAttachmentNames,
         forceSkill: skill?.name,
-        displayText: skill ? skill.rest : undefined,
+        displayText: skill ? trimmed : undefined,
       };
       if (refs.length > 0) {
         sendWithWorkspaceRefs(sessionId, messageToSend, { refs, ...send });
@@ -611,9 +610,11 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
           setAcIndex((prev) => (prev - 1 + acItems.length) % acItems.length);
           return;
         }
+        // Enter runs an item that needs no more text; Tab only completes it.
         if (e.key === 'Enter') {
           e.preventDefault();
-          selectAcItem(acItems[acIndex]);
+          const send = selectAcItem(acItems[acIndex], 'run');
+          if (send) void submitMessage(send);
           return;
         }
         if (e.key === 'Tab') {
@@ -635,7 +636,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
         void handleSubmit(e as unknown as React.FormEvent);
       }
     },
-    [acVisible, acItems, acIndex, setAcIndex, selectAcItem, closeAc, handleSubmit],
+    [acVisible, acItems, acIndex, setAcIndex, selectAcItem, closeAc, handleSubmit, submitMessage],
   );
 
   /* ── Scroll selected item into view ── */
@@ -762,7 +763,11 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
                   role="option"
                   aria-selected={i === acIndex}
                   className={`skill-ac-item${i === acIndex ? ' ac-active' : ''}`}
-                  onMouseDown={(e) => { e.preventDefault(); selectAcItem(item); }}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    const send = selectAcItem(item, 'run');
+                    if (send) void submitMessage(send);
+                  }}
                   onMouseEnter={() => setAcIndex(i)}
                 >
                   <div className="skill-ac-icon">{ICON[item.icon]}</div>

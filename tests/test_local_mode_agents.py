@@ -4,7 +4,7 @@ Local mode promises that nothing leaves this Mac. Chat turns refuse a cloud
 model in their own model resolution; the agent paths reach Bedrock without
 going through a chat turn, so they are pinned here:
 
-* A spawn_agent (or workflow agent) override naming a cloud model is refused
+* A Agent (or workflow agent) override naming a cloud model is refused
   with the chat turn's reason, and the agent runs on the default model.
 * run_agent never runs a cloud model in Local mode, whether it came as an
   override or from the configured default, and says why.
@@ -110,7 +110,7 @@ def test_local_mode_run_agent_refuses_a_cloud_override(user_layer, no_cloud):
 def test_local_mode_spawn_agent_with_a_cloud_model_never_builds_a_bedrock_client(
     user_layer, no_cloud
 ):
-    """The finding's repro: an on-device turn calls spawn_agent(model='sonnet').
+    """The finding's repro: an on-device turn calls Agent(model='sonnet').
     With the session model also cloud (a caller that fell back to the config
     default), neither the override nor the fallback may reach Bedrock."""
     from server.agent_tools import spawn
@@ -118,7 +118,9 @@ def test_local_mode_spawn_agent_with_a_cloud_model_never_builds_a_bedrock_client
     cloud_id = cfg.load_config()["chat_models"][_cloud_key()]
     out = asyncio.run(
         spawn.execute_spawn_agent(
-            {"task": "list files", "model": "sonnet"}, session_id="", model_id=cloud_id
+            {"report": "what you found", "task": "list files", "model": "sonnet"},
+            session_id="",
+            model_id=cloud_id,
         )
     )
     payload = json.loads(out)
@@ -142,7 +144,9 @@ def test_local_mode_spawn_agent_override_falls_back_to_the_on_device_session_mod
     monkeypatch.setattr("server.agents.runtime.run_agent", fake_run_agent)
     out = asyncio.run(
         spawn.execute_spawn_agent(
-            {"task": "list files", "model": "sonnet"}, session_id="", model_id=LOCAL_ID
+            {"report": "what you found", "task": "list files", "model": "sonnet"},
+            session_id="",
+            model_id=LOCAL_ID,
         )
     )
     assert seen["model_id_override"] == LOCAL_ID

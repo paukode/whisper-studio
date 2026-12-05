@@ -35,7 +35,7 @@ NUMBERED = "    1\timport os\n    2\t\n    3\tprint(os.sep)"
 
 
 def _repeat_read_sentence() -> str:
-    """What ws_read_file returns for an unchanged repeat read (server/file_state.py)."""
+    """What Read returns for an unchanged repeat read (server/file_state.py)."""
     call = {"path": __file__}
     file_state.record_read("meta-test", __file__, 1, None, 3)
     token = file_state.reads_in_context.set(frozenset({file_state.read_key(call)}))
@@ -62,7 +62,7 @@ def _meta(sse_events, tool_use_id):
 
 
 def test_every_key_is_present_null_when_unknown():
-    _results, sse_events, _p, _q = _run([_State("tu_a", "ws_grep", "src/a.py:1: x")])
+    _results, sse_events, _p, _q = _run([_State("tu_a", "Grep", "src/a.py:1: x")])
     meta = _meta(sse_events, "tu_a")
     assert tuple(meta) == META_KEYS
     assert meta == {
@@ -77,13 +77,15 @@ def test_every_key_is_present_null_when_unknown():
 
 
 def test_the_preview_image_frame_carries_a_meta_too():
-    payload = json.dumps({"caption": "Screen", "media_type": "image/jpeg", "data": "AAAA"})
-    _results, sse_events, _p, _q = _run(
-        [_State("tu_i", "preview_screenshot", preview_image(payload))]
-    )
+    picture = {"type": "image", "caption": "Screen", "media_type": "image/jpeg", "data": "AAAA"}
+    payload = json.dumps({"parts": [{"type": "text", "text": "Screen"}, picture]})
+    _results, sse_events, _p, _q = _run([_State("tu_i", "Browser", preview_image(payload))])
     (frame,) = _frames(sse_events, "skill_result")
     assert tuple(frame["meta"]) == META_KEYS
     assert frame["meta"]["output_chars"] == len("Screen")
+    assert frame["preview_images"] == [
+        {"media_type": "image/jpeg", "data": "AAAA", "caption": "Screen"}
+    ]
 
 
 # ── A file read counts its numbered lines ───────────────────────────────────
@@ -99,12 +101,12 @@ def test_read_file_lines_counts_numbered_lines_only():
     assert read_file_lines(STUB) is None
 
 
-def test_ws_read_file_meta_lines_is_the_count_or_null_for_the_stub_and_an_error():
+def test_read_file_meta_lines_is_the_count_or_null_for_the_stub_and_an_error():
     states = [
-        _State("tu_r", "ws_read_file", NUMBERED),
-        _State("tu_s", "ws_read_file", STUB),
-        _State("tu_e", "ws_read_file", "Error reading: boom"),
-        _State("tu_o", "ws_grep", NUMBERED),
+        _State("tu_r", "Read", NUMBERED),
+        _State("tu_s", "Read", STUB),
+        _State("tu_e", "Read", "Error reading: boom"),
+        _State("tu_o", "Grep", NUMBERED),
     ]
     _results, sse_events, _p, _q = _run(states)
     assert _meta(sse_events, "tu_r")["lines"] == 3
@@ -115,7 +117,7 @@ def test_ws_read_file_meta_lines_is_the_count_or_null_for_the_stub_and_an_error(
 
 
 def test_a_read_that_returned_no_file_text_has_no_line_count(tmp_path, monkeypatch):
-    """The messages ws_read_file returns instead of file text are not error
+    """The messages Read returns instead of file text are not error
     results, but they hold no lines: a '0 lines' chip would be wrong."""
     from server.workspace import executors as ws_exec
 
@@ -124,7 +126,7 @@ def test_a_read_that_returned_no_file_text_has_no_line_count(tmp_path, monkeypat
     (root / "pic.png").write_bytes(b"\x89PNG")
     (root / "empty.txt").write_text("")
     monkeypatch.setattr(ws_exec, "get_workspace_path", lambda: str(root))
-    read = ws_exec._exec_ws_read_file
+    read = ws_exec._exec_read_file
 
     def _out(path):
         return read({"path": path}, "", None)
@@ -141,7 +143,7 @@ def test_a_read_that_returned_no_file_text_has_no_line_count(tmp_path, monkeypat
     assert outputs["tu_binary"].startswith("Binary file")
     assert outputs["tu_nows"] == "No workspace connected."
     assert outputs["tu_empty"] == ""
-    states = [_State(i, "ws_read_file", out) for i, out in outputs.items()]
+    states = [_State(i, "Read", out) for i, out in outputs.items()]
     _results, sse_events, _p, _q = _run(states)
     frames = {f["tool_use_id"]: f for f in _frames(sse_events, "skill_result")}
     for tool_id in ("tu_missing", "tu_binary", "tu_outside", "tu_nows"):
@@ -158,11 +160,11 @@ def test_a_read_that_returned_no_file_text_has_no_line_count(tmp_path, monkeypat
 
 def test_output_chars_and_truncated_describe_what_the_model_received(monkeypatch, tmp_path):
     monkeypatch.setenv("WHISPER_DATA_DIR", str(tmp_path))
-    big = "y" * (result_store.cap_for("ws_grep") + 100)
+    big = "y" * (result_store.cap_for("Grep") + 100)
     small = "fine"
     results, sse_events, _p, _q = asyncio.run(
         te.process_tool_results(
-            [_State("tu_big", "ws_grep", big), _State("tu_small", "ws_grep", small)],
+            [_State("tu_big", "Grep", big), _State("tu_small", "Grep", small)],
             session_approvals={},
             config={},
             model_id="test-model",
@@ -190,9 +192,9 @@ def _batch(monkeypatch, route, tool_uses, **kw):
             tool_uses,
             # Stub schemas: timing routes accept no args, the skipped write a path.
             tool_schemas={
-                "ws_grep": {"type": "object", "additionalProperties": False},
+                "Grep": {"type": "object", "additionalProperties": False},
                 "boom": {"type": "object", "additionalProperties": False},
-                "ws_write_file": {
+                "Write.replace": {
                     "type": "object",
                     "properties": {"path": {"type": "string"}},
                     "required": ["path"],
@@ -227,7 +229,7 @@ def test_duration_is_measured_around_route_tool_and_kept_on_a_failure(monkeypatc
         monkeypatch,
         route,
         [
-            {"id": "t1", "name": "ws_grep", "input": {}},
+            {"id": "t1", "name": "Grep", "input": {}},
             {"id": "t2", "name": "boom", "input": {}},
         ],
     )
@@ -244,7 +246,7 @@ def test_a_call_that_never_ran_has_no_duration(monkeypatch):
     (state,) = _batch(
         monkeypatch,
         route,
-        [{"id": "t1", "name": "ws_write_file", "input": {"path": "a"}}],
+        [{"id": "t1", "name": "Write.replace", "input": {"path": "a"}}],
         plan_mode=True,
     )
     assert state.status == "skipped"
@@ -276,7 +278,7 @@ def test_an_inline_write_puts_its_stats_in_the_meta_and_keeps_its_id():
     captured: list[dict] = []
     stats = {"added": 3, "removed": 1, "lines": 12, "bytes": 240, "stored": True}
     _register(captured, stats)
-    state = _State("toolu_w", "ws_write_file", _write_sentinel())
+    state = _State("toolu_w", "Write.replace", _write_sentinel())
     results, sse_events, pending, _q = asyncio.run(
         te.process_tool_results(
             [state],
@@ -313,7 +315,7 @@ def test_an_inline_run_counts_in_the_duration():
     )
     payload = json.dumps({"action": "test_meta_slow", "command": "x"})
     for unattended, approvals in ((False, {"test-meta": "allow"}), (True, {})):
-        state = _State("toolu_slow", "ws_run_command", approval_request(payload))
+        state = _State("toolu_slow", "Bash", approval_request(payload))
         state.duration_ms = 5  # what route_tool took to return the sentinel
         _results, sse_events, _p, _q = asyncio.run(
             te.process_tool_results(
@@ -334,7 +336,7 @@ def test_an_unattended_inline_write_does_the_same():
     captured: list[dict] = []
     stats = {"added": 1, "removed": 0, "lines": 1, "bytes": 2, "stored": True}
     _register(captured, stats, action="test_meta_write_agent")
-    state = _State("toolu_agent", "ws_write_file", _write_sentinel("test_meta_write_agent"))
+    state = _State("toolu_agent", "Write.replace", _write_sentinel("test_meta_write_agent"))
     _results, sse_events, _p, _q = asyncio.run(
         te.process_tool_results(
             [state],
@@ -354,7 +356,7 @@ def test_an_unattended_inline_write_does_the_same():
 def test_an_action_with_no_stats_leaves_the_write_keys_null():
     captured: list[dict] = []
     _register(captured, None, action="test_meta_nostats")
-    state = _State("toolu_n", "ws_write_file", _write_sentinel("test_meta_nostats"))
+    state = _State("toolu_n", "Write.replace", _write_sentinel("test_meta_nostats"))
     _results, sse_events, _p, _q = asyncio.run(
         te.process_tool_results(
             [state],
@@ -402,7 +404,7 @@ def test_a_crashing_or_unknown_action_is_a_failed_outcome():
 
 
 def test_result_meta_reads_a_states_stats_and_duration():
-    state = _State("t", "ws_write_file", "Wrote a.py")
+    state = _State("t", "Write.replace", "Wrote a.py")
     state.duration_ms = 42
     state.stats = {"added": 2, "removed": 0, "lines": 5, "bytes": 50}
     assert result_meta(state, "Wrote a.py", "Wrote a.py", is_error=False) == {

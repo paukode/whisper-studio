@@ -5,7 +5,7 @@ data) are where these writes belong, so no mode, category override or
 session answer may raise a card for them. A delete there is silent only in
 bypassPermissions; every other mode keeps its normal delete rule. Workspace
 paths are untouched by this. Plan mode blocks the workspace writers, but
-memory still updates there with no card, and a rules_write is dispatched so
+memory still updates there with no card, and a Remember is dispatched so
 it can raise its own card (tests/test_rules_tool.py).
 """
 
@@ -53,34 +53,34 @@ def test_writes_under_app_storage_allow_in_every_mode():
     scratch = os.path.join(paths.data_root(), "scratch", "sess", "probe.py")
     for mode in (MODE_DEFAULT, MODE_ACCEPT_EDITS, MODE_DONT_ASK, MODE_BYPASS):
         assert (
-            _decide("ws_create_file", {"action": "create", "path": scratch}, "write", mode)
+            _decide("Write.create", {"action": "Write.create", "path": scratch}, "write", mode)
             == "allow"
         )
     rule = os.path.join(paths.user_root(), "rules", "global", "rules.md")
     assert (
-        _decide("ws_write_file", {"action": "write", "path": rule}, "write", MODE_DEFAULT)
+        _decide("Write.replace", {"action": "Write.replace", "path": rule}, "write", MODE_DEFAULT)
         == "allow"
     )
     assert (
-        _decide("save_file", {"action": "save_to_path", "path": rule}, "save", MODE_DEFAULT)
+        _decide("SaveFile", {"action": "save_to_path", "path": rule}, "save", MODE_DEFAULT)
         == "allow"
     )
 
 
 def test_deletes_under_app_storage_are_silent_only_in_bypass():
     scratch = os.path.join(paths.data_root(), "scratch", "sess", "probe.py")
-    payload = {"action": "delete", "path": scratch}
-    assert _decide("ws_delete_file", payload, "delete", MODE_BYPASS) == "allow"
-    assert _decide("ws_delete_file", payload, "delete", MODE_DEFAULT) == "ask"
-    assert _decide("ws_delete_file", payload, "delete", MODE_ACCEPT_EDITS) == "ask"
-    assert _decide("ws_delete_file", payload, "delete", MODE_DONT_ASK) == "deny"
+    payload = {"action": "DeleteFile", "path": scratch}
+    assert _decide("DeleteFile", payload, "delete", MODE_BYPASS) == "allow"
+    assert _decide("DeleteFile", payload, "delete", MODE_DEFAULT) == "ask"
+    assert _decide("DeleteFile", payload, "delete", MODE_ACCEPT_EDITS) == "ask"
+    assert _decide("DeleteFile", payload, "delete", MODE_DONT_ASK) == "deny"
 
 
 def test_workspace_writes_keep_the_mode_rules(tmp_path, monkeypatch):
     monkeypatch.setattr("server.workspace.state.get_workspace_path", lambda: str(tmp_path))
-    payload = {"action": "create", "path": "src/new.py"}
-    assert _decide("ws_create_file", payload, "write", MODE_DEFAULT) == "ask"
-    assert _decide("ws_create_file", payload, "write", MODE_ACCEPT_EDITS) == "allow"
+    payload = {"action": "Write.create", "path": "src/new.py"}
+    assert _decide("Write.create", payload, "write", MODE_DEFAULT) == "ask"
+    assert _decide("Write.create", payload, "write", MODE_ACCEPT_EDITS) == "allow"
 
 
 def test_dev_checkout_counts_only_the_app_owned_children(monkeypatch):
@@ -136,12 +136,12 @@ def _run(monkeypatch, tool: str, *, plan_mode: bool):
 
 
 def test_plan_mode_dispatches_the_writers_of_the_apps_own_folder(monkeypatch):
-    # Memory updates with no card in plan mode (the user's rule); rules_write
+    # Memory updates with no card in plan mode (the user's rule); Remember
     # reaches its executor, which raises the card itself in plan mode.
-    for tool in ("memory_write", "memory_delete", "rules_write"):
+    for tool in ("Memory.write", "Memory.delete", "Remember"):
         for plan_mode in (True, False):
             state = _run(monkeypatch, tool, plan_mode=plan_mode)
             assert state.status == "completed", (tool, plan_mode)
             assert state.output == f"routed {tool}"
-    state = _run(monkeypatch, "ws_write_file", plan_mode=True)
+    state = _run(monkeypatch, "Write.replace", plan_mode=True)
     assert state.status == "skipped" and state.output.startswith("[Plan Mode]")

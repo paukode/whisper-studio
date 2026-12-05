@@ -7,7 +7,7 @@ nothing; search keeps its own skip rules so node_modules cannot flood it.
 
 import os
 
-from server.workspace.filesystem import _ws_list_dir, _ws_search_files
+from server.workspace.filesystem import _list_dir, _ws_search_files
 
 
 def _seed(root):
@@ -29,7 +29,7 @@ def _seed(root):
 def test_every_entry_on_disk_is_listed(tmp_path):
     _seed(tmp_path)
 
-    entries = _ws_list_dir(str(tmp_path))
+    entries = _list_dir(str(tmp_path))
 
     assert {e["name"] for e in entries} == set(os.listdir(tmp_path))
     kinds = {e["name"]: e["type"] for e in entries}
@@ -40,7 +40,7 @@ def test_every_entry_on_disk_is_listed(tmp_path):
 def test_a_dot_folder_lists_its_children(tmp_path):
     _seed(tmp_path)
 
-    entries = _ws_list_dir(str(tmp_path), ".venv")
+    entries = _list_dir(str(tmp_path), ".venv")
 
     assert [(e["path"], e["type"]) for e in entries] == [(".venv/bin", "directory")]
 

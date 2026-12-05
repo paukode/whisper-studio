@@ -38,8 +38,9 @@ from server.agents.tool_access import (
     started_read_only,
 )
 from server.chat.engine.policy import round_cap
-from server.chat.tool_partition import CHAT_CORE_TOOLS, core_names, partition_pool
+from server.chat.tool_partition import core_names, partition_pool
 from server.tasks import registry, shell
+from server.tool_surface import name_of
 from tests.golden_harness import FakeBedrockClient, msg_end, msg_start, text_block, tool_use_block
 
 
@@ -48,7 +49,7 @@ def isolated(tmp_path, monkeypatch):
     from server.approval.bootstrap import register_defaults
 
     register_defaults()
-    monkeypatch.setattr(journal_mod, "storage_root", lambda: str(tmp_path / "storage"))
+    monkeypatch.setenv("WHISPER_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setattr(registry, "STORAGE_DIR", str(tmp_path))
     monkeypatch.setattr(registry, "DB_PATH", str(tmp_path / "sessions.db"))
     monkeypatch.setattr(shell, "OUTPUT_DIR", str(tmp_path / "background_output"))
@@ -96,14 +97,15 @@ def _access(agent_type: str) -> AgentToolAccess:
 
 
 def test_an_agent_started_in_plan_mode_cannot_write(monkeypatch, workspace):
-    create = ("ws_create_file", {"path": "made.txt", "content": "x"})
+    create = ("Write", {"path": "made.txt", "content": "x"})
     fake = _script(monkeypatch, create)
     token = read_only_scope.set(True)
     try:
         _run(agent_type="general", workspace_path=str(workspace))
     finally:
         read_only_scope.reset(token)
-    assert _result(fake, 0).startswith("[Refused] 'ws_create_file'")
+    refusal = _result(fake, 0)
+    assert refusal.startswith("[Refused]") and "'Write'" in refusal
     assert list(workspace.iterdir()) == []
 
     # The same agent out of plan mode writes.
@@ -124,10 +126,10 @@ def test_the_executor_hands_plan_mode_to_the_call_and_takes_it_back(monkeypatch)
 
     async def batch(plan_mode: bool):
         await te.execute_tool_batch(
-            [{"id": "a", "name": "ws_read_file", "input": {"path": "a.txt"}}],
+            [{"id": "a", "name": "Read", "input": {"path": "a.txt"}}],
             # Schema for the plan-scope observer's stub read tool.
             tool_schemas={
-                "ws_read_file": {
+                "Read": {
                     "type": "object",
                     "properties": {"path": {"type": "string"}},
                     "required": ["path"],
@@ -155,7 +157,7 @@ def test_the_executor_hands_plan_mode_to_the_call_and_takes_it_back(monkeypatch)
 
 
 def test_what_a_read_only_agent_runs_is_read_only_too(monkeypatch, workspace):
-    """A read-only agent keeps send_message, which resumes a finished agent;
+    """A read-only agent keeps SendMessage.agent, which resumes a finished agent;
     that resume, like anything else it starts, may only read."""
     (workspace / "notes.txt").write_text("the notes")
     seen: dict[str, bool] = {}
@@ -166,7 +168,7 @@ def test_what_a_read_only_agent_runs_is_read_only_too(monkeypatch, workspace):
 
     monkeypatch.setattr(te, "route_tool", route)
     for agent_type in ("explore", "general"):
-        _script(monkeypatch, ("ws_read_file", {"path": "notes.txt"}))
+        _script(monkeypatch, ("Read", {"path": "notes.txt"}))
         _run(agent_type=agent_type, workspace_path=str(workspace), session_id=agent_type)
     assert seen == {"explore": True, "general": False}
     assert started_read_only() is False, "the run's scope ends with it"
@@ -177,20 +179,11 @@ def test_while_the_app_is_in_plan_mode_agents_start_read_only(monkeypatch, works
     any tool call; the app's plan mode still holds it to reads, while the
     app's own memory agents keep their tools."""
     monkeypatch.setattr("server.workspace.state.is_plan_mode", lambda: True)
-    fake = _script(monkeypatch, ("ws_create_file", {"path": "made.txt", "content": "x"}))
+    fake = _script(monkeypatch, ("Write", {"path": "made.txt", "content": "x"}))
     _run(agent_type="general", workspace_path=str(workspace))
-    assert _result(fake, 0).startswith("[Refused] 'ws_create_file'")
+    refusal = _result(fake, 0)
+    assert refusal.startswith("[Refused]") and "'Write'" in refusal
     assert list(workspace.iterdir()) == []
-
-    captured = {}
-
-    async def fake_loop(**kw):
-        captured["read_only"] = kw["config"].read_only
-        raise RuntimeError("stop here")
-
-    monkeypatch.setattr("server.agents.runtime._run_agent_loop", fake_loop)
-    _run(agent_type="memory_extractor")
-    assert captured["read_only"] is False
 
 
 # ── MCP tools for read-only agents ──────────────────────────────────────────
@@ -248,7 +241,7 @@ def test_a_read_only_custom_whitelist_stays_as_written(monkeypatch):
         "jira_reader", read_only=True, tools=["mcp__srv__search"], system_prompt="read jira"
     )
     assert cfg.allowed_tools == frozenset({"mcp__srv__search"})
-    pool = [{"name": "mcp__srv__search"}, {"name": "ws_read_file"}]
+    pool = [{"name": "mcp__srv__search"}, {"name": "Read"}]
     assert filter_tools_for_agent(pool, cfg) == [], "unmarked: refused, nothing else added"
     _fake_mcp(monkeypatch, [_mcp_tool("search", True)], {})
     assert [t["name"] for t in filter_tools_for_agent(pool, cfg)] == ["mcp__srv__search"]
@@ -281,7 +274,7 @@ def test_refused_calls_in_a_row_set_the_budget_to_finish():
 
 
 def test_an_agent_that_keeps_calling_what_it_may_not_run_answers_early(monkeypatch, workspace):
-    writes = [("ws_create_file", {"path": f"f{i}.txt", "content": "x"}) for i in range(8)]
+    writes = [("Write", {"path": f"f{i}.txt", "content": "x"}) for i in range(8)]
     fake = _script(monkeypatch, *writes)
     result = _run(agent_type="explore", workspace_path=str(workspace))
 
@@ -340,7 +333,7 @@ def test_the_loop_guards_refusals_count_too(monkeypatch, workspace):
     """The field case: a memory tidy spent 25 rounds on calls the loop guard
     kept refusing. An agent repeating one permitted call stops early too."""
     (workspace / "notes.txt").write_text("the notes")
-    reads = [("ws_read_file", {"path": "notes.txt"})] * 10
+    reads = [("Read", {"path": "notes.txt"})] * 10
     fake = _script(monkeypatch, *reads)
     _run(agent_type="explore", workspace_path=str(workspace))
     refused = [i for i in range(len(fake.requests) - 1) if "same" in _result(fake, i).lower()]
@@ -350,7 +343,7 @@ def test_the_loop_guards_refusals_count_too(monkeypatch, workspace):
 
 
 def test_a_scheduled_run_starts_with_the_read_only_scope_off(monkeypatch):
-    """The scheduler's timer can carry the context of a plan-mode cron_create;
+    """The scheduler's timer can carry the context of a plan-mode Cron.create;
     a scheduled run must not inherit it."""
     import asyncio as _asyncio
 
@@ -425,64 +418,27 @@ def test_the_journal_keeps_a_refused_call_stop(tmp_path):
     assert journal_mod.load("probe-journal", "s1")["meta"]["stop_reason"] == "refused_calls"
 
 
-# ── memory tools are core in chat only ──────────────────────────────────────
+# ── a tool that is not offered can still be loaded ───────────────────────────
 
 
-def test_the_memory_tools_are_core_in_chat_turns_only():
-    assert CHAT_CORE_TOOLS <= core_names(chat=True)
-    assert CHAT_CORE_TOOLS.isdisjoint(core_names(chat=False))
-    catalog = [{"name": n} for n in sorted(CHAT_CORE_TOOLS | {"ws_read_file"})]
-    chat, _, _ = partition_pool(catalog, chat=True)
-    other, deferred, _ = partition_pool(catalog, chat=False)
-    assert CHAT_CORE_TOOLS <= {t["name"] for t in chat}
-    assert CHAT_CORE_TOOLS.isdisjoint({t["name"] for t in other})
-    assert CHAT_CORE_TOOLS <= {t["name"] for t in deferred}
-
-
-def test_scheduled_turns_defer_the_memory_tools(monkeypatch):
-    from server.chat import tool_pool
-
-    catalog = [{"name": n} for n in sorted(CHAT_CORE_TOOLS | {"ws_read_file", "tool_search"})]
-    monkeypatch.setattr(tool_pool, "assemble_full_catalog", lambda **kw: list(catalog))
-    monkeypatch.setattr(
-        "server.infrastructure.feature_flags.is_enabled", lambda name, *a, **k: True
-    )
-    chat, _, _ = tool_pool.assemble_partitioned_pool(session_id="s-chat")
-    other, deferred, _ = tool_pool.assemble_partitioned_pool(session_id="s-cron", chat=False)
-    assert CHAT_CORE_TOOLS <= {t["name"] for t in chat}
-    assert CHAT_CORE_TOOLS.isdisjoint({t["name"] for t in other})
-    assert CHAT_CORE_TOOLS <= {t["name"] for t in deferred}
-
-
-def test_a_headless_run_defers_the_memory_tools(monkeypatch):
-    from server.chat import tool_pool
-    from server.exec.headless import _round_catalog
-
-    catalog = [{"name": n} for n in sorted(CHAT_CORE_TOOLS | {"ws_read_file", "tool_search"})]
-    monkeypatch.setattr(tool_pool, "assemble_full_catalog", lambda **kw: list(catalog))
-    monkeypatch.setattr(
-        "server.infrastructure.feature_flags.is_enabled", lambda name, *a, **k: True
-    )
-    unattended = {t["name"] for t in _round_catalog("s-wake")}
-    assert CHAT_CORE_TOOLS.isdisjoint(unattended)
-    assert "ws_read_file" in unattended
-
-
-def test_an_agent_can_still_load_the_memory_tools_it_is_not_offered(monkeypatch):
-    catalog = [{"name": "ws_read_file"}, {"name": "tool_search"}, {"name": "memory_write"}]
-    monkeypatch.setattr("server.chat.tool_pool.assemble_full_catalog", lambda **kw: catalog)
+def test_an_agent_can_still_load_a_tool_it_is_not_offered(monkeypatch):
+    # The agent's rules apply to the handler catalog; it is offered the
+    # surface of what is left (server/tool_surface.py).
+    catalog = [{"name": "Read"}, {"name": "ToolSearch"}, {"name": "Cron.create"}]
+    monkeypatch.setattr("server.chat.tool_pool.assemble_definitions", lambda **kw: catalog)
     access = _access("general")
-    assert "memory_write" not in {t["name"] for t in access.offered()}
-    assert "memory_write" in access.scope.permitted
-    assert "memory_write" in access.deferred_index()
+    deferred = name_of("Cron.create")
+    assert deferred not in {t["name"] for t in access.offered()}
+    assert "Cron.create" in access.scope.permitted
+    assert deferred in access.deferred_index()
 
 
 # ── the catalog is read each round ──────────────────────────────────────────
 
 
 def test_an_mcp_server_that_connects_mid_run_is_available_next_round(monkeypatch):
-    catalog = [{"name": "ws_read_file"}, {"name": "tool_search"}]
-    monkeypatch.setattr("server.chat.tool_pool.assemble_full_catalog", lambda **kw: list(catalog))
+    catalog = [{"name": "Read"}, {"name": "ToolSearch"}]
+    monkeypatch.setattr("server.chat.tool_pool.assemble_definitions", lambda **kw: list(catalog))
     _fake_mcp(monkeypatch, [_mcp_tool("lookup")], {})
     general, explore = _access("general"), _access("explore")
     assert "mcp__srv__lookup" not in general.scope.permitted

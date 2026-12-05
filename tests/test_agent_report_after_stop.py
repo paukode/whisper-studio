@@ -48,7 +48,10 @@ def test_a_stopped_team_keeps_its_reports_without_waking_the_parent(monkeypatch,
     async def _run():
         turn = asyncio.create_task(
             teams.execute_team_create(
-                {"team_name": "research", "agents": [{"name": "a", "task": "find it"}]},
+                {
+                    "team_name": "research",
+                    "agents": [{"name": "a", "report": "what you found", "task": "find it"}],
+                },
                 "model-x",
                 "stopped-sess",
             )

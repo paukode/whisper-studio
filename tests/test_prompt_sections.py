@@ -60,8 +60,8 @@ def test_git_instructions_are_static_and_status_is_dynamic(tmp_path, monkeypatch
     static, dynamic = build_system_prompt_split(ws_path=str(repo), session_id="s")
     state = build_turn_state(ws_path=str(repo), session_id="s")
 
-    assert "# Commits" in static
-    assert "# Commits" not in dynamic + state
+    assert "# Git and GitHub" in static
+    assert "# Git and GitHub" not in dynamic + state
     # The live status changes as files change: it is not system prompt text.
     assert "Current branch: feat/x" in state
     assert "Current branch: feat/x" not in static + dynamic
@@ -72,7 +72,7 @@ def test_git_sections_appear_and_disappear_together(monkeypatch):
     monkeypatch.setattr("server.git.core.find_git_root", lambda _p: None)
     static, dynamic = build_system_prompt_split(ws_path="/tmp/not-a-repo", session_id="s")
     whole = static + dynamic
-    assert "# Commits" not in whole
+    assert "# Git and GitHub" not in whole
     assert "# Git Status" not in whole
 
 
@@ -128,11 +128,17 @@ def test_catalog_is_identical_with_and_without_a_workspace(monkeypatch):
     monkeypatch.setattr("server.workspace.get_workspace_path", lambda: None)
     without_ws = [t["name"] for t in assemble_full_catalog()]
 
-    for name in ("ws_write_file", "ws_create_file", "ws_edit_file", "ws_delete_file"):
-        assert name in without_ws, f"{name} must be callable so the folder picker is reachable"
-    # Read/run/git tools stay advertised too — their executors gate at runtime.
-    for name in ("ws_read_file", "ws_run_command", "git_status", "github"):
-        assert name in without_ws, f"{name} must stay in the catalog without a workspace"
+    from server.tool_surface import name_of
+
+    for handler in ("Write.replace", "Write.create", "Edit", "DeleteFile"):
+        assert name_of(handler) in without_ws, (
+            f"{handler} must be callable so the folder picker is reachable"
+        )
+    # Read and run tools stay advertised too: their executors gate at runtime.
+    for handler in ("Read", "Bash", "Worktree.merge"):
+        assert name_of(handler) in without_ws, (
+            f"{handler} must stay in the catalog without a workspace"
+        )
 
     monkeypatch.setattr("server.workspace.get_workspace_path", lambda: "/tmp")
     with_ws = [t["name"] for t in assemble_full_catalog()]
@@ -140,38 +146,35 @@ def test_catalog_is_identical_with_and_without_a_workspace(monkeypatch):
     assert without_ws == with_ws, "catalog must be byte-stable across workspace flips"
 
 
-def test_git_tools_still_load_with_a_git_workspace(tmp_path, monkeypatch):
-    """The git and GitHub tools are unconditional catalog members now; this
-    guards that they are present (and deduped) in the common git-workspace
-    case, whatever the assembly internals do."""
+def test_git_and_gh_have_no_tool_of_their_own(tmp_path, monkeypatch):
+    """git and gh run through Bash: no tool of the catalog is a git or a
+    GitHub tool, and the prompt says where both run."""
     repo = tmp_path / "repo"
     (repo / ".git").mkdir(parents=True)
     names = _catalog_tool_names(monkeypatch, str(repo))
 
-    for name in ("git_status", "git_diff", "git_log", "git_checkout", "github"):
-        assert name in names, f"{name} vanished from a git workspace catalog"
-    # And the picker-capable write tools are present exactly once.
+    assert not {n for n in names if n.lower().startswith("git")}
+    text = build_git_instructions_prompt()
+    assert "run through Bash" in text
+    assert "only when the user asks" in text
+    assert "secrets" in text
+    # The picker-capable write tools are present exactly once.
     from server.chat.tool_pool import assemble_full_catalog
+    from server.tool_surface import name_of
 
     catalog = [t["name"] for t in assemble_full_catalog()]
-    assert catalog.count("ws_create_file") == 1
+    assert catalog.count(name_of("Write.create")) == 1
+    assert len(catalog) == len(set(catalog))
 
 
-def test_worktree_warning_lives_on_the_tools_that_need_it(tmp_path, monkeypatch):
-    """The branch-swap warning belongs in the descriptions of the tools that
-    rewrite the working tree, so it loads with them instead of on every turn.
-    These tools are deferred (not in CORE_TOOLS), so the cost is zero until used.
-    """
-    repo = tmp_path / "repo"
-    (repo / ".git").mkdir(parents=True)
-    monkeypatch.setattr("server.workspace.get_workspace_path", lambda: str(repo))
+def test_the_working_tree_warning_is_in_the_git_instructions():
+    """A git command that rewrites files across the workspace can reload the
+    dev server and end the chat session. Those commands run through the
+    shell now, so no tool description can carry the warning: the git
+    instructions name the commands and say to confirm first."""
+    from server.git.prompts import build_git_instructions_prompt
 
-    from server.git.tools import GIT_TOOLS
-
-    by_name = {t["name"]: t["description"] for t in GIT_TOOLS}
-    for name in ("git_checkout", "git_merge", "git_stash"):
-        assert "chat session" in by_name[name], f"{name} lost its working-tree warning"
-
-    from server.chat.tool_partition import core_names
-
-    assert not ({"git_checkout", "git_merge", "git_stash"} & core_names())
+    text = build_git_instructions_prompt()
+    assert "chat session" in text and "Confirm with the user" in text
+    for command in ("git switch", "git merge", "git stash pop"):
+        assert command in text

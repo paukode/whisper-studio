@@ -16,13 +16,13 @@
   <main class="doc" data-page="tut-skills">
     <h1>Skills</h1>
     <p class="subtitle">A skill is a small capability that Claude can use during a conversation.
-      The bundled skills load when they match your request. To add your own skill, put a Markdown
+      A skill loads when it matches your request. The app ships no skills. To add a skill, put a Markdown
       file in the <code class="path">skills/</code> folder.</p>
 
     <p class="lead">You do not name a skill. Ask for the result, and Claude selects the skill
       whose description matches. This page shows these items:</p>
     <ul>
-      <li>The bundled skills and the selection of a skill.</li>
+      <li>The built-in tools and the selection of a skill.</li>
       <li>How to write and use your own skill.</li>
       <li>How Claude writes skills when you correct its work.</li>
     </ul>
@@ -41,9 +41,9 @@
       file in <code class="path">skills/</code> and makes a tool from it.</p>
     <p>Progressive tool disclosure is on by default. Thus, the model does not get the full schema of each skill tool at the start. The model gets a short index of names and descriptions.</p>
     <p> The
-      model gets the full definition of a skill with <code>tool_search</code> and calls the skill
-      in the same turn with <code>use_tool</code>. It can also use the
-      <code>skill_list</code> and <code>skill_invoke</code> tools, which are always available. A
+      model gets the full definition of a skill with <code>ToolSearch</code> and calls the skill
+      in the same turn with <code>UseTool</code>. It can also use the
+      <code>Skill</code> tool, which is always available. A
       skill is a tool. Thus, Claude reads the descriptions and calls the skill that matches.</p>
     <p>There are two types of skills:</p>
     <ul>
@@ -53,27 +53,15 @@
         runs, backend code runs. The server code must register the executor.</li>
     </ul>
 
-    <h2 id="built-in">Built-in tools and bundled skills</h2>
-    <p>The core capabilities are <em>built-in tools</em>. Examples are web search, web fetch, Python in the sandbox, shell commands, AWS operations, document analysis, and transcript summaries.
+    <h2 id="built-in">Built-in tools and skills</h2>
+    <p>The core capabilities are <em>built-in tools</em>. Examples are web search, web fetch, Python scripts, shell commands, AWS operations, document analysis, and transcript summaries.
       They are in the code, they are always available, and they do not show in the skills panel.
       You do not enable them. Ask for the result, and the model selects the tool. Refer to
       <a href="ref-tools.html#builtin-tools">Agent tools → Built-in core tools</a>.</p>
-    <p>The skills below are the bundled set. They load when they match the request. You can edit,
-      rename, disable, or delete them in "Settings", "Skills", as your own
-      skills.</p>
-    <div class="table-wrap"><table>
-      <thead><tr><th>Skill</th><th>Function</th><th>Example request</th></tr></thead>
-      <tbody>
-        <tr><td><b>Meeting Notes</b></td><td>Full meeting notes: overview, decisions, a table of owner, action, and deadline, discussion points, blockers, and next steps.</td><td>"Write up minutes for this meeting."</td></tr>
-        <tr><td><b>Translate</b></td><td>Translates the transcript or a text to a target language.</td><td>"Translate this into Kurdish."</td></tr>
-        <tr><td><b>Presentation Builder</b></td><td>Writes a slide deck from a topic or from source material.</td><td>"Build me a 10-slide deck on this."</td></tr>
-        <tr><td><b>Catch Up</b></td><td>A recap for a person who joined late, and questions to ask next.</td><td>"Catch me up on what I missed."</td></tr>
-      </tbody>
-    </table></div>
-    <p>Meeting Notes and Catch Up use the live or recorded transcript. The server gives the
-      transcript to the skill, as for the built-in Summarize Transcript tool. The app makes a long
-      transcript shorter before these skills run. Refer to
-      <a href="arch-summarization.html">Transcript summarization</a>.</p>
+    <p>The app ships no skills. Each skill in the list is one that you added: a Markdown file
+      that you wrote, a skill that you imported, or a skill that Claude wrote for you.</p>
+    <p>Meeting notes are a style of the built-in <code>SummarizeTranscript</code> tool, not a
+      skill. Refer to <a href="arch-summarization.html">Transcript summarization</a>.</p>
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg></span>
       <div class="callout__body"><p>The web search tool uses a Tavily API key. Add the key in
@@ -97,7 +85,7 @@
       skill and read its definition. When you disable a skill, the app removes it from the
       catalog, and Claude cannot select it.</p>
     <p>The app keeps the on and off state in <code class="path">skills_config.json</code> in the
-      data folder. The skill files stay the same. Thus, when you disable a bundled skill, the app
+      data folder. The skill files stay the same. Thus, when you disable a skill, the app
       does not edit or delete it. The toolbar of the panel has these buttons:</p>
     <ul>
       <li>"+ New Skill": write a skill in the app.</li>
@@ -153,15 +141,15 @@ under Blockers even if it was not labelled that way. Keep it terse.</code></pre>
         <code class="path">skills/</code>. Or click "+ New Skill" in the skills panel and write the
         skill in the app. The app validates and loads a skill from the panel immediately. You do
         not restart the app.</p></li>
-      <li><h4>Make sure that the skill loaded</h4><p>Open the skills panel, or ask Claude to run
-        <code>skill_list</code>. The list shows your skill with its description and the number of
+      <li><h4>Make sure that the skill loaded</h4><p>Open the skills panel, or ask Claude to list
+        your skills. The list shows your skill with its description and the number of
         triggers.</p></li>
       <li><h4>Ask for the result</h4><p>Write a request that matches the description, for example
         "clean up these standup notes". Claude selects the skill. You do not type its name.</p></li>
       <li><h4>Optional: call the skill by name</h4><p>Type <code>/</code> and the name of the
         skill, and then your text. For example, type <code>/standup_notes</code> and paste the
         notes after it. With no text, the skill runs on the current conversation. You can also ask Claude to use the skill
-        by its name. Claude then calls <code>skill_invoke</code> with the <code>name</code> of the
+        by its name. Claude then calls <code>Skill</code> with the <code>skill_name</code> of the
         skill and your <code>input</code>.</p></li>
     </ol>
 
@@ -173,49 +161,47 @@ under Blockers even if it was not labelled that way. Keep it terse.</code></pre>
         of them.</p></div>
     </div>
 
-    <h3 id="the-two-tools">skill_list, skill_invoke, and skill_manage</h3>
-    <p>Three tools let Claude use skills directly, without the automatic selection:</p>
+    <h3 id="the-two-tools">Skill and SkillManage</h3>
+    <p>Two tools let Claude use skills directly, without the automatic selection. The
+      <code>Skill</code> tool has two jobs and no <code>action</code> argument: the input decides
+      which job runs. Approval cards and activity labels show the ID of the job.</p>
     <div class="spec">
-      <dt><code>skill_list</code></dt><dd>Returns each available skill with its name, description, and triggers. Claude calls it to find the skills before it selects one.</dd>
-      <dt><code>skill_invoke</code></dt><dd>Runs a skill. It receives a <code>skill_name</code> and an <code>input</code> text, and applies the skill to the input.</dd>
-      <dt><code>skill_manage</code></dt><dd>Writes skills. It can read a skill and its file list, and make a skill. It can change text, add or remove a support file, and delete a skill that it made. Refer to <a href="#self-maintained">Skills that Claude writes</a>.</dd>
+      <dt><code>Skill</code> with no <code>skill_name</code> (ID <code>Skill.list</code>)</dt><dd>Returns each available skill with its description. Claude calls it to find the skills before it selects one.</dd>
+      <dt><code>Skill</code> with a <code>skill_name</code> (ID <code>Skill.run</code>)</dt><dd>Runs a skill. It receives a <code>skill_name</code> and an <code>input</code> text, and applies the skill to the input.</dd>
+      <dt><code>SkillManage</code></dt><dd>Writes skills. It can read a skill and its file list, and make a skill. It can change text, add or remove a support file, and delete a skill that it made. Refer to <a href="#self-maintained">Skills that Claude writes</a>.</dd>
     </div>
-    <p>Usually, you do not think of the first two tools. Claude uses them when a request is not
+    <p>Usually, you do not think of the <code>Skill</code> tool. Claude uses it when a request is not
       clear, or when you name a skill.</p>
 
     <h2 id="folder-skills">Folder skills</h2>
     <p>A skill can also be a folder. The folder contains a <code>SKILL.md</code> file and its
       scripts, references, and assets. The app loads the full folder. The instructions of the skill
       can tell Claude to run the scripts of the folder.</p>
-    <p>You cannot edit a folder skill in the app. Edit its files on disk. You can mark a folder
-      skill as <b>trusted</b>. Then, when the skill runs a script from its own folder, the app
-      approves that command automatically. An untrusted folder skill shows the usual approval card.
+    <p>You cannot edit a folder skill in the app. Edit its files on disk. The first time a skill runs a script
+      from its own folder, the app shows an approval card in each permission mode except Bypass.
+      When you select "Yes", the skill becomes <b>trusted</b>: the app approves its later scripts
+      automatically. In Bypass mode, the script runs with no card. In "Don't ask" mode and in a
+      run with no person (a scheduled job, a background agent), the app refuses the first script.
+      To remove the trust, use "Settings", "Skills".
       Refer to <a href="tut-permissions.html">Permissions &amp; approvals</a>.</p>
 
     <h2 id="self-maintained">Skills that Claude writes</h2>
     <p>Skills are also the procedures of Claude: how to do a type of task in the way that you
-      like. Thus, Claude writes and changes skills. After a turn, a review in the background
-      examines the turn. It asks: did the user correct the work procedure, or did a procedure occur
-      that a new session can use again? If yes, the review writes it with
-      <code>skill_manage</code>.</p>
-    <p>The same review writes the memories. Refer to
-      <a href="tut-memory.html#learning-review">Memory &amp; WHISPER.md</a>. A memory is a fact for
-      all sessions. A skill shows how to do one type of task.</p>
-    <div class="callout callout--warn">
-      <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg></span>
-      <div class="callout__body"><p>The review runs only in the Hybrid and Cloud model modes. It
-        does not run in Local mode, which is the mode of a new install.</p></div>
-    </div>
-    <p>The review changes a skill before it makes a new skill. It uses this sequence:</p>
+      like. Thus, Claude writes and changes skills. Claude does this during a turn, with the
+      <code>SkillManage</code> tool. It does this when you ask it to remember a work procedure, or
+      when you correct a procedure of many steps that Claude will use again. No review in the
+      background writes skills.</p>
+    <p>A skill is different from a memory. A memory is a fact for all sessions. A skill shows how
+      to do one type of task. Refer to
+      <a href="tut-memory.html">Memory &amp; WHISPER.md</a>.</p>
+    <p>Claude changes a skill before it makes a new skill. Its instructions give this
+      sequence:</p>
     <ol class="steps">
-      <li><h4>Change a skill that ran in this turn</h4><p>If a skill ran and you corrected its
-        output, the review corrects that skill. It reads the current text first, and then replaces
-        an exact passage.</p></li>
-      <li><h4>Change a skill for that type of task</h4><p>If a skill for the task is available, the
-        review changes it, also when it did not run in this turn.</p></li>
-      <li><h4>Add a reference file</h4><p>Long text goes into a file in the
-        <code class="path">references/</code> folder of the skill.</p></li>
-      <li><h4>Make a new skill</h4><p>The review makes a new skill only when no skill matches. The
+      <li><h4>Read the related skill</h4><p>Claude reads the current text of the skill
+        first.</p></li>
+      <li><h4>Change a skill for that type of task</h4><p>If a skill for the task is available,
+        Claude changes it. It replaces an exact passage.</p></li>
+      <li><h4>Make a new skill</h4><p>Claude makes a new skill only when no skill matches. The
         name describes a type of work, for example <code>deploy_staging</code> or
         <code>weekly_report</code>.</p></li>
     </ol>
@@ -232,51 +218,51 @@ under Blockers even if it was not labelled that way. Keep it terse.</code></pre>
       <li>Each change is a file on disk. Open the skills panel to read, edit, or disable the
         skill.</li>
     </ul>
-    <p>A toast tells you of each change, for example "Skills updated: 1 skill updated". To stop
-      these changes, disable the <code>skill_self_improvement</code> feature flag in "Settings".
-      Then <code>skill_manage</code> refuses each change, and the review writes only memory.</p>
+    <p>To stop these changes, disable the <code>skill_self_improvement</code> feature flag in
+      "Settings". Then <code>SkillManage</code> refuses each change.</p>
 
-    <h2 id="safety">Sandbox and guardrails</h2>
+    <h2 id="safety">Guardrails</h2>
     <p>The tools that a skill uses have the same protections as all tools. Two built-in tools
       show this:</p>
     <div class="cols-2">
       <div class="card">
-        <h3>run_python runs in the sandbox</h3>
-        <p>The built-in <code>run_python</code> tool runs code in a subprocess, with a short
-          timeout, in the macOS sandbox. It is for quick calculations.</p>
+        <h3>Python follows the permission mode</h3>
+        <p>The built-in <code>Python</code> tool runs a script in a subprocess, with a timeout
+          of 90 s. The permission mode decides if the script shows an approval card. The script
+          runs with no OS sandbox.</p>
       </div>
       <div class="card">
-        <h3>aws_boto3 is read-only</h3>
-        <p>The built-in <code>aws_boto3</code> tool accepts only read operations (list, describe,
-          get). For write actions, Claude uses the <code>aws_cli</code> tool, which shows an
+        <h3>AwsRead is read-only</h3>
+        <p>The built-in <code>AwsRead</code> tool accepts only read operations (list, describe,
+          get). For write actions, Claude uses the <code>AwsCli</code> tool, which shows an
           approval card.</p>
       </div>
     </div>
-    <p>The main protection is the macOS sandbox (<code>sandbox-exec</code>). The read-only Boto3
-      guard and the command validator are more layers on top of the sandbox. Refer to
+    <p>The main protections are the permission mode and the approval cards. The read-only Boto3
+      guard and the command rules are more layers. Only a read-only scope (plan mode and the
+      read-only agents) runs a command in the macOS sandbox (<code>sandbox-exec</code>). Refer to
       <a href="arch-sandbox.html">Sandbox &amp; security</a> and the
       <a href="ref-security.html">security model</a>.</p>
 
     <div class="callout callout--warn">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg></span>
-      <div class="callout__body"><p><b>WARNING:</b> Read an imported skill before you mark it
-        trusted. The instructions of a skill run with the tools of Claude. Examine its
+      <div class="callout__body"><p><b>WARNING:</b> Read an imported skill before you approve its
+        first script. The instructions of a skill run with the tools of Claude. Examine its
         <code>SKILL.md</code> and its scripts as you examine code from a different person.</p></div>
     </div>
 
     <h2 id="key-files">Where the skills are</h2>
     <p>The skills are in your user folder:</p>
     <ul>
-      <li>Mac app: <code class="path">~/.whisper/skills/</code>. At the first start, the app copies
-        the bundled skills into this folder one time. After that, the app does not copy them again.
-        Thus, a skill that you rename or delete stays renamed or deleted.</li>
+      <li>Mac app: <code class="path">~/.whisper/skills/</code>. The app makes this folder at the
+        first start. The folder holds only the skills that you add.</li>
       <li>Source install: the <code class="path">skills/</code> folder of the checkout.</li>
     </ul>
     <div class="spec">
       <dt><code class="path">skills/</code></dt><dd>The skill definitions: one Markdown file for each skill, and a subfolder for each folder skill.</dd>
       <dt><code class="path">skills_config.json</code></dt><dd>The disabled and trusted skills, in the data folder, separate from the skill files.</dd>
       <dt><code class="path">server/skills.py</code></dt><dd>Reads the files and the frontmatter, and makes the tool catalog. The HTTP handlers are in <code class="path">server/skills_routes.py</code>.</dd>
-      <dt><code class="path">server/agent_tools/skill_manage.py</code></dt><dd>The <code>skill_manage</code> executor: name validation, path limits, size limits, and the delete rule.</dd>
+      <dt><code class="path">server/agent_tools/skill_manager.py</code></dt><dd>The <code>SkillManage</code> executor: name validation, path limits, size limits, and the delete rule.</dd>
     </div>
 
     <div class="callout callout--tip">

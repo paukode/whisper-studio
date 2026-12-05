@@ -152,12 +152,12 @@ def test_import_one_copies_skips_symlinks_and_dedupes(tmp_path, monkeypatch):
 
 def test_import_refuses_reserved_name(tmp_path, monkeypatch):
     checkout = tmp_path / "co"
-    src = checkout / "terminal_run"
+    src = checkout / "tool_script"
     src.mkdir(parents=True)
-    (src / "SKILL.md").write_text("---\nname: terminal_run\ndescription: d\n---\nb\n")
+    (src / "SKILL.md").write_text("---\nname: tool_script\ndescription: d\n---\nb\n")
     monkeypatch.setattr(skills_import, "SKILLS_DIR", str(tmp_path / "sk"))
     (tmp_path / "sk").mkdir()
-    r = skills_import._import_one(str(checkout), "terminal_run", set())
+    r = skills_import._import_one(str(checkout), "tool_script", set())
     assert r["status"] == "error" and "reserved" in r["reason"]
 
 

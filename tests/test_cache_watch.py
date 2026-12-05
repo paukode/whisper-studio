@@ -324,17 +324,6 @@ def test_keys_are_apart_by_scope_model_and_source():
     assert _call(agent, _request(_turn(1)), cached=0, fresh=9_000).detail is None
 
 
-def test_the_learning_review_is_compared_with_the_turn_it_replays():
-    from server.memory.review_fork import REVIEW_TURN_BASE
-
-    adapter = _bound()
-    turn = _turn(2)
-    _call(adapter, _request(turn), cached=40_000, round_num=3)
-    review = [*turn, {"role": "user", "content": "What is worth remembering?"}]
-    usage = _call(adapter, _request(review), cached=0, fresh=41_000, round_num=REVIEW_TURN_BASE)
-    assert usage.detail["cache_break"]["cause"].startswith("prompt unchanged")
-
-
 def test_tracked_keys_are_bounded():
     for i in range(cw.MAX_KEYS + 5):
         _call(_bound(f"s-{i}"), _request(_turn(1)), cached=10)
@@ -497,14 +486,14 @@ def test_claude_rounds_send_a_byte_identical_prefix(monkeypatch, caplog):
         [
             [
                 msg_start(),
-                *tool_use_block("tu_1", "analyze_document", call),
+                *tool_use_block("tu_1", "AnalyzeDocument", call),
                 lambda: midturn_inbox.push("golden-session", _NOTE),
                 *msg_end(stop_reason="tool_use"),
             ],
             [
                 msg_start(),
                 *text_block("One more look."),
-                *tool_use_block("tu_2", "analyze_document", {**call, "question": "who?"}, index=1),
+                *tool_use_block("tu_2", "AnalyzeDocument", {**call, "question": "who?"}, index=1),
                 *msg_end(stop_reason="tool_use"),
             ],
             [msg_start(), *text_block("Nothing attached."), *msg_end()],
@@ -533,7 +522,7 @@ def test_gpt_rounds_send_a_byte_identical_prefix(monkeypatch, caplog):
             FakeEvent(
                 type="response.output_item.added",
                 item=FakeEvent(
-                    type="function_call", id=f"i{n}", call_id=f"c{n}", name="analyze_document"
+                    type="function_call", id=f"i{n}", call_id=f"c{n}", name="AnalyzeDocument"
                 ),
             ),
             FakeEvent(
@@ -625,7 +614,7 @@ def test_answering_a_card_continues_on_the_same_prefix(monkeypatch):
             [
                 msg_start(),
                 *tool_use_block(
-                    "tu_q", "ask_user_question", {"question": "Which env?", "options": ["a", "b"]}
+                    "tu_q", "AskUser", {"question": "Which env?", "options": ["a", "b"]}
                 ),
                 *msg_end(stop_reason="tool_use"),
             ],

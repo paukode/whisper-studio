@@ -1,14 +1,16 @@
-"""Dispatch for the 14 preview tools.
+"""Dispatch for the preview tools.
 
-Read-only tools call straight into server/preview/manager.py and return
-plain text. Approval-gated tools return a [WS_APPROVAL] sentinel, the same
-idiom terminal_run uses, which server/tool_executor.py picks up and routes
-through the ApprovalSpec registered in server/approval/bootstrap.py.
+Preview.list and Preview.logs call straight into server/preview/manager.py
+and return plain text. Preview.start and Preview.stop return a [WS_APPROVAL]
+sentinel, the same idiom Terminal.run uses, which server/tool_executor.py
+picks up and routes through the ApprovalSpec registered in
+server/approval/bootstrap.py. A Browser call is a list of steps
+(server/preview/batch.py).
 
 The calling chat's session id rides in the approval payload as
 ``session_id`` (set last, so a model-supplied key cannot claim another chat):
 the preview it starts is recorded as that chat's, and the ownership checks in
-manager.py read it back when the action runs. A named preview_start also
+manager.py read it back when the action runs. A named Preview.start also
 carries the launch config it resolves to, pinned here the same way.
 
 Every tool first checks that Playwright and Chromium are present. The tools
@@ -26,16 +28,15 @@ from __future__ import annotations
 
 from server.approval.markers import approval_request
 from server.preview.start_policy import PREVIEW_START, pin_launch_config
-from server.preview.tools import APPROVAL_GATED_TOOLS
 
-_APPROVAL_GATED_NAMES = {t["name"] for t in APPROVAL_GATED_TOOLS}
+_APPROVAL_GATED_NAMES = {PREVIEW_START, "Preview.stop"}
 
 
 def _clean_input(tool_input: dict) -> dict:
     return {k: v for k, v in tool_input.items() if k not in ("__session_id__", "session_id")}
 
 
-async def execute_preview_tool(tool_name: str, tool_input: dict) -> str:
+async def execute_preview_tool(tool_name: str, tool_input: dict, tool_scope=None) -> str:
     from server.preview import manager as m
     from server.preview.capability import missing_browser_message
 
@@ -46,6 +47,13 @@ async def execute_preview_tool(tool_name: str, tool_input: dict) -> str:
     session_id = str(tool_input.get("__session_id__") or "")
     tool_input = _clean_input(tool_input)
 
+    if tool_name == "Browser":
+        # A list of steps: checked here, run in the approval gate
+        # (server/preview/batch.py).
+        from server.preview.batch import request
+
+        return request(tool_input, session_id, tool_scope)
+
     if tool_name in _APPROVAL_GATED_NAMES:
         payload = {"action": tool_name, **tool_input, "session_id": session_id}
         if tool_name == PREVIEW_START:
@@ -54,19 +62,8 @@ async def execute_preview_tool(tool_name: str, tool_input: dict) -> str:
             pin_launch_config(payload)
         return approval_request(payload)
 
-    if tool_name == "preview_list":
+    if tool_name == "Preview.list":
         return m.list_preview_sessions(session_id)
-    if tool_name == "preview_logs":
+    if tool_name == "Preview.logs":
         return await m.preview_logs_text(tool_input)
-    if tool_name == "preview_screenshot":
-        return await m.preview_screenshot_sentinel(tool_input)
-    if tool_name == "preview_console_logs":
-        return m.preview_console_text(tool_input)
-    if tool_name == "preview_network":
-        return m.preview_network_text(tool_input)
-    if tool_name == "preview_snapshot":
-        return await m.preview_snapshot_text(tool_input)
-    if tool_name == "preview_inspect":
-        return await m.preview_inspect_text(tool_input)
-
     return f"Unknown preview tool: {tool_name}"

@@ -335,6 +335,14 @@ def _safe_skill_filepath(name: str) -> str | None:
     return None
 
 
+def _bad_name(names: list[str]) -> Response | None:
+    """A 400 when one of ``names`` breaks the rule for a skill name."""
+    for candidate in names:
+        if candidate and not _sk.valid_skill_name(candidate):
+            return _json_error(f"{_sk.SKILL_NAME_RULE} ('{candidate}' is not accepted)", 400)
+    return None
+
+
 def _name_clash(names: list[str], ignore: str = "") -> Response | None:
     """409 when any of ``names`` (the requested name and the frontmatter name
     the file loads under) is already another skill's name. A save never
@@ -368,6 +376,9 @@ async def create_skill(request: Request):
             status_code=400,
             media_type="application/json",
         )
+    bad = _bad_name([name, _sk.frontmatter_name(content)])
+    if bad:
+        return bad
     clash = _name_clash([name, _sk.frontmatter_name(content)])
     if clash:
         return clash
@@ -410,6 +421,10 @@ async def update_skill(name: str, request: Request):
             status_code=404,
             media_type="application/json",
         )
+    # A skill that keeps its name can be edited; a new name must obey the rule.
+    bad = _bad_name([n for n in (new_name, _sk.frontmatter_name(new_content)) if n != name])
+    if bad:
+        return bad
     clash = _name_clash([new_name, _sk.frontmatter_name(new_content)], ignore=name)
     if clash:
         return clash
@@ -462,6 +477,28 @@ async def toggle_skill(name: str):
     _sk.save_skills_config(config)
     _sk.rebuild_tools()
     return {"name": name, "enabled": enabled}
+
+
+@router.post("/{name}/reveal")
+async def reveal_skill(name: str):
+    """Show a skill in Finder: the folder of a folder skill, or the file of a
+    one-file skill selected in the skills folder. The name matches as a
+    command does ('-' and '_' are the same)."""
+    import subprocess
+
+    key = _sk.skill_name_key(name)
+    loaded = next((n for n in _sk.SKILLS if _sk.skill_name_key(n) == key), None)
+    if not loaded:
+        return _json_error(f"no skill {name}", 404)
+    skill_dir = _folder_skill_dir(loaded)
+    if skill_dir:
+        subprocess.Popen(["open", skill_dir])
+        return {"name": loaded, "revealed": True}
+    rel = _sk._find_skill_file(loaded)
+    if not rel:
+        return _json_error(f"no file for skill {name}", 404)
+    subprocess.Popen(["open", "-R", os.path.join(_sk.SKILLS_DIR, rel)])
+    return {"name": loaded, "revealed": True}
 
 
 @router.patch("/{name}/trust")
@@ -527,7 +564,7 @@ async def delete_skill(name: str):
 
 @whisper_md_router.get("")
 async def get_whisper_md():
-    """Get the connected project's WHISPER.md (under ~/.whisper/rules/<slug>/)."""
+    """Get the connected project's WHISPER.md (in the project's folder under the data root)."""
     from server.workspace import get_workspace_path
 
     ws = get_workspace_path()
@@ -554,7 +591,7 @@ async def get_whisper_md():
 
 @whisper_md_router.put("")
 async def save_whisper_md(request: Request):
-    """Save the connected project's WHISPER.md (under ~/.whisper/rules/<slug>/)."""
+    """Save the connected project's WHISPER.md (in the project's folder under the data root)."""
     from server.workspace import get_workspace_path
 
     ws = get_workspace_path()
@@ -582,7 +619,7 @@ async def save_whisper_md(request: Request):
 
 @whisper_md_router.delete("")
 async def delete_whisper_md():
-    """Delete the connected project's WHISPER.md (under ~/.whisper/rules/<slug>/)."""
+    """Delete the connected project's WHISPER.md (in the project's folder under the data root)."""
     from server.workspace import get_workspace_path
 
     ws = get_workspace_path()

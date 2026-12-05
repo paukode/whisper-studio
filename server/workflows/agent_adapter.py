@@ -47,7 +47,7 @@ def _resolve_model(opts: dict, default_model_id: str) -> tuple[str | None, str, 
     Bedrock id. Returns ``(model_id, effective_key, warning)``.
 
     The validation itself (unknown key falls back with a warning, on-device
-    keys refused up front) is shared with the spawn_agent tool — see
+    keys refused up front) is shared with the Agent tool: see
     server/agents/model_resolve.py for the failure-mode rationale.
     """
     from server.agents.model_resolve import resolve_model_override

@@ -20,7 +20,7 @@
       of your next messages.</p>
 
     <p>A cron job is a prompt and a schedule. You describe both in usual words. Claude makes the
-      job with the <code>cron_create</code> tool, and the job then runs on its schedule. Each run
+      job with the <code>Cron.create</code> tool, and the job then runs on its schedule. Each run
       writes a small card into the chat that made the job. Thus, the history shows from top to
       bottom, as in a usual conversation. This tutorial shows how to make a job, read the result
       cards, control jobs from the panel, and stop jobs.</p>
@@ -51,7 +51,7 @@
 
     <h2 id="create-a-job">Make a job in usual words</h2>
     <p>You do not complete a form. Type the task and the schedule in the chat box. Claude selects
-      the schedule type and calls <code>cron_create</code>.</p>
+      the schedule type and calls <code>Cron.create</code>.</p>
     <div class="code-block"><pre><code>Every 10 minutes, check our SageMaker endpoints and flag any that are not InService.</code></pre></div>
     <ol class="steps">
       <li>
@@ -62,8 +62,8 @@
           types</a>.</p>
       </li>
       <li>
-        <h4>Let Claude call cron_create</h4>
-        <p>The model calls the <code>cron_create</code> tool with a <code>name</code>, the
+        <h4>Let Claude call Cron.create</h4>
+        <p>The model calls the <code>Cron</code> tool with the action <code>create</code>, a <code>name</code>, the
           <code>prompt</code> to run, and a <code>schedule</code>. The app writes the job to disk,
           so the job stays after a restart. The scheduler starts the schedule immediately.</p>
       </li>
@@ -96,7 +96,7 @@
     <p>The result card goes into its conversation <b>also when you look at a different session</b>.
       You do not keep that chat open. When you open the conversation again, all the past runs are
       there, in the sequence of time, between the other messages.</p>
-    <p>A run with an urgent message can call <code>notify_user</code>, if the prompt tells Claude
+    <p>A run with an urgent message can call <code>Notify</code>, if the prompt tells Claude
       to report a problem. The app adds that message to the result card and writes it to the
       notification log. Thus, the bell in the header shows it. This is the pattern for a
       monitoring job: examine the system, and send a notice only when a problem occurs.</p>
@@ -116,7 +116,7 @@
       one of these models:</p>
     <ul>
       <li>The <code>model</code> of the job, if you set one. It must be a configured Anthropic chat
-        model. <code>cron_create</code> refuses a different model.</li>
+        model. <code>Cron.create</code> refuses a different model.</li>
       <li>Else, the first available model of: <code>haiku</code>, <code>sonnet5.5</code>, and then
         the first configured chat model.</li>
     </ul>
@@ -186,16 +186,17 @@
     </div>
 
     <h2 id="editing-and-stopping">Edit and stop jobs from the chat</h2>
-    <p>You can also control jobs from the chat, in usual words. Claude uses these cron
-      tools:</p>
+    <p>You can also control jobs from the chat, in usual words. Claude uses the
+      <code>Cron</code> tool. The tool has an <code>action</code> argument, and each action has
+      its own ID:</p>
     <div class="table-wrap"><table>
-      <thead><tr><th>Tool</th><th>Function</th></tr></thead>
+      <thead><tr><th>Action ID</th><th>Function</th></tr></thead>
       <tbody>
-        <tr><td><code>cron_create</code></td><td>Makes a new job that repeats or runs one time.</td></tr>
-        <tr><td><code>cron_list</code></td><td>Lists each job with its schedule and next run.</td></tr>
-        <tr><td><code>cron_update</code></td><td>Changes the prompt, the schedule, the name, or the enabled state of a job.</td></tr>
-        <tr><td><code>cron_run</code></td><td>Runs a job one time now, outside its schedule.</td></tr>
-        <tr><td><code>cron_delete</code></td><td>Deletes a job by its name.</td></tr>
+        <tr><td><code>Cron.create</code></td><td>Makes a new job that repeats or runs one time.</td></tr>
+        <tr><td><code>Cron.list</code></td><td>Lists each job with its schedule and next run.</td></tr>
+        <tr><td><code>Cron.update</code></td><td>Changes the prompt, the schedule, the name, or the enabled state of a job.</td></tr>
+        <tr><td><code>Cron.run</code></td><td>Runs a job one time now, outside its schedule.</td></tr>
+        <tr><td><code>Cron.delete</code></td><td>Deletes a job by its name.</td></tr>
       </tbody>
     </table></div>
     <p>Examples are <em>"list my cron jobs"</em>, <em>"run cron sagemaker-check now"</em>, and
@@ -210,9 +211,9 @@
         person to ask, and the app does not stop to ask you.</p>
         <p>A cron run gets the same tool pool as a usual turn: web search, tasks, sub-agents,
         skills, AWS, MCP, and the browser. With an open workspace folder, it also gets the
-        workspace and Git tools. The app gives the core tools first. The other tools are in a
-        short index, and the run loads them with <code>tool_search</code>. The app removes only
-        <code>ask_user_question</code>.</p>
+        workspace tools, and it can run <code>git</code> commands. The app gives the core tools first. The other tools are in a
+        short index, and the run loads them with <code>ToolSearch</code>. The app removes only
+        <code>AskUser</code>.</p>
         <p>A tool that usually shows an approval card runs with no card. These actions are
         refused:</p>
         <ul>

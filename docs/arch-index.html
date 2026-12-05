@@ -287,10 +287,10 @@
 
     <h3 id="index-tools">Index tools the model can call</h3>
     <p>Two tools reach the connected workspace's index on demand.
-      <code>workspace_semantic_search</code> (<code class="path">server/index/tool.py</code>) runs
+      <code>SemanticSearch</code> (<code class="path">server/index/tool.py</code>) runs
       <code>query()</code> for a query the model writes and returns the dense matches with
       <code>path:lines</code> citations, plus the related passages from the graph hop.
-      <code>workspace_graph_query</code> (<code class="path">server/index/graph_tool.py</code>)
+      <code>GraphQuery</code> (<code class="path">server/index/graph_tool.py</code>)
       returns the typed relations recorded for one entity (optionally for one predicate), so it
       needs typed relations turned on for the folder. Both tell the model to ask for an index
       when the workspace has none.</p>

@@ -51,7 +51,7 @@ export interface SendOptions {
    *  payload carries a synthetic anchor sentence the user never typed. */
   displayText?: string;
   hideUserMessage?: boolean;
-  /** Either a single tool_result (single ask_user_question / approval) or
+  /** Either a single tool_result (single AskUser / approval) or
    *  an array (multi-question batch submit from a tabbed card). The backend
    *  accepts both shapes via /api/chat. */
   approvedToolResult?:
@@ -80,16 +80,15 @@ export interface UseChatStreamReturn {
   abort: () => void;
 }
 
-/** What the user's bubble shows. For a /skill send the command is
- *  prepended and only the user's own text follows it — `displayText`
- *  (possibly empty) takes precedence over the payload `question`, which may
- *  carry a synthetic anchor sentence that must never be rendered. */
+/** What the user's bubble shows: `displayText` (what the user typed) when
+ *  the send gives one, because the payload `question` of a /skill send may be
+ *  only the words after the command, or a synthetic anchor sentence that must
+ *  never be rendered. */
 export function buildDisplayQuestion(
   question: string,
-  opts?: Pick<SendOptions, 'forceSkill' | 'displayText'>,
+  opts?: Pick<SendOptions, 'displayText'>,
 ): string {
-  const shown = opts?.displayText ?? question;
-  return opts?.forceSkill ? `/${opts.forceSkill}${shown ? ' ' + shown : ''}` : shown;
+  return opts?.displayText ?? question;
 }
 
 /** The user-facing parallelism ceiling: how many sessions may be ACTIVE
@@ -277,9 +276,7 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
   const { segments, speakerNames } = getTranscriptionStore(activeSessionId).getState();
   const withSpeakers = (segs: typeof segments) =>
     segs.map(s => `[${speakerNames[s.speaker] ?? s.speaker}] ${s.text}`).join('\n');
-  const transcript = opts?.forceSkill === 'catch_up'
-    ? withSpeakers(segments.slice(-5))
-    : withSpeakers(segments);
+  const transcript = withSpeakers(segments);
 
   // Build history (exclude just-added user message). UI-only rows
   // (role='cron_event') are filtered here too — the backend filters

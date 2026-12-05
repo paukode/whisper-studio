@@ -14,12 +14,13 @@ from server.agents import journal as journal_mod
 from server.agents.config import get_agent_config
 from server.agents.runtime import AgentResult, run_agent
 from server.tasks import registry, shell
+from server.tool_surface import mention
 from tests.golden_harness import FakeBedrockClient, msg_end, msg_start, text_block, tool_use_block
 
 
 @pytest.fixture(autouse=True)
 def isolated(tmp_path, monkeypatch):
-    monkeypatch.setattr(journal_mod, "storage_root", lambda: str(tmp_path / "storage"))
+    monkeypatch.setenv("WHISPER_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setattr(registry, "STORAGE_DIR", str(tmp_path))
     monkeypatch.setattr(registry, "DB_PATH", str(tmp_path / "sessions.db"))
     monkeypatch.setattr(shell, "OUTPUT_DIR", str(tmp_path / "background_output"))
@@ -39,7 +40,7 @@ def _patch_engine(monkeypatch, fake_stream, route_tool=None):
 def _tool_then_text(text: str):
     return FakeBedrockClient(
         [
-            [msg_start(), *tool_use_block("t1", "ws_grep", {"pattern": "x"}), *msg_end("tool_use")],
+            [msg_start(), *tool_use_block("t1", "Grep", {"pattern": "x"}), *msg_end("tool_use")],
             [msg_start(), *text_block(text), *msg_end(stop_reason="end_turn")],
         ]
     )
@@ -168,8 +169,8 @@ def test_cancelled_run_leaves_a_salvage_report(monkeypatch):
     rec = _record("salvage-me")
     assert rec["meta"]["status"] == "stopped" and rec["meta"]["stop_reason"] == "cancelled"
     assert "cancelled before it could report" in rec["report"]
-    assert "ws_grep" in rec["report"]
-    assert "task_output salvage-me" in rec["report"]
+    assert mention("Grep") in rec["report"]
+    assert f"{mention('Job.output')} salvage-me" in rec["report"]
     row = registry.get_task("salvage-me")
     assert row is not None and row["status"] == "stopped"
     assert "cancelled before it could report" in row["result_text"]
@@ -213,7 +214,7 @@ def test_finished_agent_resumes_with_its_context(monkeypatch):
 
     _patch_engine(
         monkeypatch,
-        FakeBedrockClient([[msg_start(), *text_block("It was 42, from ws_grep."), *msg_end()]]),
+        FakeBedrockClient([[msg_start(), *text_block("It was 42, from Grep."), *msg_end()]]),
     )
     again = asyncio.run(
         run_agent(
@@ -268,7 +269,10 @@ def test_team_summary_carries_the_whole_report_and_the_relay_rule(monkeypatch):
     monkeypatch.setattr("server.agents.runtime.run_agent", _fake_run_agent)
     out, payload = asyncio.run(
         teams.execute_team_create(
-            {"team_name": "research", "agents": [{"name": "a", "task": "find it"}]},
+            {
+                "team_name": "research",
+                "agents": [{"name": "a", "report": "what you found", "task": "find it"}],
+            },
             "model-x",
             "sess1",
         )
@@ -279,7 +283,7 @@ def test_team_summary_carries_the_whole_report_and_the_relay_rule(monkeypatch):
     assert journal_mod.RELAY_NOTE in summary
     assert "stopped at the turn limit, 7 rounds" in summary
     assert payload["agents"][0]["stop_reason"] == "turn_limit"
-    assert "task_output " + payload["agents"][0]["agent_id"] in summary
+    assert f"{mention('Job.output')} " + payload["agents"][0]["agent_id"] in summary
 
 
 def test_cancelled_team_delivers_its_reports_to_the_session(monkeypatch):
@@ -302,7 +306,10 @@ def test_cancelled_team_delivers_its_reports_to_the_session(monkeypatch):
             teams.execute_team_create(
                 {
                     "team_name": "research",
-                    "agents": [{"name": "a", "task": "find it"}, {"name": "b", "task": "check"}],
+                    "agents": [
+                        {"name": "a", "report": "what you found", "task": "find it"},
+                        {"name": "b", "report": "what you found", "task": "check"},
+                    ],
                 },
                 "model-x",
                 "sess1",
@@ -352,7 +359,7 @@ def test_agent_report_rows_reach_the_model_as_a_user_turn():
     assert out[1]["role"] == "user"
     assert "FINDINGS: it is a payments company." in out[1]["content"]
     assert "relay what matters" in out[1]["content"]
-    assert "task_output abc" in out[1]["content"]
+    assert f"{mention('Job.output')} abc" in out[1]["content"]
     assert "[cancelled, 12 rounds]" in out[1]["content"]
 
 
@@ -360,12 +367,12 @@ def test_salvage_report_names_the_reason_and_the_trail():
     text = journal_mod.salvage_report(
         "cancelled",
         texts=["Looking at the first file.", "The second file mentions Krakow."],
-        tools_called=["ws_grep", "ws_grep", "web_fetch"],
+        tools_called=["Grep", "Grep", "WebFetch"],
         turns_used=9,
         agent_id="abc",
     )
     assert text.startswith("[Agent cancelled before it could report")
     assert "9 tool round(s)" in text
     assert "The second file mentions Krakow." in text
-    assert "ws_grep x2" in text and "web_fetch x1" in text
-    assert "task_output abc" in text
+    assert f"{mention('Grep')} x2" in text and f"{mention('WebFetch')} x1" in text
+    assert f"{mention('Job.output')} abc" in text

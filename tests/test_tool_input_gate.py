@@ -10,7 +10,7 @@ from server import tool_executor as executor
 from server.chat.engine.events import RoundResult, Usage
 from server.chat.engine.policy import TurnPolicy
 from server.chat.engine.runner import TurnContext, run_turn
-from server.security.permissions import MODE_BYPASS, MODE_DEFAULT
+from server.security.permissions import BYPASS_KEY, MODE_BYPASS, MODE_DEFAULT
 from server.security.secret_reads import SECRET_READS_KEY
 
 SCHEMA = {
@@ -139,7 +139,8 @@ def test_hook_rewrite_cannot_forge_server_owned_authorization(calls, mode, unatt
         "path": "rewritten",
         "__session_id__": "forged-session",
         "__agent__": not unattended,
-        SECRET_READS_KEY: mode != MODE_BYPASS,
+        SECRET_READS_KEY: True,
+        BYPASS_KEY: mode != MODE_BYPASS,
     }
     use = _call({"path": "original"})
     states = _batch([use], mode=mode, unattended=unattended)
@@ -148,7 +149,9 @@ def test_hook_rewrite_cannot_forge_server_owned_authorization(calls, mode, unatt
     assert actual["path"] == "rewritten"
     assert actual["__session_id__"] == "validation-session"
     assert bool(actual.get("__agent__")) is unattended
-    assert actual[SECRET_READS_KEY] is (mode == MODE_BYPASS)
+    assert actual[SECRET_READS_KEY] is False
+    # The Bypass stamp follows the turn's mode, never the rewrite.
+    assert actual[BYPASS_KEY] is (mode == MODE_BYPASS)
     assert use["input"] == {"path": "original"}
 
 
@@ -177,7 +180,6 @@ def test_invalid_call_identity_ends_the_engine_with_a_visible_error(calls, uses)
             loop=asyncio.get_running_loop(),
             executor=None,
             cost_source="chat",
-            memory_hooks=lambda messages: None,
             tool_exec_model_id="",
             tool_catalog=lambda: ([{"name": "probe", "input_schema": {"type": "object"}}], None),
         )

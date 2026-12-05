@@ -6,8 +6,7 @@ reconciled on boot) and announces its lifecycle into the owning session via
 
 Process handles cannot be persisted, so live ``Popen`` objects stay in a
 module-level map; the registry row is the durable source of truth for status.
-Commands run under the same OS sandbox profile as foreground execution
-(``popen_sandboxed``).
+Commands start the same way as foreground execution (``popen_shell``).
 """
 
 import logging
@@ -56,29 +55,25 @@ def start_shell_task(
     cwd: str,
     session_id: str = "",
     exec_command: str | None = None,
-    write_mode: str = "open",
-    write_root: str | None = None,
-    scratch_dir: str | None = None,
     secret_reads: bool = False,
     wake_on_finish: bool = False,
 ) -> dict:
     """Start ``command`` in the background; returns {task_id, output_path, status}.
 
-    A command that could not start (no OS sandbox, a spawn error) comes back
+    A command that could not start (a spawn error, or a read-only scope with no sandbox-exec) comes back
     with status "failed" and an ``error`` text, and its row is failed too,
     with the reason as its result text. Its output file is removed: nothing
     ran, so there is no output to keep.
 
     ``exec_command`` is the possibly-wrapped form actually executed (cwd
     tracking, snapshot wrapping); ``command`` is what the user asked for and
-    becomes the task title. ``write_mode``, ``write_root``, ``scratch_dir``
-    and ``secret_reads`` are the sandbox's (see ``popen_sandboxed``).
+    becomes the task title. ``secret_reads`` is ``popen_shell``'s.
     ``wake_on_finish``: a chat turn started it, so it reports back to that
     chat when it finishes (server/tasks/wake.py).
     """
     import uuid
 
-    from server.sandbox import popen_sandboxed
+    from server.sandbox import popen_shell
     from server.tasks import owner as work_owner
 
     task_id = uuid.uuid4().hex[:12]
@@ -103,13 +98,10 @@ def start_shell_task(
 
     out_file = open(out_path, "w")
     try:
-        proc, profile_path = popen_sandboxed(
+        proc, profile_path = popen_shell(
             exec_command or command,
             cwd=cwd,
             stdout_file=out_file,
-            write_mode=write_mode,
-            write_root=write_root,
-            scratch_dir=scratch_dir,
             secret_reads=secret_reads,
         )
     except Exception as e:
@@ -173,7 +165,7 @@ def _waiter(task_id: str, proc: subprocess.Popen, output_path: str, session_id: 
         # The leader is only part of the task: a shell that backgrounded work
         # (`npm run dev &`) exits while that work keeps running in its group.
         # The row stays running until the whole group is gone, so Stop,
-        # task_cancel and the runtime cap still reach what is left.
+        # Job.stop and the runtime cap still reach what is left.
         remaining = MAX_RUNTIME_S - (time.monotonic() - started)
         timed_out = not wait_group_gone(proc, max(0.0, remaining), poll_s=_GROUP_POLL_S)
     except subprocess.TimeoutExpired:

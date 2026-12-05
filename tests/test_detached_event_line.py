@@ -1,7 +1,7 @@
 """_event_line renders the agent runtime's REAL event shape into output-file
 lines. Regression: it read event/preview/tool keys the runtime never sets
 (runtime emits phase/tool_name/tool_input_preview/output_preview/text), so
-detached agents wrote an empty output file and task_output showed nothing.
+detached agents wrote an empty output file and Job.output showed nothing.
 """
 
 from server.tasks.agents import _event_line
@@ -10,16 +10,16 @@ from server.tasks.agents import _event_line
 def test_tool_call_line():
     assert (
         _event_line(
-            {"phase": "tool_call", "tool_name": "ws_grep", "tool_input_preview": "foo", "turn": 2}
+            {"phase": "tool_call", "tool_name": "Grep", "tool_input_preview": "foo", "turn": 2}
         )
-        == "[tool_call] ws_grep foo"
+        == "[tool_call] Grep foo"
     )
 
 
 def test_tool_result_line_ok():
     assert (
-        _event_line({"phase": "tool_result", "tool_name": "ws_read_file", "output_preview": "hi"})
-        == "[tool_result] ws_read_file hi"
+        _event_line({"phase": "tool_result", "tool_name": "Read", "output_preview": "hi"})
+        == "[tool_result] Read hi"
     )
 
 
@@ -28,12 +28,12 @@ def test_tool_result_line_error_prefixed():
         _event_line(
             {
                 "phase": "tool_result",
-                "tool_name": "ws_read_file",
+                "tool_name": "Read",
                 "output_preview": "boom",
                 "status": "error",
             }
         )
-        == "[tool_result] ERROR ws_read_file boom"
+        == "[tool_result] ERROR Read boom"
     )
 
 

@@ -1,14 +1,17 @@
 """Tool schemas surfaced to the model, plus the aggregate ``AGENT_TOOLS`` list.
 
-Pure data — no imports, no side effects. The executors that back these live in
+Data only, no side effects (the parts of an agent's brief come from
+server/agents/brief.py). The executors that back these live in
 sibling modules (config_tools, skill_tools, mcp_tools, search_tools, spawn,
 teams) and are dispatched by server/tool_router.py.
 """
 
+from server.agents.brief import BRIEF_GUIDE, BRIEF_PROPERTIES, BRIEF_REQUIRED
+
 # ── Config tools ──────────────────────────────────────────────────────────────
 
 CONFIG_GET_TOOL = {
-    "name": "config_get",
+    "name": "Config.get",
     "description": "Read one or more Whisper Studio config values (e.g. default_chat_model, bedrock_region, permission_mode). Call with no keys to list all.",
     "input_schema": {
         "type": "object",
@@ -24,7 +27,7 @@ CONFIG_GET_TOOL = {
 }
 
 CONFIG_SET_TOOL = {
-    "name": "config_set",
+    "name": "Config.set",
     "description": (
         "Write Whisper Studio config values. Any key in the server DEFAULTS is "
         'accepted; unknown keys are ignored and returned under "ignored". Common '
@@ -48,7 +51,7 @@ CONFIG_SET_TOOL = {
 # ── Skill invoke tool ─────────────────────────────────────────────────────────
 
 SKILL_INVOKE_TOOL = {
-    "name": "skill_invoke",
+    "name": "Skill.run",
     "description": (
         "Invoke a named Whisper skill by name. Use this to delegate to a specialized skill "
         "mid-conversation."
@@ -70,7 +73,7 @@ SKILL_INVOKE_TOOL = {
 }
 
 SKILL_LIST_TOOL = {
-    "name": "skill_list",
+    "name": "Skill.list",
     "description": "List all available Whisper skills with their names and descriptions.",
     "input_schema": {
         "type": "object",
@@ -80,7 +83,7 @@ SKILL_LIST_TOOL = {
 }
 
 SKILL_MANAGE_TOOL = {
-    "name": "skill_manage",
+    "name": "SkillManage",
     "description": (
         "Create, read and maintain your own skills (procedural memory: how to do a class "
         "of task the way this user wants). Actions: view (SKILL.md text and file list), "
@@ -109,7 +112,7 @@ SKILL_MANAGE_TOOL = {
             },
             "name": {
                 "type": "string",
-                "description": "Skill name: lowercase letters, digits, '_' or '-' (2-64 chars)",
+                "description": "Skill name: letters and digits, with dashes between the words (my-skill)",
             },
             "description": {
                 "type": "string",
@@ -139,7 +142,7 @@ SKILL_MANAGE_TOOL = {
 }
 
 SESSION_SEARCH_TOOL = {
-    "name": "session_search",
+    "name": "SessionSearch",
     "description": (
         "Search this user's past chat sessions (and this session's own stored history, "
         "including turns that were compacted away) by full text, then read the actual "
@@ -186,7 +189,7 @@ SESSION_SEARCH_TOOL = {
 # ── Notify user (BriefTool equivalent) ───────────────────────────────────────
 
 NOTIFY_USER_TOOL = {
-    "name": "notify_user",
+    "name": "Notify",
     "description": (
         "Send a proactive formatted message card to the user. Use this when you want to "
         "surface something important the user hasn't asked for: task completion, a blocker "
@@ -217,10 +220,10 @@ NOTIFY_USER_TOOL = {
 # ── MCP resource tools ────────────────────────────────────────────────────────
 
 LIST_MCP_RESOURCES_TOOL = {
-    "name": "list_mcp_resources",
+    "name": "McpResources.list",
     "description": (
         "List available resources from all connected MCP servers. "
-        "Resources are data endpoints you can read with read_mcp_resource."
+        "Resources are data endpoints you can read with McpResources (action read)."
     ),
     "input_schema": {
         "type": "object",
@@ -235,7 +238,7 @@ LIST_MCP_RESOURCES_TOOL = {
 }
 
 READ_MCP_RESOURCE_TOOL = {
-    "name": "read_mcp_resource",
+    "name": "McpResources.read",
     "description": "Read the content of a specific MCP resource by server name and URI.",
     "input_schema": {
         "type": "object",
@@ -246,7 +249,7 @@ READ_MCP_RESOURCE_TOOL = {
             },
             "uri": {
                 "type": "string",
-                "description": "Resource URI (from list_mcp_resources)",
+                "description": "Resource URI (from McpResources (action list))",
             },
         },
         "required": ["server", "uri"],
@@ -256,7 +259,7 @@ READ_MCP_RESOURCE_TOOL = {
 # ── ToolSearch tool ───────────────────────────────────────────────────────────
 
 TOOL_SEARCH_TOOL = {
-    "name": "tool_search",
+    "name": "ToolSearch",
     "description": (
         "Search the FULL tool catalog, including the tools listed under "
         "'Additional tools (not loaded)' in your instructions. Each match "
@@ -286,10 +289,10 @@ TOOL_SEARCH_TOOL = {
 # ── Agent tools (spawn, messaging, teams) ────────────────────────────────────
 
 SPAWN_AGENT_TOOL = {
-    "name": "spawn_agent",
+    "name": "Agent",
     "description": (
-        "Spawn an independent agent to handle a subtask with full tool access. "
-        "The agent runs a complete tool loop and returns results. Agent types:\n"
+        "Start an independent agent for a subtask. It runs its own tool loop and "
+        "returns a report. " + BRIEF_GUIDE + " Agent types:\n"
         "- general: Full tool access, good for implementation tasks\n"
         "- explore: Read-only, for code search and analysis\n"
         "- plan: Read-only — produces structured implementation plans\n"
@@ -298,20 +301,12 @@ SPAWN_AGENT_TOOL = {
         "Any custom type saved under .whisper/agents/<name>.md also works as "
         "agent_type. To define a new type on the fly instead of using a "
         "registered name, pass agent_definition and omit agent_type. A good "
-        "ephemeral type can later be saved for reuse with promote_agent_type."
+        "ephemeral type can later be saved for reuse with PromoteAgentType."
     ),
     "input_schema": {
         "type": "object",
         "properties": {
-            "task": {
-                "type": "string",
-                "description": (
-                    "Self-contained brief for the agent, written for someone "
-                    "with no chat context: objective (restated from the user's "
-                    "request), scope and inputs, constraints, and the expected "
-                    "output format with acceptance criteria"
-                ),
-            },
+            **BRIEF_PROPERTIES,
             "agent_type": {
                 "type": "string",
                 "enum": ["general", "explore", "plan", "verify", "coordinator"],
@@ -319,10 +314,6 @@ SPAWN_AGENT_TOOL = {
                     "Type of agent to spawn (default: general). Ignored when "
                     "agent_definition is given."
                 ),
-            },
-            "context": {
-                "type": "string",
-                "description": "Optional context/background for the agent",
             },
             "model": {
                 "type": "string",
@@ -342,7 +333,7 @@ SPAWN_AGENT_TOOL = {
                 "description": (
                     "Run in the background instead of blocking this turn: "
                     "returns a task_id immediately, a completion update is "
-                    "injected into a later turn (do not poll; task_wait "
+                    "injected into a later turn (do not poll; Job (action wait) "
                     "blocks until it finishes). Detached agents run READ-ONLY "
                     "unless isolation='worktree' gives them their own copy "
                     "to write into. Default false."
@@ -385,7 +376,7 @@ SPAWN_AGENT_TOOL = {
                         "type": "string",
                         "description": (
                             "One-line purpose, echoed back in the tool result "
-                            "and usable by promote_agent_type"
+                            "and usable by PromoteAgentType"
                         ),
                     },
                     "system_prompt": {
@@ -420,16 +411,16 @@ SPAWN_AGENT_TOOL = {
                 "required": ["name", "description"],
             },
         },
-        "required": ["task"],
+        "required": list(BRIEF_REQUIRED),
     },
 }
 
 PROMOTE_AGENT_TYPE_TOOL = {
-    "name": "promote_agent_type",
+    "name": "PromoteAgentType",
     "description": (
         "Save an ephemeral agent type (one used earlier this session via "
-        "spawn_agent's agent_definition) as a persistent custom type at "
-        ".whisper/agents/<name>.md, so future spawn_agent calls can use it "
+        "Agent's agent_definition) as a persistent custom type at "
+        ".whisper/agents/<name>.md, so future Agent calls can use it "
         "by name. Re-validates the definition through the same write-tool "
         "safety filtering it went through when it ran."
     ),
@@ -455,10 +446,10 @@ PROMOTE_AGENT_TYPE_TOOL = {
 }
 
 SEND_MESSAGE_TOOL = {
-    "name": "send_message",
+    "name": "SendMessage.agent",
     "description": (
         "Send a message to another agent by ID, or broadcast to all agents. "
-        "Use list_agents to find agent IDs."
+        "Use ListAgents to find agent IDs."
     ),
     "input_schema": {
         "type": "object",
@@ -481,7 +472,7 @@ SEND_MESSAGE_TOOL = {
 }
 
 LIST_AGENTS_TOOL = {
-    "name": "list_agents",
+    "name": "ListAgents",
     "description": "List all active agents in the current session with their IDs, types, and status.",
     "input_schema": {
         "type": "object",
@@ -491,11 +482,11 @@ LIST_AGENTS_TOOL = {
 }
 
 LIST_SESSIONS_TOOL = {
-    "name": "list_sessions",
+    "name": "ListSessions",
     "description": (
         "List this user's other chat sessions (separate conversations/tabs, not "
         "agents within this one) with their IDs and titles. Use this to find a "
-        "target for send_session_message."
+        "target for SendMessage (action session)."
     ),
     "input_schema": {
         "type": "object",
@@ -505,10 +496,10 @@ LIST_SESSIONS_TOOL = {
 }
 
 SEND_SESSION_MESSAGE_TOOL = {
-    "name": "send_session_message",
+    "name": "SendMessage.session",
     "description": (
         "Send a short text message to another chat session (found via "
-        "list_sessions) — a finding, a status, or an answer another session is "
+        "ListSessions) — a finding, a status, or an answer another session is "
         "blocked on. Never conversation history or files, just this text. The "
         "receiving session sees it labeled with this session's name and can "
         "reply the same way."
@@ -518,7 +509,7 @@ SEND_SESSION_MESSAGE_TOOL = {
         "properties": {
             "to_session_id": {
                 "type": "string",
-                "description": "Target session ID, from list_sessions",
+                "description": "Target session ID, from ListSessions",
             },
             "content": {
                 "type": "string",
@@ -530,7 +521,7 @@ SEND_SESSION_MESSAGE_TOOL = {
 }
 
 TEAM_CREATE_TOOL = {
-    "name": "team_create",
+    "name": "Team.create",
     "description": (
         "Create a named team of parallel agents for complex multi-part tasks. "
         "Each agent runs with full tool access based on its type. "
@@ -559,23 +550,14 @@ TEAM_CREATE_TOOL = {
                     "type": "object",
                     "properties": {
                         "name": {"type": "string", "description": "Agent name"},
-                        "task": {
-                            "type": "string",
-                            "description": (
-                                "Self-contained brief for this agent, written for "
-                                "someone with no chat context: the objective "
-                                "(restated from the user's request), scope and "
-                                "inputs, constraints, and the expected output "
-                                "format with acceptance criteria"
-                            ),
-                        },
+                        **BRIEF_PROPERTIES,
                         "agent_type": {
                             "type": "string",
                             "enum": ["general", "explore", "plan", "verify"],
                             "description": "Agent type (default: general)",
                         },
                     },
-                    "required": ["name", "task"],
+                    "required": ["name", *BRIEF_REQUIRED],
                 },
             },
         },
@@ -584,7 +566,7 @@ TEAM_CREATE_TOOL = {
 }
 
 TEAM_DELETE_TOOL = {
-    "name": "team_delete",
+    "name": "Team.delete",
     "description": "Disband a team and clean up resources.",
     "input_schema": {
         "type": "object",

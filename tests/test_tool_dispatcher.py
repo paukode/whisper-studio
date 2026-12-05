@@ -1,7 +1,7 @@
 """The dispatcher tool and the fixed tools array (server/tool_dispatch.py).
 
 A tool found mid-turn never joins the running turn's tools array: its schema
-arrives as a tool_search result and the model calls it through use_tool. A
+arrives as a ToolSearch result and the model calls it through UseTool. A
 dispatcher call is resolved to the real call before any lifecycle step, so
 every gate judges the real tool. The provider cases run a whole turn through
 each adapter with its existing fake.
@@ -20,9 +20,11 @@ from server.agents.tool_access import ToolScope
 from server.tool_dispatch import (
     DISPATCH_TOOL,
     DISPATCH_TOOL_NAME,
+    SEARCH_TOOL_NAME,
     resolve_calls,
     resolved_call,
 )
+from server.tool_surface import mention, name_of, resolve
 
 READ = {
     "type": "object",
@@ -37,8 +39,8 @@ WRITE = {
     "additionalProperties": False,
 }
 SCHEMAS = {
-    "ws_read_file": READ,
-    "ws_write_file": WRITE,
+    "Read": READ,
+    "Write.replace": WRITE,
     "probe": READ,
     DISPATCH_TOOL_NAME: DISPATCH_TOOL["input_schema"],
 }
@@ -108,17 +110,17 @@ def _batch(uses, *, safe=lambda name: False, **kw):
 
 
 def test_resolved_call_reads_a_dispatcher_call_as_the_tool_it_named():
-    assert resolved_call(_via("ws_read_file", {"path": "a.txt"})) == (
-        "ws_read_file",
+    assert resolved_call(_via("Read", {"path": "a.txt"})) == (
+        "Read",
         {"path": "a.txt"},
     )
-    assert resolved_call(_direct("ws_read_file", {"path": "a.txt"})) == (
-        "ws_read_file",
+    assert resolved_call(_direct("Read", {"path": "a.txt"})) == (
+        "Read",
         {"path": "a.txt"},
     )
     # No arguments: a tool that takes none.
-    block = {"name": DISPATCH_TOOL_NAME, "input": {"name": "task_list"}}
-    assert resolved_call(block) == ("task_list", {})
+    block = {"name": DISPATCH_TOOL_NAME, "input": {"name": "ListAgents"}}
+    assert resolved_call(block) == ("ListAgents", {})
     # Arguments sent as a JSON string are the same object.
     block = {"name": DISPATCH_TOOL_NAME, "input": {"name": "probe", "arguments": '{"path": "a"}'}}
     assert resolved_call(block) == ("probe", {"path": "a"})
@@ -149,23 +151,21 @@ def test_a_dispatcher_call_that_names_no_tool_stays_a_dispatcher_call(given):
 
 
 def test_every_lifecycle_step_sees_the_real_tool(seen):
-    use = _via("ws_read_file", {"path": "a.txt"})
+    use = _via("Read", {"path": "a.txt"})
     emitted = copy.deepcopy(use)
     (state,) = _batch([use], guard_scope=f"g-{uuid.uuid4().hex}")
 
     assert use == emitted, "the model's own call is left as it was emitted"
-    assert state.tool_name == "ws_read_file" and state.tool_id == "call"
-    assert state.status == "completed" and state.output == "ran ws_read_file"
-    assert seen["guard"] == ["ws_read_file"]
-    assert {(name, given["path"]) for _, name, given in seen["hooks"]} == {
-        ("ws_read_file", "a.txt")
-    }
-    assert seen["dispatch"] == [("ws_read_file", {"path": "a.txt"})]
+    assert state.tool_name == "Read" and state.tool_id == "call"
+    assert state.status == "completed" and state.output == "ran Read"
+    assert seen["guard"] == ["Read"]
+    assert {(name, given["path"]) for _, name, given in seen["hooks"]} == {("Read", "a.txt")}
+    assert seen["dispatch"] == [("Read", {"path": "a.txt"})]
 
 
 def test_a_dispatched_call_and_a_direct_call_behave_the_same(seen):
-    direct = _batch([_direct("ws_read_file", {"path": "a.txt"})])[0]
-    via = _batch([_via("ws_read_file", {"path": "a.txt"})])[0]
+    direct = _batch([_direct("Read", {"path": "a.txt"})])[0]
+    via = _batch([_via("Read", {"path": "a.txt"})])[0]
     assert (via.tool_name, via.status, via.output) == (
         direct.tool_name,
         direct.status,
@@ -176,23 +176,21 @@ def test_a_dispatched_call_and_a_direct_call_behave_the_same(seen):
 
 
 def test_the_result_frame_and_the_cap_name_the_real_tool(seen):
-    states = _batch([_via("ws_read_file", {"path": "a.txt"})])
+    states = _batch([_via("Read", {"path": "a.txt"})])
     results, frames, _, _ = asyncio.run(te.process_tool_results(states))
     frame = json.loads(frames[0])
-    assert frame["skill_result"] == "ws_read_file" and frame["tool_use_id"] == "call"
-    assert results == [
-        {"type": "tool_result", "tool_use_id": "call", "content": "ran ws_read_file"}
-    ]
+    assert frame["skill_result"] == "Read" and frame["tool_use_id"] == "call"
+    assert results == [{"type": "tool_result", "tool_use_id": "call", "content": "ran Read"}]
 
 
 def test_invalid_arguments_return_the_schema_and_reach_nothing(seen):
-    (state,) = _batch([_via("ws_write_file", {"path": "a.txt"})])
-    assert state.status == "skipped" and state.tool_name == "ws_write_file"
+    (state,) = _batch([_via("Write.replace", {"path": "a.txt"})])
+    assert state.status == "skipped" and state.tool_name == "Write.replace"
     assert state.output.startswith("[Refused] This call did not run.")
     assert json.dumps(WRITE) in state.output, "the schema to correct the call with"
     assert seen["hooks"] == [] and seen["dispatch"] == []
     # A direct call's refusal stays short: its schema is in the tools array.
-    (direct,) = _batch([_direct("ws_write_file", {"path": "a.txt"})])
+    (direct,) = _batch([_direct("Write.replace", {"path": "a.txt"})])
     assert json.dumps(WRITE) not in direct.output
 
 
@@ -224,30 +222,31 @@ def test_a_refused_dispatcher_call_does_not_stop_its_siblings(seen):
 
 
 def test_plan_mode_judges_the_resolved_tool(seen):
-    (state,) = _batch([_via("ws_write_file", {"path": "a.txt", "content": "x"})], plan_mode=True)
+    (state,) = _batch([_via("Write.replace", {"path": "a.txt", "content": "x"})], plan_mode=True)
     assert state.status == "skipped" and state.output.startswith("[Plan Mode]")
-    assert state.side_effects[0]["plan_blocked"]["tool_name"] == "ws_write_file"
+    assert state.side_effects[0]["plan_blocked"]["tool_name"] == "Write.replace"
     assert seen["dispatch"] == []
-    (read,) = _batch([_via("ws_read_file", {"path": "a.txt"})], plan_mode=True)
+    (read,) = _batch([_via("Read", {"path": "a.txt"})], plan_mode=True)
     assert read.status == "completed"
 
 
 def test_an_agent_reaches_nothing_through_the_dispatcher_it_may_not_call(seen):
     """The scope is checked on the resolved name, whether or not the
     dispatcher itself is one of the agent's tools."""
-    for permitted in ({"ws_read_file"}, {"ws_read_file", DISPATCH_TOOL_NAME}):
+    for permitted in ({"Read"}, {"Read", DISPATCH_TOOL_NAME}):
         scope = ToolScope(permitted=frozenset(permitted))
         states = _batch(
             [
-                _via("ws_write_file", {"path": "a.txt", "content": "x"}, id="w"),
-                _via("ws_read_file", {"path": "a.txt"}, id="r"),
+                _via("Write.replace", {"path": "a.txt", "content": "x"}, id="w"),
+                _via("Read", {"path": "a.txt"}, id="r"),
             ],
             tool_scope=scope,
         )
         assert states[0].status == "skipped"
-        assert states[0].output.startswith("[Refused] 'ws_write_file' is not one of this agent's")
+        refusal = f"[Refused] {mention('Write.replace')} is not one of this agent's"
+        assert states[0].output.startswith(refusal)
         assert states[1].status == "completed"
-    assert [name for name, _ in seen["dispatch"]] == ["ws_read_file", "ws_read_file"]
+    assert [name for name, _ in seen["dispatch"]] == ["Read", "Read"]
 
 
 def test_a_dispatcher_refusal_counts_toward_an_agents_refusal_streak(seen):
@@ -275,18 +274,18 @@ def test_a_dispatched_call_runs_in_parallel_exactly_when_its_tool_does(seen):
 
     def safe(name):
         asked.append(name)
-        return name == "ws_read_file"
+        return name == "Read"
 
     uses = [
-        _via("ws_read_file", {"path": "a"}, id="1"),
-        _direct("ws_read_file", {"path": "b"}, id="2"),
-        _via("ws_write_file", {"path": "c", "content": "x"}, id="3"),
-        _via("ws_read_file", {"path": "d"}, id="4"),
+        _via("Read", {"path": "a"}, id="1"),
+        _direct("Read", {"path": "b"}, id="2"),
+        _via("Write.replace", {"path": "c", "content": "x"}, id="3"),
+        _via("Read", {"path": "d"}, id="4"),
     ]
     _batch(uses, safe=safe)
     assert DISPATCH_TOOL_NAME not in asked
     resolved, _, _ = resolve_calls(uses, SCHEMAS)
-    groups = te.partition_batches(resolved, lambda name: name == "ws_read_file")
+    groups = te.partition_batches(resolved, lambda name: name == "Read")
     assert [[c["id"] for c in g] for g in groups] == [["1", "2"], ["3"], ["4"]]
 
 
@@ -298,13 +297,15 @@ def test_the_dispatcher_itself_is_never_marked_concurrent_safe():
 
 def test_the_preview_tools_that_only_read_run_in_parallel_and_the_rest_do_not():
     from server.chat.tool_pool import _is_tool_concurrent_safe
-    from server.preview.router import _APPROVAL_GATED_NAMES
-    from server.preview.tools import PREVIEW_TOOL_NAMES
+    from server.preview.tools import APPROVAL_GATED_TOOLS, READ_ONLY_TOOLS
 
-    reads = PREVIEW_TOOL_NAMES - set(_APPROVAL_GATED_NAMES)
-    assert reads, "the preview tools that run with no approval card"
+    reads = {t["name"] for t in READ_ONLY_TOOLS}
+    gated = {t["name"] for t in APPROVAL_GATED_TOOLS}
+    assert reads, "the preview jobs that run with no approval card"
     assert all(_is_tool_concurrent_safe(name) for name in reads)
-    assert not any(_is_tool_concurrent_safe(name) for name in _APPROVAL_GATED_NAMES)
+    assert not any(_is_tool_concurrent_safe(name) for name in gated)
+    # A Browser call is a list of steps that run in order.
+    assert not _is_tool_concurrent_safe("Browser")
 
 
 # ── the catalog ─────────────────────────────────────────────────────────────
@@ -316,7 +317,7 @@ def test_the_dispatcher_is_advertised_wherever_tools_are_deferred():
     for chat in (True, False):
         advertised, deferred, _ = assemble_partitioned_pool(session_id="s-cat", chat=chat)
         names = {t["name"] for t in advertised}
-        assert deferred and {DISPATCH_TOOL_NAME, "tool_search"} <= names
+        assert deferred and {DISPATCH_TOOL_NAME, SEARCH_TOOL_NAME} <= names
 
 
 def test_fixed_for_turn_keeps_the_first_array_and_follows_the_catalog():
@@ -375,32 +376,16 @@ def test_file_read_state_counts_a_read_sent_through_the_dispatcher():
     from server import file_state
 
     messages = [
-        {"role": "assistant", "content": [_via("ws_read_file", {"path": "a.py"}, id="r1")]},
+        {"role": "assistant", "content": [_via("Read", {"path": "a.py"}, id="r1")]},
         {
             "role": "user",
             "content": [{"type": "tool_result", "tool_use_id": "r1", "content": "     1\tx = 1"}],
         },
     ]
     direct = copy.deepcopy(messages)
-    direct[0]["content"] = [_direct("ws_read_file", {"path": "a.py"}, id="r1")]
+    direct[0]["content"] = [_direct("Read", {"path": "a.py"}, id="r1")]
     found = file_state.reads_in_messages(messages)
     assert found and found == file_state.reads_in_messages(direct)
-
-
-def test_the_ask_first_reminder_reads_a_dispatched_build_call():
-    from server.chat.ask_first import BUILD_TOOLS, reminder_for
-
-    build = sorted(BUILD_TOOLS)[0]
-    for call in (_direct(build, {}, id="b"), _via(build, {}, id="b")):
-        messages = [
-            {"role": "user", "content": "make it"},
-            {"role": "assistant", "content": [call]},
-            {
-                "role": "user",
-                "content": [{"type": "tool_result", "tool_use_id": "b", "content": "ok"}],
-            },
-        ]
-        assert reminder_for(messages, [call])
 
 
 def test_a_continuations_cap_is_the_real_tools_cap(monkeypatch):
@@ -412,11 +397,11 @@ def test_a_continuations_cap_is_the_real_tools_cap(monkeypatch):
     )
     monkeypatch.setattr(result_store, "cap_round", lambda *a, **k: [])
     messages = [
-        {"role": "assistant", "content": [_via("ws_run_command", {"command": "ls"}, id="c1")]},
+        {"role": "assistant", "content": [_via("Bash", {"command": "ls"}, id="c1")]},
         {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "c1", "content": "x"}]},
     ]
     result_store.cap_answers("s", messages)
-    assert asked == ["ws_run_command"]
+    assert asked == ["Bash"]
 
 
 def _turn(call, result="ok", ask="save the chart as a png in Downloads"):
@@ -434,142 +419,27 @@ def _turn(call, result="ok", ask="save the chart as a png in Downloads"):
 @pytest.mark.parametrize(
     ("name", "given"),
     [
-        ("save_file", {"filename": "chart.png", "destination_path": "~/Downloads"}),
-        ("ws_write_file", {"path": "out/chart.png", "content": "x"}),
-        ("ws_run_command", {"command": "python plot.py > ~/Downloads/chart.png"}),
+        ("SaveFile", {"filename": "chart.png", "destination_path": "~/Downloads"}),
+        ("Write.replace", {"path": "out/chart.png", "content": "x"}),
+        ("Bash", {"command": "python plot.py > ~/Downloads/chart.png"}),
     ],
 )
-def test_a_file_written_through_the_dispatcher_is_a_deliverable_like_a_direct_write(name, given):
-    from server.goals import deliverables, requested_files
-    from server.goals.call_results import turn_calls
+def test_a_call_through_the_dispatcher_renders_like_a_direct_call(name, given):
     from server.goals.tail import render_tail
 
     direct = _turn(_direct(name, given, id="w1"))
     sent = _turn(_via(name, given, id="w1"))
-
-    # A file tool is the file; a command is one only once its file exists.
-    made = requested_files.produced_a_file(direct, None)
-    assert made is (name != "ws_run_command")
-    assert requested_files.produced_a_file(sent, None) is made
-    assert requested_files.requested_file_feedback(
-        sent, None
-    ) == requested_files.requested_file_feedback(direct, None)
-    assert deliverables.called_tools(sent) == deliverables.called_tools(direct) == [name]
-    assert deliverables.targeted_paths(sent, None) == deliverables.targeted_paths(direct, None)
-    assert deliverables.assistant_named_paths(sent, None) == deliverables.assistant_named_paths(
-        direct, None
-    )
-    (one,), (other,) = turn_calls(sent), turn_calls(direct)
-    assert (one.name, one.input, one.writes, one.acts, one.ok) == (
-        other.name,
-        other.input,
-        other.writes,
-        other.acts,
-        other.ok,
-    )
-    assert one.writes, "the call names the file it writes"
     assert render_tail(sent) == render_tail(direct)
-
-
-def test_the_memory_skip_check_sees_a_memory_write_sent_through_the_dispatcher():
-    from server.memory import extract
-
-    saved = "Memory file saved: role.md [scope: global]"
-    given = {"filename": "role.md", "content": "x"}
-    direct = _turn(_direct("memory_write", given, id="m1"), saved)
-    sent = _turn(_via("memory_write", given, id="m1"), saved)
-    read = _turn(_via("memory_read", {"filename": "role.md"}, id="m1"), saved)
-    assert extract._has_memory_writes_in_messages(direct, 0)
-    assert extract._has_memory_writes_in_messages(sent, 0)
-    assert not extract._has_memory_writes_in_messages(read, 0)
-
-
-def test_the_review_fork_judges_the_tool_a_dispatcher_call_names(monkeypatch):
-    """The review may run only its own short list of tools. The dispatcher
-    reaches exactly that list: no more, and no less."""
-    from server.chat.engine.events import RoundResult, Usage
-    from server.memory import review_fork
-
-    allowed, refused = "memory_write", "ws_run_command"
-    assert allowed in review_fork.ALLOWED_TOOLS and refused not in review_fork.ALLOWED_TOOLS
-    calls = [
-        _via(allowed, {"filename": "a.md"}, id="t1"),
-        _via(refused, {"command": "rm -rf build"}, id="t2"),
-        _via("no_such_tool", {}, id="t3"),
-        _direct(allowed, {"filename": "b.md"}, id="t4"),
-    ]
-
-    class Adapter:
-        provider = "anthropic"
-        cached_in_input = False
-        requests: list = []
-
-        async def stream_round(self, messages, tools, core_count, round_num, is_last_round):
-            self.requests.append(list(messages))
-            if len(self.requests) == 1:
-                yield RoundResult(stop_reason="tool_use", content=list(calls), usage=Usage())
-            else:
-                yield RoundResult(
-                    stop_reason="end_turn",
-                    content=[{"type": "text", "text": "Nothing to save."}],
-                    usage=Usage(),
-                )
-
-    ran = []
-
-    async def route(name, given, **kw):
-        ran.append((name, {k: v for k, v in given.items() if k[:2] != "__"}))
-        return "written", []
-
-    monkeypatch.setattr("server.tool_router.route_tool", route)
-    monkeypatch.setattr("server.costs.tracker.record_turn", lambda **kw: None)
-    monkeypatch.setattr("server.costs.tracker.call_cost", lambda *a, **k: 0.0)
-
-    def tool(name, schema):
-        return {"name": name, "description": "stub", "input_schema": schema}
-
-    command = {
-        "type": "object",
-        "properties": {"command": {"type": "string"}},
-        "required": ["command"],
-        "additionalProperties": False,
-    }
-    filename = {
-        "type": "object",
-        "properties": {"filename": {"type": "string"}},
-        "required": ["filename"],
-        "additionalProperties": False,
-    }
-    adapter = Adapter()
-    fork = review_fork.ReviewFork(
-        adapter=adapter,
-        tools=[tool(allowed, filename), tool(refused, command), DISPATCH_TOOL],
-        core_count=1,
-        messages=[{"role": "user", "content": "remember I prefer tabs"}],
-        model_key="m",
-        model_id="m",
-        session_id="review-dispatch",
-        ws_path=None,
-        loop=None,
-        executor=None,
-    )
-    stats = asyncio.run(review_fork.run_review(fork, since_index=0))
-
-    assert stats["ended"] == "done"
-    assert [name for name, _ in ran] == [allowed, allowed]
-    assert [given for _, given in ran] == [{"filename": "a.md"}, {"filename": "b.md"}]
-    # The history keeps the calls as the model sent them, each with a result.
-    assistant, results = adapter.requests[1][-2:]
-    assert assistant["content"] == calls
-    by_id = {r["tool_use_id"]: r["content"] for r in results["content"]}
-    assert by_id["t1"] == by_id["t4"] == "written"
-    assert "not available during the post-turn review" in by_id["t2"]
-    assert by_id["t3"].startswith("[Refused]")
 
 
 # ── a whole turn per provider ───────────────────────────────────────────────
 
-FIND = "config_get"
+# A deferred handler, the tool a model calls it by, and the call it sends
+# (server/tool_surface.py). The frames the UI reads name the handler.
+FIND_HANDLER = "Config.get"
+FIND = name_of(FIND_HANDLER)
+FIND_ARGS = {"action": "get"}
+assert resolve(FIND, FIND_ARGS) == (FIND_HANDLER, {})
 
 
 def _is_deferred(name: str) -> bool:
@@ -599,12 +469,12 @@ def _the_call_frames_name_the_real_tool(lines, name, arguments):
     called = {f["tool_use_id"]: f for f in _frames(lines, "skill_input")}
     ran = {f["tool_use_id"]: f["skill_result"] for f in _frames(lines, "skill_result")}
     assert {i: f["skill_input"] for i, f in called.items()} == ran
-    assert DISPATCH_TOOL_NAME not in ran.values()
+    assert not {DISPATCH_TOOL_NAME, DISPATCH_TOOL_NAME} & set(ran.values())
     assert [f["input"] for f in called.values() if f["skill_input"] == name] == [arguments]
 
 
 def test_gpt_turn_finds_a_tool_and_calls_it_with_the_array_unchanged(monkeypatch):
-    """The field case: a tool_search in a GPT turn changed the tools array,
+    """The field case: a ToolSearch in a GPT turn changed the tools array,
     and the calls after it read no cached tokens."""
     from tests.test_engine_openai import FakeEvent, _completed, _gpt_turn
 
@@ -628,8 +498,8 @@ def test_gpt_turn_finds_a_tool_and_calls_it_with_the_array_unchanged(monkeypatch
     lines, fr = _gpt_turn(
         monkeypatch,
         [
-            call("i1", "c1", "tool_search", {"query": f"select:{FIND}"}),
-            call("i2", "c2", DISPATCH_TOOL_NAME, {"name": FIND, "arguments": {}}),
+            call("i1", "c1", SEARCH_TOOL_NAME, {"query": f"select:{FIND}"}),
+            call("i2", "c2", DISPATCH_TOOL_NAME, {"name": FIND, "arguments": FIND_ARGS}),
             [FakeEvent(type="response.output_text.delta", delta="Done."), _completed()],
         ],
         body={"session_id": session},
@@ -647,11 +517,11 @@ def test_gpt_turn_finds_a_tool_and_calls_it_with_the_array_unchanged(monkeypatch
 
     # The call ran as the real tool, and the model's own call is kept.
     results = _frames(lines, "skill_result")
-    assert [f["skill_result"] for f in results] == ["tool_search", FIND]
+    assert [f["skill_result"] for f in results] == ["ToolSearch", FIND_HANDLER]
     assert not results[1]["is_error"]
-    _the_call_frames_name_the_real_tool(lines, FIND, {})
+    _the_call_frames_name_the_real_tool(lines, FIND_HANDLER, {})
     sent = [i for i in fr.captured[2]["input"] if i.get("type") == "function_call"]
-    assert [i["name"] for i in sent] == ["tool_search", DISPATCH_TOOL_NAME]
+    assert [i["name"] for i in sent] == [SEARCH_TOOL_NAME, DISPATCH_TOOL_NAME]
 
     # The next turn sends the same array and the same system prompt, so it
     # reads the prompt cache the first turn wrote.
@@ -678,12 +548,12 @@ def test_claude_turn_calls_a_found_tool_by_its_name(monkeypatch):
         [
             [
                 msg_start(),
-                *tool_use_block("t1", "tool_search", {"query": f"select:{FIND}"}),
+                *tool_use_block("t1", SEARCH_TOOL_NAME, {"query": f"select:{FIND}"}),
                 *msg_end("tool_use"),
             ],
             [
                 msg_start(),
-                *tool_use_block("t2", FIND, {}),
+                *tool_use_block("t2", FIND, FIND_ARGS),
                 *msg_end("tool_use"),
             ],
             [msg_start(), *text_block("Done."), *msg_end()],
@@ -703,9 +573,9 @@ def test_claude_turn_calls_a_found_tool_by_its_name(monkeypatch):
     for request in fake.requests[1:]:
         assert [t["name"] for t in request["tools"] if t.get("defer_loading")] == [FIND]
     results = _frames(lines, "skill_result")
-    assert [f["skill_result"] for f in results] == ["tool_search", FIND]
+    assert [f["skill_result"] for f in results] == ["ToolSearch", FIND_HANDLER]
     assert not results[1]["is_error"]
-    _the_call_frames_name_the_real_tool(lines, FIND, {})
+    _the_call_frames_name_the_real_tool(lines, FIND_HANDLER, {})
     kept = [
         b
         for m in fake.requests[2]["messages"]
@@ -713,7 +583,7 @@ def test_claude_turn_calls_a_found_tool_by_its_name(monkeypatch):
         for b in m["content"]
         if b.get("type") == "tool_use"
     ]
-    assert [b["name"] for b in kept] == ["tool_search", FIND]
+    assert [b["name"] for b in kept] == [SEARCH_TOOL_NAME, FIND]
 
 
 def test_local_turn_calls_a_tool_through_the_dispatcher(monkeypatch, seen):
@@ -724,7 +594,13 @@ def test_local_turn_calls_a_tool_through_the_dispatcher(monkeypatch, seen):
     from tests.test_engine_local import _fake_rounds
 
     assert _is_deferred(FIND)
-    calls = [{"id": "c1", "name": DISPATCH_TOOL_NAME, "input": {"name": FIND, "arguments": {}}}]
+    calls = [
+        {
+            "id": "c1",
+            "name": DISPATCH_TOOL_NAME,
+            "input": {"name": FIND, "arguments": FIND_ARGS},
+        }
+    ]
     fake = _fake_rounds(([], calls), ([("text", "done")], []))
     monkeypatch.setattr(SS, "_stream_round", fake)
     session = f"local-{uuid.uuid4().hex[:8]}"
@@ -745,7 +621,6 @@ def test_local_turn_calls_a_tool_through_the_dispatcher(monkeypatch, seen):
         loop=None,
         executor=None,
         tool_exec_model_id="",
-        memory_hooks=lambda msgs: None,
     )
 
     async def go():
@@ -755,8 +630,8 @@ def test_local_turn_calls_a_tool_through_the_dispatcher(monkeypatch, seen):
     offered = [t["function"]["name"] for t in fake.payloads[0]["tools"]]
     assert DISPATCH_TOOL_NAME in offered and FIND not in offered
     assert fake.payloads[0]["tools"] == fake.payloads[1]["tools"]
-    assert seen["dispatch"] == [(FIND, {})]
-    assert f'"skill_result": "{FIND}"' in blob
+    assert seen["dispatch"] == [(FIND_HANDLER, {})]
+    assert f'"skill_result": "{FIND_HANDLER}"' in blob
     # The wire keeps the model's own call and pairs the result with it.
     round2 = fake.payloads[1]["messages"]
     sent = [m for m in round2 if m.get("role") == "assistant" and m.get("tool_calls")]

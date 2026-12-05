@@ -24,14 +24,14 @@ def _names(tools: list[dict]) -> set[str]:
 
 
 # Read tools that a read_only agent must always keep.
-READ_TOOLS = ("ws_read_file", "grep_search", "web_fetch")
+READ_TOOLS = ("Read", "grep_search", "WebFetch")
 # Execution/write tools that must be stripped for a read_only agent. These are
 # skill-backed (no @register_executor) and would otherwise auto-approve.
-EXEC_TOOLS = ("aws_cli", "run_python", "aws_boto3")
+EXEC_TOOLS = ("AwsCli", "Python", "AwsRead")
 # Dispatched directly in tool_router.py (never registered), so only the
 # explicit denylist catches them — the registry backstop sees no metadata at
 # all and treats an unknown name as a read by default.
-DIRECT_DISPATCH_WRITE_TOOLS = ("ws_open_folder", "config_set", "promote_agent_type")
+DIRECT_DISPATCH_WRITE_TOOLS = ("OpenFolder", "Config.set", "PromoteAgentType")
 
 
 def test_read_only_agent_drops_execution_tools_keeps_read_tools():
@@ -51,7 +51,7 @@ def test_read_only_agent_drops_execution_tools_keeps_read_tools():
 def test_execution_tools_are_in_the_denylist():
     # The skill-backed execution tools the registry cannot see must be pinned
     # in the explicit denylist (the registry backstop cannot catch them).
-    for tool in ("aws_cli", "aws_boto3", "run_python", "terminal_run"):
+    for tool in ("AwsCli", "AwsRead", "Python", "Terminal.run"):
         assert tool in WRITE_TOOLS, f"{tool} must be in WRITE_TOOLS"
 
 
@@ -60,33 +60,31 @@ def test_direct_dispatch_tools_are_in_the_denylist():
         assert tool in WRITE_TOOLS, f"{tool} must be in WRITE_TOOLS"
 
 
-def test_read_only_agent_cannot_reach_ws_open_folder():
-    """ws_open_folder creates a directory on disk and persists it as the
+def test_read_only_agent_cannot_reach_open_folder():
+    """OpenFolder creates a directory on disk and persists it as the
     connected workspace (server/workspace/executors.py) — a read_only agent
     keeping it could redirect every later tool call to a folder it chose."""
-    pool = _pool(*READ_TOOLS, "ws_open_folder")
+    pool = _pool(*READ_TOOLS, "OpenFolder")
     config = AgentConfig(agent_type="explore", read_only=True)
 
     result = _names(filter_tools_for_agent(pool, config))
 
-    assert "ws_open_folder" not in result
+    assert "OpenFolder" not in result
     for tool in READ_TOOLS:
         assert tool in result
 
 
 def test_aws_boto3_gated_despite_registry_read_only():
-    # aws_boto3 self-limits to read-shaped AWS calls, so the executor registry
+    # AwsRead self-limits to read-shaped AWS calls, so the executor registry
     # marks it read_only=True. A read_only sub-agent must still not touch AWS,
     # so the denylist overrides the registry for it.
     import server.executors.code  # noqa: F401 — populate the registry
     from server.executors import EXECUTOR_META
 
-    assert EXECUTOR_META.get("aws_boto3", {}).get("read_only") is True
-    result = _names(
-        filter_tools_for_agent(_pool("aws_boto3", "ws_read_file"), AgentConfig(read_only=True))
-    )
-    assert "aws_boto3" not in result
-    assert "ws_read_file" in result
+    assert EXECUTOR_META.get("AwsRead", {}).get("read_only") is True
+    result = _names(filter_tools_for_agent(_pool("AwsRead", "Read"), AgentConfig(read_only=True)))
+    assert "AwsRead" not in result
+    assert "Read" in result
 
 
 def test_registry_backstop_drops_native_write_not_in_denylist():
@@ -94,17 +92,17 @@ def test_registry_backstop_drops_native_write_not_in_denylist():
     # is NOT listed in WRITE_TOOLS — this is the future-proofing backstop.
     import server.executors.preview  # noqa: F401 — registers preview_* metadata
 
-    assert "preview_click" not in WRITE_TOOLS  # not denylisted...
-    pool = _pool("preview_click", "preview_list", "ws_read_file")
+    assert "Browser.click" not in WRITE_TOOLS  # not denylisted...
+    pool = _pool("Browser.click", "Preview.list", "Read")
     result = _names(filter_tools_for_agent(pool, AgentConfig(read_only=True)))
 
-    assert "preview_click" not in result, "registry read_only=False tool must be dropped"
-    assert "preview_list" in result, "registry read_only=True tool must remain"
-    assert "ws_read_file" in result
+    assert "Browser.click" not in result, "registry read_only=False tool must be dropped"
+    assert "Preview.list" in result, "registry read_only=True tool must remain"
+    assert "Read" in result
 
 
 def test_non_read_only_agent_keeps_everything():
-    pool = _pool(*READ_TOOLS, *EXEC_TOOLS, "ws_write_file")
+    pool = _pool(*READ_TOOLS, *EXEC_TOOLS, "Write.replace")
     config = AgentConfig(agent_type="general", read_only=False)
 
     result = _names(filter_tools_for_agent(pool, config))
@@ -114,16 +112,16 @@ def test_non_read_only_agent_keeps_everything():
 
 def test_allowed_tools_whitelist_bypasses_read_only_filter():
     # The whitelist path returns early; it should not be affected by WRITE_TOOLS.
-    pool = _pool("memory_read", "memory_write", "ws_read_file")
+    pool = _pool("Memory.read", "Memory.write", "Read")
     config = AgentConfig(
         agent_type="memory_extractor",
         read_only=False,
-        allowed_tools=frozenset({"memory_read", "memory_write"}),
+        allowed_tools=frozenset({"Memory.read", "Memory.write"}),
     )
 
     result = _names(filter_tools_for_agent(pool, config))
 
-    assert result == {"memory_read", "memory_write"}
+    assert result == {"Memory.read", "Memory.write"}
 
 
 def test_read_only_whitelist_cannot_smuggle_write_tool():
@@ -131,20 +129,20 @@ def test_read_only_whitelist_cannot_smuggle_write_tool():
     # custom_config.py): the allowed_tools whitelist path above is trusted for
     # hardcoded built-in presets (memory_extractor's whitelist is code, not
     # user/LLM input), but a custom .whisper/agents/*.md file or an ephemeral
-    # spawn_agent agent_definition is NOT a trusted preset. A read_only=True
+    # Agent agent_definition is NOT a trusted preset. A read_only=True
     # config must never let its OWN allowed_tools whitelist smuggle a write
     # tool past the read_only flag — the whitelist branch must apply the same
     # WRITE_TOOLS/registry-backstop filter the no-whitelist branch does.
     # Before the fix in server/agents/config.py:filter_tools_for_agent, this
-    # returned {"ws_write_file", "ws_read_file"} (the whitelist path skipped
+    # returned {"Write.replace", "Read"} (the whitelist path skipped
     # the read_only filter entirely) — confirm it no longer does.
     config = AgentConfig(
         agent_type="custom_x",
         read_only=True,
-        allowed_tools=frozenset({"ws_write_file", "ws_read_file"}),
+        allowed_tools=frozenset({"Write.replace", "Read"}),
     )
 
-    result = _names(filter_tools_for_agent(_pool("ws_write_file", "ws_read_file"), config))
+    result = _names(filter_tools_for_agent(_pool("Write.replace", "Read"), config))
 
-    assert "ws_write_file" not in result, "read_only whitelist must not smuggle a write tool"
-    assert "ws_read_file" in result
+    assert "Write.replace" not in result, "read_only whitelist must not smuggle a write tool"
+    assert "Read" in result

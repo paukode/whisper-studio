@@ -103,28 +103,28 @@ def previews(monkeypatch):
 
 
 def _parsed(**tool_input) -> dict:
-    out = asyncio.run(execute_preview_tool("preview_start", {**tool_input, "__session_id__": CHAT}))
+    out = asyncio.run(execute_preview_tool("Preview.start", {**tool_input, "__session_id__": CHAT}))
     assert out.startswith("[WS_APPROVAL]"), out
     return json.loads(out[len("[WS_APPROVAL]") :])
 
 
 def _decide(mode, parsed, session_approvals=None):
     return resolve_static_decision(
-        "preview_start", parsed, "preview", session_approvals or {}, mode
+        "Preview.start", parsed, "preview", session_approvals or {}, mode
     )
 
 
 class _State:
     def __init__(self, output: str):
         self.tool_id = "tu_1"
-        self.tool_name = "preview_start"
+        self.tool_name = "Preview.start"
         self.output = output
         self.side_effects: list = []
         self.status = "completed"
 
 
 def _process(parsed: dict, mode: str, session_approvals=None, *, unattended=False):
-    """One preview_start through process_tool_results: (content, approval_request)."""
+    """One Preview.start through process_tool_results: (content, approval_request)."""
     sentinel = approval_request(parsed)
     results, sse_events, _pending, _q = asyncio.run(
         te.process_tool_results(
@@ -317,7 +317,7 @@ def test_the_floor_sees_the_pinned_command_as_well_as_the_file(workspace):
     parsed = _parsed(session_name="dev")
     _write_configs(workspace, DEV)
 
-    assert approval_floor("preview_start", parsed, "preview") == "rm"
+    assert approval_floor("Preview.start", parsed, "preview") == "rm"
 
 
 def test_the_restart_button_still_reads_launch_json(workspace, previews):
@@ -331,6 +331,6 @@ def test_the_restart_button_still_reads_launch_json(workspace, previews):
 
 def test_the_pin_rides_in_the_card_payload(workspace):
     parsed = _parsed(session_name="dev")
-    payload = approval_registry.get("preview_start").build_payload(parsed)
+    payload = approval_registry.get("Preview.start").build_payload(parsed)
     assert payload["launch_config"]["command"] == DEV
     assert payload["launch_config"]["workspace"] == os.path.realpath(workspace)

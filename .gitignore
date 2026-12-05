@@ -65,6 +65,7 @@ models/
 
 # Local tooling artifacts
 .claude/
+CLAUDE.md
 # Agent/session worktrees live inside the repo; never track or status-list them.
 .whisper/
 # Lockfile from `uv`; the project installs via pip + requirements.txt.

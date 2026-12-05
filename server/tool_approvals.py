@@ -22,14 +22,12 @@ from server.approval import cards
 from server.approval.markers import APPROVAL
 from server.approval.spec import WORKSPACE_ROOT_KEY, ApprovalOutcome, turn_workspace_refusal
 from server.auto_mode import classify_tool_call
-from server.security import bypass_sandbox, secret_reads
+from server.security import secret_reads
 from server.security.explainer import explain_permission
 from server.security.permissions import (
-    FILE_WRITE_CATEGORIES,
-    MODE_BYPASS,
     approval_floor,
+    changes_app_config,
     resolve_static_decision,
-    targets_app_config,
 )
 from server.utils import ndjson_dumps
 
@@ -39,6 +37,7 @@ log = logging.getLogger("whisper-studio")
 REPLY = "reply"  # ``text`` is its answer as is: tool_result and frame, unbudgeted
 OUTPUT = "output"  # ``text`` is its output from here on: budgeted and framed
 PAUSE = "pause"  # an approval card went out: the turn pauses, no sibling runs
+ASK = "ask"  # a person must decide and no card went out (raise_card=False)
 
 
 class ApprovalStep(NamedTuple):
@@ -47,6 +46,18 @@ class ApprovalStep(NamedTuple):
     # An inline run's ApprovalOutcome.model_note: appended to the tool result
     # after the budget, never shown in the activity row.
     model_note: str = ""
+
+
+class CardFor(NamedTuple):
+    """The card of an action that is one step of a larger call
+    (server/preview/batch.py). Its Yes runs ``action`` with the step's own
+    payload plus ``extra``; ``lead`` and ``tail`` go around the step's
+    summary."""
+
+    action: str
+    extra: dict
+    lead: str = ""
+    tail: str = ""
 
 
 async def _execute_ws_approval_inline(
@@ -61,8 +72,8 @@ async def _execute_ws_approval_inline(
 
     `agent=True` marks the call as originating from a subagent's UNCONDITIONAL
     auto-approve path (server/agents/runtime.py): no human, no category gate.
-    It stamps `__agent__` onto the payload so high-blast-radius executors (e.g.
-    GitHub mutations) can refuse to run unattended. The chat/auto-mode caller
+    It stamps `__agent__` onto the payload so an executor can tell an
+    unattended run. The chat/auto-mode caller
     leaves this False, because there a mode, a session answer, a rule or the
     auto-mode classifier authorised the action; every payload through here is
     stamped `__unreviewed__` (server.approval.spec.UNREVIEWED_KEY), since no
@@ -75,7 +86,7 @@ async def _execute_ws_approval_inline(
     from server.approval import registry as approval_registry
     from server.approval.spec import UNREVIEWED_KEY
 
-    action = ws_parsed.get("action", "write")
+    action = ws_parsed.get("action", "")
     spec = approval_registry.get(action)
     if not spec:
         return ApprovalOutcome(
@@ -145,9 +156,9 @@ def _bind_to_workspace(spec, state, ws_parsed: dict) -> str | None:
 
 def _explainer_input(spec, ws_parsed: dict, secret: str | None) -> dict:
     """What the risk explainer reads: the fields the card shows, never the
-    server's own stamps. Bypass stamps ``secret_access`` on every call, so
-    passing it on made the explainer warn about a Keychain read the call
-    never asked for. It goes only with a card that asks for that read."""
+    server's own stamps. ``secret_access`` goes on only with a card that asks
+    for that read, so the explainer never warns about a Keychain read the
+    call did not ask for."""
     shown = spec.build_payload(ws_parsed)
     for key in list(shown):
         if key.startswith("__") or key in (WORKSPACE_ROOT_KEY, "session_id"):
@@ -159,21 +170,37 @@ def _explainer_input(spec, ws_parsed: dict, secret: str | None) -> dict:
 
 def _settle_secret_access(spec, ws_parsed: dict, mode: str) -> str | None:
     """Settle the payload's credential-store read for ``mode``: None when the
-    call asks for none, else "allow" | "ask" | "deny" (secret_reads.decision).
-    In bypassPermissions every action runs with them readable, asked or not
-    (executors that start no command ignore the key). Anywhere else the
-    request is kept only for a person to approve on the card."""
+    call asks for none, else "ask" | "deny" (secret_reads.decision). In every
+    mode, bypassPermissions included, the request is kept only for a person
+    to approve on the card; dontAsk refuses it."""
     key = secret_reads.SECRET_ACCESS_KEY
     asked = spec.category == secret_reads.SECRET_READ_CATEGORY or secret_reads.requested(ws_parsed)
     ws_parsed.pop(secret_reads.SECRET_READS_KEY, None)
-    if mode == MODE_BYPASS:
-        ws_parsed[key] = True
-        return "allow" if asked else None
     if not asked:
         ws_parsed.pop(key, None)
         return None
     ws_parsed[key] = True
     return secret_reads.decision(mode)
+
+
+def skill_refusal(name: str, why: str) -> str:
+    """The result of a skill's first script run that no person can approve."""
+    return (
+        f"[Error] The command was NOT run. It runs a script of the skill '{name}', and the "
+        f"first script of a skill needs a person's approval, but {why}. A person can "
+        f"approve it once in a chat turn, or mark the skill as trusted in Settings, Skills."
+    )
+
+
+def tool_name_for_model(action: str) -> str:
+    """How the text a model reads names the approval action ``action``.
+
+    An action is a tool id (``Python``, ``Cron.create``) or an action
+    that is no tool (``save_to_path``). A tool id is named as a model calls
+    it (server/tool_surface.py); any other action keeps its name."""
+    from server.tool_surface import mention
+
+    return mention(action.removesuffix("_destructive"))
 
 
 async def gate_approval(
@@ -189,6 +216,8 @@ async def gate_approval(
     session_id: str,
     cost_session_id: str,
     unattended: bool,
+    card_for: CardFor | None = None,
+    raise_card: bool = True,
 ) -> ApprovalStep:
     """Decide what happens to ``state``, whose output is the ``[WS_APPROVAL]``
     sentinel ``tool_output``. Frames it emits (ws_auto_applied,
@@ -196,7 +225,11 @@ async def gate_approval(
     ``sse_events``; an action it runs inline adds its run time to
     ``state.duration_ms`` and leaves a write's diff stats on ``state.stats``,
     both for the skill_result meta. The keywords are
-    process_tool_results' own (server/tool_executor.py)."""
+    process_tool_results' own (server/tool_executor.py).
+
+    An action made of steps (ApprovalSpec.gate) hands each step back here.
+    For a step, ``card_for`` names the card to raise in place of the step's
+    own, and ``raise_card=False`` returns ASK where a card would go out."""
     from server.approval import registry as approval_registry
 
     ws_data = tool_output[len(APPROVAL) :]
@@ -214,6 +247,26 @@ async def gate_approval(
             f"[Error] No approval registered for action {action!r}. "
             f"Refusing to run. Register an ApprovalSpec in server/approval/bootstrap.py.",
         )
+    if spec.gate is not None:
+        import functools
+
+        return await spec.gate(
+            state,
+            ws_parsed,
+            sse_events,
+            gate_step=functools.partial(
+                gate_approval,
+                session_approvals=session_approvals,
+                config=config,
+                model_id=model_id,
+                recent_messages=recent_messages,
+                mode=mode,
+                session_id=session_id,
+                cost_session_id=cost_session_id,
+                unattended=unattended,
+            ),
+            unattended=unattended,
+        )
     # A workspace-bound payload is stamped with the root it was
     # resolved against, and refused if, since the tool ran, the user
     # let go of the turn's workspace or that root stopped being the
@@ -224,21 +277,30 @@ async def gate_approval(
     if refusal:
         return ApprovalStep(OUTPUT, refusal)
     # Reading the credential stores (server/security/secret_reads.py): the
-    # one place a command's secret_access is settled. Bypass reads them with
-    # no card; anywhere else the request asks a person every time, Don't ask
-    # refuses it, and so does a run with no person to ask.
+    # one place a command's secret_access is settled. The request asks a
+    # person every time, in every mode with a person (bypassPermissions
+    # included); Don't ask refuses it, and so does a run with no person to ask.
     secret = _settle_secret_access(spec, ws_parsed, mode)
-    # Only the gate stamps the sandbox scope a card's yes runs with (below).
-    ws_parsed.pop(bypass_sandbox.UNSANDBOXED_KEY, None)
     if secret == "deny":
         return ApprovalStep(OUTPUT, secret_reads.REFUSED_DONT_ASK)
     if secret == "ask" and unattended:
         return ApprovalStep(OUTPUT, secret_reads.REFUSED_UNATTENDED)
+    # The first run of a skill's own script (server/skills.py): a person
+    # decides it in every mode but bypassPermissions, and the card's Yes
+    # trusts the skill, so its later scripts run with no card.
+    from server.security.permissions import MODE_BYPASS, MODE_DONT_ASK
+    from server.skills import SCRIPT_ACTIONS, command_runs_trusted_skill, untrusted_skill_of
+
+    new_skill = None if mode == MODE_BYPASS else untrusted_skill_of(action, ws_parsed)
+    if new_skill and mode == MODE_DONT_ASK:
+        return ApprovalStep(OUTPUT, skill_refusal(new_skill, "the permission mode is Don't ask"))
+    if new_skill and unattended:
+        return ApprovalStep(OUTPUT, skill_refusal(new_skill, "this run has no person to ask"))
     if unattended:
         # A write to the app's own grant or config files follows the permission
         # mode (the app-config table), so a person decides it. An unattended
         # run has none, so it is refused rather than auto-approved.
-        if spec.category in FILE_WRITE_CATEGORIES and targets_app_config(ws_parsed):
+        if changes_app_config(spec.category, ws_parsed):
             return ApprovalStep(
                 OUTPUT,
                 "[Error] A write to the app's own grant or config files needs a "
@@ -263,24 +325,20 @@ async def gate_approval(
         session_approvals,
     )
 
-    # Trusted folder skill: auto-approve running its OWN bundled scripts
-    # (command path resolves inside a trusted skill's directory). Scoped
-    # to the skill's own files; validate_command still applied upstream.
-    auto_allow_trusted = False
-    if action == "terminal_run":
-        from server.skills import command_runs_trusted_skill
+    # A trusted folder skill runs its own scripts with no card. Scoped to the
+    # skill's own files; validate_command still applied upstream.
+    auto_allow_trusted = action in SCRIPT_ACTIONS and command_runs_trusted_skill(
+        ws_parsed.get("command", "")
+    )
 
-        if command_runs_trusted_skill(ws_parsed.get("command", "")):
-            auto_allow_trusted = True
-
-    # Precedence: the hard floors (github-destructive, MCP-approve, and
-    # outside bypass a delete outside the workspace, sandbox escalation, a
-    # visible terminal run), app storage, bypassPermissions (allows the rest,
+    # Precedence: the hard floors (MCP-approve, and
+    # outside bypass a delete outside the workspace and a visible terminal
+    # run), app storage, bypassPermissions (allows the rest,
     # anywhere), trusted skill, session approvals, approved launch.json
     # preview (allow), dontAsk, acceptEdits, auto (classifier), ask. See
     # server.security.permissions.resolve_static_decision.
-    if secret == "ask":
-        # Not the classifier or a session approval: a person, each time.
+    if secret == "ask" or new_skill:
+        # Not the classifier or a session approval: a person.
         decision = "ask"
     else:
         decision = resolve_static_decision(
@@ -347,8 +405,7 @@ async def gate_approval(
         outcome = await _run_inline(state, ws_parsed)
         # Auto-applied event keeps the file tree / editor in sync.
         sse_events.append(ndjson_dumps({"ws_auto_applied": ws_parsed}))
-        # If the action switched the workspace (e.g. git_clone with
-        # open=true), tell the frontend to open the panel. Detected by
+        # If the action switched the workspace (OpenFolder), tell the frontend to open the panel. Detected by
         # diffing the connected path, the same generic signal the
         # manual approval route uses, so no per-action branch here.
         ws_after = get_workspace_path()
@@ -358,6 +415,9 @@ async def gate_approval(
     if decision == "deny":
         path = ws_parsed.get("path", ws_parsed.get("command", ""))
         return ApprovalStep(REPLY, f"[Denied by session rule] {action}: {path}, blocked by user.")
+
+    if not raise_card:
+        return ApprovalStep(ASK)
 
     # Fetch risk explanation (3s timeout inside explain_permission)
     explanation = None
@@ -381,24 +441,33 @@ async def gate_approval(
     # No more per-action shape: the frontend reads `preview`
     # and picks one of four renderers (diff/command/list/text).
     payload = spec.build_payload(ws_parsed)
-    # The yes runs with this turn's sandbox scope, not the mode live at the
-    # click (server/security/bypass_sandbox.py).
-    if bypass_sandbox.active():
-        payload[bypass_sandbox.UNSANDBOXED_KEY] = True
     summary = spec.render_summary(ws_parsed)
     if secret == "ask" and spec.category != secret_reads.SECRET_READ_CATEGORY:
         summary = f"READS THE KEYCHAIN AND CREDENTIAL STORES: {summary}"
+    if new_skill:
+        summary = (
+            f"FIRST SCRIPT OF THE SKILL {new_skill}. Yes also lets this skill run "
+            f"its own scripts without asking again: {summary}"
+        )
     # The card's Yes runs exactly this action and payload, once: the server
     # keeps them under the card's id (server/approval/cards.py) and never runs
     # a payload a client posts back.
+    card_action = action
+    if card_for is not None:
+        card_action = card_for.action
+        payload = {**payload, **card_for.extra}
+        summary = f"{card_for.lead}{summary}{card_for.tail}"
     card_id = cards.issue(
-        session_id=cost_session_id, action=action, payload=payload, tool_use_id=state.tool_id
+        session_id=cost_session_id, action=card_action, payload=payload, tool_use_id=state.tool_id
     )
     event = {
         "approval_request": {
             "card_id": card_id,
             "tool_use_id": state.tool_id,
-            "action": action,
+            "action": card_action,
+            # What the model calls this tool. The UI puts it in the text the
+            # model reads when the person answers the card.
+            "tool": tool_name_for_model(card_action),
             "category": category,
             "preview": spec.preview,
             "summary": summary,
@@ -412,8 +481,9 @@ async def gate_approval(
             # blanket "yes for all writes", so the card must not offer it.
             "always_asks": (
                 secret == "ask"
+                or bool(new_skill)
                 or approval_floor(state.tool_name, ws_parsed, category, mode) is not None
-                or (category in FILE_WRITE_CATEGORIES and targets_app_config(ws_parsed))
+                or changes_app_config(category, ws_parsed)
             ),
         }
     }

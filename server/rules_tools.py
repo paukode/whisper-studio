@@ -1,22 +1,25 @@
-"""``rules_write``: the assistant records the user's rules and instructions.
+"""``Remember``: the assistant records a rule the user gave.
 
-The files live under ``~/.whisper`` (see server/prompts/rules.py for the
-layout), so a write here needs no approval in any permission mode but plan:
-this is the app's own folder, the place the user asked these to go. In a
-plan-mode turn the tool raises an approval card instead (the user's rule:
-memory may still update in plan mode, a rule needs their yes), showing the
-file as it would be after the write; the card's Yes runs ``_do_rules_write``
-with exactly that content. The tool is in the catalog on every turn and core
-in chat, because "remember this" is said in chat and a deferred tool could
-miss it.
+A rule says how the assistant must act ("always", "never", "from now on",
+"do not do that again"). It is one imperative line in a rules file
+(server/prompts/rules.py): the project's ``rules/rules.md`` while a workspace
+is connected, the global ``rules/global/rules.md`` when the user says always,
+everywhere, or there is no workspace. The tool writes rules files and nothing
+else.
 
-Routing the model is told to follow: a behaviour the user wants kept
-("remember this", "my rule is", "from now on") is a rule, one imperative line.
-It goes to the project's ``rules.md`` while a workspace is connected, and to
-the global ``rules.md`` when the user says always, everywhere, all the time or
-there is no workspace. A fact about the user or the project that they ask to
-have noted goes to the matching ``WHISPER.md``. What the assistant notices on
-its own belongs to memory, never here.
+A fact says what is true (the staging database is stg-eu-2, the release day
+is the 15th). A fact is never a rule: the assistant keeps facts as memory
+files with Write and Edit (server/memory/memdir.py). ``WHISPER.md`` is the
+user's own description, which the assistant changes with Edit only when the
+user asks for that file.
+
+The rules folders are the app's own storage, so a write here needs no
+approval in any permission mode but plan. In a plan-mode turn the tool raises
+an approval card instead (the user's rule: memory may still update in plan
+mode, a rule needs their yes), showing the file as it would be after the
+write; the card's Yes runs ``_do_rules_write`` with exactly that content. The
+tool is in the catalog on every turn and core in chat, because "remember
+this" is said in chat and a deferred tool could miss it.
 """
 
 from __future__ import annotations
@@ -26,35 +29,29 @@ import os
 
 from server.approval.markers import approval_request
 from server.executors import register_executor
-from server.prompts.rules import (
-    RULES_FILENAME,
-    global_profile_path,
-    global_rules_dir,
-    project_profile_path,
-    project_rules_dir,
-)
+from server.prompts.rules import RULES_FILENAME, global_rules_dir, project_rules_dir
 
 log = logging.getLogger("whisper-studio")
 
-TARGETS = ("project_rules", "global_rules", "project_whisper_md", "global_whisper_md")
+TARGETS = ("project_rules", "global_rules")
 MODES = ("append", "replace")
 
 RULES_TOOLS: list[dict] = [
     {
-        "name": "rules_write",
+        "name": "Remember",
         "description": (
-            "Record a rule or instruction the user gave you, in their own files under "
-            "~/.whisper (asks for approval in plan mode only). Use it when the user says 'remember this', "
-            "'my rule is', 'from now on', 'do not do that again' or asks you to update "
-            "their rules or instructions. Targets: project_rules (rules for the connected "
-            "workspace only, the default), global_rules (when the user says always, "
-            "everywhere, all the time, in every project, or no workspace is connected), "
-            "project_whisper_md (facts about this project: what it is, layout, how to "
-            "build and test) and global_whisper_md (facts about the user: role, stack, "
-            "preferences). Rules are one imperative line each, condensed from the user's "
-            "words; append adds lines and skips ones already present, replace rewrites "
-            "the whole file (use it to remove or reword a rule, keeping the rest). What "
-            "you notice on your own goes to memory_write, not here."
+            "Record a RULE the user gave you: how you must act from now on. Use it when the "
+            "user says 'remember to', 'my rule is', 'from now on', 'always', 'never' or 'do "
+            "not do that again'. A rule is one imperative line, condensed from the user's "
+            "words ('Write answers in British English.'). Targets: project_rules (the "
+            "connected workspace only, the default) and global_rules (when the user says "
+            "always, everywhere, in every project, or no workspace is connected). append "
+            "adds lines and skips ones already present; replace rewrites the whole file "
+            "(use it to remove or reword a rule, keeping the rest). Asks for approval in "
+            "plan mode only. Not for a FACT: something that is true about the user, the "
+            "project or the work (a name, a date, a decision, where something is) is a "
+            "memory file, also when the user says 'remember that'. Test: can you obey it? "
+            "Then it is a rule. Can you only know it? Then it is a fact."
         ),
         "input_schema": {
             "type": "object",
@@ -67,8 +64,8 @@ RULES_TOOLS: list[dict] = [
                 "content": {
                     "type": "string",
                     "description": (
-                        "The rule lines (one per line) or the instructions text to add, or the "
-                        "complete new file content with mode 'replace'."
+                        "The rule lines (one per line), or the complete new file content "
+                        "with mode 'replace'."
                     ),
                 },
                 "mode": {
@@ -85,13 +82,8 @@ RULES_TOOLS: list[dict] = [
 
 def _target_path(target: str) -> tuple[str, str]:
     """(absolute path, error). Project targets need a connected workspace."""
-    if target in ("global_rules", "global_whisper_md"):
-        path = (
-            os.path.join(global_rules_dir(), RULES_FILENAME)
-            if target == "global_rules"
-            else global_profile_path()
-        )
-        return path, ""
+    if target == "global_rules":
+        return os.path.join(global_rules_dir(), RULES_FILENAME), ""
     from server.workspace import get_workspace_path
 
     ws = get_workspace_path()
@@ -100,12 +92,7 @@ def _target_path(target: str) -> tuple[str, str]:
             "no workspace is connected, so there is no project to record this for. "
             "Use a global target, or ask the user to connect the workspace."
         )
-    path = (
-        os.path.join(project_rules_dir(ws), RULES_FILENAME)
-        if target == "project_rules"
-        else project_profile_path(ws)
-    )
-    return path, ""
+    return os.path.join(project_rules_dir(ws), RULES_FILENAME), ""
 
 
 def _display(path: str) -> str:
@@ -169,11 +156,10 @@ def _prepare(tool_input: dict) -> tuple[dict | None, str]:
     except OSError as e:
         return None, f"Error reading {_display(path)}: {e}"
 
-    is_rules = target.endswith("_rules")
     added = None
     if mode == "replace":
         new_text = content.strip() + "\n"
-    elif is_rules:
+    else:
         present = {line.strip() for line in existing.splitlines()}
         lines = [line for line in _as_rule_lines(content) if line not in present]
         if not lines:
@@ -181,12 +167,6 @@ def _prepare(tool_input: dict) -> tuple[dict | None, str]:
         body = existing.rstrip("\n")
         new_text = (body + "\n" if body else "") + "\n".join(lines) + "\n"
         added = len(lines)
-    else:
-        block = content.strip()
-        if block in existing:
-            return None, f"Nothing to add: that text is already in {_display(path)}."
-        body = existing.rstrip("\n")
-        new_text = (body + "\n\n" if body else "") + block + "\n"
     return {
         "path": path,
         "target": target,
@@ -215,7 +195,7 @@ def _write(path: str, new_text: str, target: str, mode: str, added: int | None) 
     return f"Added to {_display(path)}. It applies from the next turn."
 
 
-@register_executor("rules_write", read_only=False, concurrent_safe=False)
+@register_executor("Remember", read_only=False, concurrent_safe=False)
 def execute_rules_write(tool_input: dict, transcript: str = "", attachments=None) -> str:
     plan, message = _prepare(tool_input)
     if plan is None:
@@ -226,7 +206,7 @@ def execute_rules_write(tool_input: dict, transcript: str = "", attachments=None
     if started_read_only():
         # A plan-mode turn: the user sees the file as it would be and decides.
         payload = {
-            "action": "rules_write",
+            "action": "Remember",
             "target": plan["target"],
             "mode": plan["mode"],
             "original": plan["original"],
@@ -259,7 +239,7 @@ async def _do_rules_write(payload: dict):
     mode = str(payload.get("mode", "") or "append")
     content = payload.get("content")
     if target not in TARGETS or mode not in MODES or not isinstance(content, str):
-        return ApprovalOutcome(ok=False, error="malformed rules_write approval")
+        return ApprovalOutcome(ok=False, error="malformed Remember approval")
     path, err = _target_path(target)
     if err:
         return ApprovalOutcome(ok=False, error=err)
@@ -271,7 +251,7 @@ async def _do_rules_write(payload: dict):
 
 
 def register_rules_approval() -> None:
-    """The ApprovalSpec behind a plan-mode rules_write card (called from
+    """The ApprovalSpec behind a plan-mode Remember card (called from
     server.approval.bootstrap.register_defaults). Category ``write``: the
     card shows the rules file as a diff, and the resolver asks in plan mode
     because the payload carries no path for the app-storage exemption."""
@@ -279,7 +259,7 @@ def register_rules_approval() -> None:
     from server.approval.spec import ApprovalSpec
 
     register(
-        "rules_write",
+        "Remember",
         ApprovalSpec(
             category="write",
             preview="diff",

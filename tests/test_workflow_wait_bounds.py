@@ -1,4 +1,4 @@
-"""Blocking waits after review: the claim check reads task_wait, a user
+"""Blocking waits after review: a user
 message ends a wait early, a wait that is not child-agent waiting stops at
 the run's time limit, and the workflow launch wiring (Bypass workspaces,
 live counters, the session model) holds at the call site.
@@ -16,8 +16,6 @@ import time
 from types import SimpleNamespace
 
 import pytest
-
-from server.goals.call_results import report_texts, turn_calls
 
 NODE = shutil.which("node") or ""
 HARNESS_OK = os.path.exists(NODE) and os.path.exists(
@@ -49,95 +47,6 @@ def _isolate(tmp_path, monkeypatch):
     yield
     manager._live.clear()
     manager._task_ids.clear()
-
-
-def _rows(*calls):
-    """A turn's rows: each (name, input, result) is one tool_use and its
-    tool_result."""
-    rows = []
-    for n, (name, given, result) in enumerate(calls):
-        rows.append(
-            {
-                "role": "assistant",
-                "content": [{"type": "tool_use", "id": f"c{n}", "name": name, "input": given}],
-            }
-        )
-        rows.append(
-            {
-                "role": "user",
-                "content": [{"type": "tool_result", "tool_use_id": f"c{n}", "content": result}],
-            }
-        )
-    return rows
-
-
-def _started(task_id, command):
-    return (
-        "ws_run_command",
-        {"command": command},
-        f"[Background Task Started] task_id={task_id}\nCommand: {command}",
-    )
-
-
-def _waited(*items):
-    return ("task_wait", {"task_ids": [i["task_id"] for i in items]}, json.dumps({"items": items}))
-
-
-# The claim check reads task_wait.
-
-
-def test_a_task_wait_settles_every_background_command_it_names():
-    rows = _rows(
-        _started("t1", "pytest tests/"),
-        _started("t2", "npm test"),
-        _waited(
-            {
-                "task_id": "t1",
-                "kind": "shell",
-                "status": "completed",
-                "exit_code": 0,
-                "finished": True,
-            },
-            {
-                "task_id": "t2",
-                "kind": "shell",
-                "status": "failed",
-                "exit_code": 1,
-                "finished": True,
-            },
-        ),
-    )
-    by_command = {c.input.get("command"): c for c in turn_calls(rows) if c.name == "ws_run_command"}
-    assert by_command["pytest tests/"].ok and not by_command["pytest tests/"].pending
-    assert not by_command["npm test"].ok and not by_command["npm test"].pending
-
-
-def test_a_task_wait_that_timed_out_leaves_the_command_pending():
-    rows = _rows(
-        _started("t1", "pytest tests/"),
-        _waited({"task_id": "t1", "kind": "shell", "status": "running", "finished": False}),
-    )
-    (call,) = [c for c in turn_calls(rows) if c.name == "ws_run_command"]
-    assert call.pending and not call.ok
-
-
-def test_an_agent_report_in_a_task_wait_counts_as_a_report():
-    report = "Found 3 call sites of parse_config in server/."
-    rows = _rows(
-        ("spawn_agent", {"task": "look", "detach": True}, '{"task_id": "a1"}'),
-        _waited(
-            {
-                "task_id": "a1",
-                "kind": "agent",
-                "status": "completed",
-                "finished": True,
-                "result_tail": report,
-            },
-            {"task_id": "t9", "kind": "shell", "status": "completed", "finished": True},
-        ),
-    )
-    texts = report_texts(turn_calls(rows), rows)
-    assert any(report in t for t in texts)
 
 
 # A user message ends a wait in the chat turn.
@@ -224,10 +133,10 @@ def test_waits_on_agents_reads_the_task_kinds():
 
     agent = registry.create_task("agent", session_id="s1", title="a")
     shell = registry.create_task("shell", session_id="s1", title="b")
-    assert waits_on_agents("task_wait", {"task_ids": [agent]})
-    assert not waits_on_agents("task_wait", {"task_ids": [agent, shell]})
-    assert not waits_on_agents("task_wait", {"task_ids": ["missing"]})
-    assert waits_on_agents("workflow_wait", {"run_ids": ["r1"]})
+    assert waits_on_agents("Job.wait", {"task_ids": [agent]})
+    assert not waits_on_agents("Job.wait", {"task_ids": [agent, shell]})
+    assert not waits_on_agents("Job.wait", {"task_ids": ["missing"]})
+    assert waits_on_agents("Workflow.wait", {"run_ids": ["r1"]})
 
 
 # Wiring at the call site.
@@ -326,7 +235,11 @@ def test_a_blocking_spawn_runs_on_the_chat_model(monkeypatch, session_model):
     monkeypatch.setattr("server.agents.runtime.run_agent", fake_run_agent)
     monkeypatch.setattr(spawn, "_persist_agent_result", lambda *a, **k: None)
     out = json.loads(
-        asyncio.run(spawn.execute_spawn_agent({"task": "look"}, "s1", model_id=session_model))
+        asyncio.run(
+            spawn.execute_spawn_agent(
+                {"report": "what you found", "task": "look"}, "s1", model_id=session_model
+            )
+        )
     )
     assert out["status"] == "completed"
     assert seen["model_id_override"] == session_model

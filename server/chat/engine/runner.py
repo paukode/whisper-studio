@@ -13,8 +13,8 @@ must behave identically across Claude/GPT/local and chat/subagents/cron:
     with tool calls: every result flows the gate, the engine never reads
     tool output directly)
   - approval / ask_user pauses via the unified pause store
-  - completion gate (Stop hooks + goal evaluator), per-round cost accounting,
-    and the post-turn memory hooks
+  - completion gate (Stop hooks + goal evaluator) and per-round cost
+    accounting
 
 The SSE frame vocabulary is pinned by tests/golden_fixtures — change frames
 only with an intentional GOLDEN_RECORD refresh.
@@ -28,6 +28,7 @@ import time
 from dataclasses import dataclass
 
 from server.tool_dispatch import resolved_call
+from server.tool_surface import start_name
 from server.utils import BoundedUUIDSet, ndjson_dumps
 
 from .context import TurnContext
@@ -85,7 +86,7 @@ def _remind(messages: list, text: str) -> None:
 
 def _send_back(messages: list, reply, feedback: str) -> None:
     """Carry the turn on past its reply: the reply, then ``feedback`` as an
-    engine row (deliverables reads the prefix as one)."""
+    engine row (turn_rows.ENGINE_PREFIXES lists the prefix)."""
     messages.append({"role": "assistant", "content": continuable_assistant(reply)})
     messages.append({"role": "user", "content": f"[completion gate] {feedback}"})
 
@@ -107,8 +108,7 @@ async def _until_user_message(events, session_id: str, watch: _MessageWatch):
     """A round's provider events, cut off when a message the user sent is
     waiting while the model has not started its answer (it is thinking, or
     still silent). The round is then answered again with the message in it,
-    instead of finishing a reply the message changes. It sits in front of the
-    claim guard, which may hold text it has already been given. Checked as
+    instead of finishing a reply the message changes. Checked as
     events arrive: a silent provider sends heartbeats, so the wait is a few
     seconds at most."""
     from server.chat.engine.midturn_inbox import has_user_message
@@ -151,7 +151,7 @@ def _assemble_round_tools(ctx: TurnContext) -> tuple[list, int | None]:
     """The tools array of a chat turn: the core set, the same for the whole
     session. The routes wrap this in ``tool_pool.fixed_for_turn``, so it is
     built once and every round of the turn sends the same array. A tool that
-    tool_search finds is called through the dispatcher
+    ToolSearch finds is called through the dispatcher
     (server/tool_dispatch.py) and never joins the array."""
     from server.chat.tool_partition import partition_pool
     from server.chat.tool_pool import assemble_full_catalog
@@ -159,13 +159,13 @@ def _assemble_round_tools(ctx: TurnContext) -> tuple[list, int | None]:
     from server.infrastructure.feature_flags import is_enabled
 
     catalog = assemble_full_catalog(
-        # The workflow runtime + CI tools live behind this one flag (the only
+        # The workflow runtime lives behind this one flag (the only
         # ultracode gate in tool_pool). THIS catalog becomes the request's
-        # tools array, so omitting the flag here kept workflow_run off the wire
+        # tools array, so omitting the flag here kept Workflow.run off the wire
         # on every interactive round: an ultracode turn was handed a system
         # prompt ordering it to "write a workflow script and run it with
-        # workflow_run" (server/prompts/ultracode.py) while the tool itself was
-        # never advertised, leaving spawn_agent as the only orchestration it
+        # Workflow.run" (server/prompts/ultracode.py) while the tool itself was
+        # never advertised, leaving Agent as the only orchestration it
         # could actually call. The route builds its own ultracode-aware pool,
         # but only for the deferred index and the SSE counts, never for this.
         # Callers that supply their own tool_catalog (cron, agents, headless)
@@ -191,15 +191,13 @@ class _TurnEnd:
 
 
 def _turn_end_frames(ctx: TurnContext, end: _TurnEnd) -> list[str]:
-    """The frames to send before [DONE]: the claim
-    guard's last text and notes, then, unless the turn paused, the close of
+    """The frames to send before [DONE]: unless the turn paused, the close of
     the chat turn's mid-turn inbox (midturn_inbox.close_and_announce)."""
-    frames = ctx.claims.finish(paused=end.paused)
     if not ctx.midturn_inbox or end.paused:
-        return frames
+        return []
     from server.chat.engine import midturn_inbox as _inbox
 
-    return frames + _inbox.close_and_announce(ctx.session_id)
+    return _inbox.close_and_announce(ctx.session_id)
 
 
 async def run_turn(ctx: TurnContext):
@@ -211,10 +209,6 @@ async def run_turn(ctx: TurnContext):
     is left behind unread and unannounced. A pause for approval does not:
     its continuation reads what was queued."""
     end = _TurnEnd()
-    if ctx.claims is None:
-        from server.chat.claim_guard import ClaimGuard
-
-        ctx.claims = ClaimGuard.for_turn(ctx)
     rounds = _run_rounds(ctx, end)
     try:
         async for chunk in rounds:
@@ -490,15 +484,10 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                     messages, tools, core_count, round_num, is_last_round
                 )
                 watch = _MessageWatch()
-                provider_events = (
+                round_events = (
                     _until_user_message(adapter_round, session_id, watch)
                     if ctx.midturn_inbox and not is_last_round
                     else adapter_round
-                )
-                round_events = ctx.claims.wrap(
-                    provider_events,
-                    messages,
-                    last_round=is_last_round,
                 )
                 errored = False
                 retry_round = False
@@ -524,14 +513,17 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                         # each round's calls as an activity group of their
                         # own (src/components/chat/AgentCard.tsx).
                         _f = {
-                            "skill": ev.name,
+                            # The tool's id where it has one job; a merged
+                            # tool shows its own name until its input says
+                            # which job runs (the skill_input frame).
+                            "skill": start_name(ev.name),
                             "input": {},
                             "tool_use_id": ev.id,
                             "round": round_num,
                         }
                         yield f"data: {ndjson_dumps(_f)}\n\n"
                     elif isinstance(ev, ToolCallProgress):
-                        _p = {"name": ev.name, "chars": ev.chars, "tool_use_id": ev.id}
+                        _p = {"name": start_name(ev.name), "chars": ev.chars, "tool_use_id": ev.id}
                         # The file name or title, when it arrived before the
                         # content: the UI says what is being written.
                         if ev.named:
@@ -601,7 +593,7 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                     # Close the provider stream now, so it stops generating;
                     # the round's finally records what it was billed. The
                     # next round reads the message (midturn_read).
-                    for _gen in (round_events, provider_events, adapter_round):
+                    for _gen in (round_events, adapter_round):
                         _close = getattr(_gen, "aclose", None)
                         if _close is not None:
                             await _close()
@@ -803,19 +795,6 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                     last_round_not_checked,
                     run_gate_with_progress,
                 )
-                from server.security import bypass_sandbox
-
-                # Where no gate reads the reply (agents, scheduled and headless
-                # runs, on-device chat with no goal), the claim guard sends a
-                # claim it held back to the model itself, as the gate would.
-                _claim_note = ctx.claims.take_send_back()
-                if _claim_note and not is_last_round:
-                    _send_back(messages, result_content, _claim_note)
-                    if text_streamed and ctx.policy.completion_gate:
-                        # A chat shows the next answer under this one; a
-                        # run's report is its last round's text alone.
-                        yield f"data: {ndjson_dumps({'text': chr(10) * 2})}\n\n"
-                    continue
 
                 if (
                     not _mid_pending
@@ -836,13 +815,6 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                             model_key=ctx.model_key,
                             workspace=ctx.ws_path,
                             final_reply=result_content,
-                            turn_started_at=ctx.claims.started_at,
-                            claim_calls=ctx.claims.ledger(),
-                            claim_receipts=ctx.earlier_deliveries,
-                            asked=ctx.asked,
-                            tools_enabled=getattr(ctx.adapter, "tools_enabled", True),
-                            plan_mode=ctx.plan_mode,
-                            unsandboxed=bypass_sandbox.is_bypass(ctx.mode),
                             attempt=stop_blocks_used,
                             max_consecutive_blocks=_goal_cap,
                         )
@@ -856,10 +828,6 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                     if _gate.block:
                         stop_blocks_used += 1
                         _send_back(messages, result_content, _gate.feedback)
-                        if not _gate.frame and text_streamed:
-                            # A quiet block shows no card between the two
-                            # answers: the next one starts a paragraph.
-                            yield f"data: {ndjson_dumps({'text': chr(10) * 2})}\n\n"
                         continue
                 elif is_last_round and ctx.policy.completion_gate:
                     # No round is left for a continuation, so the gate does
@@ -922,26 +890,6 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                     round_num,
                 )
 
-                # Post-turn memory hooks (fire-and-forget background tasks),
-                # without the sentences the claim guard held back.
-                _seen_turn = ctx.claims.redact(messages)
-                if ctx.memory_hooks is not None:
-                    ctx.memory_hooks(_seen_turn)
-                else:
-                    _fire_memory_hooks(
-                        _seen_turn,
-                        session_id,
-                        ctx.ws_path,
-                        ctx.model_id,
-                        fork=_build_review_fork(
-                            ctx,
-                            tools,
-                            core_count,
-                            _seen_turn,
-                            ctx.claims.redact_content(result_content),
-                        ),
-                    )
-
                 yield "data: [DONE]\n\n"
                 return
 
@@ -949,8 +897,8 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
 
             # ── Tool execution through the shared safety gate ────────────────
             # The phase lives in tool_rounds.py: the batch, the event relay
-            # while it runs, the gate, the paused-turn stash, the claim
-            # guard's settlement and the proactive compaction. The loop keeps
+            # while it runs, the gate, the paused-turn stash and the
+            # proactive compaction. The loop keeps
             # the exits.
             _outcome = ToolRound()
             _tool_round = run_tool_round(
@@ -1006,74 +954,3 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
 
     yield f"data: {ndjson_dumps({'text': '(Reached maximum tool rounds)'})}\n\n"
     yield "data: [DONE]\n\n"
-
-
-def _build_review_fork(ctx: TurnContext, tools, core_count, messages, final_content):
-    """The turn's own request, packaged for the post-turn learning review
-    (server/memory/review_fork.py): same adapter, same tools, the final
-    message list plus the last assistant reply. None when the provider cannot
-    be forked (on-device) or the flag is off; the extractor then uses the
-    excerpt-based agent."""
-    from server.infrastructure.feature_flags import is_enabled
-    from server.memory.review_fork import ReviewFork, supports_fork
-
-    if not is_enabled("learning_review_fork") or not supports_fork(ctx.adapter):
-        return None
-    final = [
-        b
-        for b in (final_content or [])
-        if isinstance(b, dict) and b.get("type") in ("text", "thinking")
-    ]
-    full = list(messages)
-    if final:
-        full.append({"role": "assistant", "content": final})
-    return ReviewFork(
-        adapter=ctx.adapter,
-        tools=list(tools),
-        core_count=core_count,
-        messages=full,
-        model_key=ctx.model_key,
-        model_id=ctx.model_id,
-        session_id=ctx.session_id,
-        ws_path=ctx.ws_path,
-        loop=ctx.loop,
-        executor=ctx.executor,
-        transcript=ctx.transcript,
-        attachments=ctx.current_attachments,
-    )
-
-
-def _fire_memory_hooks(messages, session_id, ws_path, model_id, fork=None) -> None:
-    """Post-turn fire-and-forget hooks: auto-memory extraction, session
-    memory, dream consolidation. Flag-gated; failures never touch the turn."""
-    from server.infrastructure.async_tasks import spawn
-    from server.infrastructure.feature_flags import is_enabled
-
-    if is_enabled("auto_memory"):
-        from server.memory.extract import maybe_extract_memory
-
-        spawn(
-            maybe_extract_memory(
-                messages=messages,
-                session_id=session_id,
-                ws_path=ws_path,
-                model_id=model_id,
-                fork=fork,
-            ),
-            name="auto-memory-extract",
-        )
-    if is_enabled("session_memory"):
-        from server.memory.session_memory import maybe_update_session_memory
-
-        spawn(
-            maybe_update_session_memory(
-                messages=messages,
-                session_id=session_id,
-                model_id=model_id,
-            ),
-            name="session-memory-update",
-        )
-    if is_enabled("dream_consolidation"):
-        from server.memory.dream import record_and_maybe_dream
-
-        spawn(record_and_maybe_dream(ws_path), name="dream-consolidation")

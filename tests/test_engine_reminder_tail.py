@@ -61,7 +61,6 @@ def _ctx(sid, adapter, policy, **kw) -> TurnContext:
         loop=None,
         executor=None,
         tool_exec_model_id="",
-        memory_hooks=lambda msgs: None,
         **kw,
     )
 

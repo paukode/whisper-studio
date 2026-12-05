@@ -86,7 +86,7 @@ describe('chat store wait tracking', () => {
     now.mockReturnValue(0);
     const store = createChatStore();
     store.getState().startTurn('streaming');
-    store.getState().addStreamToolUse({ toolId: 't1', toolName: 'sleep', input: {}, status: 'running' });
+    store.getState().addStreamToolUse({ toolId: 't1', toolName: 'Sleep', input: {}, status: 'running' });
     now.mockReturnValue(30_000);
     store.getState().updateStreamToolUse('t1', { status: 'complete' });
     const st = store.getState();

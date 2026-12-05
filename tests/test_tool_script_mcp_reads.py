@@ -1,9 +1,9 @@
-"""A tool script may call an MCP tool marked read-only, and skill_list.
+"""A tool script may call an MCP tool marked read-only, and Skill.list.
 
 The script gate read only the built-in executor registry, so every MCP tool
 was refused, also one the read-only agents may already call. A field session
 lost five scripts to it (describe_table, introspect_schema, generic_search,
-and skill_list). The gate now uses the read-only agents' rule for MCP tools
+and Skill.list). The gate now uses the read-only agents' rule for MCP tools
 (server/mcp_read_only.py).
 """
 
@@ -14,7 +14,7 @@ import json
 
 import pytest
 
-import server.agent_tools.skill_tools  # noqa: F401  (registers skill_list)
+import server.agent_tools.skill_tools  # noqa: F401  (registers Skill.list)
 from server.mcp import mcp_manager
 from server.workflows.runtime import WorkflowRun
 
@@ -129,5 +129,9 @@ def test_an_mcp_tool_not_marked_read_only_is_refused(mcp, tool, config):
 
 
 def test_skill_list_runs():
-    reply = _call("skill_list", {})
+    # A script names a tool as a model does: Skill with no skill_name lists.
+    from server.tool_surface import name_of, resolve
+
+    assert resolve(name_of("Skill.list"), {}) == ("Skill.list", {})
+    reply = _call(name_of("Skill.list"), {})
     assert "skills" in json.loads(reply["ok"]["output"])

@@ -39,6 +39,9 @@ export interface ACItem {
    *  hints, which insert nothing). */
   insert: string;
   kind: ACKind;
+  /** Enter or a click runs the item at once: it needs no more text. Tab
+   *  only completes it. */
+  runs?: boolean;
   /** A workspace file or folder: its path. */
   path?: string;
 }
@@ -84,7 +87,30 @@ function promptDesc(p: McpPromptLike): string {
 
 const includes = (hay: string, q: string) => hay.toLowerCase().includes(q);
 
-/** The `/` menu for the text typed after the slash. */
+/** The identity of a skill name: case and '-' versus '_' do not count. */
+const skillKey = (name: string) => name.toLowerCase().replace(/-/g, '_');
+
+/** How a skill shows in the menu and in the composer: `/meeting-notes`. */
+export const skillCommand = (name: string) => name.replace(/_/g, '-');
+
+/** The skills as menu rows. A pick puts `/skill-name` in the composer: the
+ *  user sends it, alone or in a sentence. */
+export function skillItems(query: string, skills: SkillLike[], skip?: ReadonlySet<string>): ACItem[] {
+  const q = skillKey(query);
+  return skills
+    .filter((s) => s.enabled !== false && !skip?.has(s.name.toLowerCase()) && skillKey(s.name).includes(q))
+    .map((s) => ({ icon: 'zap', name: '/' + skillCommand(s.name), desc: s.description || 'Skill', insert: skillCommand(s.name) + ' ', kind: 'skill' }));
+}
+
+function promptItems(query: string, prompts: McpPromptLike[]): ACItem[] {
+  return prompts
+    .filter((p) => includes(p.command, query))
+    .map((p) => ({ icon: 'link', name: '/' + p.command, desc: promptDesc(p), insert: p.command + ' ', kind: 'prompt', runs: !p.arguments.some((a) => a.required) }));
+}
+
+/** The `/` menu for the text typed after the slash, at the start of the
+ *  message. `/skills` lists every skill and `/mcp` every MCP prompt, below
+ *  the command of that name. */
 export function slashItems(
   query: string,
   ctx: { commands: SlashCommand[]; skills: SkillLike[]; prompts: McpPromptLike[] },
@@ -93,14 +119,10 @@ export function slashItems(
   const builtIn = new Set(ctx.commands.map((c) => c.cmd.trim().toLowerCase()));
   const commands: ACItem[] = ctx.commands
     .filter((c) => c.cmd.toLowerCase().startsWith(q))
-    .map((c) => ({ icon: c.icon, name: '/' + c.cmd.trim(), desc: c.desc, insert: c.cmd, kind: 'command' }));
+    .map((c) => ({ icon: c.icon, name: '/' + c.cmd.trim(), desc: c.desc, insert: c.cmd, kind: 'command', runs: !c.options && !c.needsText }));
   // A skill named like a built-in command cannot run from `/`: the command wins.
-  const skills: ACItem[] = ctx.skills
-    .filter((s) => s.enabled !== false && !builtIn.has(s.name.toLowerCase()) && includes(s.name, q))
-    .map((s) => ({ icon: 'zap', name: '/' + s.name, desc: s.description || 'Skill', insert: s.name + ' ', kind: 'skill' }));
-  const prompts: ACItem[] = ctx.prompts
-    .filter((p) => includes(p.command, q))
-    .map((p) => ({ icon: 'link', name: '/' + p.command, desc: promptDesc(p), insert: p.command + ' ', kind: 'prompt' }));
+  const skills = skillItems(q === 'skills' ? '' : q, ctx.skills, builtIn);
+  const prompts = promptItems(q === 'mcp' ? '' : q, ctx.prompts);
   return [...commands, ...skills, ...prompts];
 }
 
@@ -153,26 +175,41 @@ export function pathItems(results: Array<{ path: string; folder?: boolean }>): A
     : { icon: 'file', name: r.path, desc: 'Workspace file', insert: '', kind: 'file', path: r.path }));
 }
 
-/** What a sent `/...` message runs when it is no built-in command: a skill
- *  (`/skill-name text`) or an MCP prompt (`/server:prompt args`). Null when it
- *  names neither, and the text goes to the model as typed. */
+/** What a sent message runs when it is no built-in command: a skill named
+ *  anywhere in it (`/skill-name text`, or `use /skill-name on this`) or an
+ *  MCP prompt at its start (`/server:prompt args`). Null when it names
+ *  neither, and the text goes to the model as typed. `text` is what the model
+ *  gets: the words after a leading `/skill-name`, or the full sentence when
+ *  the skill is named inside it. With more than one skill in a sentence the
+ *  first one runs. */
 export type SlashSend =
-  | { kind: 'skill'; name: string; rest: string }
+  | { kind: 'skill'; name: string; text: string }
   | { kind: 'prompt'; command: string; args: string };
+
+/** Each `/name` in the text that is an enabled skill, with its position. */
+export function skillMentions(text: string, skills: SkillLike[]): Array<{ start: number; end: number; name: string }> {
+  const byKey = new Map(skills.filter((s) => s.enabled !== false).map((s) => [skillKey(s.name), s.name]));
+  const out: Array<{ start: number; end: number; name: string }> = [];
+  for (const m of text.matchAll(/(^|\s)\/([\w-]+)(?=$|[\s.,;:!?)])/g)) {
+    const name = byKey.get(skillKey(m[2]));
+    const start = m.index + m[1].length;
+    if (name) out.push({ start, end: start + 1 + m[2].length, name });
+  }
+  return out;
+}
 
 export function parseSlashSend(
   text: string,
   ctx: { skills: SkillLike[]; prompts: McpPromptLike[] },
 ): SlashSend | null {
-  const m = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(text);
-  if (!m) return null;
-  const token = m[1].toLowerCase();
-  const rest = (m[2] ?? '').trim();
-  const skill = ctx.skills.find((s) => s.enabled !== false && s.name.toLowerCase() === token);
-  if (skill) return { kind: 'skill', name: skill.name, rest };
-  const prompt = ctx.prompts.find((p) => p.command.toLowerCase() === token);
-  if (prompt) return { kind: 'prompt', command: prompt.command, args: rest };
-  return null;
+  const lead = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(text);
+  if (lead) {
+    const prompt = ctx.prompts.find((p) => p.command.toLowerCase() === lead[1].toLowerCase());
+    if (prompt) return { kind: 'prompt', command: prompt.command, args: (lead[2] ?? '').trim() };
+  }
+  const [first] = skillMentions(text, ctx.skills);
+  if (!first) return null;
+  return { kind: 'skill', name: first.name, text: first.start === 0 ? text.slice(first.end).trim() : text };
 }
 
 /** Name what the open menu lists, for the popup's heading: `subCmd` is a

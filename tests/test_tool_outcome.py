@@ -48,41 +48,41 @@ from tests.test_ask_user_pause_resume import _run, _State
     ],
 )
 def test_every_error_marker_reads_as_an_error(prefix):
-    assert tool_outcome("ws_read_file", f"{prefix} something went wrong") == ToolOutcome(True, None)
+    assert tool_outcome("Read", f"{prefix} something went wrong") == ToolOutcome(True, None)
 
 
 def test_marker_must_open_the_output():
-    assert tool_outcome("ws_read_file", "fine, then Error: later") == ToolOutcome(False, None)
+    assert tool_outcome("Read", "fine, then Error: later") == ToolOutcome(False, None)
 
 
 def test_plain_result_of_a_non_command_tool_has_no_exit_code():
-    assert tool_outcome("ws_read_file", "print(1)") == ToolOutcome(False, None)
+    assert tool_outcome("Read", "print(1)") == ToolOutcome(False, None)
 
 
-def test_ws_run_command_without_a_suffix_exited_zero():
-    assert tool_outcome("ws_run_command", "ok\nDone.") == ToolOutcome(False, 0)
+def test_run_command_without_a_suffix_exited_zero():
+    assert tool_outcome("Bash", "ok\nDone.") == ToolOutcome(False, 0)
 
 
 def test_other_command_tools_without_a_suffix_report_no_exit_code():
-    assert tool_outcome("run_python", "hello") == ToolOutcome(False, None)
-    assert tool_outcome("aws_cli", "{}") == ToolOutcome(False, None)
-    assert tool_outcome("terminal_run", "exit_code: 0\n---\nhello") == ToolOutcome(False, None)
+    assert tool_outcome("Python", "hello") == ToolOutcome(False, None)
+    assert tool_outcome("AwsCli", "{}") == ToolOutcome(False, None)
+    assert tool_outcome("Terminal.run", "exit_code: 0\n---\nhello") == ToolOutcome(False, None)
 
 
 def test_non_zero_exit_code_is_an_error_without_any_marker():
-    assert tool_outcome("ws_run_command", "boom\n(exit code 3)") == ToolOutcome(True, 3)
-    # aws_cli opens a failure with it, after "Error: " when the gate ran it.
-    assert tool_outcome("aws_cli", "(exit code 1)\nboom") == ToolOutcome(True, 1)
-    assert tool_outcome("aws_cli", "Error: (exit code 2)\nboom") == ToolOutcome(True, 2)
+    assert tool_outcome("Bash", "boom\n(exit code 3)") == ToolOutcome(True, 3)
+    # AwsCli opens a failure with it, after "Error: " when the gate ran it.
+    assert tool_outcome("AwsCli", "(exit code 1)\nboom") == ToolOutcome(True, 1)
+    assert tool_outcome("AwsCli", "Error: (exit code 2)\nboom") == ToolOutcome(True, 2)
 
 
 @pytest.mark.parametrize(
     ("tool", "output"),
     [
-        ("ws_read_file", "    1\tassert out == '(exit code 1)'"),
-        ("ws_grep", "tests/x.py:3: (exit code 2: failed)"),
-        ("git_diff", '+    print("(exit code 1)")'),
-        ("run_python", "(exit code 1)\nprinted by the script"),
+        ("Read", "    1\tassert out == '(exit code 1)'"),
+        ("Grep", "tests/x.py:3: (exit code 2: failed)"),
+        ("repo_diff", '+    print("(exit code 1)")'),
+        ("Python", "(exit code 1)\nprinted by the script"),
     ],
 )
 def test_text_that_mentions_an_exit_code_is_no_failure(tool, output):
@@ -93,21 +93,21 @@ def test_text_that_mentions_an_exit_code_is_no_failure(tool, output):
 
 def test_a_command_whose_output_mentions_an_exit_code_exited_zero():
     out = "def test():\n    assert run() == '(exit code 2)'\nDone."
-    assert tool_outcome("ws_run_command", out) == ToolOutcome(False, 0)
+    assert tool_outcome("Bash", out) == ToolOutcome(False, 0)
 
 
 @pytest.mark.parametrize(
     "tail",
     [
         "\n[Left running] The command returned, but processes it started are still running.",
-        "\n\n[Loop guard note: this is consecutive identical call number 2 to ws_run_command.]",
+        "\n\n[Loop guard note: this is consecutive identical call number 2 to Bash.]",
         "\n\n[Hook] lint the output\n[Hook] and report",
     ],
 )
 def test_the_exit_code_is_found_before_what_follows_it(tail):
     # The run's own "[Left running]" paragraph, and what the gate appends
     # after the tool returned, do not hide the run's exit status.
-    assert tool_outcome("ws_run_command", f"boom\n(exit code 1){tail}") == ToolOutcome(True, 1)
+    assert tool_outcome("Bash", f"boom\n(exit code 1){tail}") == ToolOutcome(True, 1)
 
 
 @pytest.mark.parametrize(
@@ -121,13 +121,13 @@ def test_the_exit_code_is_found_before_what_follows_it(tail):
 def test_the_runs_own_notes_after_the_exit_code_do_not_hide_it(notes):
     # A failed run with a sandbox hint used to read as exit 0: no error chip,
     # no failure count for the loop guard.
-    assert tool_outcome("ws_run_command", f"boom\n(exit code 1){notes}") == ToolOutcome(True, 1)
+    assert tool_outcome("Bash", f"boom\n(exit code 1){notes}") == ToolOutcome(True, 1)
 
 
 def test_an_approved_command_that_failed_reports_its_exit_code():
     # The gate's inline run (tool_approvals.inline_result_text).
     out = "Error: exit code 1\n\nboom\n(exit code 1)"
-    assert tool_outcome("ws_run_command", out) == ToolOutcome(True, 1)
+    assert tool_outcome("Bash", out) == ToolOutcome(True, 1)
 
 
 @pytest.mark.parametrize(
@@ -141,32 +141,30 @@ def test_an_approved_command_that_failed_reports_its_exit_code():
 )
 def test_a_command_that_never_finished_has_no_exit_code(output):
     # Still running in the background, or never started: no "exit 0" chip.
-    assert tool_outcome("ws_run_command", output) == ToolOutcome(False, None)
+    assert tool_outcome("Bash", output) == ToolOutcome(False, None)
 
 
 def test_exit_code_with_a_meaning_and_a_negative_code_parse():
-    assert tool_outcome("ws_run_command", "x\n(exit code 1: no matches)") == ToolOutcome(True, 1)
-    assert tool_outcome("ws_run_command", "x\n(exit code -9)") == ToolOutcome(True, -9)
+    assert tool_outcome("Bash", "x\n(exit code 1: no matches)") == ToolOutcome(True, 1)
+    assert tool_outcome("Bash", "x\n(exit code -9)") == ToolOutcome(True, -9)
 
 
 def test_exit_code_zero_in_the_suffix_is_not_an_error():
-    assert tool_outcome("ws_run_command", "x\n(exit code 0: ok)") == ToolOutcome(False, 0)
+    assert tool_outcome("Bash", "x\n(exit code 0: ok)") == ToolOutcome(False, 0)
 
 
 def test_the_last_suffix_wins():
     out = "the script prints (exit code 7) itself\n(exit code 2)"
-    assert tool_outcome("ws_run_command", out) == ToolOutcome(True, 2)
+    assert tool_outcome("Bash", out) == ToolOutcome(True, 2)
 
 
 def test_a_refused_command_carries_no_exit_code():
     # The command never ran, so the silent-success default does not apply.
-    assert tool_outcome("ws_run_command", "[Denied] 'ws_run_command' has been denied") == (
-        ToolOutcome(True, None)
-    )
+    assert tool_outcome("Bash", "[Denied] 'Bash' has been denied") == (ToolOutcome(True, None))
 
 
 def test_non_string_output_is_read_as_text():
-    assert tool_outcome("ws_read_file", {"error": 1}) == ToolOutcome(False, None)
+    assert tool_outcome("Read", {"error": 1}) == ToolOutcome(False, None)
 
 
 # ── The loop guard uses the same rule ───────────────────────────────────────
@@ -184,13 +182,13 @@ def _run_batch(monkeypatch, scope, name, tool_input, output):
             [{"id": "t", "name": name, "input": tool_input}],
             # These routers only return canned output, with one string argument.
             tool_schemas={
-                "ws_grep": {
+                "Grep": {
                     "type": "object",
                     "properties": {"pattern": {"type": "string"}},
                     "required": ["pattern"],
                     "additionalProperties": False,
                 },
-                "ws_read_file": {
+                "Read": {
                     "type": "object",
                     "properties": {"path": {"type": "string"}},
                     "required": ["path"],
@@ -203,7 +201,7 @@ def _run_batch(monkeypatch, scope, name, tool_input, output):
                         "required": ["command"],
                         "additionalProperties": False,
                     }
-                    for tool in ("ws_run_command", "terminal_run")
+                    for tool in ("Bash", "Terminal.run")
                 },
             },
             is_concurrent_safe=lambda n: False,
@@ -232,19 +230,19 @@ def test_loop_guard_counts_a_failure_the_gate_rule_names(monkeypatch):
     try:
         # A lowercase "error:" line and a non-zero exit code: neither opens
         # with the old four-marker tuple, both are failures under the one rule.
-        _run_batch(monkeypatch, scope, "ws_grep", {"pattern": "x"}, "error: no index")
-        _run_batch(monkeypatch, scope, "ws_run_command", {"command": "c"}, "x\n(exit code 2)")
-        _run_batch(monkeypatch, scope, "ws_read_file", {"path": "p"}, "fine")
+        _run_batch(monkeypatch, scope, "Grep", {"pattern": "x"}, "error: no index")
+        _run_batch(monkeypatch, scope, "Bash", {"command": "c"}, "x\n(exit code 2)")
+        _run_batch(monkeypatch, scope, "Read", {"path": "p"}, "fine")
         failures = lg._state(scope).failures
-        assert failures[("ws_grep", lg.canonical_args({"pattern": "x"}))] == 1
-        assert failures[("ws_run_command", lg.canonical_args({"command": "c"}))] == 1
-        assert ("ws_read_file", lg.canonical_args({"path": "p"})) not in failures
+        assert failures[("Grep", lg.canonical_args({"pattern": "x"}))] == 1
+        assert failures[("Bash", lg.canonical_args({"command": "c"}))] == 1
+        assert ("Read", lg.canonical_args({"path": "p"})) not in failures
     finally:
         lg.reset_for_turn(scope)
 
 
 def test_identical_commands_stay_approval_requests(monkeypatch):
-    # The field case: polling a build log twice with the same terminal_run
+    # The field case: polling a build log twice with the same Terminal.run
     # gave two byte-identical approval requests; the guard appended its note
     # to the second, which broke it, so the command never ran and the model
     # read "Malformed approval payload". A request is not a result yet.
@@ -253,10 +251,10 @@ def test_identical_commands_stay_approval_requests(monkeypatch):
     monkeypatch.setattr(lg, "enabled", lambda: True)
     monkeypatch.setattr(lg, "caps", lambda: dict(lg.DEFAULT_CAPS))
     given = {"command": "tail -5 build.log"}
-    request = approval_request({"action": "terminal_run", **given})
+    request = approval_request({"action": "Terminal.run", **given})
     try:
         for _ in range(4):
-            state = _run_batch(monkeypatch, scope, "terminal_run", given, request)
+            state = _run_batch(monkeypatch, scope, "Terminal.run", given, request)
             assert state.output == request
             assert te.is_app_request(state.output, te.APPROVAL)
         assert lg._state(scope).calls == []
@@ -273,15 +271,15 @@ def _frames(sse_events, key):
 
 def test_skill_result_frame_carries_id_and_outcome():
     states = [
-        _State("tu_a", "ws_run_command", "boom\n(exit code 3)"),
-        _State("tu_b", "ws_read_file", "    1\tprint(1)"),
+        _State("tu_a", "Bash", "boom\n(exit code 3)"),
+        _State("tu_b", "Read", "    1\tprint(1)"),
     ]
     _results, sse_events, _pending, _question = _run(states)
     by_id = {f["tool_use_id"]: f for f in _frames(sse_events, "skill_result")}
     # The meta (tests/test_tool_result_meta.py) always carries every key; a
     # state that never went through execute_tool_batch has no duration.
     assert by_id["tu_a"] == {
-        "skill_result": "ws_run_command",
+        "skill_result": "Bash",
         "output": "boom\n(exit code 3)",
         "tool_use_id": "tu_a",
         "is_error": True,
@@ -297,7 +295,7 @@ def test_skill_result_frame_carries_id_and_outcome():
         },
     }
     assert by_id["tu_b"] == {
-        "skill_result": "ws_read_file",
+        "skill_result": "Read",
         "output": "    1\tprint(1)",
         "tool_use_id": "tu_b",
         "is_error": False,
@@ -316,7 +314,7 @@ def test_skill_result_frame_carries_id_and_outcome():
 
 def test_outcome_is_read_from_the_full_output_not_the_preview():
     long_tail = "x" * 3000 + "\n(exit code 4)"
-    _results, sse_events, _pending, _question = _run([_State("tu_a", "ws_run_command", long_tail)])
+    _results, sse_events, _pending, _question = _run([_State("tu_a", "Bash", long_tail)])
     (frame,) = _frames(sse_events, "skill_result")
     assert frame["output"].endswith("...") and "(exit code" not in frame["output"]
     assert frame["is_error"] is True and frame["exit_code"] == 4
@@ -325,8 +323,8 @@ def test_outcome_is_read_from_the_full_output_not_the_preview():
 def test_sibling_emitted_before_a_pause_carries_id_and_outcome():
     # A workspace prompt pauses the batch; the sibling that already ran is
     # still reported, with the same frame shape as the normal path.
-    prompt = _State("tu_p", "ws_write_file", workspace_prompt('{"path": "a.txt"}'))
-    sibling = _State("tu_s", "ws_run_command", "built\n(exit code 1)")
+    prompt = _State("tu_p", "Write.replace", workspace_prompt('{"path": "a.txt"}'))
+    sibling = _State("tu_s", "Bash", "built\n(exit code 1)")
     sibling.status = "completed"
     _results, sse_events, pending, _question = _run([prompt, sibling])
     assert pending is True
@@ -338,8 +336,8 @@ def test_the_call_a_folder_card_waits_on_says_it_did_not_run():
     # Its row must not read as done ("Wrote a.txt"), and its frame goes out
     # before the card's, which commits the rows above the card on the client;
     # so do the frames of the siblings it canceled.
-    prompt = _State("tu_p", "ws_write_file", workspace_prompt('{"path": "a.txt"}'))
-    later = _State("tu_l", "ws_read_file", "")
+    prompt = _State("tu_p", "Write.replace", workspace_prompt('{"path": "a.txt"}'))
+    later = _State("tu_l", "Read", "")
     results, sse_events, pending, _question = _run([prompt, later])
     assert pending is True
     kinds = [next(iter(json.loads(e))) for e in sse_events]
@@ -358,24 +356,24 @@ def test_the_call_a_folder_card_waits_on_says_it_did_not_run():
 def test_a_refused_sibling_after_a_pause_keeps_its_own_refusal():
     # A sibling refused before it ran (plan mode here) is not "canceled, re-issue
     # it": the model reads its refusal and the UI gets its plan_blocked frame.
-    prompt = _State("tu_p", "ws_write_file", workspace_prompt('{"path": "a.txt"}'))
+    prompt = _State("tu_p", "Write.replace", workspace_prompt('{"path": "a.txt"}'))
     blocked = _State(
         "tu_b",
-        "ws_write_file",
-        "[Plan Mode] Tool 'ws_write_file' is blocked while plan mode is active.",
-        side_effects=[{"plan_blocked": {"tool_name": "ws_write_file"}}],
+        "Write.replace",
+        "[Plan Mode] Tool 'Write.replace' is blocked while plan mode is active.",
+        side_effects=[{"plan_blocked": {"tool_name": "Write.replace"}}],
     )
     blocked.status = "skipped"
     results, sse_events, pending, _question = _run([prompt, blocked])
     assert pending is True
     by_id = {r["tool_use_id"]: r["content"] for r in results}
     assert by_id["tu_b"].startswith("[Plan Mode]")
-    assert _frames(sse_events, "plan_blocked") == [{"plan_blocked": {"tool_name": "ws_write_file"}}]
+    assert _frames(sse_events, "plan_blocked") == [{"plan_blocked": {"tool_name": "Write.replace"}}]
 
 
 def _approval_state(tool_id: str, path: str) -> _State:
-    payload = json.dumps({"action": "write", "path": path, "content": "hi", "original": ""})
-    return _State(tool_id, "ws_write_file", approval_request(payload))
+    payload = json.dumps({"action": "Write.replace", "path": path, "content": "hi", "original": ""})
+    return _State(tool_id, "Write.replace", approval_request(payload))
 
 
 def _gate(monkeypatch, states, session_approvals):
@@ -423,7 +421,7 @@ def test_sleep_adds_no_frame_of_its_own():
 
     async def _go():
         return await route_tool(
-            "sleep",
+            "Sleep",
             {"seconds": 0},
             loop=asyncio.get_running_loop(),
             executor=executor,
@@ -454,7 +452,9 @@ def test_anthropic_frames_carry_the_block_id(monkeypatch):
         [
             [
                 msg_start(),
-                *tool_use_block("t1", "create_artifact", {"title": "Big", "html": big_html}),
+                *tool_use_block(
+                    "t1", "Artifact", {"action": "create", "title": "Big", "html": big_html}
+                ),
                 *msg_end(stop_reason="tool_use"),
             ],
             [msg_start(), *text_block("Here it is."), *msg_end(stop_reason="end_turn")],
@@ -463,7 +463,7 @@ def test_anthropic_frames_carry_the_block_id(monkeypatch):
     lines = run_chat_turn(monkeypatch, client, {"question": "build it"})
     frames = [json.loads(ln) for ln in lines if ln.startswith("{")]
     (start,) = [f for f in frames if "skill" in f]
-    assert start == {"skill": "create_artifact", "input": {}, "tool_use_id": "t1", "round": 0}
+    assert start == {"skill": "Artifact.create", "input": {}, "tool_use_id": "t1", "round": 0}
     progress = [f["skill_progress"] for f in frames if "skill_progress" in f]
     assert progress and all(p["tool_use_id"] == "t1" for p in progress)
     (call,) = [f for f in frames if "skill_input" in f]
@@ -483,13 +483,13 @@ def test_each_skill_frame_names_the_round_that_issued_the_call(monkeypatch):
         [
             [
                 msg_start(),
-                *tool_use_block("tu_a", "analyze_document", doc, index=0),
-                *tool_use_block("tu_b", "analyze_document", doc, index=1),
+                *tool_use_block("tu_a", "AnalyzeDocument", doc, index=0),
+                *tool_use_block("tu_b", "AnalyzeDocument", doc, index=1),
                 *msg_end(stop_reason="tool_use"),
             ],
             [
                 msg_start(),
-                *tool_use_block("tu_c", "analyze_document", doc),
+                *tool_use_block("tu_c", "AnalyzeDocument", doc),
                 *msg_end(stop_reason="tool_use"),
             ],
             [msg_start(), *text_block("Nothing attached."), *msg_end(stop_reason="end_turn")],
@@ -514,7 +514,7 @@ def test_openai_events_carry_the_call_id(monkeypatch):
         _collect(a.stream_round([{"role": "user", "content": "go"}], [], None, 0, False))
     )
     (start,) = [e for e in evs if isinstance(e, EV.ToolCallStart)]
-    assert start == EV.ToolCallStart(name="create_artifact", id="call_1")
+    assert start == EV.ToolCallStart(name="Artifact.create", id="call_1")
     progress = [e for e in evs if isinstance(e, EV.ToolCallProgress)]
     assert progress and all(p.id == "call_1" for p in progress)
     (call,) = [e for e in evs if isinstance(e, EV.ToolCall)]
@@ -524,7 +524,7 @@ def test_openai_events_carry_the_call_id(monkeypatch):
 def test_local_frames_carry_the_call_id(monkeypatch):
     from tests.test_engine_local import _run_local_turn
 
-    calls = [{"id": "c1", "name": "ws_read_file", "input": {"path": "a.py"}}]
+    calls = [{"id": "c1", "name": "Read", "input": {"path": "a.py"}}]
     blob, _fake = _run_local_turn(
         monkeypatch,
         [([], calls), ([("text", "done")], [])],
@@ -533,7 +533,7 @@ def test_local_frames_carry_the_call_id(monkeypatch):
     )
     frames = [json.loads(ln[6:]) for ln in blob.splitlines() if ln.startswith("data: {")]
     (start,) = [f for f in frames if "skill" in f]
-    assert start == {"skill": "ws_read_file", "input": {}, "tool_use_id": "c1", "round": 0}
+    assert start == {"skill": "Read", "input": {}, "tool_use_id": "c1", "round": 0}
     (call,) = [f for f in frames if "skill_input" in f]
     assert call["tool_use_id"] == "c1"
 
@@ -549,10 +549,10 @@ _HOOK_NOISE = (
 
 def test_a_command_whose_output_opens_with_error_text_exited_zero():
     out = _HOOK_NOISE + "[main 5c0e335] fix: keep details\n 2 files changed"
-    assert tool_outcome("ws_run_command", out) == ToolOutcome(False, 0)
-    assert tool_outcome("ws_run_command", "error: hint only\nDone.") == ToolOutcome(False, 0)
+    assert tool_outcome("Bash", out) == ToolOutcome(False, 0)
+    assert tool_outcome("Bash", "error: hint only\nDone.") == ToolOutcome(False, 0)
     # The run's exit status still decides, and the executor's own line is one.
-    assert tool_outcome("ws_run_command", _HOOK_NOISE + "(exit code 1)") == ToolOutcome(True, 1)
-    assert tool_outcome("ws_run_command", "Error: Blocked: x") == ToolOutcome(True, None)
+    assert tool_outcome("Bash", _HOOK_NOISE + "(exit code 1)") == ToolOutcome(True, 1)
+    assert tool_outcome("Bash", "Error: Blocked: x") == ToolOutcome(True, None)
     # Other tools keep the whole marker list.
-    assert tool_outcome("ws_read_file", _HOOK_NOISE) == ToolOutcome(True, None)
+    assert tool_outcome("Read", _HOOK_NOISE) == ToolOutcome(True, None)

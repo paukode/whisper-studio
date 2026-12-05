@@ -1,4 +1,4 @@
-"""terminal_run mode='visible' never types into a program running in the
+"""Terminal.run mode='visible' never types into a program running in the
 foreground of the visible terminal, and needs no terminal to be open.
 
 Visible mode writes into the newest visible PTY. When another program held
@@ -17,7 +17,7 @@ import time
 import pytest
 
 from server import terminal as t
-from server.executors.terminal_run import do_terminal_run
+from server.executors.terminal import do_terminal_run
 
 
 def _buffer(session) -> str:
@@ -145,7 +145,7 @@ def test_runs_at_the_prompt_of_a_nested_shell(monkeypatch):
             "the nested shell never took the foreground"
         )
         # Its line editor reads the terminal once it shows its prompt.
-        from server.executors.terminal_run import _line_editor_reading
+        from server.executors.terminal import _line_editor_reading
 
         assert await _wait_for(lambda: _line_editor_reading(s))
         ok, text = await do_terminal_run(

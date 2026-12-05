@@ -1,10 +1,10 @@
 """P1 hardening from the write-route audit.
 
-- run_python runs an isolated script (private dir + python -P), so a planted
+- Python runs an isolated script (private dir + python -P), so a planted
   module cannot shadow the standard library.
-- office_script and shell hooks are confined to the workspace.
+- shell hooks are confined to the workspace.
 - a trusted skill auto-runs only its own scripts, matched by path token.
-- skill_manage changes only skills the assistant created.
+- SkillManage changes only skills the assistant created.
 - an MCP tool that needs approval is never run unattended.
 - a session's agent journals are removed when the session is deleted.
 """
@@ -31,7 +31,7 @@ def test_run_python_runs_an_isolated_script(monkeypatch):
     import server.executors.code as code
 
     captured: dict = {}
-    monkeypatch.setattr(code, "run_sandboxed", _fake_run(captured))
+    monkeypatch.setattr(code, "run_shell", _fake_run(captured))
     monkeypatch.setattr("server.workspace.get_workspace_path", lambda: None)
     monkeypatch.setattr("server.workspace.own_scratch_dir", lambda _s: None)
 
@@ -46,30 +46,6 @@ def test_run_python_runs_an_isolated_script(monkeypatch):
 
     path = re.search(r"(\S*whisper_run_\S*script\.py)", command).group(1)
     assert not os.path.exists(os.path.dirname(path))
-
-
-def test_office_script_is_confined_to_the_work_dir(monkeypatch):
-    import server.documents.script as sc
-
-    captured: dict = {}
-    monkeypatch.setattr(
-        sc, "run_sandboxed", _fake_run(captured, returncode=1, stdout="", stderr="x")
-    )
-    sc.run_office_script("print(1)", "docx")
-    assert captured.get("write_mode") == "workspace"
-
-
-def test_a_shell_hook_is_confined_to_the_workspace(monkeypatch):
-    captured: dict = {}
-    monkeypatch.setattr("server.sandbox.run_sandboxed", _fake_run(captured, stdout=""))
-    from server.hooks.engine import _run_shell_hook
-    from server.hooks.schema import HookDef
-
-    _run_shell_hook(
-        HookDef(event="PreToolUse", command="true"), {"event": "PreToolUse"}, "/ws", "/ws"
-    )
-    assert captured.get("write_mode") == "workspace"
-    assert captured.get("write_root") == "/ws"
 
 
 def test_trusted_skill_matches_a_path_token_not_a_substring(monkeypatch, tmp_path):
@@ -91,7 +67,7 @@ def test_trusted_skill_matches_a_path_token_not_a_substring(monkeypatch, tmp_pat
 
 
 def test_skill_manage_changes_only_agent_created_skills(monkeypatch, tmp_path):
-    import server.agent_tools.skill_manage as sm
+    import server.agent_tools.skill_manager as sm
 
     sd = tmp_path / "s"
     sd.mkdir()
@@ -119,16 +95,17 @@ def test_an_mcp_tool_needing_approval_is_refused_unattended():
 
 def test_session_delete_removes_the_agent_journals(monkeypatch, tmp_path):
     import server.agents.journal as journal
+    from server.infrastructure import session_paths
 
-    monkeypatch.setattr(journal, "storage_root", lambda: str(tmp_path))
-    sess = journal._safe("sess1")
-    run_dir = os.path.join(journal.agents_root(), sess, "agent1")
+    monkeypatch.setenv("WHISPER_DATA_DIR", str(tmp_path))
+    run_dir = os.path.join(journal.session_agents_dir("sess1"), "agent1")
     os.makedirs(run_dir)
     with open(os.path.join(run_dir, "report.md"), "w") as f:
         f.write("done")
 
-    assert os.path.isdir(os.path.join(journal.agents_root(), sess))
-    journal.drop_session("sess1")
-    assert not os.path.exists(os.path.join(journal.agents_root(), sess))
-    # A session with no journals is a no-op, not an error.
-    journal.drop_session("never-ran")
+    assert journal.find_dir("agent1") == run_dir
+    session_paths.forget("sess1")
+    assert not os.path.exists(run_dir)
+    assert journal.find_dir("agent1") is None
+    # A session with no folder is a no-op, not an error.
+    session_paths.forget("never-ran")

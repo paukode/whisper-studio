@@ -1,6 +1,6 @@
 """Unit tests for the pure helpers in server/workspace/executors.py.
 
-`_is_read_only_command` gates whether ws_run_command bypasses the approval
+`_is_read_only_command` gates whether Bash bypasses the approval
 dialog, so its classification (including the `cd X && cmd` and pipe cases)
 is security-relevant and pinned here. `_normalize_quotes` /
 `_replace_with_normalization` back the typographic-quote-tolerant edit path.
@@ -10,8 +10,8 @@ import json
 
 from server.workspace import executors
 from server.workspace.executors import (
-    _exec_ws_create_file,
-    _exec_ws_edit_file,
+    _exec_create_file,
+    _exec_edit_file,
     _is_read_only_command,
     _normalize_quotes,
     _replace_with_normalization,
@@ -115,26 +115,24 @@ def test_edit_file_flags_quote_normalization(tmp_path, monkeypatch):
     # File has curly quotes; old_string uses ASCII quotes → only the
     # normalized match succeeds, so the payload must carry the hint flag.
     _setup_edit(tmp_path, monkeypatch, "say “hi” now")
-    out = _exec_ws_edit_file(
-        {"path": "note.txt", "old_string": '"hi"', "new_string": '"bye"'}, [], []
-    )
+    out = _exec_edit_file({"path": "note.txt", "old_string": '"hi"', "new_string": '"bye"'}, [], [])
     payload = _parse_ws_approval(out)
     assert payload["matched_via_normalization"] is True
-    assert payload["action"] == "write"
+    assert payload["action"] == "Edit"
 
 
 def test_edit_file_exact_match_omits_normalization_flag(tmp_path, monkeypatch):
     # Exact match → no fuzzy fallback → flag must be absent so the banner
     # does not show a misleading hint.
     _setup_edit(tmp_path, monkeypatch, "say hi now")
-    out = _exec_ws_edit_file({"path": "note.txt", "old_string": "hi", "new_string": "bye"}, [], [])
+    out = _exec_edit_file({"path": "note.txt", "old_string": "hi", "new_string": "bye"}, [], [])
     payload = _parse_ws_approval(out)
     assert "matched_via_normalization" not in payload
 
 
-# ── ws_create_file: shared resolve_write_destination behavior ─────────────
+# ── Write.create: shared resolve_write_destination behavior ─────────────
 #
-# Regression coverage: ws_create_file used to force the full workspace-connect
+# Regression coverage: Write.create used to force the full workspace-connect
 # prompt whenever no workspace was connected, even for a single new file — and
 # an intermediate design paused to ASK the user where to save. Per explicit
 # user feedback it now never asks: the destination comes from the user's own
@@ -149,7 +147,7 @@ def test_create_file_no_workspace_defaults_to_documents_and_stages(monkeypatch):
     from server.workspace.paths import is_staged_path
 
     monkeypatch.setattr("server.workspace.state.get_workspace_path", lambda: None)
-    out = _exec_ws_create_file({"path": "notes.txt", "content": "hello"}, [], [])
+    out = _exec_create_file({"path": "notes.txt", "content": "hello"}, [], [])
     payload = _parse_ws_approval(out)
     assert payload["action"] == "save_to_path"
     assert payload["path"] == os.path.expanduser("~/Documents/notes.txt")
@@ -166,7 +164,7 @@ def test_create_file_with_destination_path_writes_via_save_to_path(tmp_path, mon
     import os
 
     dest = str(tmp_path / "notes.txt")
-    out = _exec_ws_create_file(
+    out = _exec_create_file(
         {"path": "notes.txt", "content": "hello", "destination_path": dest}, [], []
     )
     payload = _parse_ws_approval(out)
@@ -178,9 +176,9 @@ def test_create_file_with_destination_path_writes_via_save_to_path(tmp_path, mon
 
 def test_create_file_with_workspace_connected_behaves_as_before(tmp_path, monkeypatch):
     monkeypatch.setattr("server.workspace.state.get_workspace_path", lambda: str(tmp_path))
-    out = _exec_ws_create_file({"path": "notes.txt", "content": "hello"}, [], [])
+    out = _exec_create_file({"path": "notes.txt", "content": "hello"}, [], [])
     payload = _parse_ws_approval(out)
-    assert payload["action"] == "create"
+    assert payload["action"] == "Write.create"
     assert payload["path"] == "notes.txt"
     assert payload["content"] == "hello"
 
@@ -194,7 +192,7 @@ def test_create_file_outside_workspace_saves_there_after_approval(tmp_path, monk
     ws = tmp_path / "ws"
     ws.mkdir()
     monkeypatch.setattr("server.workspace.state.get_workspace_path", lambda: str(ws))
-    out = _exec_ws_create_file({"path": "../outside.txt", "content": "x"}, [], [])
+    out = _exec_create_file({"path": "../outside.txt", "content": "x"}, [], [])
     payload = _parse_ws_approval(out)
     assert payload["action"] == "save_to_path"
     assert payload["path"] == os.path.realpath(str(tmp_path / "outside.txt"))
@@ -212,7 +210,7 @@ def test_a_failed_run_away_from_the_workspace_says_where_it_ran(tmp_path):
         executors.run_workspace_command("cd app", str(tmp_path), session_id=sid)
         failed = executors.run_workspace_command("cd app", str(tmp_path), session_id=sid)
         assert "[cwd] This ran in " in failed.text and "/app, where an earlier `cd`" in failed.text
-        assert tool_outcome("ws_run_command", failed.text) == (True, 1)
+        assert tool_outcome("Bash", failed.text) == (True, 1)
         passed = executors.run_workspace_command("true", str(tmp_path), session_id=sid)
         assert "[cwd]" not in passed.text
         at_root = executors.run_workspace_command("cd nowhere", str(tmp_path), session_id="other")

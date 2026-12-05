@@ -1,30 +1,27 @@
-"""Single source of truth for sensitive-path denylists.
+"""Single source of truth for the credential stores.
 
-Two consumers with different shapes:
-  - server/sandbox.py needs expanded literal filesystem paths for the
-    OS sandbox profile (macOS sandbox-exec), the real boundary.
-  - server/security/command_validator.py needs regexes matched against
-    command text, defense-in-depth on paths that read naturally in
-    commands.
+Three readers, one list:
+  - server/security/command_validator.py matches command text against
+    regexes built from it (validator_path_patterns): a command that names a
+    credential store for anything but listing it needs a person's yes.
+  - The file tools ask is_sensitive_path before a read or a write.
+  - server/sandbox.py denies the literal paths (credential_store_paths) in
+    the read-only profile of a read-only scope.
 
-The shared core lives in HOME_PATHS / ABSOLUTE_PATHS so the two layers
-cannot drift on it. Deliberate asymmetries stay per-consumer:
-  - SANDBOX_ONLY_HOME_PATHS (browser profiles, keychains, shell
-    histories, password managers) are too noisy as command-text regexes
-    but cheap for the kernel to deny.
-  - /etc/passwd is validator-only: sandbox-denying it breaks NSS (every
-    user/group lookup reads it), but commands that mention it explicitly
-    are still suspicious.
+/etc/passwd is command-check only: denying it in an OS profile breaks NSS
+(every user and group lookup reads it), but a command that names it is
+still suspicious.
 """
 
 import os
 import re
 
-# Home-relative paths denied by BOTH the OS sandbox and the command
-# validator. No leading ~/, builders add the prefix they need.
+# Home-relative credential stores. No leading ~/, builders add the prefix
+# they need.
 HOME_PATHS = [
     ".ssh",  # SSH keys
     ".aws",  # AWS credentials
+    ".snowflake",  # Snowflake CLI connections
     ".gnupg",  # GPG
     ".docker",  # Docker auth
     ".kube",  # Kubernetes
@@ -47,10 +44,6 @@ HOME_PATHS = [
     ".profile",
     ".config/fish/config.fish",
     "Library/LaunchAgents",  # macOS per-user launch agents (login persistence)
-]
-
-# Denied only by the OS sandbox (see module docstring).
-SANDBOX_ONLY_HOME_PATHS = [
     # Browser profiles & cookies (session tokens)
     "Library/Application Support/Google/Chrome",
     "Library/Application Support/Chromium",
@@ -83,14 +76,14 @@ SANDBOX_ONLY_HOME_PATHS = [
     ".config/heroku",
 ]
 
-# Absolute system paths denied by both layers.
+# Absolute system paths.
 ABSOLUTE_PATHS = [
     "/etc/shadow",
     "/etc/sudoers",
     "/etc/ssl/private",
 ]
 
-# Checked only by the command validator (see module docstring).
+# Checked only by the command check (see module docstring).
 VALIDATOR_ONLY_ABSOLUTE_PATHS = [
     "/etc/passwd",
 ]
@@ -104,21 +97,14 @@ VALIDATOR_EXTRA_REGEXES = [
 ]
 
 
-def expanded_sandbox_paths() -> list[str]:
-    """Literal filesystem paths for the OS sandbox deny profile."""
-    return [
-        os.path.expanduser(f"~/{p}") for p in HOME_PATHS + SANDBOX_ONLY_HOME_PATHS
-    ] + ABSOLUTE_PATHS
+def credential_store_paths() -> list[str]:
+    """The credential stores as literal filesystem paths."""
+    return [os.path.expanduser(f"~/{p}") for p in HOME_PATHS] + ABSOLUTE_PATHS
 
 
 def is_sensitive_path(path: str) -> bool:
     """True if `path` sits inside (or equals) any denylisted location, SSH
     keys, cloud credentials, browser profiles, system secrets, etc.
-
-    Reuses the same canonical list the OS sandbox already draws from
-    (`expanded_sandbox_paths()`) so a third caller (e.g. save_file's
-    destination check) cannot drift from either existing consumer instead
-    of maintaining its own denylist.
 
     Resolves both `path` and every denylist entry through realpath() before
     comparing, so callers don't need to pre-resolve their input and a
@@ -126,7 +112,7 @@ def is_sensitive_path(path: str) -> bool:
     literal string comparison.
     """
     real_path = os.path.realpath(path)
-    for denied in expanded_sandbox_paths():
+    for denied in credential_store_paths():
         real_denied = os.path.realpath(denied)
         if real_path == real_denied or real_path.startswith(real_denied + os.sep):
             return True
@@ -143,7 +129,7 @@ def holds_sensitive_path(path: str) -> bool:
     if is_sensitive_path(real):
         return True
     root = real.rstrip(os.sep) + os.sep
-    return any(os.path.realpath(denied).startswith(root) for denied in expanded_sandbox_paths())
+    return any(os.path.realpath(denied).startswith(root) for denied in credential_store_paths())
 
 
 def validator_path_patterns() -> list[re.Pattern]:

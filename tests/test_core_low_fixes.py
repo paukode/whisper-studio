@@ -6,8 +6,8 @@
 (2) server.terminal._PtySession.kill: signals shutdown and lets the reader own
     closing master_fd (no close-under-read fd-reuse race). Reader closes the fd
     once it sees the _closing flag.
-(3) server.tasks_tracker.update_task: an explicitly invalid status returns None
-    without bumping updated_at; execute_task_tool surfaces an explicit error.
+(3) server.tasks_tracker: a read error of the task list raises and caches
+    nothing.
 
 (The pyflakes fall-through that used to be fix (1) is gone with pyflakes itself:
 Python diagnostics run ruff now, see tests/test_code_tools.py.)
@@ -52,11 +52,11 @@ def _patch_mode(monkeypatch):
 
 def test_completed_sibling_keeps_real_output_on_pause(monkeypatch):
     _patch_mode(monkeypatch)
-    payload = '{"action": "ws_write_file", "path": "foo.txt", "content": "hi", "original": ""}'
-    approval = _State("tu_write", "ws_write_file", approval_request(payload), status="completed")
+    payload = '{"action": "Write.replace", "path": "foo.txt", "content": "hi", "original": ""}'
+    approval = _State("tu_write", "Write.replace", approval_request(payload), status="completed")
     real_output = "print('hello world')  # already read"
-    completed = _State("tu_read", "ws_read_file", real_output, status="completed")
-    pending = _State("tu_pending", "ws_read_file", "", status="pending")
+    completed = _State("tu_read", "Read", real_output, status="completed")
+    pending = _State("tu_pending", "Read", "", status="pending")
 
     tool_results, sse_events, has_pending_approval, has_user_question = asyncio.run(
         process_tool_results(
@@ -155,61 +155,16 @@ def test_reader_closes_fd_on_shutdown_flag():
     os.close(w)
 
 
-# ── Fix (3): update_task rejects an invalid status ───────────────────────────
+# ── The task list: a read error raises ────────────────────────────────────────
 
 
-def _fresh(monkeypatch, tmp_path, session_id):
-    monkeypatch.setattr(tt, "_DB_PATH", str(tmp_path / "tasks.db"))
-    tt._task_store.pop(session_id, None)
+def test_a_task_file_that_cannot_be_read_raises_and_caches_nothing():
+    from server.infrastructure import session_paths
 
-
-def test_update_task_invalid_status_returns_none_no_bump(monkeypatch, tmp_path):
-    sid = "sess-invalid-status"
-    _fresh(monkeypatch, tmp_path, sid)
-    task = tt.create_task(sid, "task X")
-    before = task["updated_at"]
-
-    result = tt.update_task(sid, task["id"], status="not-a-real-status")
-
-    assert result is None
-    stored = {t["id"]: t for t in tt._task_store[sid]}[task["id"]]
-    assert stored["updated_at"] == before  # no false updated_at bump
-    assert stored["status"] == "pending"  # status untouched
-
-
-def test_update_task_valid_status_still_works(monkeypatch, tmp_path):
-    sid = "sess-valid-status"
-    _fresh(monkeypatch, tmp_path, sid)
-    task = tt.create_task(sid, "task Y")
-
-    result = tt.update_task(sid, task["id"], status="completed")
-
-    assert result is not None
-    assert result["status"] == "completed"
-
-
-def test_execute_task_tool_reports_invalid_status(monkeypatch, tmp_path):
-    sid = "sess-exec-invalid"
-    _fresh(monkeypatch, tmp_path, sid)
-    task = tt.create_task(sid, "task Z")
-
-    out = json.loads(
-        tt.execute_task_tool("task_update", {"task_id": task["id"], "status": "bogus"}, sid)
-    )
-
-    assert "error" in out
-    assert out.get("updated") is None
-    assert "bogus" in out["error"]
-
-
-def test_a_task_db_read_error_raises_and_caches_nothing(monkeypatch):
-    import sqlite3
-
-    def broken():
-        raise sqlite3.OperationalError("database is locked")
-
-    monkeypatch.setattr(tt, "_get_conn", broken)
-    tt._task_store.pop("sess-db-error", None)
-    with pytest.raises(sqlite3.OperationalError):
-        tt.get_session_tasks("sess-db-error")
-    assert "sess-db-error" not in tt._task_store
+    sid = "sess-read-error"
+    with open(os.path.join(session_paths.session_dir(sid), tt.TASKS_FILE), "w") as f:
+        f.write("{not json")
+    tt._task_store.pop(sid, None)
+    with pytest.raises(ValueError):
+        tt.get_session_tasks(sid)
+    assert sid not in tt._task_store

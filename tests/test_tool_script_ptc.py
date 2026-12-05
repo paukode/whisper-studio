@@ -1,4 +1,4 @@
-"""Programmatic tool calling (run_tool_script): a model-written script
+"""Programmatic tool calling (ToolScript): a model-written script
 orchestrates READ-ONLY tools in one turn, intermediate results stay out of
 context, and a non-read-only tool called from inside is refused.
 
@@ -20,7 +20,6 @@ for _m in (
     "server.executors.tool_script",
     "server.search",
     "server.workspace.executors",
-    "server.git.executor",
 ):
     try:
         importlib.import_module(_m)
@@ -35,13 +34,12 @@ _node_only = pytest.mark.skipif(not _HAS_NODE, reason="needs node for the harnes
 
 
 def test_read_only_flags_are_correct():
-    assert is_read_only("ws_read_file")
-    assert is_read_only("ws_glob")
-    assert is_read_only("ws_grep")
-    assert is_read_only("git_status")
-    assert not is_read_only("ws_write_file")
-    assert not is_read_only("terminal_run")
-    assert not is_read_only("run_python")
+    assert is_read_only("Read")
+    assert is_read_only("Glob")
+    assert is_read_only("Grep")
+    assert not is_read_only("Write.replace")
+    assert not is_read_only("Terminal.run")
+    assert not is_read_only("Python")
     # Fail-closed for unknowns.
     assert not is_read_only("nonexistent_tool")
 
@@ -64,7 +62,7 @@ def _drive_handle_tool(name, args):
 
 
 def test_gate_refuses_a_write_tool():
-    cap = _drive_handle_tool("ws_write_file", {"path": "x", "content": "y"})
+    cap = _drive_handle_tool("Write", {"path": "x", "content": "y"})
     assert "ok" not in cap
     assert "error" in cap
     assert "not read-only" in cap["error"][1]
@@ -81,7 +79,21 @@ def test_gate_refuses_an_unknown_tool(monkeypatch):
     monkeypatch.setattr("server.skills.execute_mcp_tool", execute)
     cap = _drive_handle_tool("totally_made_up", {})
     assert "ok" not in cap
-    assert "error" in cap and "Unknown tool" in cap["error"][1]
+    assert "error" in cap and "not a tool you can call here" in cap["error"][1]
+    assert called == []
+
+
+def test_gate_names_the_call_to_make_for_a_job_id(monkeypatch):
+    """A script names a tool as a model does (server/tool_surface.py): the id
+    of one job of a merged tool does not run, and the error gives the call
+    to make."""
+    from server.tool_surface import mention
+
+    called = []
+    monkeypatch.setattr("server.skills.execute_tool", lambda *a, **k: called.append(a))
+    cap = _drive_handle_tool("Cron.list", {})
+    assert "ok" not in cap
+    assert mention("Cron.list") in cap["error"][1]
     assert called == []
 
 
@@ -93,17 +105,20 @@ def test_gate_rejects_non_object_args():
         captured["error"] = message
 
     run._error = fake_error
-    asyncio.run(run._handle_tool(1, {"name": "ws_read_file", "args": ["not", "a", "dict"]}))
+    asyncio.run(run._handle_tool(1, {"name": "Read", "args": ["not", "a", "dict"]}))
     assert "must be an object" in captured["error"]
 
 
 def test_gate_allows_a_read_tool_and_returns_output(monkeypatch):
     import server.skills as skills
 
-    monkeypatch.setattr(skills, "execute_tool", lambda name, args: f"CONTENT of {args.get('path')}")
-    cap = _drive_handle_tool("ws_read_file", {"path": "a.txt"})
+    monkeypatch.setattr(
+        skills, "execute_tool", lambda name, args: f"{name} CONTENT of {args.get('path')}"
+    )
+    cap = _drive_handle_tool("Read", {"path": "a.txt"})
     assert "error" not in cap
-    assert cap["ok"] == {"output": "CONTENT of a.txt"}
+    # The executor gets the handler call the surface call stands for.
+    assert cap["ok"] == {"output": "Read CONTENT of a.txt"}
 
 
 def test_bulky_result_is_spilled_in_the_journal(monkeypatch, tmp_path):
@@ -119,7 +134,7 @@ def test_bulky_result_is_spilled_in_the_journal(monkeypatch, tmp_path):
     run._respond = _async_noop
     run._error = _async_noop
 
-    asyncio.run(run._handle_tool(1, {"name": "ws_read_file", "args": {"path": "big"}}))
+    asyncio.run(run._handle_tool(1, {"name": "Read", "args": {"path": "big"}}))
     assert writes, "a tool_call journal entry must be written"
     entry = writes[-1]
     assert entry["bytes"] == 50_000
@@ -151,8 +166,8 @@ def test_script_orchestrates_reads_in_one_turn():
         open(os.path.join(d, "b.txt"), "w").write("one two three")
         set_workspace_override(d)
         src = (
-            'const a = await tools.ws_read_file({path:"a.txt"});\n'
-            'const b = await tools.ws_read_file({path:"b.txt"});\n'
+            'const a = await tools.Read({path:"a.txt"});\n'
+            'const b = await tools.Read({path:"b.txt"});\n'
             "return JSON.stringify({a_len: a.length > 0, b_len: b.length > 0, "
             'has_alpha: a.includes("alpha"), has_two: b.includes("two")});'
         )
@@ -172,7 +187,7 @@ def test_script_write_tool_is_refused_end_to_end():
     ok, text = asyncio.run(
         do_run_tool_script(
             {
-                "code": 'return await tools.ws_write_file({path:"x",content:"y"});',
+                "code": 'return await tools.Write({path:"x",content:"y"});',
                 "session_id": "s1",
             }
         )

@@ -11,7 +11,7 @@ import { patchCommittedRows } from './committedRows';
 
 const SID = 'sess-committed-rows';
 const waiting: ToolUseEvent = {
-  toolId: 'tu_2', toolName: 'ws_write_file', input: { path: 'b.py' }, result: 'Awaiting approval: Write b.py', status: 'complete',
+  toolId: 'tu_2', toolName: 'Write.replace', input: { path: 'b.py' }, result: 'Awaiting approval: Write b.py', status: 'complete',
 };
 
 afterEach(() => {

@@ -39,7 +39,7 @@ export interface MarkdownRendererProps {
  * (copy, preview, open, download for HTML blocks).
  * Memoizes the parsed HTML to avoid unnecessary re-parsing on re-renders.
  *
- * Content sources are NOT all trusted: web_fetch results, MCP tool
+ * Content sources are NOT all trusted: WebFetch results, MCP tool
  * outputs, attached documents, etc. flow through this renderer.
  * `renderMarkdownSafe` runs DOMPurify over the marked output so a
  * prompt-injected `<img onerror>` cannot fire inside the SPA's

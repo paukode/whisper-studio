@@ -1,6 +1,6 @@
 """Cron run progress events and stop.
 
-``cron_run.py`` emits TeamProgressEvent-shaped frames
+``cron_runner.py`` emits TeamProgressEvent-shaped frames
 (phase started/turn_start/tool_call/tool_result/completed/failed/
 stopped) on the agents event bus under ``type: "cron_progress"``; the
 long-lived session SSE forwards them as ``team_progress``, so the existing

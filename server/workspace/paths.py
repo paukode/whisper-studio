@@ -94,7 +94,7 @@ def _resolve_path(path: str) -> str:
 DATA_DIR = data_root()
 WORKSPACE_CONFIG_PATH = os.path.join(DATA_DIR, "workspace_config.json")
 RECENT_WORKSPACES_PATH = os.path.join(DATA_DIR, "recent_workspaces.json")
-# Directories written to via the one-shot save_file flow (server/workspace/
+# Directories written to via the one-shot SaveFile flow (server/workspace/
 # state.py's record_save_location). Never 'connected' or 'indexed', this is
 # purely so a file saved this way stays clickable/revealable via /open-with
 # and /reveal afterward. See server/workspace/routes/os_integration.py.
@@ -108,10 +108,9 @@ def get_scratch_dir(session_id: str) -> str:
     responsible for deleting anything it writes here once the task is done,
     this helper never cleans up on its own.
     """
-    safe_id = session_id.strip() or "default"
-    path = os.path.join(DATA_DIR, "scratch", safe_id)
-    os.makedirs(path, exist_ok=True)
-    return path
+    from server.infrastructure import session_paths
+
+    return session_paths.scratch_dir(session_id.strip() or "default")
 
 
 def own_scratch_dir(session_id: str | None) -> str | None:
@@ -139,13 +138,24 @@ def in_own_scratch(filepath: str, session_id: str | None) -> bool:
 
 
 def in_other_scratch(filepath: str, session_id: str | None) -> bool:
-    """True when ``filepath`` lies in the scratch area but outside this
-    session's own folder: another session's folder, or the staging area."""
-    real = os.path.realpath(filepath)
-    root = os.path.realpath(scratch_root())
-    if not (real == root or real.startswith(root + os.sep)):
+    """True when ``filepath`` belongs to another session: it lies in the area
+    that holds the sessions (their files and their folders, a project folder,
+    server/infrastructure/session_paths.py) and is not inside this session's
+    own folder, or it lies in the staging area. A session reads its own
+    folder (its saved tool results are there) and changes only its scratch
+    folder (in_own_scratch)."""
+    from server.infrastructure import session_paths
+
+    if is_staged_path(filepath):
+        return True
+    if not session_paths.in_session_storage(filepath):
         return False
-    return not in_own_scratch(filepath, session_id)
+    own = own_scratch_dir(session_id)
+    if own is None:
+        return True
+    real = os.path.realpath(filepath)
+    root = os.path.realpath(os.path.dirname(own))
+    return not (real == root or real.startswith(root + os.sep))
 
 
 # ── Save-flow staging ─────────────────────────────────────────────────
@@ -159,7 +169,7 @@ _STAGING_MAX_AGE_SECONDS = 24 * 3600
 
 
 def _staging_root() -> str:
-    return os.path.join(DATA_DIR, "scratch", "_staging")
+    return os.path.join(DATA_DIR, "staging")
 
 
 def stage_file_bytes(data: bytes, filename: str) -> str:
@@ -317,17 +327,14 @@ def _ws_validate_path(filepath: str, ws_root: str) -> bool:
     return real == root or real.startswith(root + os.sep)
 
 
-def scratch_root() -> str:
-    """Parent of every per-session scratch directory (see get_scratch_dir)."""
-    return os.path.join(DATA_DIR, "scratch")
-
-
 def _ws_path_allowed(filepath: str, ws_root: str, session_id: str | None = None) -> bool:
     """Containment for the assistant's ws_* file tools and their approvals.
 
-    Two roots are reachable: the connected workspace, and the calling
+    These places are reachable: the connected workspace, the calling
     session's own scratch folder (app-owned storage under the data root),
-    where the system prompt sends throwaway files. The model is told to put
+    where the system prompt sends throwaway files, the memory folders of the
+    turn (server/memory/memdir.py), where the assistant keeps its facts as
+    plain files, and the user's WHISPER.md files (_is_profile_file). The model is told to put
     probe scripts and intermediates there by absolute path, so the tools that
     create, read, edit and delete files must accept that path, or every probe
     stalls the turn. Without a session id no scratch folder is reachable.
@@ -338,7 +345,29 @@ def _ws_path_allowed(filepath: str, ws_root: str, session_id: str | None = None)
         return True
     if _is_system_path(filepath):
         return False
-    return in_own_scratch(filepath, session_id)
+    from server.memory.memdir import in_turn_memory
+
+    return (
+        in_own_scratch(filepath, session_id)
+        or in_turn_memory(filepath)
+        or _is_profile_file(filepath)
+    )
+
+
+def _is_profile_file(filepath: str) -> bool:
+    """Whether ``filepath`` is a WHISPER.md the assistant may change when the
+    user asks for it: the global one, or the one of the connected workspace
+    (server/prompts/rules.py)."""
+    from server.prompts.rules import global_profile_path, project_profile_path
+
+    from .state import get_workspace_path
+
+    real = os.path.realpath(filepath)
+    paths = [global_profile_path()]
+    ws = get_workspace_path()
+    if ws:
+        paths.append(project_profile_path(ws))
+    return any(real == os.path.realpath(p) for p in paths)
 
 
 def ws_path_changeable(filepath: str, ws_root: str, session_id: str | None, bypass: bool) -> bool:

@@ -99,7 +99,7 @@ describe('foldTeamProgressIntoMap', () => {
     expect(scaffold.t1.agents.a.status).toBe('pending');
 
     const running = foldTeamProgressIntoMap(scaffold, {
-      phase: 'tool_call', team_id: 't1', agent_name: 'a', tool_name: 'ws_grep',
+      phase: 'tool_call', team_id: 't1', agent_name: 'a', tool_name: 'Grep',
     } as TeamProgressEvent)!;
     expect(running.t1.agents.a.status).toBe('running');
     expect(running.t1.agents.b.status).toBe('pending');
@@ -165,15 +165,15 @@ describe('foldTeamProgressIntoMap', () => {
   });
 });
 
-describe('findMatchingTeamReports (spawn_agent one-member teams)', () => {
+describe('findMatchingTeamReports (Agent one-member teams)', () => {
   const spawnReport = (id: string, name: string) => ({
     team_id: id, team_name: name, status: 'running' as const,
     agents: {}, agentOrder: [],
   });
 
-  it('matches a finished spawn_agent by team_id in its result JSON', () => {
+  it('matches a finished Agent by team_id in its result JSON', () => {
     const tools: ToolUseEvent[] = [{
-      toolId: '1', toolName: 'spawn_agent', status: 'complete',
+      toolId: '1', toolName: 'Agent', status: 'complete',
       input: { task: 'audit the code' },
       result: JSON.stringify({ team_id: 's1', status: 'completed' }),
     }];
@@ -181,10 +181,10 @@ describe('findMatchingTeamReports (spawn_agent one-member teams)', () => {
     expect(out.map((r) => r.team_id)).toEqual(['s1']);
   });
 
-  it('matches a RUNNING spawn_agent by the spawn label derived from its task', () => {
+  it('matches a RUNNING Agent by the spawn label derived from its task', () => {
     const task = 'Catalog the docs\nsecond line ignored';
     const tools: ToolUseEvent[] = [{
-      toolId: '1', toolName: 'spawn_agent', status: 'running', input: { task },
+      toolId: '1', toolName: 'Agent', status: 'running', input: { task },
     }];
     const out = findMatchingTeamReports(tools, { s2: spawnReport('s2', 'Catalog the docs') });
     expect(out.map((r) => r.team_id)).toEqual(['s2']);
@@ -195,7 +195,7 @@ describe('findMatchingTeamReports (spawn_agent one-member teams)', () => {
     const label = spawnLabel(task);
     expect(label.endsWith('…')).toBe(true);
     const tools: ToolUseEvent[] = [{
-      toolId: '1', toolName: 'spawn_agent', status: 'running', input: { task },
+      toolId: '1', toolName: 'Agent', status: 'running', input: { task },
     }];
     const out = findMatchingTeamReports(tools, { s3: spawnReport('s3', label) });
     expect(out.map((r) => r.team_id)).toEqual(['s3']);
@@ -203,8 +203,8 @@ describe('findMatchingTeamReports (spawn_agent one-member teams)', () => {
 
   it('returns one report per spawn in a multi-spawn group, in tool order', () => {
     const tools: ToolUseEvent[] = [
-      { toolId: '1', toolName: 'spawn_agent', status: 'complete', input: { task: 'a' }, result: JSON.stringify({ team_id: 'sa' }) },
-      { toolId: '2', toolName: 'spawn_agent', status: 'complete', input: { task: 'b' }, result: JSON.stringify({ team_id: 'sb' }) },
+      { toolId: '1', toolName: 'Agent', status: 'complete', input: { task: 'a' }, result: JSON.stringify({ team_id: 'sa' }) },
+      { toolId: '2', toolName: 'Agent', status: 'complete', input: { task: 'b' }, result: JSON.stringify({ team_id: 'sb' }) },
     ];
     const reports = { sb: spawnReport('sb', 'b'), sa: spawnReport('sa', 'a') };
     expect(findMatchingTeamReports(tools, reports).map((r) => r.team_id)).toEqual(['sa', 'sb']);
@@ -212,7 +212,7 @@ describe('findMatchingTeamReports (spawn_agent one-member teams)', () => {
 
   it('skips detached spawns (background-task card, no scaffold)', () => {
     const tools: ToolUseEvent[] = [{
-      toolId: '1', toolName: 'spawn_agent', status: 'complete',
+      toolId: '1', toolName: 'Agent', status: 'complete',
       input: { task: 'bg work', detach: true },
     }];
     expect(findMatchingTeamReports(tools, { s4: spawnReport('s4', 'bg work') })).toEqual([]);
@@ -220,8 +220,8 @@ describe('findMatchingTeamReports (spawn_agent one-member teams)', () => {
 
   it('same-name reports map to distinct spawns instead of duplicating', () => {
     const tools: ToolUseEvent[] = [
-      { toolId: '1', toolName: 'spawn_agent', status: 'running', input: { task: 'same' } },
-      { toolId: '2', toolName: 'spawn_agent', status: 'running', input: { task: 'same' } },
+      { toolId: '1', toolName: 'Agent', status: 'running', input: { task: 'same' } },
+      { toolId: '2', toolName: 'Agent', status: 'running', input: { task: 'same' } },
     ];
     const reports = { p1: spawnReport('p1', 'same'), p2: spawnReport('p2', 'same') };
     const out = findMatchingTeamReports(tools, reports);

@@ -1,4 +1,4 @@
-"""terminal_send passes Ctrl-C, Ctrl-D and Ctrl-Q sent on their own.
+"""Terminal.send passes Ctrl-C, Ctrl-D and Ctrl-Q sent on their own.
 
 The tool always said it passes control bytes through, but the shell
 validator's control-character check refused a lone \\x03, so a field session
@@ -11,7 +11,7 @@ import asyncio
 
 import pytest
 
-from server.executors.terminal_run import do_terminal_send
+from server.executors.terminal import do_terminal_send
 
 
 @pytest.fixture

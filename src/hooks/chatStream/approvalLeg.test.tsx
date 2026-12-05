@@ -41,7 +41,7 @@ function approval(): PendingApproval {
   return {
     cardId: 'card-1',
     toolUseId: 'tu_dev',
-    action: 'terminal_run',
+    action: 'Terminal.run',
     category: 'cli',
     preview: 'command',
     summary: 'npm run build',
@@ -163,7 +163,7 @@ describe('approval leg', () => {
     const msgs = getChatStore(SID).getState().messages;
     const last = msgs[msgs.length - 1];
     expect(last?.stopped).toBe(true);
-    expect(last?.content).toContain('terminal_run');
+    expect(last?.content).toContain('Terminal.run');
     expect(last?.content).toContain('completed');
   });
 
@@ -202,7 +202,7 @@ describe('approval leg', () => {
     const atStop = getChatStore(SID).getState().messages;
     const rowAtStop = atStop[atStop.length - 1];
     expect(rowAtStop?.stopped).toBe(true);
-    expect(rowAtStop?.content).toContain('terminal_run');
+    expect(rowAtStop?.content).toContain('Terminal.run');
 
     const { result } = renderHook(() => useChatStream());
     await act(async () => {
@@ -217,7 +217,7 @@ describe('approval leg', () => {
     });
     // Filled in where it stands: still before the question, now with the result.
     const msgs = getChatStore(SID).getState().messages;
-    const rowIdx = msgs.findIndex((m) => m.content.includes('terminal_run'));
+    const rowIdx = msgs.findIndex((m) => m.content.includes('Terminal.run'));
     const askIdx = msgs.findIndex((m) => m.role === 'user' && m.content === 'what happened?');
     expect(rowIdx).toBeGreaterThanOrEqual(0);
     expect(rowIdx).toBeLessThan(askIdx);
@@ -237,7 +237,7 @@ describe('approval leg', () => {
       await result.current.send('summarize the log');
     });
     const msgs = getChatStore(SID).getState().messages;
-    const row = msgs.find((m) => m.content.includes('terminal_run'));
+    const row = msgs.find((m) => m.content.includes('Terminal.run'));
     expect(row?.stopped).toBeUndefined();
     expect(row?.content).toMatch(/replaced the turn/);
     expect(msgs.indexOf(row!)).toBeLessThan(
@@ -250,7 +250,7 @@ describe('approval leg', () => {
       finishAction!({ ok: false, error: 'exit 1' });
       await answered;
     });
-    const filled = getChatStore(SID).getState().messages.find((m) => m.content.includes('terminal_run'));
+    const filled = getChatStore(SID).getState().messages.find((m) => m.content.includes('Terminal.run'));
     expect(filled?.content).toContain('It failed: exit 1.');
     expect(chatCalls()).toHaveLength(1);
   });
@@ -270,7 +270,7 @@ describe('approval leg', () => {
       finishAction!({ ok: false, error: 'exit code 1', output: 'npm ERR! Missing script: "build"' });
       await answered;
     });
-    const row = getChatStore(SID).getState().messages.find((m) => m.content.includes('terminal_run'));
+    const row = getChatStore(SID).getState().messages.find((m) => m.content.includes('Terminal.run'));
     expect(row?.content).toContain('It failed: exit code 1');
     expect(row?.content).toContain('Missing script: "build"');
   });
@@ -335,7 +335,7 @@ describe('approval leg', () => {
     });
     const msgs = getChatStore(SID).getState().messages;
     const row = msgs[msgs.length - 1];
-    expect(row.content).toContain('terminal_run');
+    expect(row.content).toContain('Terminal.run');
     expect(row.content).toContain('ran, but the turn could not continue');
     expect(row.content).toContain('Local mode keeps everything on this Mac.');
     expect(row.content).toContain('It completed.');
@@ -381,7 +381,7 @@ describe('approval leg', () => {
   describe("the paused call's row", () => {
     const writeApproval = (): PendingApproval => ({
       ...approval(),
-      action: 'ws_write_file',
+      action: 'Write.replace',
       category: 'write',
       preview: 'diff',
       summary: 'Write a.py',
@@ -389,14 +389,14 @@ describe('approval leg', () => {
     });
     const pausedRow = {
       toolId: 'tu_dev',
-      toolName: 'ws_write_file',
+      toolName: 'Write.replace',
       input: { path: 'a.py' },
       result: 'Awaiting approval: Write a.py',
       status: 'complete' as const,
     };
     const otherRow = {
       toolId: 'tu_read',
-      toolName: 'ws_read_file',
+      toolName: 'Read',
       input: { path: 'b.py' },
       result: '    1\tb',
       status: 'complete' as const,
@@ -408,7 +408,7 @@ describe('approval leg', () => {
         content: '',
         timestamp: 't1',
         toolUse: [otherRow, pausedRow],
-        traces: [{ id: 'tu_dev', name: 'ws_write_file', input: {}, output: pausedRow.result, status: 'complete' }],
+        traces: [{ id: 'tu_dev', name: 'Write.replace', input: {}, output: pausedRow.result, status: 'complete' }],
       },
     ]);
     const rows = () => getChatStore(SID).getState().messages[1].toolUse ?? [];
@@ -496,16 +496,16 @@ describe('approval leg', () => {
       expect(executeApproval).not.toHaveBeenCalled();
       expect(rows()[1]).toEqual({
         ...pausedRow,
-        result: '[Denied by user] ws_write_file: a.py',
+        result: '[Denied by user] Write.replace: a.py',
         status: 'error',
         isError: true,
         exitCode: null,
       });
       expect(getChatStore(SID).getState().messages[1].traces?.[0]).toMatchObject({
-        output: '[Denied by user] ws_write_file: a.py',
+        output: '[Denied by user] Write.replace: a.py',
         status: 'error',
       });
-      expect(saves[0]).toEqual({ result: '[Denied by user] ws_write_file: a.py', resumed: 0 });
+      expect(saves[0]).toEqual({ result: '[Denied by user] Write.replace: a.py', resumed: 0 });
       expect(chatCalls()).toHaveLength(1);
     });
 
@@ -514,7 +514,7 @@ describe('approval leg', () => {
         { role: 'user', content: 'build it', timestamp: 't0' },
         {
           role: 'assistant', content: '', timestamp: 't1',
-          toolUse: [{ toolId: 'tu_dev', toolName: 'ws_run_command', input: { command: 'grep x a.txt' }, result: 'Awaiting approval: grep', status: 'complete' }],
+          toolUse: [{ toolId: 'tu_dev', toolName: 'Bash', input: { command: 'grep x a.txt' }, result: 'Awaiting approval: grep', status: 'complete' }],
         },
       ]);
       let answered: Promise<boolean> = Promise.resolve(true);
@@ -554,14 +554,14 @@ describe('approval leg', () => {
         { role: 'assistant', content: '', timestamp: 't1', toolUse: [{ ...otherRow, round: 0 }, { ...pausedRow, round: 0 }] },
       ]);
       const frames = [
-        { skill: 'ws_read_file', tool_use_id: 'tu_c', round: 0 },
-        { skill_input: 'ws_read_file', input: { path: 'c.py' }, tool_use_id: 'tu_c' },
-        { skill_result: 'ws_read_file', output: 'c', tool_use_id: 'tu_c', is_error: false, exit_code: null },
-        { skill: 'ws_write_file', tool_use_id: 'tu_w2', round: 1 },
-        { skill_input: 'ws_write_file', input: { path: 'c.py' }, tool_use_id: 'tu_w2' },
+        { skill: 'Read', tool_use_id: 'tu_c', round: 0 },
+        { skill_input: 'Read', input: { path: 'c.py' }, tool_use_id: 'tu_c' },
+        { skill_result: 'Read', output: 'c', tool_use_id: 'tu_c', is_error: false, exit_code: null },
+        { skill: 'Write.replace', tool_use_id: 'tu_w2', round: 1 },
+        { skill_input: 'Write.replace', input: { path: 'c.py' }, tool_use_id: 'tu_w2' },
         {
           approval_request: {
-            tool_use_id: 'tu_w2', action: 'ws_write_file', category: 'write', preview: 'diff',
+            tool_use_id: 'tu_w2', action: 'Write.replace', category: 'write', preview: 'diff',
             summary: 'Write c.py', payload: { path: 'c.py', content: 'y = 2\n' },
           },
         },

@@ -113,7 +113,6 @@ def _run_local_turn(
         loop=None,
         executor=None,
         tool_exec_model_id="",
-        memory_hooks=lambda msgs: None,
     )
 
     async def go():
@@ -140,7 +139,7 @@ def test_thinking_stop_emitted_when_round_has_no_answer_text(monkeypatch):
 
 
 def test_tool_round_flows_the_shared_gate_and_feeds_results_back(monkeypatch):
-    calls = [{"id": "c1", "name": "ws_read_file", "input": {"path": "a.py"}}]
+    calls = [{"id": "c1", "name": "Read", "input": {"path": "a.py"}}]
     capture: dict = {}
     blob, fake = _run_local_turn(
         monkeypatch,
@@ -149,7 +148,7 @@ def test_tool_round_flows_the_shared_gate_and_feeds_results_back(monkeypatch):
         results_by_id={"c1": "print(1)"},
         capture=capture,
     )
-    assert '"skill": "ws_read_file"' in blob
+    assert '"skill": "Read"' in blob
     assert '"path": "a.py"' in blob
     assert '"text": "done"' in blob
     # Offline invariant: the tool pipeline got the EMPTY model id (permission
@@ -160,7 +159,7 @@ def test_tool_round_flows_the_shared_gate_and_feeds_results_back(monkeypatch):
     # + role:tool result), not user-folded text.
     round2 = fake.payloads[1]["messages"]
     assistant = [m for m in round2 if m.get("role") == "assistant" and m.get("tool_calls")]
-    assert assistant and assistant[0]["tool_calls"][0]["function"]["name"] == "ws_read_file"
+    assert assistant and assistant[0]["tool_calls"][0]["function"]["name"] == "Read"
     tool_msgs = [m for m in round2 if m.get("role") == "tool"]
     assert tool_msgs and tool_msgs[0]["tool_call_id"] == "c1"
     assert tool_msgs[0]["content"] == "print(1)"
@@ -168,8 +167,8 @@ def test_tool_round_flows_the_shared_gate_and_feeds_results_back(monkeypatch):
 
 def test_parallel_calls_execute_in_one_round(monkeypatch):
     calls = [
-        {"id": "a", "name": "ws_read_file", "input": {"path": "x"}},
-        {"id": "b", "name": "ws_read_file", "input": {"path": "y"}},
+        {"id": "a", "name": "Read", "input": {"path": "x"}},
+        {"id": "b", "name": "Read", "input": {"path": "y"}},
     ]
     capture: dict = {}
     _run_local_turn(
@@ -182,7 +181,7 @@ def test_parallel_calls_execute_in_one_round(monkeypatch):
 
 
 def test_pause_on_approval_stashes_unified_state(monkeypatch):
-    calls = [{"id": "w1", "name": "ws_write_file", "input": {"path": "a.txt"}}]
+    calls = [{"id": "w1", "name": "Write.replace", "input": {"path": "a.txt"}}]
     paused_sessions.pop("local-pause", None)
     blob, _ = _run_local_turn(
         monkeypatch,
@@ -338,7 +337,6 @@ def test_context_overflow_raises_prompt_too_long_and_salvages(monkeypatch):
         loop=None,
         executor=None,
         tool_exec_model_id="",
-        memory_hooks=lambda msgs: None,
     )
 
     async def go():
@@ -412,7 +410,6 @@ def test_transport_error_surfaces_and_ends(monkeypatch):
         loop=None,
         executor=None,
         tool_exec_model_id="",
-        memory_hooks=lambda msgs: None,
     )
 
     async def go():
@@ -464,7 +461,7 @@ def test_picture_tool_result_reaches_the_model_as_caption_and_note():
             {
                 "role": "assistant",
                 "content": [
-                    {"type": "tool_use", "id": "c1", "name": "preview_screenshot", "input": {}}
+                    {"type": "tool_use", "id": "c1", "name": "Browser.screenshot", "input": {}}
                 ],
             },
             {
@@ -497,7 +494,7 @@ def test_picture_tool_result_reaches_the_model_as_caption_and_note():
 
 
 def test_empty_completion_after_a_tool_result_keeps_the_tool_wording(monkeypatch):
-    calls = [{"id": "c1", "name": "ws_read_file", "input": {"path": "a.py"}}]
+    calls = [{"id": "c1", "name": "Read", "input": {"path": "a.py"}}]
     blob, fake = _run_local_turn(
         monkeypatch,
         [([], calls), ([], []), ([("text", "done")], [])],
@@ -624,7 +621,7 @@ def test_thinking_that_spends_the_whole_cap_names_the_limit(monkeypatch):
 
 
 def test_tool_call_cut_by_the_output_cap_is_never_run(monkeypatch):
-    calls = [{"id": "w1", "name": "ws_write_file", "input": {}}]
+    calls = [{"id": "w1", "name": "Write.replace", "input": {}}]
     capture: dict = {}
     blob, fake = _run_local_turn(
         monkeypatch,
@@ -634,5 +631,5 @@ def test_tool_call_cut_by_the_output_cap_is_never_run(monkeypatch):
     )
     assert "tool_uses" not in capture  # the truncated call never reached the pipeline
     assert '"skill_input"' not in blob
-    assert "output limit" in blob and "ws_write_file" in blob
+    assert "output limit" in blob and "Write.replace" in blob
     assert len(fake.payloads) == 1

@@ -248,50 +248,6 @@ function attachRuntimeSubscriptions(sid: string, entry: RuntimeEntry): void {
 // A background live session receives its cron events too, not just the active
 // one: non-destructive session switching does not replay them.
 
-/** Memory activity payload forwarded by /api/sessions/events. */
-interface MemoryEventPayload {
-  action: 'recalled' | 'extracted';
-  count?: number;
-  writes?: number;
-  deletes?: number;
-  /** Skills created or patched by the post-turn learning review. */
-  skills?: number;
-}
-
-/** Quiet toast for background memory activity (recall happens pre-stream and
- *  extraction after the chat SSE closes, so this channel is their only path
- *  to the UI). Keyed so rapid events collapse instead of stacking. */
-function toastMemoryEvent(sid: string, ev: MemoryEventPayload): void {
-  if (sid !== useSessionStore.getState().currentSessionId) return; // background session: stay quiet
-  let message: string;
-  let key: string;
-  if (ev.action === 'recalled') {
-    const n = ev.count ?? 0;
-    message = n === 1 ? 'Recalled 1 memory' : `Recalled ${n} memories`;
-    key = `memory-recalled-${n}`;
-  } else {
-    const w = ev.writes ?? 0;
-    const d = ev.deletes ?? 0;
-    const s = ev.skills ?? 0;
-    const parts: string[] = [];
-    if (w) parts.push(w === 1 ? '1 memory saved' : `${w} memories saved`);
-    if (d) parts.push(`${d} removed`);
-    if (s) parts.push(s === 1 ? '1 skill updated' : `${s} skills updated`);
-    if (!parts.length) return;
-    message = `${w || d ? 'Memory' : 'Skills'} updated: ${parts.join(', ')}`;
-    key = `memory-extracted-${w}-${d}-${s}`;
-  }
-  // The dedup key carries the counts: addToast's collapse path bumps a
-  // counter but keeps the FIRST message, so "Recalled 2" followed by
-  // "Recalled 5" must not merge into a stale "Recalled 2 ×2".
-  // Lazy import avoids a cycle (uiStore has no dependency back on runtimes,
-  // but keep the import local to the event path anyway).
-  void import('./uiStore').then(({ useUIStore }) => {
-    // persist:false — per-turn memory telemetry would flood the bell.
-    useUIStore.getState().addToast({ type: 'info', message, key, persist: false });
-  });
-}
-
 /** The app's single multiplexed SSE channel, open for the app's lifetime. It
  *  carries every session's out-of-band events plus the app-wide ones (the MCP
  *  server list changing). One connection, not one per session: browsers cap
@@ -310,7 +266,6 @@ interface SessionEventFrame {
   mcp_changed?: { revision: number };
   workspace_changed?: { root: string; dirs: string[] | null; files: string[] | null };
   cron_event?: CronEventPayload;
-  memory_event?: MemoryEventPayload;
   task_event?: TaskEventPayload;
   agent_progress?: AgentProgressEvent;
   agent_report?: AgentReportPayload;
@@ -320,8 +275,6 @@ interface SessionEventFrame {
   task_wake?: { task_ids: string[] };
   terminal_show?: { terminal_id: string; cwd: string; opened: boolean };
   team_progress?: TeamProgressEvent;
-  ci_progress?: Record<string, unknown>;
-  ci_result?: Record<string, unknown>;
 }
 
 /** Open the app's event channel if it is not open. AppShell opens it at
@@ -399,35 +352,11 @@ export function openEventChannel(): void {
     // events are durable in chat_history and replay on the next hydrate.
     if (!entry) return;
 
-    if (parsed?.ci_progress) {
-      const ev = parsed.ci_progress;
-      const taskId = String(ev.task_id ?? '');
-      if (taskId) {
-        void import('./ciStore').then(({ useCIStore }) =>
-          useCIStore.getState().applyProgress(taskId, ev),
-        );
-      }
-      return;
-    }
-    if (parsed?.ci_result) {
-      const payload = parsed.ci_result;
-      const taskId = String(payload.task_id ?? '');
-      if (taskId) {
-        void import('./ciStore').then(({ useCIStore }) =>
-          useCIStore.getState().applyResult(taskId, payload),
-        );
-      }
-      return;
-    }
     if (parsed?.team_progress) {
       // Live cron-run frames (agent_id "cron:<run_id>") arrive on this
       // long-lived stream; fold them with the exact logic the chat SSE uses
       // so a running cron job renders as a live agent card.
       entry.chat.getState().foldTeamEvent(parsed.team_progress);
-      return;
-    }
-    if (parsed?.memory_event) {
-      toastMemoryEvent(sid, parsed.memory_event);
       return;
     }
     if (parsed?.agent_answer) {

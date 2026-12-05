@@ -13,10 +13,8 @@ its own limits (server/agents/tool_access.py WAITS_ON_AGENTS).
 The exceptions, chosen on 2026-10-04:
 
 - chat has no time limit: the user is there, and Stop is the brake;
-- the background memory jobs (extraction, dream, session summary) keep their
-  own small round caps (AgentConfig.internal), and two single steps inside a
-  turn keep theirs: the learning review (server/memory/review_fork.py) and the
-  wake answer (server/agents/wake.py).
+- one single step inside a turn keeps its own small round cap: the wake
+  answer (server/agents/wake.py).
 """
 
 

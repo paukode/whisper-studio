@@ -18,6 +18,8 @@ from __future__ import annotations
 import logging
 import re
 
+from server.tool_surface import ACTION_NAMES
+
 log = logging.getLogger("whisper-studio")
 
 # Length of the word window used to spot duplicated prose. Short enough to catch
@@ -139,7 +141,7 @@ def find_missing_tool_refs(sections: dict[str, str], catalog_names: set[str]) ->
     for name, text in sections.items():
         scannable = _PATHLIKE_RE.sub(" ", text or "")
         for ref in sorted(set(_TOOL_REF_RE.findall(scannable))):
-            if ref in catalog_names or ref in _NOT_TOOLS:
+            if ref in catalog_names or ref in _NOT_TOOLS or ref in ACTION_NAMES:
                 continue
             missing.append({"section": name, "tool": ref})
     return missing
@@ -153,7 +155,9 @@ def find_missing_tool_refs(sections: dict[str, str], catalog_names: set[str]) ->
 # the model is sent hold both sides. A field session spent most of its
 # reasoning on the first topic: the prompt demanded the complete code in the
 # reply while a skill and the working-folder rule forbade it.
-_SENTENCE_RE = re.compile(r"[^.!?\n]+[.!?\n]?")
+# A dot inside a word (a job id such as Cron.update, a file name) ends no
+# sentence.
+_SENTENCE_RE = re.compile(r"(?:[^.!?\n]|\.(?=\w))+[.!?\n]?")
 _NEGATION_RE = re.compile(
     r"\b(?:never|not|don't|doesn't|no|without|instead of|rather than|avoid)\b", re.I
 )
@@ -166,9 +170,10 @@ CONFLICT_TOPICS: dict[str, re.Pattern[str]] = {
         r"\b(?:code|file|files|html|document|deck|source)\b",
         re.I,
     ),
-    # A task-list call that gets a round of its own.
+    # A task-list call that gets a round of its own. The dot of a job id
+    # (Cron.update) does not end the sentence.
     "task_call_alone": re.compile(
-        r"\btask\w*\b[^.!?\n]{0,120}?"
+        r"\btask\w*\b(?:[^.!?\n]|\.(?=\w)){0,120}?"
         r"\b(?:immediately|right away|at once|one at a time|a round of its own|alone)\b",
         re.I,
     ),
@@ -248,7 +253,7 @@ def build_context_report(
     whisper_md = get_whisper_md_context(ws_path)
 
     kwargs = {"ws_path": ws_path, "session_id": session_id, "deferred_tool_index": ""}
-    injected = {"whisper_md": whisper_md, "memory_context": "", "session_memory_context": ""}
+    injected = {"whisper_md": whisper_md, "memory_context": ""}
     sections: list[dict] = []
     texts: dict[str, str] = {}
     for section in registry.get_sections():

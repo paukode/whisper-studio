@@ -161,12 +161,12 @@ def test_approved_backgrounding_command_is_stopped_by_its_turn(ws):
     approval executor runs it, and the turn's Stop kills what it left running."""
     from server.approval import registry as approval_registry
     from server.approval.executors import _do_command
-    from server.workspace.executors import _exec_ws_run_command
+    from server.workspace.executors import _exec_run_command
 
     pid_file = ws / "dev.pid"
     command = f"(exec sleep 30) & echo $! > {pid_file}; echo dev-started"
     since = time.time()
-    out = _exec_ws_run_command({"command": command, "__session_id__": "s-appr"}, "", [])
+    out = _exec_run_command({"command": command, "__session_id__": "s-appr"}, "", [])
     assert out.startswith("[WS_APPROVAL]"), out
     parsed = json.loads(out[len("[WS_APPROVAL]") :])
     payload = approval_registry.get(parsed["action"]).build_payload(parsed)

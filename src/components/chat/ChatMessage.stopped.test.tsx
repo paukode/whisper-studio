@@ -11,15 +11,15 @@ import type { ChatMessage as ChatMessageType, ToolUseEvent } from '@/types/chat'
  */
 describe('a stopped turn renders its stopped tool step without a spinner', () => {
   const stoppedGrep: ToolUseEvent = {
-    toolId: 'ws_grep',
-    toolName: 'ws_grep',
+    toolId: 'Grep',
+    toolName: 'Grep',
     input: { pattern: 'TODO' },
     result: '[Stopped by user]',
     status: 'stopped',
   };
   const doneRead: ToolUseEvent = {
-    toolId: 'ws_read_file',
-    toolName: 'ws_read_file',
+    toolId: 'Read',
+    toolName: 'Read',
     input: { path: '/repo/a.ts' },
     result: 'const a = 1;',
     status: 'complete',
@@ -59,7 +59,7 @@ describe('a stopped turn renders its stopped tool step without a spinner', () =>
   it('steps keyed by call ids: the errored one and the stopped one each show their mark, no spinner', () => {
     const failedRun: ToolUseEvent = {
       toolId: 'tu_run',
-      toolName: 'ws_run_command',
+      toolName: 'Bash',
       input: { command: 'npm test' },
       result: '2 failed\n(exit code 1)',
       status: 'error',

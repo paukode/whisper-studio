@@ -54,14 +54,13 @@ class TurnContext:
     # ctx.model_id; the local path passes "" so the permission explainer and
     # auto-mode classifier stay offline (they gate on a truthy model id).
     tool_exec_model_id: str | None = None
-    # Model id the agents of this turn run on (spawn_agent, teams, skills,
+    # Model id the agents of this turn run on (Agent, teams, skills,
     # workflows). None means the tool-exec model id above. The local path
     # sets it because its tool-exec id is "": with an empty id every agent
     # ran on the default chat model, a cloud model in Hybrid mode.
     agent_model_id: str | None = None
     # Post-turn memory hooks override; None uses the engine's generic hooks.
     # The local path supplies its own (offline-aware model_mode gating).
-    memory_hooks: Callable[[list], None] | None = None
     # Callbacks into route-owned state (None outside interactive chat).
     heartbeat: Callable[[], None] | None = None
     is_disconnected: Callable[[], Any] | None = None  # async
@@ -86,7 +85,7 @@ class TurnContext:
     # True for a turn with no human attending it (agents, cron, unattended
     # headless runs). Threaded into execute_tool_batch/process_tool_results
     # so approval-gated and pause-inducing tools resolve without a human:
-    # WS_APPROVAL executes inline, WS_WORKSPACE_PROMPT and ask_user_question
+    # WS_APPROVAL executes inline, WS_WORKSPACE_PROMPT and AskUser
     # refuse instead of pausing, and every dispatched call is stamped
     # __agent__.
     unattended: bool = False
@@ -113,15 +112,6 @@ class TurnContext:
     # What an agent run may execute (server.agents.tool_access.ToolScope): the
     # tool batch refuses every other name. None (every other turn): unscoped.
     tool_scope: Any = None
-    # The turn's claim guard (server/chat/claim_guard.py); run_turn makes one.
-    claims: Any = None
-    # The deliveries earlier replies of the chat verified (their chips, sent
-    # with the history): what a recap of earlier work is checked against.
-    earlier_deliveries: list = field(default_factory=list)
-    # What the user typed (the chat routes), kept apart from the transcript,
-    # attachments and mentions inlined into the same message: the gate reads
-    # it as their ask. Kept across an approval pause; None reads the message.
-    asked: str | None = None
     # The monotonic time this turn must start its last round by (its soft
     # time limit), set by run_turn at every round start; None: no limit. A
     # blocking wait that is not child-agent waiting never runs past it

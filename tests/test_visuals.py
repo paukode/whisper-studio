@@ -1,4 +1,4 @@
-"""create_visual / create_chart: inline diagrams and charts in chat.
+"""Visual.diagram / Visual.chart: inline diagrams and charts in chat.
 
 Both are side-effect-only routes. The contract worth pinning:
 
@@ -119,12 +119,12 @@ def test_content_past_the_viewbox_bottom_bounces_once_then_renders():
 
     bad = _svg('<rect class="box" x="20" y="180" width="200" height="60"/>')
 
-    output, effects = _route("create_visual", {"title": "F", "svg": bad}, session_id="geo-1")
+    output, effects = _route("Visual.diagram", {"title": "F", "svg": bad}, session_id="geo-1")
     assert effects == []
     assert output.startswith("Error:") and "viewBox" in output
 
     # Second attempt renders even if still broken: cap is one repair round.
-    output, effects = _route("create_visual", {"title": "F", "svg": bad}, session_id="geo-1")
+    output, effects = _route("Visual.diagram", {"title": "F", "svg": bad}, session_id="geo-1")
     (effect,) = effects
     assert effect["viz_artifact"]["kind"] == "svg"
 
@@ -187,7 +187,7 @@ def test_entity_payloads_and_broken_xml_are_skipped_not_crashed():
 
 
 def test_create_visual_emits_a_card_without_asking_for_approval():
-    output, effects = _route("create_visual", {"title": "Flow", "svg": GOOD_SVG})
+    output, effects = _route("Visual.diagram", {"title": "Flow", "svg": GOOD_SVG})
     assert "[WS_APPROVAL]" not in output
     (effect,) = effects
     assert effect["viz_artifact"]["kind"] == "svg"
@@ -197,7 +197,7 @@ def test_create_visual_emits_a_card_without_asking_for_approval():
 
 
 def test_create_chart_emits_a_serialised_spec():
-    output, effects = _route("create_chart", {"title": "Sales", "spec": GOOD_SPEC})
+    output, effects = _route("Visual.chart", {"title": "Sales", "spec": GOOD_SPEC})
     assert "[WS_APPROVAL]" not in output
     (effect,) = effects
     assert effect["viz_artifact"]["kind"] == "chart"
@@ -205,19 +205,22 @@ def test_create_chart_emits_a_serialised_spec():
 
 
 def test_invalid_input_returns_an_error_and_renders_no_card():
-    output, effects = _route("create_visual", {"title": "Flow", "svg": "nope"})
+    output, effects = _route("Visual.diagram", {"title": "Flow", "svg": "nope"})
     assert effects == []
     assert output.startswith("Error:")
 
-    output, effects = _route("create_chart", {"title": "Sales", "spec": {"mark": "bar"}})
+    output, effects = _route("Visual.chart", {"title": "Sales", "spec": {"mark": "bar"}})
     assert effects == []
     assert output.startswith("Error:")
 
 
 def test_tools_are_advertised_and_never_deferred():
     from server.chat.tool_partition import CORE_TOOLS
+    from server.tool_surface import surface_names
     from server.visuals import VISUAL_TOOLS
 
     names = {t["name"] for t in VISUAL_TOOLS}
-    assert names == {"create_visual", "create_chart"}
-    assert names <= CORE_TOOLS
+    assert names == {"Visual.diagram", "Visual.chart"}
+    # Both handlers are one surface tool, and that tool is core.
+    assert surface_names(names) == {"Visual"}
+    assert surface_names(names) <= CORE_TOOLS

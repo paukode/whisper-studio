@@ -242,7 +242,7 @@ def test_a_write_after_clear_override_is_refused_not_resurrected(tmp_path):
 
     def _delayed_write():
         released.wait(timeout=2)
-        # Runs the SAME code a worker thread executing ws_run_command would,
+        # Runs the SAME code a worker thread executing Bash would,
         # with the override still visible in its own frozen context.
         ctx.run(update_cwd, session_id, str(worktree))
 

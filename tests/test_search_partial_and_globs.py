@@ -1,4 +1,4 @@
-"""ws_grep/ws_glob keep the results rg found when some paths are unreadable,
+"""Grep/Glob keep the results rg found when some paths are unreadable,
 type + glob combine into one AND filter, and the bundled rg is found next to
 the interpreter."""
 
@@ -21,19 +21,19 @@ def test_grep_keeps_matches_when_a_path_is_unreadable(monkeypatch):
     _rg_returns(
         monkeypatch, grep, "ok/a.txt\n", "rg: ./locked: Permission denied (os error 13)\n", 2
     )
-    out = grep.exec_ws_grep({"pattern": "needle"}, "", [])
+    out = grep.exec_grep({"pattern": "needle"}, "", [])
     assert out.startswith("ok/a.txt")
     assert "could not be read" in out and "./locked" in out
 
 
 def test_grep_reports_an_error_with_no_output(monkeypatch):
     _rg_returns(monkeypatch, grep, "", "rg: bad regex\n", 2)
-    assert grep.exec_ws_grep({"pattern": "("}, "", []).startswith("Search error (exit 2)")
+    assert grep.exec_grep({"pattern": "("}, "", []).startswith("Search error (exit 2)")
 
 
 def test_glob_keeps_files_when_a_path_is_unreadable(monkeypatch):
     _rg_returns(monkeypatch, glob, "ok/a.txt\n", "rg: ./locked: Permission denied\n", 2)
-    out = glob.exec_ws_glob({"pattern": "*.txt"}, "", [])
+    out = glob.exec_glob({"pattern": "*.txt"}, "", [])
     assert out.startswith("ok/a.txt") and "could not be read" in out
 
 
@@ -106,7 +106,7 @@ def test_type_with_only_an_exclusion_keeps_the_type(monkeypatch):
 def test_unknown_type_with_a_glob_is_an_error(monkeypatch):
     monkeypatch.setattr(grep, "get_workspace_path", lambda: "/ws")
     monkeypatch.setattr(grep, "_resolve_type_globs", lambda t: [])
-    out = grep.exec_ws_grep({"pattern": "x", "type": "no.pe", "glob": "src/**"}, "", [])
+    out = grep.exec_grep({"pattern": "x", "type": "no.pe", "glob": "src/**"}, "", [])
     assert out.startswith("Error: unknown file type 'no.pe'")
 
 

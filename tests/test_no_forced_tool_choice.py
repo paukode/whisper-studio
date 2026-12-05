@@ -27,7 +27,7 @@ import pytest
 _EXAMPLE = os.path.join(os.path.dirname(__file__), "..", "config.example.json")
 _TOOLS = [
     {"name": "summarize_notes", "description": "d", "input_schema": {"type": "object"}},
-    {"name": "web_search", "description": "d", "input_schema": {"type": "object"}},
+    {"name": "WebSearch", "description": "d", "input_schema": {"type": "object"}},
 ]
 _SCHEMA = {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}
 _MESSAGES = [{"role": "user", "content": "Call the `summarize_notes` tool now."}]

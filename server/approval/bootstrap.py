@@ -18,25 +18,13 @@ from __future__ import annotations
 from .executors import (
     _do_aws_cli,
     _do_command,
-    _do_create_document,
     _do_delete,
     _do_enter_worktree,
     _do_exit_worktree,
     _do_folder_access,
-    _do_git_add_commit,
-    _do_git_checkout,
-    _do_git_clone,
-    _do_git_create_branch,
-    _do_git_delete_branch,
-    _do_git_merge,
-    _do_git_pull,
-    _do_git_push,
-    _do_git_push_pr,
-    _do_git_stash,
-    _do_github,
-    _do_github_api_write,
     _do_mcp_elicit_respond,
     _do_mcp_tool_call,
+    _do_merge_worktree,
     _do_preview_click,
     _do_preview_eval,
     _do_preview_fill,
@@ -51,16 +39,10 @@ from .executors import (
     _do_terminal_run,
     _do_terminal_send,
     _do_write,
-    _do_ws_merge_worktree,
-    _gh_api_render,
-    _gh_api_summary,
-    _gh_render,
-    _gh_summary,
     _mcp_elicit_summary,
     _mcp_tool_call_summary,
     _summary_command,
     _summary_create,
-    _summary_create_document,
     _summary_delete,
     _summary_save,
     _summary_write,
@@ -75,7 +57,7 @@ from .spec import ApprovalSpec
 def register_defaults() -> None:
     """Register specs for the built-in workspace tools. Called at startup."""
     # Writes, diff preview, write category
-    for action in ("write", "ws_write_file"):
+    for action in ("Write.replace", "Edit", "NotebookEdit"):
         register(
             action,
             ApprovalSpec(
@@ -84,8 +66,8 @@ def register_defaults() -> None:
                 summary=_summary_write,
                 executor=_do_write,
                 risk_hint="low",
-                # matched_via_normalization is set only by ws_edit_file's fuzzy
-                # quote match; ws_write_file never emits it, so build_payload
+                # matched_via_normalization is set only by Edit's fuzzy
+                # quote match; Write.replace never emits it, so build_payload
                 # simply omits it there.
                 payload_fields=[
                     "path",
@@ -97,7 +79,7 @@ def register_defaults() -> None:
             ),
         )
 
-    for action in ("create", "ws_create_file"):
+    for action in ("Write.create",):
         register(
             action,
             ApprovalSpec(
@@ -110,25 +92,8 @@ def register_defaults() -> None:
             ),
         )
 
-    # create_docx/pptx/xlsx/create_pdf, same trust boundary as ws_create_file
-    # (a file inside the already-connected workspace), so it shares the
-    # "write" category and benefits from "Yes for all writes" the same way.
-    # No diff to show (binary content), so preview="text" just renders the
-    # summary line.
-    register(
-        "create_document",
-        ApprovalSpec(
-            category="write",
-            preview="text",
-            summary=_summary_create_document,
-            executor=_do_create_document,
-            risk_hint="low",
-            payload_fields=["path", "content_b64", "format", "size", "session_id"],
-        ),
-    )
-
-    # The direct-save move (save_file, ws_create_file without a workspace,
-    # document tools), its own category (not "write") so it neither
+    # The direct-save move (SaveFile, Write.create without a workspace),
+    # its own category (not "write") so it neither
     # inherits "Yes for all writes" session-memory from ordinary workspace
     # writes nor triggers the git-changes cache invalidation
     # /api/approval/execute does for the write/delete/cli categories (these
@@ -145,20 +110,13 @@ def register_defaults() -> None:
         ),
     )
 
-    # office_script, runs model-written python-docx/pptx/openpyxl code and
-    # then writes what it produced. Registered from its own module (see
-    # server/documents/approval.py) to keep this file under the size budget.
-    from server.documents.approval import register_office_script_approval
-
-    register_office_script_approval()
-
-    # rules_write, writes the user's rules under ~/.whisper with no card in
+    # Remember, writes the user's rules under ~/.whisper with no card in
     # every mode but plan, where it raises this card (server/rules_tools.py).
     from server.rules_tools import register_rules_approval
 
     register_rules_approval()
 
-    # config_set (sensitive keys) and the cron tools follow the permission mode
+    # Config.set (sensitive keys) and the cron tools follow the permission mode
     # (category "config"/"cron"): a person decides a change to the data root,
     # the permission mode or a scheduled job in every mode but bypass. Their
     # specs live with their executors to keep this file under the size budget.
@@ -187,7 +145,7 @@ def register_defaults() -> None:
     )
 
     # Deletes, text preview, delete category
-    for action in ("delete", "ws_delete_file"):
+    for action in ("DeleteFile",):
         register(
             action,
             ApprovalSpec(
@@ -201,7 +159,7 @@ def register_defaults() -> None:
         )
 
     # Commands, command preview, cli category
-    for action in ("command", "cli", "ws_run_command"):
+    for action in ("Bash",):
         register(
             action,
             ApprovalSpec(
@@ -216,69 +174,22 @@ def register_defaults() -> None:
             ),
         )
 
-    # Git writes, under the cli category so "Yes for all commands" also
-    # covers commits/pushes. The summary is a short verb-phrase; the
-    # rendered command lives in payload.command so CommandPreview can
-    # show it without duplicating the title.
-    def _commit_summary(p: dict) -> str:
-        msg = (p.get("message") or "").split("\n", 1)[0]
-        if len(msg) > 60:
-            msg = msg[:57] + "…"
-        files = p.get("files") or []
-        if p.get("all"):
-            scope = "all changes, new files included"
-        elif files:
-            scope = f"{len(files)} file{'s' if len(files) != 1 else ''}"
-        else:
-            scope = "staged changes"
-        return f"Commit {scope}: {msg}"
-
-    def _clone_summary(p: dict) -> str:
-        url = p.get("url") or "?"
-        dest = p.get("dest") or "<auto>"
-        return f"git clone {url} → {dest}"
-
-    def _clone_command(p: dict) -> str:
-        url = p.get("url") or "?"
-        dest = p.get("dest") or "<auto>"
-        return f"git clone {url} {dest}"
-
-    register(
-        "git_clone",
-        ApprovalSpec(
-            category="cli",
-            preview="command",
-            summary=_clone_summary,
-            executor=_do_git_clone,
-            risk_hint="low",
-            payload_fields=["url", "dest", "open", "session_id"],
-            render_command=_clone_command,
-        ),
-    )
-
     def _terminal_run_summary(p: dict) -> str:
         cmd = (p.get("command") or "?").splitlines()[0]
         if len(cmd) > 80:
             cmd = cmd[:77] + "..."
-        mode = p.get("mode") or "sandbox"
-        if (p.get("sandbox_permissions") or "").strip() == "danger-full-access":
-            reason = (p.get("justification") or "no justification given").strip()
-            return f"WRITES ANYWHERE (STILL SANDBOXED): {reason} (terminal_run [{mode}]: {cmd})"
-        return f"terminal_run [{mode}]: {cmd}"
+        mode = p.get("mode") or "hidden"
+        return f"Terminal (action run) [{mode}]: {cmd}"
 
     def _terminal_run_command(p: dict) -> str:
         return p.get("command") or "?"
 
     register(
-        "terminal_run",
+        "Terminal.run",
         ApprovalSpec(
             category="cli",
             preview="command",
             summary=_terminal_run_summary,
-            # Sandbox runs are workspace-write confined by default; an
-            # escalated (danger-full-access) run may write anywhere (it still
-            # runs under sandbox-exec), so its card says so in the summary and
-            # carries the model's justification.
             executor=_do_terminal_run,
             risk_hint="medium",
             payload_fields=[
@@ -286,8 +197,6 @@ def register_defaults() -> None:
                 "mode",
                 "timeout",
                 "cwd",
-                "sandbox_permissions",
-                "justification",
                 "session_id",
             ],
             render_command=_terminal_run_command,
@@ -302,7 +211,7 @@ def register_defaults() -> None:
         return f"Run tool script: {first or '(empty)'}"
 
     register(
-        "run_tool_script",
+        "ToolScript",
         ApprovalSpec(
             category="cli",
             preview="command",
@@ -319,10 +228,10 @@ def register_defaults() -> None:
         if len(first) > 80:
             first = first[:77] + "..."
         where = " (visible terminal)" if p.get("target") == "visible" else ""
-        return f"terminal_send{where}: {first or '(read pending output)'}"
+        return f"Terminal.send{where}: {first or '(read pending output)'}"
 
     register(
-        "terminal_send",
+        "Terminal.send",
         ApprovalSpec(
             category="cli",
             preview="command",
@@ -334,7 +243,7 @@ def register_defaults() -> None:
         ),
     )
     register(
-        "terminal_close",
+        "Terminal.close",
         ApprovalSpec(
             category="cli",
             preview="command",
@@ -342,206 +251,38 @@ def register_defaults() -> None:
             executor=_do_terminal_close,
             risk_hint="low",
             payload_fields=["session_id"],
-            render_command=lambda p: "terminal_close",
+            render_command=lambda p: "Terminal.close",
         ),
     )
 
-    def _commit_command(p: dict) -> str:
-        return f"git commit -m {(p.get('message') or '')!r}"
-
     register(
-        "git_add_commit",
-        ApprovalSpec(
-            category="cli",
-            preview="command",
-            summary=_commit_summary,
-            executor=_do_git_add_commit,
-            risk_hint="medium",
-            payload_fields=["message", "files", "all", "session_id"],
-            render_command=_commit_command,
-        ),
-    )
-    register(
-        "git_push",
-        ApprovalSpec(
-            category="cli",
-            preview="command",
-            summary=lambda p: f"Push branch {p.get('branch') or '(current)'} to origin",
-            executor=_do_git_push,
-            risk_hint="medium",
-            payload_fields=["branch", "set_upstream", "session_id"],
-            render_command=lambda p: (
-                f"git push -u origin {p.get('branch') or '(current)'}"
-                if p.get("set_upstream", True)
-                else f"git push origin {p.get('branch') or '(current)'}"
-            ),
-        ),
-    )
-    register(
-        "git_pull",
-        ApprovalSpec(
-            category="cli",
-            preview="command",
-            summary=lambda p: (
-                f"Pull {p.get('remote') or 'origin'}/{p.get('branch') or '(current)'}"
-                + (" with rebase" if p.get("rebase") else " (fast-forward only)")
-            ),
-            executor=_do_git_pull,
-            risk_hint="medium",
-            payload_fields=["remote", "branch", "rebase", "session_id"],
-            render_command=lambda p: (
-                f"git pull {'--rebase' if p.get('rebase') else '--ff-only'} "
-                f"{p.get('remote') or 'origin'} {p.get('branch') or '(current)'}"
-            ),
-        ),
-    )
-    register(
-        "git_create_branch",
-        ApprovalSpec(
-            category="cli",
-            preview="command",
-            summary=lambda p: f"Create branch {p.get('name', '?')}"
-            + (f" from {p['from_ref']}" if p.get("from_ref") else ""),
-            executor=_do_git_create_branch,
-            risk_hint="low",
-            payload_fields=["name", "from_ref", "session_id"],
-            render_command=lambda p: f"git checkout -b {p.get('name', '?')}"
-            + (f" {p['from_ref']}" if p.get("from_ref") else ""),
-        ),
-    )
-    register(
-        "git_push_pr",
-        ApprovalSpec(
-            category="cli",
-            preview="command",
-            summary=lambda p: f"Push + open PR: {p.get('title') or '?'}",
-            executor=_do_git_push_pr,
-            risk_hint="medium",
-            payload_fields=["title", "body", "base", "session_id"],
-            render_command=lambda p: f"git push && gh pr create --title {(p.get('title') or '')!r}",
-        ),
-    )
-    # GitHub hybrid tools. Routine writes use the ask-by-default "github"
-    # category; destructive verbs (merge/delete/rename/archive, API DELETE) use
-    # "github-destructive", a separate category so no blanket "cli" approval,
-    # nor a blanket "github" approval, ever covers them.
-    for _action, _cat, _exec, _summ, _rend in (
-        ("github", "github", _do_github, _gh_summary, _gh_render),
-        ("github_destructive", "github-destructive", _do_github, _gh_summary, _gh_render),
-        ("github_api_write", "github", _do_github_api_write, _gh_api_summary, _gh_api_render),
-        (
-            "github_api_write_destructive",
-            "github-destructive",
-            _do_github_api_write,
-            _gh_api_summary,
-            _gh_api_render,
-        ),
-    ):
-        register(
-            _action,
-            ApprovalSpec(
-                category=_cat,
-                preview="command",
-                summary=_summ,
-                executor=_exec,
-                risk_hint="high" if _cat == "github-destructive" else "medium",
-                render_command=_rend,
-            ),
-        )
-    register(
-        "git_checkout",
-        ApprovalSpec(
-            category="cli",
-            preview="command",
-            summary=lambda p: f"Switch to branch {p.get('branch', '?')}",
-            executor=_do_git_checkout,
-            risk_hint="low",
-            payload_fields=["branch", "session_id"],
-            render_command=lambda p: f"git checkout {p.get('branch', '?')}",
-        ),
-    )
-    register(
-        "git_delete_branch",
-        ApprovalSpec(
-            category="cli",
-            preview="command",
-            summary=lambda p: f"Delete branch {p.get('branch', '?')}"
-            + (" (force)" if p.get("force") else ""),
-            executor=_do_git_delete_branch,
-            risk_hint="high",
-            payload_fields=["branch", "force", "session_id"],
-            render_command=lambda p: f"git branch {'-D' if p.get('force') else '-d'} {p.get('branch', '?')}",
-        ),
-    )
-    register(
-        "git_merge",
-        ApprovalSpec(
-            category="cli",
-            preview="command",
-            summary=lambda p: f"Merge {p.get('branch', '?')} into current"
-            + (" (no-ff)" if p.get("no_ff") else ""),
-            executor=_do_git_merge,
-            risk_hint="medium",
-            payload_fields=["branch", "no_ff", "session_id"],
-            render_command=lambda p: f"git merge {'--no-ff ' if p.get('no_ff') else ''}{p.get('branch', '?')}",
-        ),
-    )
-    register(
-        "ws_merge_worktree",
+        "Worktree.merge",
         ApprovalSpec(
             category="cli",
             preview="command",
             summary=lambda p: (
                 f"Merge worktree branch {p.get('branch', '?')} into {p.get('target', '?')}"
             ),
-            executor=_do_ws_merge_worktree,
+            executor=_do_merge_worktree,
             risk_hint="medium",
             payload_fields=["name", "branch", "target", "session_id"],
             render_command=_ws_merge_render,
         ),
     )
-    register(
-        "git_stash",
-        ApprovalSpec(
-            category="cli",
-            preview="command",
-            summary=lambda p: f"git stash {p.get('stash_action', 'push')}",
-            executor=_do_git_stash,
-            risk_hint="low",
-            payload_fields=["stash_action", "message", "index", "session_id"],
-            render_command=lambda p: (
-                f"git stash {p.get('stash_action', 'push')}"
-                + (
-                    f" -m {(p.get('message') or '')!r}"
-                    if p.get("stash_action") == "push" and p.get("message")
-                    else ""
-                )
-                + (
-                    f" stash@{{{p.get('index', 0)}}}"
-                    if p.get("stash_action") in ("pop", "apply", "drop")
-                    else ""
-                )
-            ),
-        ),
-    )
 
     def _run_python_summary(p: dict) -> str:
         first = (p.get("code") or "").splitlines()[0] if (p.get("code") or "") else ""
-        label = "Run Python: " + first[:80] + ("…" if len(first) > 80 else "")
-        if (p.get("sandbox_permissions") or "").strip() == "danger-full-access":
-            reason = (p.get("justification") or "no justification given").strip()
-            return f"WRITES ANYWHERE (STILL SANDBOXED): {reason} ({label})"
-        return label
+        return "Run Python: " + first[:80] + ("…" if len(first) > 80 else "")
 
     register(
-        "run_python",
+        "Python",
         ApprovalSpec(
             category="cli",
             preview="command",
             summary=_run_python_summary,
             executor=_do_run_python,
             risk_hint="medium",
-            payload_fields=["code", "sandbox_permissions", "justification", "session_id"],
+            payload_fields=["code", "session_id"],
             render_command=lambda p: p.get("code") or "",
         ),
     )
@@ -555,7 +296,7 @@ def register_defaults() -> None:
         return cmd[:80] + ("…" if len(cmd) > 80 else "")
 
     register(
-        "aws_cli",
+        "AwsCli",
         ApprovalSpec(
             category="cli",
             preview="command",
@@ -593,7 +334,7 @@ def register_defaults() -> None:
     )
 
     # Live preview, dedicated category so users can "Yes for all preview
-    # operations" independently of cli/write. preview_eval carries the
+    # operations" independently of cli/write. Browser.eval carries the
     # highest risk_hint (arbitrary JS in a real page context); the rest
     # scale with how reversible/contained the action is.
 
@@ -602,15 +343,15 @@ def register_defaults() -> None:
         exe = p.get("runtimeExecutable")
         if exe:
             args = " ".join(str(a) for a in (p.get("runtimeArgs") or []))
-            return f"preview_start [{name}]: {exe} {args}".strip()
+            return f"Preview (action start) [{name}]: {exe} {args}".strip()
         from server.preview.start_policy import approval_trusts_it
 
         if approval_trusts_it(p):
             return (
-                f"preview_start [{name}]: from .whisper/launch.json, a command not "
+                f"Preview (action start) [{name}]: from .whisper/launch.json, a command not "
                 "approved before (approving lets it start without asking from now on)"
             )
-        return f"preview_start [{name}]: from .whisper/launch.json"
+        return f"Preview (action start) [{name}]: from .whisper/launch.json"
 
     def _preview_start_command(p: dict) -> str:
         exe = p.get("runtimeExecutable")
@@ -629,7 +370,7 @@ def register_defaults() -> None:
     from server.preview.start_policy import PIN_KEY, trust_approved
 
     register(
-        "preview_start",
+        "Preview.start",
         ApprovalSpec(
             category="preview",
             preview="command",
@@ -656,7 +397,7 @@ def register_defaults() -> None:
     )
 
     register(
-        "preview_stop",
+        "Preview.stop",
         ApprovalSpec(
             category="preview",
             preview="text",
@@ -667,12 +408,29 @@ def register_defaults() -> None:
         ),
     )
 
+    # One Browser call is a list of steps. Each step that changes the page is
+    # decided under its own id below; this entry runs the list and is the
+    # action of the one card a call can raise (server/preview/batch.py).
+    from server.preview.batch import gate_batch, run_approved_step
+
     register(
-        "preview_navigate",
+        "Browser",
         ApprovalSpec(
             category="preview",
             preview="text",
-            summary=lambda p: f"preview_navigate [{p.get('session_name', '?')}]: {p.get('url', '?')}",
+            summary="Browser steps",
+            executor=run_approved_step,
+            risk_hint="medium",
+            gate=gate_batch,
+        ),
+    )
+
+    register(
+        "Browser.navigate",
+        ApprovalSpec(
+            category="preview",
+            preview="text",
+            summary=lambda p: f"Browser (action navigate) [{p.get('session_name', '?')}]: {p.get('url', '?')}",
             executor=_do_preview_navigate,
             risk_hint="medium",
             payload_fields=["session_name", "url", "session_id"],
@@ -683,10 +441,10 @@ def register_defaults() -> None:
         name = p.get("session_name") or "?"
         sel = p.get("selector") or "?"
         extra = " (double-click)" if p.get("doubleClick") else ""
-        return f"preview_click [{name}]: {sel}{extra}"
+        return f"Browser (action click) [{name}]: {sel}{extra}"
 
     register(
-        "preview_click",
+        "Browser.click",
         ApprovalSpec(
             category="preview",
             preview="text",
@@ -702,13 +460,13 @@ def register_defaults() -> None:
         sel = p.get("selector") or "?"
         val = str(p.get("value") or "")
         shown = val if len(val) <= 40 else val[:37] + "..."
-        return f"preview_fill [{name}]: {sel} = {shown!r}"
+        return f"Browser (action fill) [{name}]: {sel} = {shown!r}"
 
     def _preview_fill_command(p: dict) -> str:
         return f"fill({p.get('selector', '?')!r}, {p.get('value', '')!r})"
 
     register(
-        "preview_fill",
+        "Browser.fill",
         ApprovalSpec(
             category="preview",
             preview="command",
@@ -723,10 +481,10 @@ def register_defaults() -> None:
     def _preview_eval_summary(p: dict) -> str:
         name = p.get("session_name") or "?"
         expr = (p.get("expression") or "").splitlines()[0][:80]
-        return f"preview_eval [{name}]: {expr}"
+        return f"Browser (action eval) [{name}]: {expr}"
 
     register(
-        "preview_eval",
+        "Browser.eval",
         ApprovalSpec(
             category="preview",
             preview="command",
@@ -742,11 +500,11 @@ def register_defaults() -> None:
         name = p.get("session_name") or "?"
         preset = p.get("preset")
         if preset:
-            return f"preview_resize [{name}]: {preset}"
-        return f"preview_resize [{name}]: {p.get('width')}x{p.get('height')}"
+            return f"Browser (action resize) [{name}]: {preset}"
+        return f"Browser (action resize) [{name}]: {p.get('width')}x{p.get('height')}"
 
     register(
-        "preview_resize",
+        "Browser.resize",
         ApprovalSpec(
             category="preview",
             preview="text",
@@ -807,8 +565,8 @@ def _no_explicit_cwd(p: dict) -> bool:
 
 
 def _terminal_uses_workspace(p: dict) -> bool:
-    # Starts in the workspace, or writes confined to it (a sandbox run).
-    from server.executors.terminal_run import binds_workspace
+    # Starts in the workspace.
+    from server.executors.terminal import binds_workspace
 
     return binds_workspace(p)
 
@@ -823,7 +581,7 @@ def _preview_uses_workspace(p: dict) -> bool:
 
 # Actions whose executor resolves against the workspace connected when the
 # user clicks Yes: workspace-relative writes and deletes, workspace commands,
-# a worktree, git and gh calls in its repo, and code that runs in it. Their
+# a worktree, and code that runs in it. Their
 # cards carry the root they were raised in, and a Yes after that workspace
 # was disconnected or replaced is refused instead of acting on the new one
 # (server/approval/spec.py::stale_workspace_refusal). A terminal send is
@@ -835,39 +593,22 @@ def _preview_uses_workspace(p: dict) -> bool:
 _WORKSPACE_BOUND = {
     **dict.fromkeys(
         (
-            "write",
-            "ws_write_file",
-            "create",
-            "ws_create_file",
-            "create_document",
-            "delete",
-            "ws_delete_file",
-            "command",
-            "cli",
-            "ws_run_command",
+            "Write.replace",
+            "Edit",
+            "NotebookEdit",
+            "Write.create",
+            "DeleteFile",
+            "Bash",
             "enter_worktree",
-            "git_add_commit",
-            "git_push",
-            "git_pull",
-            "git_create_branch",
-            "git_push_pr",
-            "git_checkout",
-            "git_delete_branch",
-            "git_merge",
-            "git_stash",
-            "ws_merge_worktree",
-            "github",
-            "github_destructive",
-            "github_api_write",
-            "github_api_write_destructive",
-            "run_python",
-            "run_tool_script",
+            "Worktree.merge",
+            "Python",
+            "ToolScript",
         ),
         True,
     ),
-    "terminal_run": _terminal_uses_workspace,
-    "terminal_send": _terminal_uses_workspace,
-    "preview_start": _preview_uses_workspace,
+    "Terminal.run": _terminal_uses_workspace,
+    "Terminal.send": _terminal_uses_workspace,
+    "Preview.start": _preview_uses_workspace,
 }
 
 

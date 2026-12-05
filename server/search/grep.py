@@ -1,4 +1,4 @@
-"""ws_grep executor — content search powered by ripgrep.
+"""Grep executor: content search powered by ripgrep.
 
 Provides regex-based file content search within the connected workspace.
 Uses rg subprocess for fast, multi-threaded searching.
@@ -30,8 +30,8 @@ _DEFAULT_GREP_LIMIT = int(os.environ.get("WHISPER_GREP_LIMIT", 200))
 _OUTPUT_MODES = {"files_with_matches", "content", "count"}
 
 
-@register_executor("ws_grep", read_only=True, concurrent_safe=True)
-def exec_ws_grep(tool_input, transcript, current_attachments):
+@register_executor("Grep", read_only=True, concurrent_safe=True)
+def exec_grep(tool_input, transcript, current_attachments):
     ws = get_workspace_path()
     if not ws:
         return "No workspace connected."

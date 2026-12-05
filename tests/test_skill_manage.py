@@ -1,4 +1,4 @@
-"""server.agent_tools.skill_manage: the assistant creates and maintains folder
+"""server.agent_tools.skill_manager: the assistant creates and maintains folder
 skills under the same guards the HTTP routes apply."""
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ import os
 import pytest
 
 import server.skills as _sk
-from server.agent_tools import skill_manage as sm
+from server.agent_tools import skill_manager as sm
 
 
 @pytest.fixture(autouse=True)
@@ -32,68 +32,67 @@ def _call(**kw):
 def test_create_view_patch_append_and_files(_skills_dir):
     out = _call(
         action="create",
-        name="deploy_staging",
+        name="deploy-staging",
         description="Deploy the app to staging the way this team does it.",
         content="# Deploy staging\n\n1. Run the build.\n2. Push the image.",
         triggers=["deploy staging", "ship to staging"],
     )
     assert out["ok"] and out["action"] == "create"
-    md = _skills_dir / "deploy_staging" / "SKILL.md"
+    md = _skills_dir / "deploy-staging" / "SKILL.md"
     text = md.read_text()
     assert "created_by: agent" in text and "triggers: deploy staging, ship to staging" in text
     assert "deploy_staging" in _sk.SKILLS  # reloaded into the live catalog
 
-    view = _call(action="view", name="deploy_staging")
+    view = _call(action="view", name="deploy-staging")
     assert view["kind"] == "folder" and view["created_by_agent"] is True
     assert "Push the image" in view["content"]
 
-    dup = _call(action="create", name="deploy_staging", description="x", content="y")
+    dup = _call(action="create", name="deploy-staging", description="x", content="y")
     assert "already exists" in dup["error"]
 
     patched = _call(
         action="patch",
-        name="deploy_staging",
+        name="deploy-staging",
         old_text="Push the image.",
         new_text="Push the image, then wait for the health check.",
     )
     assert patched["ok"] and "health check" in md.read_text()
-    missing = _call(action="patch", name="deploy_staging", old_text="not here", new_text="x")
+    missing = _call(action="patch", name="deploy-staging", old_text="not here", new_text="x")
     assert "not found" in missing["error"]
-    ambiguous = _call(action="patch", name="deploy_staging", old_text="the", new_text="x")
+    ambiguous = _call(action="patch", name="deploy-staging", old_text="the", new_text="x")
     assert "matches" in ambiguous["error"]
 
     appended = _call(
-        action="append", name="deploy_staging", content="## Pitfalls\n- Never deploy on Friday."
+        action="append", name="deploy-staging", content="## Pitfalls\n- Never deploy on Friday."
     )
     assert appended["ok"] and md.read_text().rstrip().endswith("Never deploy on Friday.")
 
     wf = _call(
         action="write_file",
-        name="deploy_staging",
+        name="deploy-staging",
         path="references/rollback.md",
         content="Rollback steps",
     )
     assert (
         wf["ok"]
-        and (_skills_dir / "deploy_staging" / "references" / "rollback.md").read_text()
+        and (_skills_dir / "deploy-staging" / "references" / "rollback.md").read_text()
         == "Rollback steps"
     )
-    assert {f["path"] for f in _call(action="view", name="deploy_staging")["files"]} == {
+    assert {f["path"] for f in _call(action="view", name="deploy-staging")["files"]} == {
         "SKILL.md",
         "references/rollback.md",
     }
-    rm = _call(action="remove_file", name="deploy_staging", path="references/rollback.md")
-    assert rm["ok"] and not (_skills_dir / "deploy_staging" / "references" / "rollback.md").exists()
+    rm = _call(action="remove_file", name="deploy-staging", path="references/rollback.md")
+    assert rm["ok"] and not (_skills_dir / "deploy-staging" / "references" / "rollback.md").exists()
 
 
 def test_name_and_path_guards(_skills_dir):
     assert (
-        "name must be"
+        "A skill name has"
         in _call(action="create", name="Bad Name", description="d", content="c")["error"]
     )
     assert (
-        "collides"
-        in _call(action="create", name="git_status", description="d", content="c")["error"]
+        "collides" in _call(action="create", name="ask-user", description="d", content="c")["error"]
     )
     assert "name is required" in _call(action="view", name="")["error"]
     _call(action="create", name="notes", description="d", content="c")
@@ -146,13 +145,13 @@ def test_no_traversal_in_create_name(_skills_dir):
 
 
 def test_create_refuses_a_name_another_skill_holds(_skills_dir, monkeypatch):
-    """'deploy-staging' is the same name as an installed 'deploy_staging'."""
-    (_skills_dir / "deploy_staging.md").write_text(
-        "---\nname: deploy_staging\ndescription: d\n---\n\nbody\n"
+    """'deploy-staging' is the same name as an installed 'deploy-staging'."""
+    (_skills_dir / "deploy-staging.md").write_text(
+        "---\nname: deploy-staging\ndescription: d\n---\n\nbody\n"
     )
     monkeypatch.setattr(_sk, "SKILLS", _sk.load_skills(str(_skills_dir)))
 
     out = _call(action="create", name="deploy-staging", description="d", content="c")
 
-    assert out["error"].startswith("a skill named 'deploy_staging' already exists")
+    assert out["error"].startswith("a skill named 'deploy-staging' already exists")
     assert not (_skills_dir / "deploy-staging").exists()

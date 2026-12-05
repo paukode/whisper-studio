@@ -36,7 +36,7 @@ log = logging.getLogger("whisper-studio")
 # what looks like the first turn. 150k chars (~37k tokens) is small enough to
 # coexist with system prompt + tools + reply budget, large enough for any
 # real-world spreadsheet header + first several thousand rows. The full text
-# stays in the store for analyze_document section fetches.
+# stays in the store for AnalyzeDocument section fetches.
 MAX_ATTACHMENT_CHARS = 150_000
 
 
@@ -111,13 +111,13 @@ def render_attachment_blocks(
             full_len = len(doc_text)
             if full_len > MAX_ATTACHMENT_CHARS:
                 # Lead with the heading outline + the first slice, and point
-                # the model at the analyze_document tool to pull specific
+                # the model at the AnalyzeDocument tool to pull specific
                 # sections in full instead of blindly truncating the tail.
                 head = doc_text[:MAX_ATTACHMENT_CHARS]
                 outline = att.get("outline") or ""
                 note = (
                     f"\n\n[Showing the first {MAX_ATTACHMENT_CHARS:,} of "
-                    f"{full_len:,} characters. Call the analyze_document tool "
+                    f"{full_len:,} characters. Call the AnalyzeDocument tool "
                     f"with section=<number from the outline> to read a specific "
                     f"section in full.]"
                 )
@@ -133,7 +133,7 @@ def render_attachment_blocks(
                     f"\n\n[Complete file on disk: {source}\n"
                     "The text above may be a sample of it. Compute any count, "
                     "total, average, or chart of this data from the file itself "
-                    "with run_python (pandas), never from the text above.]"
+                    "with Python (pandas), never from the text above.]"
                 )
             attachment_texts.append(f"[File: {att['filename']}]\n{doc_text}")
             # Video documents carry retained keyframes — surface them as image

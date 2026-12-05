@@ -25,7 +25,7 @@ import { useSessionStore } from '@/stores/sessionStore';
 import type { ChatMessage } from '@/types/chat';
 import { useUIStore } from '@/stores/uiStore';
 import { toError } from '@/utils/toError';
-import { approvalTarget, sendApprovalContinuation } from './approvalContinuation';
+import { approvalName, approvalTarget, sendApprovalContinuation } from './approvalContinuation';
 import { patchCommittedRows } from './committedRows';
 import { toolMetaWithStats } from './toolMeta';
 import {
@@ -183,7 +183,7 @@ function patchApprovedRow(
   if (!approval.toolUseId) return;
   let result: string;
   if (outcome.ok) {
-    result = outcome.output || `[OK] ${approval.action}`;
+    result = outcome.output || `[OK] ${approvalName(approval)}`;
   } else {
     // A command that ran and failed carries its output next to the exit code.
     const error = `Error: ${outcome.error || 'unknown error'}`;
@@ -206,7 +206,7 @@ function patchApprovedRow(
 function patchDeniedRow(chat: StoreApi<ChatState>, sessionId: string, approval: PendingApproval): void {
   if (!approval.toolUseId) return;
   patchCommittedRows(chat, sessionId, approval.toolUseId, {
-    result: `[Denied by user] ${approval.action}: ${approvalTarget(approval)}`,
+    result: `[Denied by user] ${approvalName(approval)}: ${approvalTarget(approval)}`,
     status: 'error',
     isError: true,
     exitCode: null,
@@ -234,8 +234,7 @@ async function runApprovedAction(approval: PendingApproval): Promise<ApprovalOut
       key: 'approval-apply-error',
     });
   } else {
-    // An action may have connected a new workspace (e.g. git_clone with
-    // open=true). Switch the active workspace so the panel opens; the backend
+    // An action may have connected a new workspace (e.g. OpenFolder). Switch the active workspace so the panel opens; the backend
     // already updated its config, this brings the UI in line.
     if (outcome.ws_folder_opened) {
       useUIStore.getState().setWsConnected(true, outcome.ws_folder_opened);
@@ -255,7 +254,7 @@ function stoppedActionMessage(
   outcome: ApprovalOutcome | null,
   reason?: string,
 ): ChatMessage {
-  const what = `The approved action ${approval.action} (${approvalTarget(approval)})`;
+  const what = `The approved action ${approvalName(approval)} (${approvalTarget(approval)})`;
   const when = end === 'stopped'
     ? 'was already running when the turn was stopped'
     : end === 'replaced'

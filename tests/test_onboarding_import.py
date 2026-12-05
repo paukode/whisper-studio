@@ -127,7 +127,7 @@ def test_claude_import_appends_to_existing_whisper_md(tmp_path, isolated_skills,
     ws = tmp_path / "ws"
     ws.mkdir()
     existing = Path(project_profile_path(str(ws)))
-    existing.parent.mkdir(parents=True)
+    existing.parent.mkdir(parents=True, exist_ok=True)
     existing.write_text("Existing project rules.\n")
 
     result = ie.import_claude_project(src, str(ws))
@@ -217,7 +217,7 @@ def test_skill_conflict_is_skipped_not_overwritten(tmp_path, isolated_skills, is
 def test_skill_with_reserved_name_is_skipped(tmp_path, isolated_skills, isolated_mcp):
     src = tmp_path / "src"
     _write(str(src / "CLAUDE.md"), "rules")
-    _write(str(src / ".claude/skills/gitthing/SKILL.md"), _skill_md("git_helper", "nope"))
+    _write(str(src / ".claude/skills/gitthing/SKILL.md"), _skill_md("ask_user", "nope"))
     ws = tmp_path / "ws"
     ws.mkdir()
 

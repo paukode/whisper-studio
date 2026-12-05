@@ -38,7 +38,6 @@ assistant's answer.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from datetime import UTC, datetime
 
@@ -182,14 +181,11 @@ def _merged(payloads: list[dict]) -> dict:
 
 def _history_for(session_id: str) -> tuple[str, str]:
     """(last user request, last assistant text) from the stored history."""
-    from server.infrastructure.sessions import _get_conn
+    from server.infrastructure.sessions import load_session
 
     try:
-        with _get_conn() as conn:
-            row = conn.execute(
-                "SELECT chat_history FROM sessions WHERE id = ?", (session_id,)
-            ).fetchone()
-        history = json.loads(row["chat_history"]) if row and row["chat_history"] else []
+        stored = load_session(session_id)
+        history = stored.chat_history if stored else []
     except Exception:  # noqa: BLE001 - no history is not a reason to stay silent
         history = []
     last_user = ""

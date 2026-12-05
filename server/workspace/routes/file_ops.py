@@ -32,7 +32,7 @@ log = logging.getLogger("whisper-studio")
 
 
 @router.get("/file")
-async def ws_read_file_endpoint(path: str = "", raw: bool = False):
+async def read_file_endpoint(path: str = "", raw: bool = False):
     ws = get_workspace_path()
     if not ws:
         return Response(
@@ -88,7 +88,7 @@ def _resolve_indexed_file(path: str) -> str | None:
     live in an indexed folder that is not the connected workspace (or with no
     workspace connected at all). So an absolute path is accepted when it sits
     inside the connected workspace or any known indexed workspace (the
-    /reveal roots without the save_file folders). A relative path resolves
+    /reveal roots without the SaveFile folders). A relative path resolves
     against the connected workspace. Returns the realpath of an existing file,
     or None.
     """

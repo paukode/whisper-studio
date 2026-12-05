@@ -1,4 +1,4 @@
-"""ws_read_file returns a file once and never returns a large file whole.
+"""Read returns a file once and never returns a large file whole.
 
 A field session read one 80 KB file whole many times, and each read was then
 resent with every later model call. So: a file over the read limit is not
@@ -37,19 +37,17 @@ def ws(tmp_path, monkeypatch):
 
 
 def _read(path="notes.txt", **given) -> str:
-    return executors._exec_ws_read_file({"path": path, **given, "__session_id__": SID}, [], [])
+    return executors._exec_read_file({"path": path, **given, "__session_id__": SID}, [], [])
 
 
 def _conversation(*reads: tuple[dict, str]) -> list:
-    """A turn's messages holding these ws_read_file calls and their results."""
+    """A turn's messages holding these Read calls and their results."""
     messages = [{"role": "user", "content": "go"}]
     for i, (call, result) in enumerate(reads):
         messages.append(
             {
                 "role": "assistant",
-                "content": [
-                    {"type": "tool_use", "id": f"r{i}", "name": "ws_read_file", "input": call}
-                ],
+                "content": [{"type": "tool_use", "id": f"r{i}", "name": "Read", "input": call}],
             }
         )
         messages.append(
@@ -91,8 +89,12 @@ def test_a_file_over_the_token_limit_is_refused_whole_with_a_short_error(ws):
 def test_a_file_over_the_byte_limit_is_refused_before_it_is_opened(ws, monkeypatch):
     (ws / "huge.txt").write_text("x" * (executors.READ_WHOLE_MAX_BYTES + 1))
 
-    def no_open(*_a, **_k):
-        raise AssertionError("the file must not be read")
+    real_open = open
+
+    def no_open(path, *a, **k):
+        if str(path).endswith("huge.txt"):
+            raise AssertionError("the file must not be read")
+        return real_open(path, *a, **k)
 
     monkeypatch.setattr("builtins.open", no_open)
     out = _read("huge.txt")
@@ -187,7 +189,7 @@ def _approve(out: str):
 
 
 def _edit(old, new, **given):
-    return executors._exec_ws_edit_file(
+    return executors._exec_edit_file(
         {"path": "notes.txt", "old_string": old, "new_string": new, **given, "__session_id__": SID},
         [],
         [],
@@ -205,7 +207,7 @@ def test_an_edit_answers_with_the_path_and_the_count_and_no_file_text(ws):
 
 def test_a_write_answers_with_the_path_and_no_file_text(ws):
     _read()
-    out = executors._exec_ws_write_file(
+    out = executors._exec_write_file(
         {"path": "notes.txt", "content": "BODY_SENTINEL\n" * 50, "__session_id__": SID}, [], []
     )
     output, _ = _approve(out)

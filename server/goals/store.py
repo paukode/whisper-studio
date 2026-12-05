@@ -1,20 +1,24 @@
-"""Goal + goal_state persistence on the sessions row.
+"""A session's goal and its state: the file goal.json in the session's folder
+(server/infrastructure/session_paths.py).
 
-A goal is 1:1 with a session, so it lives on two additive columns (added by
-sessions._ensure_db through _MIGRATED_SESSION_COLUMNS) rather than a new table. goal_state
-is a small JSON blob holding the live counters and last verdict:
+A goal is 1:1 with a session. The file holds the goal text and a small state
+with the live counters and the last verdict:
 
-    {"active": bool, "consecutive_blocks": int, "total_evals": int,
-     "last_verdict": str, "last_feedback": str, "set_at": iso8601}
+    {"goal": str,
+     "state": {"active": bool, "consecutive_blocks": int, "total_evals": int,
+               "last_verdict": str, "last_feedback": str, "set_at": iso8601}}
+
+It goes with the session's folder when the session is deleted.
 """
 
 from __future__ import annotations
 
 import json
-import sqlite3
-from datetime import UTC, datetime
+import os
 
-from server.infrastructure.sessions import _get_conn
+from server.infrastructure import session_paths
+
+GOAL_FILE = "goal.json"
 
 _EMPTY_STATE = {
     "active": False,
@@ -26,83 +30,60 @@ _EMPTY_STATE = {
 }
 
 
+def _read(session_id: str) -> dict:
+    """The stored goal file as ``{"goal": str, "state": {...}}``. A session
+    with no goal file has no goal; a file that does not parse raises."""
+    folder = session_paths.existing(session_id, "")
+    path = os.path.join(folder, GOAL_FILE) if folder else ""
+    if not path or not os.path.isfile(path):
+        return {"goal": "", "state": dict(_EMPTY_STATE)}
+    with open(path, encoding="utf-8") as f:
+        stored = json.load(f)
+    return {
+        "goal": str(stored.get("goal") or ""),
+        "state": {**_EMPTY_STATE, **(stored.get("state") or {})},
+    }
+
+
+def _write(session_id: str, goal: str, state: dict) -> None:
+    path = os.path.join(session_paths.session_dir(session_id), GOAL_FILE)
+    tmp = f"{path}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"goal": goal, "state": state}, f, indent=2)
+    os.replace(tmp, path)
+
+
 def _load_state(session_id: str) -> dict:
-    with _get_conn() as conn:
-        row = conn.execute("SELECT goal_state FROM sessions WHERE id = ?", (session_id,)).fetchone()
-    return _parse_state(row["goal_state"] if row else None)
-
-
-def _parse_state(raw: str | None) -> dict:
-    """A goal_state column value as a state dict. Only this module writes the
-    column (json.dumps of a dict), so a value that does not parse raises."""
-    if not raw:
-        return dict(_EMPTY_STATE)
-    return {**_EMPTY_STATE, **json.loads(raw)}
+    return _read(session_id)["state"]
 
 
 def get_goal(session_id: str) -> dict:
     """Return ``{"goal": str, "state": {...}}`` for a session (empty if none)."""
-    with _get_conn() as conn:
-        row = conn.execute(
-            "SELECT goal, goal_state FROM sessions WHERE id = ?", (session_id,)
-        ).fetchone()
-    if not row:
-        return {"goal": "", "state": dict(_EMPTY_STATE)}
-    return {"goal": row["goal"] or "", "state": _parse_state(row["goal_state"])}
+    return _read(session_id)
 
 
 def set_goal(session_id: str, goal: str, *, set_at: str = "") -> dict:
     """Set (or replace) a session's goal and reset its state to a fresh active
     goal. ``set_at`` is an ISO timestamp supplied by the caller (the store never
-    reads the clock, keeping it deterministic for tests)."""
+    reads the clock, keeping it deterministic for tests). A session that is
+    not stored yet gets its folder now, so a goal set on an empty session is
+    kept."""
     goal = (goal or "").strip()
     state = dict(_EMPTY_STATE)
     if goal:
         state.update(active=True, set_at=set_at)
-    with _get_conn() as conn:
-        cur = conn.execute(
-            "UPDATE sessions SET goal = ?, goal_state = ? WHERE id = ?",
-            (goal, json.dumps(state), session_id),
-        )
-        if cur.rowcount == 0:
-            # A brand-new session: the frontend creates its row on the first
-            # save, which can land AFTER /goal on an empty session. The UPDATE
-            # then matched nothing and the goal was silently lost while the
-            # route still reported ok. Insert the placeholder row the same way
-            # sessions._append_message_sync does; the next save fills in the
-            # title and metadata without touching goal/goal_state.
-            now = set_at or datetime.now(UTC).isoformat()
-            try:
-                conn.execute(
-                    "INSERT INTO sessions (id, title, custom_title, generated_title, "
-                    "created_at, updated_at, segments, chat_history, speaker_names, "
-                    "goal, goal_state) "
-                    "VALUES (?, 'New Session', 0, 0, ?, ?, '[]', '[]', '{}', ?, ?)",
-                    (session_id, now, now, goal, json.dumps(state)),
-                )
-            except sqlite3.IntegrityError:
-                # Another writer inserted the row in the gap; apply the goal to it.
-                conn.execute(
-                    "UPDATE sessions SET goal = ?, goal_state = ? WHERE id = ?",
-                    (goal, json.dumps(state), session_id),
-                )
+    _write(session_id, goal, state)
     return {"goal": goal, "state": state}
 
 
 def clear_goal(session_id: str) -> None:
-    with _get_conn() as conn:
-        conn.execute(
-            "UPDATE sessions SET goal = '', goal_state = ? WHERE id = ?",
-            (json.dumps(_EMPTY_STATE), session_id),
-        )
+    if session_paths.existing(session_id, ""):
+        _write(session_id, "", dict(_EMPTY_STATE))
 
 
 def _save_state(session_id: str, state: dict) -> None:
-    with _get_conn() as conn:
-        conn.execute(
-            "UPDATE sessions SET goal_state = ? WHERE id = ?",
-            (json.dumps(state), session_id),
-        )
+    if session_paths.existing(session_id, ""):
+        _write(session_id, _read(session_id)["goal"], state)
 
 
 def record_block(session_id: str, verdict: str, feedback: str) -> int:

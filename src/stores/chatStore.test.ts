@@ -6,7 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createChatStore, type PendingApproval } from './chatStore';
-import type { ChatMessage, Delivery, ToolUseEvent } from '@/types/chat';
+import type { ChatMessage, ToolUseEvent } from '@/types/chat';
 
 let store: ReturnType<typeof createChatStore>;
 
@@ -96,7 +96,7 @@ describe('chatStore: updateStreamToolUse', () => {
   const rows = () => store.getState().currentStreamToolUse;
 
   it('two parallel same-named calls each take their own result by id', () => {
-    store.setState({ currentStreamToolUse: [row('tu_1', 'ws_read_file'), row('tu_2', 'ws_read_file')] });
+    store.setState({ currentStreamToolUse: [row('tu_1', 'Read'), row('tu_2', 'Read')] });
     store.getState().updateStreamToolUse('tu_2', { status: 'complete', result: 'B' });
     store.getState().updateStreamToolUse('tu_1', { status: 'error', result: 'A', isError: true, exitCode: null });
     expect(rows()).toMatchObject([
@@ -106,18 +106,18 @@ describe('chatStore: updateStreamToolUse', () => {
   });
 
   it('rows from untagged frames are keyed by name: the first still running takes the update', () => {
-    store.setState({ currentStreamToolUse: [row('task_create', 'task_create'), row('task_create', 'task_create')] });
-    store.getState().updateStreamToolUse('task_create', { status: 'complete', result: 'created 1' });
-    store.getState().updateStreamToolUse('task_create', { status: 'complete', result: 'created 2' });
+    store.setState({ currentStreamToolUse: [row('Cron.create', 'Cron.create'), row('Cron.create', 'Cron.create')] });
+    store.getState().updateStreamToolUse('Cron.create', { status: 'complete', result: 'created 1' });
+    store.getState().updateStreamToolUse('Cron.create', { status: 'complete', result: 'created 2' });
     expect(rows().map((r) => r.result)).toEqual(['created 1', 'created 2']);
   });
 
   it('a key that matches no running row changes nothing', () => {
-    const done: ToolUseEvent = { ...row('tu_1', 'ws_read_file', 'complete'), result: 'A' };
+    const done: ToolUseEvent = { ...row('tu_1', 'Read', 'complete'), result: 'A' };
     store.setState({ currentStreamToolUse: [done] });
     store.getState().updateStreamToolUse('tu_1', { result: 'late' });
     // The name is not the key of a row from a tagged frame.
-    store.getState().updateStreamToolUse('ws_read_file', { result: 'by name' });
+    store.getState().updateStreamToolUse('Read', { result: 'by name' });
     expect(rows()).toEqual([done]);
   });
 });
@@ -239,67 +239,13 @@ describe('chatStore — session usage totals', () => {
   });
 });
 
-describe('chatStore: live deliveries', () => {
-  const report: Delivery = { kind: 'file', target: '/tmp/report.html', label: 'report.html' };
-  const push: Delivery = { kind: 'push', target: 'main', label: 'main' };
-  const reply = (content: string): ChatMessage => ({
-    role: 'assistant',
-    content,
-    timestamp: new Date().toISOString(),
-  });
-
-  it('go to the last assistant message when a stream ends with no message to take them', () => {
-    store.getState().addMessage(userMessage('write it'));
-    store.getState().startTurn('streaming');
-    store.getState().flushStreamSegment(reply('Saved report.html.'));
-    // The frame came after its text was committed, and no text followed.
-    store.getState().addLiveDeliveries([report]);
-    store.getState().addMessage({ role: 'cron_event', content: '', timestamp: 't' });
-    store.getState().finishStream();
-    const s = store.getState();
-    expect(s.messages[1].deliveries).toEqual([report]);
-    expect(s.messages[2].deliveries).toBeUndefined();
-    expect(s.liveDeliveries).toEqual([]);
-  });
-
-  it('never carry over into the next stream: what one left is settled on its reply first', () => {
-    store.getState().startTurn('streaming');
-    store.getState().addMessage(reply('Pushed main.'));
-    store.getState().addLiveDeliveries([push]);
-    store.getState().addMessage(userMessage('and tag it'));
-    store.getState().startTurn('streaming');
-    expect(store.getState().messages[0].deliveries).toEqual([push]);
-    expect(store.getState().liveDeliveries).toEqual([]);
-
-    store.getState().finishStream(reply('Tagged v1.0.'));
-    expect(store.getState().messages[2].deliveries).toBeUndefined();
-  });
-
-  it('read after their stream was finalized go straight to its reply', () => {
-    store.getState().startTurn('streaming');
-    store.getState().finishStream({ ...reply('Saved report.html. (Stopped)'), stopped: true });
-    store.getState().addLiveDeliveries([report]);
-    expect(store.getState().messages[0].deliveries).toEqual([report]);
-    expect(store.getState().liveDeliveries).toEqual([]);
-  });
-
-  it('are taken once: a message built outside the store gets them, the next commit does not', () => {
-    store.getState().startTurn('streaming');
-    store.getState().addLiveDeliveries([report]);
-    expect(store.getState().takeDeliveries()).toEqual([report]);
-    expect(store.getState().takeDeliveries()).toBeUndefined();
-    store.getState().finishStream(reply('Done.'));
-    expect(store.getState().messages[0].deliveries).toBeUndefined();
-  });
-});
-
 describe('chatStore: wait tools close their wait', () => {
   const tool = (toolId: string, toolName: string): ToolUseEvent => ({ toolId, toolName, input: {}, status: 'running' });
   const segment: ChatMessage = { role: 'assistant', content: 'part', timestamp: new Date().toISOString() };
   const openSpans = () => store.getState().waitSpans.filter((s) => s.end === null);
 
   it('a sleep whose row a segment flush committed still ends its wait', () => {
-    store.getState().addStreamToolUse(tool('tu_sleep', 'sleep'));
+    store.getState().addStreamToolUse(tool('tu_sleep', 'Sleep'));
     expect(openSpans()).toHaveLength(1);
     // A card frame from a parallel call commits the rows above it.
     store.getState().flushStreamSegment(segment);
@@ -310,8 +256,8 @@ describe('chatStore: wait tools close their wait', () => {
   });
 
   it('two untagged sleeps keep the wait open until the second one ends', () => {
-    store.getState().addStreamToolUse(tool('sleep', 'sleep'));
-    store.getState().addStreamToolUse(tool('sleep', 'sleep'));
+    store.getState().addStreamToolUse(tool('sleep', 'Sleep'));
+    store.getState().addStreamToolUse(tool('sleep', 'Sleep'));
     store.getState().updateStreamToolUse('sleep', { status: 'complete', result: 'one' });
     expect(openSpans()).toHaveLength(1);
     store.getState().updateStreamToolUse('sleep', { status: 'complete', result: 'two' });
@@ -320,8 +266,8 @@ describe('chatStore: wait tools close their wait', () => {
   });
 
   it('a result for a tool that does not wait leaves an open wait alone', () => {
-    store.getState().addStreamToolUse(tool('tu_sleep', 'sleep'));
-    store.getState().addStreamToolUse(tool('tu_read', 'ws_read_file'));
+    store.getState().addStreamToolUse(tool('tu_sleep', 'Sleep'));
+    store.getState().addStreamToolUse(tool('tu_read', 'Read'));
     store.getState().updateStreamToolUse('tu_read', { status: 'complete', result: 'A' });
     expect(openSpans()).toHaveLength(1);
   });

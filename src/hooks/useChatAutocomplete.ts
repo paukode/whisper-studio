@@ -5,6 +5,7 @@ import {
   atItems,
   autocompleteHeading,
   pathItems,
+  skillItems,
   slashItems,
   type ACItem,
   type AgentTypeLike,
@@ -46,7 +47,7 @@ export interface UseChatAutocompleteResult {
   acRect: { left: number; bottom: number; width: number } | null;
   setAcIndex: React.Dispatch<React.SetStateAction<number>>;
   closeAc: () => void;
-  selectAcItem: (item: ACItem) => void;
+  selectAcItem: (item: ACItem, how?: 'run' | 'complete') => string | null;
   computeAutocomplete: (val: string, cursorPos: number) => void;
 }
 
@@ -146,16 +147,35 @@ export function useChatAutocomplete(opts: UseChatAutocompleteOptions): UseChatAu
       desc: `${cmd.cmd.trim()} ${optValue(opt)}`,
       insert: cmd.cmd + optValue(opt),
       kind: 'option',
+      runs: true,
     })), []);
 
   const computeAutocomplete = useCallback((val: string, cursorPos: number) => {
     const before = val.slice(0, cursorPos);
+
+    // `/skills:name` and `/mcp:name` narrow the list of that command.
+    const listed = before.match(/^\/(skills|mcp):(\S*)$/i);
+    if (listed) {
+      searchReqIdRef.current++;
+      const all = slashItems(listed[1].toLowerCase(), { commands: [], skills, prompts: mcpPrompts });
+      const q = listed[2].toLowerCase().replace(/-/g, '_');
+      show('slash', null, all.filter((i) => i.name.toLowerCase().replace(/-/g, '_').includes(q)));
+      return;
+    }
 
     // `/` and a command, skill or prompt name, at the start of the message.
     const slash = before.match(/^\/(\S*)$/);
     if (slash) {
       searchReqIdRef.current++;
       show('slash', null, slashItems(slash[1], { commands: slashCommands, skills, prompts: mcpPrompts }));
+      return;
+    }
+
+    // A skill inside a sentence: `summarize this with /meet`.
+    const inline = before.match(/\s\/(\S*)$/);
+    if (inline) {
+      searchReqIdRef.current++;
+      show('slash', null, skillItems(inline[1], skills));
       return;
     }
 
@@ -183,10 +203,11 @@ export function useChatAutocomplete(opts: UseChatAutocompleteOptions): UseChatAu
     closeAc();
   }, [show, closeAc, searchPaths, optionItems, slashCommands, skills, mcpPrompts, sessions, agents, mcpResources, workspace]);
 
-  /** Replace the token being typed (`/name` or `@name`) with `insert`. */
-  const replaceToken = useCallback((insert: string) => {
+  /** Replace the token being typed (`/name` or `@name`) with `insert`, and
+   *  give back the new text of the composer. */
+  const replaceToken = useCallback((insert: string): string => {
     const ta = textareaRef.current;
-    if (!ta) return;
+    if (!ta) return text;
     const cursorPos = ta.selectionStart;
     const before = text.slice(0, cursorPos);
     const marker = acMode === 'slash' ? '/' : '@';
@@ -199,17 +220,21 @@ export function useChatAutocomplete(opts: UseChatAutocompleteOptions): UseChatAu
       ta.setSelectionRange(pos, pos);
       ta.focus();
     });
+    return prefix + replacement + text.slice(cursorPos);
   }, [text, acMode, setText, textareaRef]);
 
-  const selectAcItem = useCallback((item: ACItem) => {
-    if (item.kind === 'hint') return;
+  /** Pick a menu item. `run` is Enter or a click: an item that needs no more
+   *  text gives back the message to send. Tab (`complete`) only fills the
+   *  composer, so the user can add text. Null means there is nothing to send. */
+  const selectAcItem = useCallback((item: ACItem, how: 'run' | 'complete' = 'complete'): string | null => {
+    if (item.kind === 'hint') return null;
 
     // A file or folder becomes a chip: the `@query` text goes away.
     if ((item.kind === 'file' || item.kind === 'folder') && item.path) {
       onAttachWorkspacePath(item.path, item.kind === 'folder');
       replaceToken('');
       closeAc();
-      return;
+      return null;
     }
 
     // A command with options shows them next.
@@ -218,13 +243,25 @@ export function useChatAutocomplete(opts: UseChatAutocompleteOptions): UseChatAu
       if (cmd?.options) {
         replaceToken(cmd.cmd);
         show('slash', cmd.cmd, optionItems(cmd, ''));
-        return;
+        return null;
       }
     }
 
-    replaceToken(item.insert);
+    // Enter on a skill whose full name is typed already sends the message:
+    // there is nothing left to complete.
+    if (how === 'run' && item.kind === 'skill') {
+      const before = text.slice(0, textareaRef.current?.selectionStart ?? text.length);
+      const typed = before.slice(before.lastIndexOf('/') + 1).toLowerCase().replace(/-/g, '_');
+      if (typed === item.insert.trim().toLowerCase().replace(/-/g, '_')) {
+        closeAc();
+        return text;
+      }
+    }
+
+    const next = replaceToken(item.insert);
     closeAc();
-  }, [onAttachWorkspacePath, replaceToken, closeAc, show, optionItems, slashCommands]);
+    return how === 'run' && item.runs ? next : null;
+  }, [onAttachWorkspacePath, replaceToken, closeAc, show, optionItems, slashCommands, text, textareaRef]);
 
   // Derived from the menu state rather than stored, so the heading can never
   // disagree with the menu it names.

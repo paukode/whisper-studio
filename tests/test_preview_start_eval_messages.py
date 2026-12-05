@@ -1,4 +1,4 @@
-"""preview_start names what it read, and preview_eval takes ``await``.
+"""Preview.start names what it read, and Browser.eval takes ``await``.
 
 A field session asked six times, over two days, for a launch config that sat
 in a project folder's own .whisper/launch.json inside the workspace; the bare
@@ -62,7 +62,7 @@ def test_an_unresolved_name_still_reaches_the_gate(ws):
     # The config may be added before the card is answered
     # (tests/test_preview_launch_trust.py), so the call is not refused early.
     out = asyncio.run(
-        execute_preview_tool("preview_start", {"session_name": "nope", "__session_id__": "c1"})
+        execute_preview_tool("Preview.start", {"session_name": "nope", "__session_id__": "c1"})
     )
     assert out.startswith("[WS_APPROVAL]")
 

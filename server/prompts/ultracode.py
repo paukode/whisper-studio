@@ -1,7 +1,7 @@
 """The ultracode directive: teaches the workflow runtime (WS-D).
 
 In ultracode mode the model authors a deterministic JS orchestration script and
-runs it with ``workflow_run``. A locked-down Node harness executes it detached,
+runs it with ``Workflow.run``. A locked-down Node harness executes it detached,
 proxying every ``agent()`` back through the provider adapter with 16-way
 concurrency, a 1000-agent cap, budgets, and a resumable journal.
 """
@@ -15,10 +15,10 @@ _BASE = """
 Ultracode is active: optimise for the most thorough, correct result; token cost
 is not a constraint. For substantive, multi-part, or long-horizon work, do not
 grind sequentially in one context. Write a **workflow script** and run it with
-`workflow_run`. It runs detached and you get a run_id back. Do not poll it: end
+`Workflow (action run)`. It runs detached and you get a run_id back. Do not poll it: end
 the turn or do other work, and the run's completion wakes you. To block until
-it ends, call `workflow_wait` (or `task_wait` for detached agents). Never
-sleep-poll with `sleep` and `workflow_status`. For trivial or conversational
+it ends, call `Workflow (action wait)` (or `Job (action wait)` for detached agents). Never
+sleep-poll with `Sleep` and `Workflow (action status)`. For trivial or conversational
 turns, just answer directly.
 
 ### The script
@@ -75,12 +75,12 @@ return { fixed: results.filter(r => r && r.status === "completed").length,
   cancel are not dropped: they reject the whole call.
 - `phase(name)`: mark the current phase (must be one of meta.phases).
 - `log(...args)`: a progress line to the user.
-- `args`: the frozen value you passed as workflow_run's `args`.
+- `args`: the frozen value you passed as Workflow (action run)'s `args`.
 - `budget`: `{total, spent(), remaining()}` in agent OUTPUT tokens;
   spent()/remaining() are async.
 - `workflow(name, args)`: run a SAVED workflow one level deep.
 - `tools.<name>(args)`: call one read-only tool, for example
-  `tools.workflow_status({run_id})` or `tools.task_status({task_id})`.
+  `tools.Workflow({action:'status', run_id})` or `tools.Job({action:'status', task_id})`.
 
 ### Sizing the run
 
@@ -106,7 +106,7 @@ return { fixed: results.filter(r => r && r.status === "completed").length,
   resume replay identically at zero cost). A resume replays only completed
   agents; incomplete and failed agents run again.
 - Caps: 1000 agents/run and the output-token budget (600000 by default, at
-  least 100000; override with workflow_run's `budget_tokens`) reject with
+  least 100000; override with Workflow (action run)'s `budget_tokens`) reject with
   catchable errors (`AgentCapError`, `BudgetExceededError`).
 - Write each agent prompt as a self-contained brief. The agent sees NONE of this
   conversation: restate the objective, give scope/inputs/constraints, and the
@@ -132,10 +132,10 @@ A NEW script is shown to the user for approval before it runs (you get a
 "ready for approval" result: do not wait, continue or end the turn). If the
 user's workflow permission mode auto-approves it, the result carries
 `auto_approved: true` and a run_id instead. Save a reusable workflow with
-`workflow_save({name, script})`; run a trusted saved one by
-`workflow_run({name, args})`. Approving the preview card is what trusts a
+`Workflow` (action save, with name and script); run a trusted saved one by
+`Workflow` (action run, with name and args). Approving the preview card is what trusts a
 workflow: a saved script the user approved runs by name with no card, and
-`workflow_delete({name})` removes one from the library.
+`Workflow` (action delete, with name) removes one from the library.
 """
 
 
@@ -164,5 +164,5 @@ def build_ultracode_directive() -> str:
             f"- `{s['name']}`{' (trusted)' if s.get('trusted') else ''}: {s.get('description', '')}"
             for s in saved
         )
-        directive += "\n\n### Saved workflows (call by name via workflow_run)\n" + lines
+        directive += "\n\n### Saved workflows (call by name via Workflow (action run))\n" + lines
     return directive

@@ -10,6 +10,7 @@ import pytest
 
 import server.infrastructure.sessions as S
 import server.tasks.events as task_events
+from tests.session_helpers import history_of, seed
 
 
 @pytest.fixture
@@ -22,13 +23,7 @@ def temp_sessions_db(tmp_path, monkeypatch):
 
 
 def _seed_session(sid: str) -> None:
-    with S._get_conn() as conn:
-        conn.execute(
-            "INSERT INTO sessions (id, title, created_at, updated_at, segments, "
-            "chat_history, speaker_names) VALUES (?, 't', '2026-01-01', '2026-01-01', "
-            "'[]', '[]', '{}')",
-            (sid,),
-        )
+    seed(sid)
 
 
 def _run_with_thread_loop(monkeypatch, fn) -> None:
@@ -92,9 +87,7 @@ def test_emit_task_event_publishes_live_and_writes_no_chat_row(temp_sessions_db,
     assert payload["result_tail"] == "all done"
 
     # The registry row is the record; the chat carries nothing for it.
-    with S._get_conn() as conn:
-        row = conn.execute("SELECT chat_history FROM sessions WHERE id = ?", (sid,)).fetchone()
-    assert json.loads(row["chat_history"]) == []
+    assert history_of(sid) == []
 
 
 def test_emit_task_event_without_a_session_reaches_the_app_channel(monkeypatch):

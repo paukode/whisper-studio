@@ -44,13 +44,15 @@ def test_golden_thinking_then_text(monkeypatch):
 
 
 def test_golden_tool_round_then_answer(monkeypatch):
-    # Round 1: the model calls analyze_document (deterministic offline result:
-    # "No documents attached."). Round 2: it answers from the tool result.
+    # Round 1: the model calls AnalyzeDocument, the surface name of
+    # AnalyzeDocument (deterministic offline result: "No documents
+    # attached."). Round 2: it answers from the tool result. The frames name
+    # the handler, as the UI reads them.
     client = FakeBedrockClient(
         [
             [
                 msg_start(),
-                *tool_use_block("tu_1", "analyze_document", {"filename": "x.md", "question": "?"}),
+                *tool_use_block("tu_1", "AnalyzeDocument", {"filename": "x.md", "question": "?"}),
                 *msg_end(stop_reason="tool_use"),
             ],
             [msg_start(), *text_block("Nothing attached."), *msg_end()],
@@ -75,7 +77,7 @@ def test_golden_ask_user_pause_and_resume(monkeypatch):
                 msg_start(),
                 *tool_use_block(
                     "tu_q",
-                    "ask_user_question",
+                    "AskUser",
                     {"question": "Which env?", "options": ["dev", "prod"]},
                 ),
                 *msg_end(stop_reason="tool_use"),
@@ -164,49 +166,3 @@ def test_golden_midturn_message_restarts_an_unanswered_round(monkeypatch):
     lines = run_chat_turn(monkeypatch, client, {"question": "write a short email"})
     assert not any("First draft" in ln for ln in lines)
     assert_golden("midturn_note_restarts_round", lines)
-
-
-def test_golden_verified_claim_receipt(monkeypatch):
-    # The reply says it saved a memory after a memory_write that succeeded:
-    # the claim holds, and a deliveries frame follows the sentence
-    # (server/chat/claim_guard.py).
-    import server.memory.executor  # noqa: F401 - registers memory_write
-
-    note = {
-        "filename": "golden_note.md",
-        "name": "golden note",
-        "type": "user",
-        "scope": "global",
-        "description": "answer length",
-        "content": "Prefers short answers.",
-    }
-    client = FakeBedrockClient(
-        [
-            [
-                msg_start(),
-                *tool_use_block("tu_m", "memory_write", note),
-                *msg_end(stop_reason="tool_use"),
-            ],
-            [msg_start(), *text_block("Saved that to your memory."), *msg_end()],
-        ]
-    )
-    lines = run_chat_turn(monkeypatch, client, {"question": "remember I like short answers"})
-    assert_golden("verified_claim_receipt", lines)
-
-
-def test_golden_false_claim_held(monkeypatch):
-    # The reply says it saved a file that does not exist: the sentence is never
-    # sent, the gate sends the model back with no card in the chat, and the
-    # corrected answer is what the user reads.
-    client = FakeBedrockClient(
-        [
-            [
-                msg_start(),
-                *text_block("Saved the report to /Users/nobody-golden/report.docx."),
-                *msg_end(),
-            ],
-            [msg_start(), *text_block("I could not write report.docx."), *msg_end()],
-        ]
-    )
-    lines = run_chat_turn(monkeypatch, client, {"question": "summarize the meeting"})
-    assert_golden("false_claim_held", lines)

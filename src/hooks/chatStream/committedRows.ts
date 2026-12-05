@@ -22,7 +22,7 @@ export interface RowOutcome {
   exitCode: number | null;
   /** The row's new meta from its old one; left out, the meta stays. */
   meta?: (old: ToolUseEvent['meta']) => ToolUseEvent['meta'];
-  previewImage?: ToolUseEvent['previewImage'];
+  previewImages?: ToolUseEvent['previewImages'];
 }
 
 /** Patch every committed row of call `id` with `outcome`, and save. Returns
@@ -60,7 +60,7 @@ function patchedRow(row: ToolUseEvent, outcome: RowOutcome): ToolUseEvent {
     isError: outcome.isError,
     exitCode: outcome.exitCode,
     ...(meta ? { meta } : {}),
-    ...(outcome.previewImage ? { previewImage: outcome.previewImage } : {}),
+    ...(outcome.previewImages ? { previewImages: outcome.previewImages } : {}),
   };
 }
 

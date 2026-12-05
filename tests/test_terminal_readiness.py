@@ -1,5 +1,5 @@
 """Terminal readiness: send_and_wait returns as soon as a program is ready for
-input (with a typed wait reason), and terminal_send drives a persistent
+input (with a typed wait reason), and Terminal.send drives a persistent
 interactive PTY whose state survives across calls.
 
 These use a real PTY. The assertions check session_exit, fast idle return,
@@ -10,7 +10,7 @@ import asyncio
 import time
 
 from server import terminal as t
-from server.executors.terminal_run import do_terminal_close, do_terminal_send
+from server.executors.terminal import do_terminal_close, do_terminal_send
 
 
 def test_send_returns_fast_when_a_repl_goes_idle():

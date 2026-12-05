@@ -21,7 +21,6 @@ _DB_MODULES = (
     "server.infrastructure.sessions",
     "server.infrastructure.grounding_store",
     "server.tasks.registry",
-    "server.tasks_tracker",
     "server.attachment_store",
     "server.costs.tracker",
     "server.cron_history",
@@ -48,10 +47,25 @@ def _db_template(tmp_path_factory):
     for mod in (sessions, runner):
         mod.STORAGE_DIR = str(template.parent)
         mod.DB_PATH = str(template)
+    # Migration 028 moves files under the data root and the app home. This
+    # fixture runs before the per-test pins below, so both are pinned here:
+    # the migration must never see the data of the checkout the suite runs in.
+    pinned = {
+        "WHISPER_HOME": str(tmp_path_factory.mktemp("template-home")),
+        "WHISPER_USER_DIR": str(tmp_path_factory.mktemp("template-user")),
+        "WHISPER_DATA_DIR": str(tmp_path_factory.mktemp("template-data")),
+    }
+    before = {name: os.environ.get(name) for name in pinned}
+    os.environ.update(pinned)
     try:
         sessions._ensure_db()  # base schema (sessions table)
         runner.run_migrations()  # everything versioned on top of it
     finally:
+        for name, value in before.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
         for mod, storage_dir, db_path in saved:
             mod.STORAGE_DIR = storage_dir
             mod.DB_PATH = db_path
@@ -157,7 +171,7 @@ def _isolate_workspace_state(tmp_path_factory, monkeypatch):
     directory (a dev backend launched with the packaged app's home, which is
     how this surfaced), the suite silently disconnects the user's RUNNING app:
     the frontend keeps rendering its cached tree while every turn assembles the
-    tool pool with ws_connected=False, so the git and GitHub tools disappear
+    tool pool with ws_connected=False, so the workspace tools disappear
     from the catalog with no visible cause.
     """
     ws_state = tmp_path_factory.mktemp("app-workspace-state")
@@ -314,8 +328,8 @@ def _isolate_pricing_overrides(tmp_path_factory):
 
 @pytest.fixture(autouse=True)
 def _isolate_aws_dir(tmp_path_factory, monkeypatch):
-    """Never create folders in the developer's real ~/.aws: aws_cli and
-    run_python create ~/.aws/cli/cache before they run
+    """Never create folders in the developer's real ~/.aws: AwsCli and
+    Python create ~/.aws/cli/cache before they run
     (server/executors/code.py::_aws_cache_paths). Every test gets an ~/.aws
     that does not exist, so nothing is created; tests of the cache folders
     point _AWS_DIR at their own."""

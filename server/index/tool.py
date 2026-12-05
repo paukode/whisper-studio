@@ -1,4 +1,4 @@
-"""``workspace_semantic_search`` — the chat model's semantic retrieval tool.
+"""``SemanticSearch``: the chat model's semantic retrieval tool.
 
 Read-only, concurrent-safe, returns a plain string (the contract every workspace
 tool follows). Vector search over the workspace index plus one GraphRAG hop, so
@@ -35,7 +35,7 @@ def _ref(rel_path: str, start: int, end: int, ws: str) -> str:
     return citation_link(rel_path, start, end, href)
 
 
-@register_executor("workspace_semantic_search", read_only=True, concurrent_safe=True)
+@register_executor("SemanticSearch", read_only=True, concurrent_safe=True)
 def exec_workspace_semantic_search(tool_input, transcript, current_attachments):
     ws = get_workspace_path()
     if not ws:
@@ -44,7 +44,7 @@ def exec_workspace_semantic_search(tool_input, transcript, current_attachments):
         return (
             "This workspace has not been indexed yet, so semantic search is "
             "unavailable. Ask the user to index it from the workspace dialog "
-            "(Connect Workspace → enable indexing). Until then, use ws_grep/ws_glob."
+            "(Connect Workspace → enable indexing). Until then, use Grep/Glob."
         )
 
     query = (tool_input.get("query") or "").strip()

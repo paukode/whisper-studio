@@ -1,18 +1,22 @@
-"""The user's own instructions, kept under ``~/.whisper`` (user_root()).
+"""The user's own instructions.
 
 Two kinds of text, at two levels, all of it loaded into the prompt:
 
-- ``WHISPER.md``: a profile. Who the user is, their stack and tools, how they
-  like answers written. Prose the user curates by hand (the assistant edits it
-  only when asked). The global one lives at ``~/.whisper/WHISPER.md``, the
-  project one at ``~/.whisper/rules/<project-slug>/WHISPER.md``.
-- ``rules/``: hard rules the assistant must follow, one imperative line each.
-  ``rules/global/*.md`` applies everywhere; ``rules/<project-slug>/*.md`` only
-  in that workspace. The assistant appends here when the user says "remember
-  this", "my rule is", "from now on".
+- ``WHISPER.md``: a description the user writes by hand. Who the user is,
+  their stack and tools, what a project is and how to build it. The
+  assistant reads it, and changes it only when the user asks for that file.
+- ``rules/``: rules the assistant must follow, one imperative line each. The
+  assistant adds one with Remember when the user says "remember this", "my
+  rule is", "from now on".
 
-The project slug is the one the memory store uses (``<basename>-<8 char
-hash>``), so a project's rules, instructions and memories share a name.
+The global level is under ``~/.whisper`` (user_root()): ``WHISPER.md`` and
+``rules/global/*.md``. The project level is in the folder of the project
+under the data root (server/infrastructure/session_paths.py), next to the
+project's memory: ``projects/<project>/WHISPER.md`` and
+``projects/<project>/rules/*.md``.
+
+A rule says how to act. A fact says what is true: facts the assistant learns
+are memory files (server/memory/memdir.py), never a rule file.
 
 This module holds the paths and the GLOBAL layer, which is workspace
 independent and sits in the cached static prefix (``rules_block``). The
@@ -59,17 +63,21 @@ def global_profile_path() -> str:
 
 
 def project_slug(ws_path: str) -> str:
-    from server.memory.memdir import get_workspace_slug
+    from server.infrastructure.session_paths import project_name
 
-    return get_workspace_slug(ws_path)
+    return project_name(ws_path)
 
 
 def project_rules_dir(ws_path: str) -> str:
-    return os.path.join(rules_root(), project_slug(ws_path))
+    from server.infrastructure.session_paths import project_rules_dir as _dir
+
+    return _dir(ws_path)
 
 
 def project_profile_path(ws_path: str) -> str:
-    return os.path.join(project_rules_dir(ws_path), PROFILE_FILENAME)
+    from server.infrastructure.session_paths import project_profile_path as _path
+
+    return _path(ws_path)
 
 
 def rules_files(directory: str) -> list[str]:

@@ -32,9 +32,9 @@ def _cycle(name, args, result, is_error=False):
 
 
 def test_third_identical_call_with_identical_results_is_refused():
-    assert _cycle("ws_grep", {"pattern": "x"}, "same").allow
-    assert _cycle("ws_grep", {"pattern": "x"}, "same").allow
-    d = lg.before_call(SCOPE, "ws_grep", {"pattern": "x"})
+    assert _cycle("Grep", {"pattern": "x"}, "same").allow
+    assert _cycle("Grep", {"pattern": "x"}, "same").allow
+    d = lg.before_call(SCOPE, "Grep", {"pattern": "x"})
     assert d.allow is False and d.reason == "identical_streak"
     assert "same result 2 times" in d.message
 
@@ -42,55 +42,55 @@ def test_third_identical_call_with_identical_results_is_refused():
 def test_second_identical_result_gets_a_notice_and_large_duplicates_a_stub():
     args = {"path": "a.py"}
     big = "x" * (lg.STUB_MIN_CHARS + 10)
-    lg.before_call(SCOPE, "ws_read_file", args)
-    notice, stub = lg.after_call(SCOPE, "ws_read_file", args, big, is_error=False)
+    lg.before_call(SCOPE, "Read", args)
+    notice, stub = lg.after_call(SCOPE, "Read", args, big, is_error=False)
     assert notice is None and stub is None
-    lg.before_call(SCOPE, "ws_read_file", args)
-    notice, stub = lg.after_call(SCOPE, "ws_read_file", args, big, is_error=False)
+    lg.before_call(SCOPE, "Read", args)
+    notice, stub = lg.after_call(SCOPE, "Read", args, big, is_error=False)
     assert notice and "number 2" in notice
-    assert stub and "Identical to the previous ws_read_file result" in stub
+    assert stub and "Identical to the previous Read result" in stub
 
 
 def test_a_different_result_resets_the_streak():
-    assert _cycle("ws_grep", {"pattern": "x"}, "one").allow
-    assert _cycle("ws_grep", {"pattern": "x"}, "two").allow
-    assert _cycle("ws_grep", {"pattern": "x"}, "three").allow
-    assert lg.before_call(SCOPE, "ws_grep", {"pattern": "x"}).allow
+    assert _cycle("Grep", {"pattern": "x"}, "one").allow
+    assert _cycle("Grep", {"pattern": "x"}, "two").allow
+    assert _cycle("Grep", {"pattern": "x"}, "three").allow
+    assert lg.before_call(SCOPE, "Grep", {"pattern": "x"}).allow
 
 
 def test_repeated_identical_failure_is_blocked_after_three():
     for _ in range(lg.FAILURE_STREAK_LIMIT):
-        assert _cycle("ws_run_command", {"command": "boom"}, "[Tool Error] no", True).allow
-    d = lg.before_call(SCOPE, "ws_run_command", {"command": "boom"})
+        assert _cycle("Bash", {"command": "boom"}, "[Tool Error] no", True).allow
+    d = lg.before_call(SCOPE, "Bash", {"command": "boom"})
     assert d.allow is False and d.reason == "repeated_failure"
 
 
 def test_success_clears_the_failure_count():
-    _cycle("ws_run_command", {"command": "c"}, "[Tool Error] no", True)
-    _cycle("ws_run_command", {"command": "c"}, "[Tool Error] no", True)
-    _cycle("ws_run_command", {"command": "c"}, "ok now", False)
-    _cycle("ws_run_command", {"command": "c"}, "[Tool Error] no", True)
-    assert lg.before_call(SCOPE, "ws_run_command", {"command": "c"}).allow
+    _cycle("Bash", {"command": "c"}, "[Tool Error] no", True)
+    _cycle("Bash", {"command": "c"}, "[Tool Error] no", True)
+    _cycle("Bash", {"command": "c"}, "ok now", False)
+    _cycle("Bash", {"command": "c"}, "[Tool Error] no", True)
+    assert lg.before_call(SCOPE, "Bash", {"command": "c"}).allow
 
 
 def test_repeating_cycle_of_two_calls_is_refused():
     for _ in range(lg.CYCLE_REPEATS):
-        assert _cycle("ws_read_file", {"path": "a"}, "A").allow
-        assert _cycle("ws_grep", {"pattern": "b"}, "B").allow
-    d = lg.before_call(SCOPE, "ws_read_file", {"path": "a"})
+        assert _cycle("Read", {"path": "a"}, "A").allow
+        assert _cycle("Grep", {"pattern": "b"}, "B").allow
+    d = lg.before_call(SCOPE, "Read", {"path": "a"})
     assert d.allow is False and d.reason == "cycle"
 
 
 def test_pollers_are_exempt_from_identical_streaks():
     for _ in range(6):
-        assert _cycle("task_status", {"task_id": "t"}, "running").allow
+        assert _cycle("Job.status", {"task_id": "t"}, "running").allow
 
 
 def test_per_turn_cap_blocks_the_next_call(monkeypatch):
-    monkeypatch.setattr(lg, "caps", lambda: {"web_search": 2})
-    assert _cycle("web_search", {"q": "a"}, "r1").allow
-    assert _cycle("web_search", {"q": "b"}, "r2").allow
-    d = lg.before_call(SCOPE, "web_search", {"q": "c"})
+    monkeypatch.setattr(lg, "caps", lambda: {"WebSearch": 2})
+    assert _cycle("WebSearch", {"q": "a"}, "r1").allow
+    assert _cycle("WebSearch", {"q": "b"}, "r2").allow
+    d = lg.before_call(SCOPE, "WebSearch", {"q": "c"})
     assert d.allow is False and d.reason == "cap"
 
 
@@ -101,10 +101,10 @@ def test_private_stamps_do_not_change_the_argument_identity():
 
 
 def test_empty_scope_or_disabled_flag_never_refuses(monkeypatch):
-    assert lg.before_call("", "ws_grep", {}).allow
+    assert lg.before_call("", "Grep", {}).allow
     monkeypatch.setattr(lg, "enabled", lambda: False)
     for _ in range(5):
-        assert _cycle("ws_grep", {"pattern": "x"}, "same").allow
+        assert _cycle("Grep", {"pattern": "x"}, "same").allow
 
 
 def _run_batch(monkeypatch, name, tool_input, output="same", guard_scope=SCOPE):
@@ -119,7 +119,7 @@ def _run_batch(monkeypatch, name, tool_input, output="same", guard_scope=SCOPE):
             [{"id": "t", "name": name, "input": tool_input}],
             # Stub schema for the canned grep response used by the guard tests.
             tool_schemas={
-                "ws_grep": {
+                "Grep": {
                     "type": "object",
                     "properties": {"pattern": {"type": "string"}},
                     "required": ["pattern"],
@@ -145,9 +145,9 @@ def _run_batch(monkeypatch, name, tool_input, output="same", guard_scope=SCOPE):
 
 
 def test_executor_refuses_the_third_identical_call_via_guard_scope(monkeypatch):
-    first = _run_batch(monkeypatch, "ws_grep", {"pattern": "x"})
-    second = _run_batch(monkeypatch, "ws_grep", {"pattern": "x"})
-    third = _run_batch(monkeypatch, "ws_grep", {"pattern": "x"})
+    first = _run_batch(monkeypatch, "Grep", {"pattern": "x"})
+    second = _run_batch(monkeypatch, "Grep", {"pattern": "x"})
+    third = _run_batch(monkeypatch, "Grep", {"pattern": "x"})
     assert first.status == "completed" and "Loop guard" not in first.output
     assert second.status == "completed" and "Loop guard note" in second.output
     assert third.status == "skipped" and third.output.startswith("[Loop guard]")
@@ -155,5 +155,5 @@ def test_executor_refuses_the_third_identical_call_via_guard_scope(monkeypatch):
 
 def test_executor_without_guard_scope_is_unchanged(monkeypatch):
     for _ in range(4):
-        st = _run_batch(monkeypatch, "ws_grep", {"pattern": "x"}, guard_scope="")
+        st = _run_batch(monkeypatch, "Grep", {"pattern": "x"}, guard_scope="")
         assert st.status == "completed" and st.output == "same"

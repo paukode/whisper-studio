@@ -9,7 +9,7 @@ from fastapi import Request
 from fastapi.responses import Response
 
 from .. import router
-from ..filesystem import _ws_list_dir
+from ..filesystem import _list_dir
 from ..paths import _resolve_path
 from ..state import (
     _check_writable,
@@ -53,7 +53,7 @@ async def ws_connect(request: Request):
     # The config write above stays on the loop so a Disconnect clicked right
     # after is applied in order; the listing is only a read, so it goes to a
     # worker thread instead of holding every other session's stream.
-    entries = await asyncio.to_thread(_ws_list_dir, real)
+    entries = await asyncio.to_thread(_list_dir, real)
     return {
         "path": real,
         "entries": entries,

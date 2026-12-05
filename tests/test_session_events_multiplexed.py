@@ -81,18 +81,12 @@ def test_frame_helper_maps_background_events_and_agent_progress():
     assert _session_event_frame({"type": "cron_event", "cronEvent": {"a": 1}}) == {
         "cron_event": {"a": 1}
     }
-    assert _session_event_frame({"type": "memory_event", "memoryEvent": {"a": 1}}) == {
-        "memory_event": {"a": 1}
-    }
     assert _session_event_frame({"type": "task_event", "taskEvent": {"a": 1}}) == {
         "task_event": {"a": 1}
     }
     # cron_progress is re-enveloped as team_progress for the existing card.
     assert _session_event_frame({"type": "cron_progress", "event": {"a": 1}}) == {
         "team_progress": {"a": 1}
-    }
-    assert _session_event_frame({"type": "ci_result", "ciResult": {"a": 1}}) == {
-        "ci_result": {"a": 1}
     }
     assert _session_event_frame({"type": "session_message", "sessionMessage": {"a": 1}}) == {
         "session_message": {"a": 1}
@@ -101,7 +95,7 @@ def test_frame_helper_maps_background_events_and_agent_progress():
     # the agent pane from here, whichever channel the run publishes on. The
     # chat stream folds the same events into the turn's agent rows; the two
     # frames have two consumers, so nothing renders twice.
-    progress = {"agent_id": "a1", "phase": "tool_call", "seq": 4, "tool_name": "ws_grep"}
+    progress = {"agent_id": "a1", "phase": "tool_call", "seq": 4, "tool_name": "Grep"}
     assert _session_event_frame(progress) == {"agent_progress": progress}
     # Scaffold events carry no agent id and nothing here shows them.
     assert _session_event_frame({"phase": "team_started", "team_id": "t1"}) is None

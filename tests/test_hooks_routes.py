@@ -41,12 +41,12 @@ def test_crud_lifecycle(client):
 
     # Add.
     r = c.post(
-        "/api/hooks", json={"event": "PreToolUse", "matcher": "ws_write_file", "command": "exit 0"}
+        "/api/hooks", json={"event": "PreToolUse", "matcher": "Write.replace", "command": "exit 0"}
     )
     assert r.status_code == 200
     hook = r.json()["hook"]
     hid = hook["id"]
-    assert hook["matcher"] == "ws_write_file"
+    assert hook["matcher"] == "Write.replace"
 
     # It shows up under its event.
     assert any(h["id"] == hid for h in c.get("/api/hooks").json()["hooks"]["PreToolUse"])
@@ -200,12 +200,12 @@ def test_turn_end_hooks_are_not_run_and_are_kept_on_save(client, notices):
 def test_a_hook_with_the_old_tool_key_still_guards_that_tool(client):
     c, tmp_path = client
     hooks_file = tmp_path / "data" / "hooks.json"
-    old = {"tool": "ws_write_file", "command": "exit 2", "on_error": "block"}
+    old = {"tool": "Write.replace", "command": "exit 2", "on_error": "block"}
     hooks_file.write_text(json.dumps({"version": 2, "hooks": {"PreToolUse": [old]}}))
 
     # The guard keeps running for the tool it names, and only for that tool.
     guards = hooks_cfg.merged_for_event("PreToolUse", None)
-    assert [(h.matcher, h.on_error) for h in guards] == [("ws_write_file", "block")]
+    assert [(h.matcher, h.on_error) for h in guards] == [("Write.replace", "block")]
 
     r = c.post("/api/hooks", json={"event": "PreToolUse", "tool": "Bash", "command": "exit 2"})
     assert r.status_code == 200 and r.json()["hook"]["matcher"] == "Bash"

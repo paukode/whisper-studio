@@ -1,4 +1,4 @@
-"""notebook_read / notebook_edit: read and edit Jupyter .ipynb notebooks."""
+"""NotebookRead / NotebookEdit: read and edit Jupyter .ipynb notebooks."""
 
 import json
 import logging
@@ -13,7 +13,7 @@ log = logging.getLogger("whisper-studio")
 # ── Tool definitions ──────────────────────────────────────────────────────────
 
 NOTEBOOK_READ_TOOL = {
-    "name": "notebook_read",
+    "name": "NotebookRead",
     "description": (
         "Read a Jupyter notebook (.ipynb) and return all cells with their type, "
         "source, and output. Use this before editing to understand the notebook structure."
@@ -31,11 +31,11 @@ NOTEBOOK_READ_TOOL = {
 }
 
 NOTEBOOK_EDIT_TOOL = {
-    "name": "notebook_edit",
+    "name": "NotebookEdit",
     "description": (
         "Edit a cell in a Jupyter notebook (.ipynb file). "
         "Supports replace (default), insert (add cell after cell_index), and delete modes. "
-        "Always call notebook_read first to understand the current cell structure."
+        "Always call NotebookRead first to understand the current cell structure."
     ),
     "input_schema": {
         "type": "object",
@@ -84,7 +84,7 @@ def _confine_path(path: str) -> tuple[str | None, str | None]:
 
     Requires an absolute ``.ipynb`` path that resolves *inside* the connected
     workspace — the same confinement the ws_* file tools enforce via
-    ``_ws_validate_path``. Without this, notebook_read/notebook_edit could
+    ``_ws_validate_path``. Without this, NotebookRead/NotebookEdit could
     reach any ``.ipynb`` anywhere on disk (another user's home, etc.).
 
     Returns ``(workspace_root, None)`` on success or ``(None, error_json)`` on
@@ -142,7 +142,7 @@ def execute_notebook_tool(tool_name: str, tool_input: dict) -> str:
     if err:
         return err
 
-    if tool_name == "notebook_read":
+    if tool_name == "NotebookRead":
         if not os.path.exists(path):
             return json.dumps({"error": f"File not found: {path}"})
         try:
@@ -160,7 +160,7 @@ def execute_notebook_tool(tool_name: str, tool_input: dict) -> str:
         except Exception as e:
             return json.dumps({"error": str(e)})
 
-    elif tool_name == "notebook_edit":
+    elif tool_name == "NotebookEdit":
         if not os.path.exists(path):
             return json.dumps({"error": f"File not found: {path}"})
         try:
@@ -210,8 +210,8 @@ def execute_notebook_tool(tool_name: str, tool_input: dict) -> str:
                 existing.pop("outputs", None)
                 existing.pop("execution_count", None)
 
-        # Do NOT write directly. Mirror ws_write_file / ws_edit_file: emit a
-        # [WS_APPROVAL] payload with the "write" action so the change goes
+        # Do NOT write directly. Mirror Write.replace / Edit: emit a
+        # [WS_APPROVAL] payload with its own action so the change goes
         # through the same user-approval + diff-preview gate. The path is made
         # relative to the workspace so the approval executor (_do_write) rejoins
         # and re-validates it exactly like the ws_* tools.
@@ -222,7 +222,7 @@ def execute_notebook_tool(tool_name: str, tool_input: dict) -> str:
         rel_path = os.path.relpath(os.path.realpath(path), os.path.realpath(ws))
         payload = json.dumps(
             {
-                "action": "write",
+                "action": "NotebookEdit",
                 "path": rel_path,
                 "content": new_content,
                 "original": original,

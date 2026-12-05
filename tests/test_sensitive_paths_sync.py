@@ -1,30 +1,31 @@
-"""The sandbox and command validator must agree on the shared denylist core."""
+"""Every reader of the credential store list sees the same stores."""
 
 import os
 
-from server.sandbox import _DENIED_PATHS
 from server.security.command_validator import validate_command
 from server.security.sensitive_paths import (
     ABSOLUTE_PATHS,
     HOME_PATHS,
-    SANDBOX_ONLY_HOME_PATHS,
     VALIDATOR_ONLY_ABSOLUTE_PATHS,
+    credential_store_paths,
+    is_sensitive_path,
 )
 
 
-def test_shared_core_present_in_sandbox_denylist():
-    for p in HOME_PATHS:
-        assert os.path.expanduser(f"~/{p}") in _DENIED_PATHS, (
-            f"shared core path {p} missing from sandbox denylist"
-        )
-    for p in ABSOLUTE_PATHS:
-        assert p in _DENIED_PATHS
-
-
 def test_no_duplicates_across_lists():
-    combined = HOME_PATHS + SANDBOX_ONLY_HOME_PATHS + ABSOLUTE_PATHS + VALIDATOR_ONLY_ABSOLUTE_PATHS
+    combined = HOME_PATHS + ABSOLUTE_PATHS + VALIDATOR_ONLY_ABSOLUTE_PATHS
     assert len(combined) == len(set(combined))
-    assert len(_DENIED_PATHS) == len(set(_DENIED_PATHS))
+
+
+def test_the_command_check_and_the_file_tools_agree_on_every_store():
+    for path in credential_store_paths():
+        assert is_sensitive_path(os.path.join(path, "x")), path
+        assert validate_command(f"cat {path}/x") is not None, path
+
+
+def test_the_stores_named_by_the_user_are_listed():
+    for store in (".ssh", ".aws", ".snowflake", "Library/Keychains", ".zsh_history"):
+        assert store in HOME_PATHS
 
 
 def test_validator_blocks_shared_core_paths():
@@ -47,15 +48,3 @@ def test_validator_passes_lookalikes():
         "kubectl get pods",
     ]:
         assert validate_command(cmd) is None, f"{cmd!r} should pass"
-
-
-def test_sandbox_only_entries_still_denied():
-    # Mirrors what test_sandbox_denylist relies on: the high-value
-    # sandbox-only entries survive the centralization.
-    for p in [
-        "~/Library/Keychains",
-        "~/.zsh_history",
-        "~/.password-store",
-        "~/.config/gh/hosts.yml",
-    ]:
-        assert os.path.expanduser(p) in _DENIED_PATHS

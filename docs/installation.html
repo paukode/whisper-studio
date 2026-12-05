@@ -49,10 +49,10 @@
         <tr><td>Bundled binaries</td><td><code>llama-server</code>, <code>ffmpeg</code>, <code>ffprobe</code>, Node and the Playwright Chromium build ship inside the app.</td><td><code>setup.sh</code> installs the same pieces: the pinned llama.cpp build into <code class="path">vendor/llama</code>, the pinned ffmpeg and ffprobe builds into <code class="path">vendor/ffmpeg</code>, Node (pinned in <code class="path">.nvmrc</code>) into the venv, Playwright Chromium into the shared <code class="path">~/Library/Caches/ms-playwright</code> cache. Live preview works the same either way; the app just never downloads a browser at runtime.</td></tr>
         <tr><td>Code tools</td><td colspan="2">Identical. ruff and pylsp run with the app's own Python (bundled, or the venv), and ruff is on the shell PATH in both; the assistant's JS/TS checks run the workspace's own ESLint with Node. Neither install ships typescript-language-server: install it with <code>npm install -g typescript-language-server typescript</code> for JS/TS in the editor. Settings &gt; Tools and automation &gt; Code tools shows what works.</td></tr>
         <tr><td>Models and defaults</td><td colspan="2">Identical. Both ship the three always-on speech models (language ID and the two speaker encoders) and no chat model; both seed the same first-run config.</td></tr>
-        <tr><td>Where your files live</td><td>Session history and logs under <code class="path">~/Library/Application Support/WhisperStudio</code>; everything user-editable (config, <code class="path">models/</code>, <code class="path">skills/</code>, <code class="path">plugins/</code>, <code class="path">agents/</code>, <code class="path">data/</code>) at <code class="path">~/.whisper</code>.</td><td>All of it in the checkout: <code class="path">config.user.json</code>, <code class="path">models/</code>, <code class="path">storage/</code>, <code class="path">data/</code>.</td></tr>
+        <tr><td>Where your files live</td><td>The databases and logs under <code class="path">~/Library/Application Support/WhisperStudio</code>; everything user-editable (config, <code class="path">models/</code>, <code class="path">skills/</code>, <code class="path">plugins/</code>, <code class="path">agents/</code>, <code class="path">data/</code> with the sessions and memory) at <code class="path">~/.whisper</code>.</td><td>All of it in the checkout: <code class="path">config.user.json</code>, <code class="path">models/</code>, <code class="path">storage/</code>, <code class="path">data/</code>.</td></tr>
         <tr><td>Microphone and system-audio capture</td><td>Native. The headphones menu beside <b>Record</b> taps system audio or one running app (macOS 14.4 or later).</td><td>The same native capture, through the capture helper that <code>setup.sh</code> builds from the app's Swift code. macOS asks for the permissions on behalf of your terminal app.</td></tr>
         <tr><td>Apple on-device translation</td><td>Available as the <b>Apple</b> translator in the Translation Model picker, on macOS 15 or later. The OS downloads its language models on first use, behind a one-time consent sheet.</td><td>Not available. Canary translation still works.</td></tr>
-        <tr><td>Git and the <code>gh</code> CLI</td><td>Not bundled. Install Command Line Tools or Homebrew on the host for the Git and GitHub tools.</td><td>Installed by <code>setup.sh</code> (Git) or already on your machine.</td></tr>
+        <tr><td>Git and the <code>gh</code> CLI</td><td>Not bundled. Install Command Line Tools or Homebrew on the host, so the assistant can run <code>git</code> and <code>gh</code> commands.</td><td>Installed by <code>setup.sh</code> (Git) or already on your machine.</td></tr>
       </tbody>
     </table></div>
 
@@ -139,9 +139,9 @@
     </div>
 
     <h2 id="step-3">Step 3: (Optional) Tavily key for web search</h2>
-    <p>A Tavily key powers the <code>web_search</code> tool. It is optional: without one,
-      <code>web_search</code> uses an Amazon Bedrock AgentCore browser MCP server if you have enabled
-      one, and <code>web_fetch</code> (fetching a URL you give it) works with no key at
+    <p>A Tavily key powers the <code>WebSearch</code> tool. It is optional: without one,
+      <code>WebSearch</code> uses an Amazon Bedrock AgentCore browser MCP server if you have enabled
+      one, and <code>WebFetch</code> (fetching a URL you give it) works with no key at
       all. Everything else (chat, transcription, the workspace tools) works regardless. You can add
       this now or any time later.</p>
     <ol class="steps">
@@ -209,7 +209,7 @@ bash setup.sh</code></pre></div>
         pinned in <code class="path">.nvmrc</code> into the venv, then runs <code>npm ci</code>
         whenever <code class="path">package-lock.json</code> changes.</p></li>
       <li><h4>Installs the remaining tools</h4><p><code>git</code> (skill and plugin cloning, the
-        workspace Git tools) and the <code>awscli</code> through Homebrew, only when missing.
+        git commands of the assistant) and the <code>awscli</code> through Homebrew, only when missing.
         Installing the AWS CLI does not configure it; you still run <code>aws configure</code> once.
         The pinned static <code>ffmpeg</code> and <code>ffprobe</code> builds (audio decoding) go into
         <code class="path">vendor/ffmpeg</code>.</p></li>
@@ -399,7 +399,7 @@ bash setup.sh</code></pre></div>
     <ul>
       <li><b>The instructions file</b>: <code class="path">CLAUDE.md</code> (Claude Code) or
         <code class="path">AGENTS.md</code> (Codex) becomes the project's
-        <code class="path">WHISPER.md</code> under <code class="path">~/.whisper/rules/</code>.</li>
+        <code class="path">WHISPER.md</code> in <code class="path">~/.whisper/data/projects/&lt;project&gt;/</code>.</li>
       <li><b>Skills</b>: skill folders (the <code class="path">SKILL.md</code> convention both tools
         share) are copied into Whisper Studio's app-wide skills directory.</li>
       <li><b>MCP servers</b>: <code class="path">.mcp.json</code> entries (Claude Code) or the

@@ -16,71 +16,71 @@ from server.executors import register_executor
 _UNREACHABLE = "Routing error: preview tools must dispatch via tool_router.py's async branch, not the executor registry."
 
 
-@register_executor("preview_list", read_only=True, concurrent_safe=True)
+@register_executor("Preview.list", read_only=True, concurrent_safe=True)
 def _meta_preview_list(tool_input, transcript, current_attachments):
     return _UNREACHABLE
 
 
-@register_executor("preview_logs", read_only=True, concurrent_safe=True)
+@register_executor("Preview.logs", read_only=True, concurrent_safe=True)
 def _meta_preview_logs(tool_input, transcript, current_attachments):
     return _UNREACHABLE
 
 
-@register_executor("preview_screenshot", read_only=True, concurrent_safe=True)
+@register_executor("Browser.screenshot", read_only=True, concurrent_safe=True)
 def _meta_preview_screenshot(tool_input, transcript, current_attachments):
     return _UNREACHABLE
 
 
-@register_executor("preview_console_logs", read_only=True, concurrent_safe=True)
+@register_executor("Browser.console", read_only=True, concurrent_safe=True)
 def _meta_preview_console_logs(tool_input, transcript, current_attachments):
     return _UNREACHABLE
 
 
-@register_executor("preview_network", read_only=True, concurrent_safe=True)
+@register_executor("Browser.network", read_only=True, concurrent_safe=True)
 def _meta_preview_network(tool_input, transcript, current_attachments):
     return _UNREACHABLE
 
 
-@register_executor("preview_snapshot", read_only=True, concurrent_safe=True)
+@register_executor("Browser.snapshot", read_only=True, concurrent_safe=True)
 def _meta_preview_snapshot(tool_input, transcript, current_attachments):
     return _UNREACHABLE
 
 
-@register_executor("preview_inspect", read_only=True, concurrent_safe=True)
+@register_executor("Browser.inspect", read_only=True, concurrent_safe=True)
 def _meta_preview_inspect(tool_input, transcript, current_attachments):
     return _UNREACHABLE
 
 
-@register_executor("preview_start", read_only=False, concurrent_safe=False)
+@register_executor("Preview.start", read_only=False, concurrent_safe=False)
 def _meta_preview_start(tool_input, transcript, current_attachments):
     return _UNREACHABLE
 
 
-@register_executor("preview_stop", read_only=False, concurrent_safe=False)
+@register_executor("Preview.stop", read_only=False, concurrent_safe=False)
 def _meta_preview_stop(tool_input, transcript, current_attachments):
     return _UNREACHABLE
 
 
-@register_executor("preview_navigate", read_only=False, concurrent_safe=False)
+@register_executor("Browser.navigate", read_only=False, concurrent_safe=False)
 def _meta_preview_navigate(tool_input, transcript, current_attachments):
     return _UNREACHABLE
 
 
-@register_executor("preview_click", read_only=False, concurrent_safe=False)
+@register_executor("Browser.click", read_only=False, concurrent_safe=False)
 def _meta_preview_click(tool_input, transcript, current_attachments):
     return _UNREACHABLE
 
 
-@register_executor("preview_fill", read_only=False, concurrent_safe=False)
+@register_executor("Browser.fill", read_only=False, concurrent_safe=False)
 def _meta_preview_fill(tool_input, transcript, current_attachments):
     return _UNREACHABLE
 
 
-@register_executor("preview_eval", read_only=False, concurrent_safe=False)
+@register_executor("Browser.eval", read_only=False, concurrent_safe=False)
 def _meta_preview_eval(tool_input, transcript, current_attachments):
     return _UNREACHABLE
 
 
-@register_executor("preview_resize", read_only=False, concurrent_safe=False)
+@register_executor("Browser.resize", read_only=False, concurrent_safe=False)
 def _meta_preview_resize(tool_input, transcript, current_attachments):
     return _UNREACHABLE

@@ -173,7 +173,7 @@ const PROMPTS = {
   summarize: (t: string) => `Summarize the following concisely:\n\n"${t}"`,
   followup:  (t: string) => `Based on the following discussion excerpt, suggest 2-3 smart follow-up or clarifying questions:\n\n"${t}"`,
   define:    (t: string) => `Identify and define any technical terms, acronyms, or jargon in the following. Be brief:\n\n"${t}"`,
-  search:    (t: string) => `Use the ws_grep tool to search the connected workspace for the literal phrase: "${t}". Show the file path and line for each hit.`,
+  search:    (t: string) => `Use the Grep tool to search the connected workspace for the literal phrase: "${t}". Show the file path and line for each hit.`,
 } as const;
 
 function TranscriptContextMenu({ state, onClose }: { state: ContextMenuState; onClose: () => void }) {

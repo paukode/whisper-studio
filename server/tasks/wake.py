@@ -1,9 +1,9 @@
 """Bring a finished background command back to the chat that started it.
 
-A command the model runs in the background (ws_run_command with
+A command the model runs in the background (Bash with
 run_in_background, or one handed off after 30 s) used to finish in silence:
 the header's task list showed it, but the model learned the result only by
-polling task_status, or when the user wrote again. A long build then cost a
+polling Job.status, or when the user wrote again. A long build then cost a
 round of polling every minute, or the turn ended and the work stopped there.
 
 Now a finished command, or a workflow run a chat turn launched, reports
@@ -25,7 +25,7 @@ Only a command a chat turn started reports back. An agent's or a cron job's
 command (``__agent__``) belongs to that run's own loop, a command the user ran
 from the terminal panel has no model waiting on it, and work a command left
 running in its group (``left_running``) was never waited on. A command stopped
-on request (Stop, task_cancel) wakes nobody; one the runtime cap stopped does,
+on request (Stop, Job.stop) wakes nobody; one the runtime cap stopped does,
 since the model has to learn why.
 """
 
@@ -89,7 +89,7 @@ def report_payload(task: dict) -> dict:
     command = task.get("command") or task.get("title") or ""
     if kind == "workflow":
         run_id = (task.get("meta") or {}).get("run_id", "")
-        command = f"{task.get('title') or 'Workflow'} (workflow_run, run {run_id})"
+        command = f"{task.get('title') or 'Workflow'} (Workflow (action run), run {run_id})"
     return {
         "task_id": task.get("task_id", ""),
         "command": command,
@@ -131,7 +131,7 @@ def report_body(payload: dict) -> str:
         result,
         f"Command:\n{str(payload.get('command') or '').strip()}",
         f"Last output:\n{tail}" if tail else "No output.",
-        f"The whole output: task_output {{'task_id': '{task_id}'}}",
+        f"The whole output: Job (action output) {{'task_id': '{task_id}'}}",
     ]
     return "\n".join(parts)
 

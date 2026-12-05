@@ -3,7 +3,7 @@ import { useDockStore } from '@/stores/dockStore';
 
 /**
  * PlanCard: a compact card in the conversation for a plan saved via the
- * create_plan tool. The full plan lives in data/plans/ and opens in the dock's
+ * Plan tool. The full plan lives in data/plans/ and opens in the dock's
  * plan panel. "Open" (re)opens it; "Approve & implement" dispatches the approve
  * event that ChatInput turns into an implementation turn.
  */

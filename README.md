@@ -52,7 +52,6 @@ Deploy setup is in [`docs/README.md`](docs/README.md).
 | Learn a task (chat, meetings, docs, research, coding, cron) | [Tutorials](https://paukode.github.io/whisper-studio/tut-first-chat.html) |
 | Record mic, a Chrome tab, or system audio for meetings | [Voice & meetings](https://paukode.github.io/whisper-studio/tut-voice.html) |
 | Run parallel agents and read what they found | [Sub-agents & teams](https://paukode.github.io/whisper-studio/tut-subagents.html) · [Agent flight recorder](https://paukode.github.io/whisper-studio/arch-agent-recorder.html) |
-| Review a repo with a background agent swarm | [Ultracode](ULTRACODE.md) |
 | Look up a slash command or agent tool | [Slash commands](https://paukode.github.io/whisper-studio/ref-slash-commands.html) · [Agent tools](https://paukode.github.io/whisper-studio/ref-tools.html) |
 | Understand the internals | [Architecture](https://paukode.github.io/whisper-studio/arch-overview.html) |
 | Understand the security model | [Security](https://paukode.github.io/whisper-studio/ref-security.html) |
@@ -243,7 +242,7 @@ not send the message.
 
 You can send another message while the assistant is working, and it is
 folded into the running turn. When a workspace is connected, the assistant can read and
-edit files, run sandboxed commands, use Git, search the web, remember things
+edit files, run commands, use Git, search the web, remember things
 across sessions, schedule jobs, and spawn sub-agents, all gated by the
 current permission mode.
 
@@ -263,8 +262,11 @@ Each of these has a tutorial or reference page:
 Whisper Studio binds `127.0.0.1` by default, sanitizes every Markdown
 render through DOMPurify before it reaches the DOM, routes risky commands
 through a server-held approval pause that re-validates the action at
-execute time, and wraps shell and Python execution in `sandbox-exec(5)`
-(a command does not run when the sandbox is missing).
+execute time, and examines each shell command with its command rules.
+A command runs with no OS sandbox. Only a read-only scope (plan mode, a
+read-only agent) runs commands under a `sandbox-exec(5)` profile, and there
+a command does not run when `sandbox-exec` is missing. A read of the content
+of a credential store shows an approval card in each permission mode.
 HTTPS is verified against the macOS trust store as well as the bundled
 certificate list. Plugins are opt-in, credentials are scrubbed from MCP
 child processes, and in Hybrid and Cloud modes the backend's own outbound
@@ -298,8 +300,7 @@ npm run build        # tsc -b + vite build
 Ruff lint and format are a blocking CI gate. The project layout, conventions
 (backend restart, tool wiring, approval flow, the 1200-line file-size budget),
 and full tech stack are documented in
-**[Development & contributing](https://paukode.github.io/whisper-studio/contributing.html)**,
-with the repository's own working agreement in [CLAUDE.md](CLAUDE.md).
+**[Development & contributing](https://paukode.github.io/whisper-studio/contributing.html)**.
 
 ## License
 

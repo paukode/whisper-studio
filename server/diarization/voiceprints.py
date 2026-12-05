@@ -64,9 +64,9 @@ def _store_path() -> str:
 
 
 def enabled() -> bool:
-    from server.infrastructure.config import get as config_get
+    from server.infrastructure.config import get as config_value
 
-    return bool(config_get("speaker_voiceprints"))
+    return bool(config_value("speaker_voiceprints"))
 
 
 def _load() -> dict:

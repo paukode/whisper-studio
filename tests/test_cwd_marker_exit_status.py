@@ -49,7 +49,7 @@ def test_approved_command_failure_reaches_the_model_with_its_output(tmp_path, mo
     assert outcome.error.startswith("exit code ")
     assert "partial-output" in outcome.output
 
-    inline = asyncio.run(_execute_ws_approval_inline({"action": "command", "command": command}))
+    inline = asyncio.run(_execute_ws_approval_inline({"action": "Bash", "command": command}))
     text = inline_result_text("command", inline)
     assert text.startswith("Error: exit code ")
     assert "partial-output" in text

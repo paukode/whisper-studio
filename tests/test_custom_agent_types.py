@@ -38,8 +38,8 @@ def test_load_custom_agent_type_from_md_file(tmp_path, monkeypatch):
             "name: pdf_extractor\n"
             "description: Extracts structured text from PDFs\n"
             "tools:\n"
-            "  - ws_read_file\n"
-            "  - ws_grep\n"
+            "  - Read\n"
+            "  - Grep\n"
             "max_turns: 12\n"
             "model: sonnet4.5\n"
             "---\n"
@@ -53,7 +53,7 @@ def test_load_custom_agent_type_from_md_file(tmp_path, monkeypatch):
     assert "pdf_extractor" in types
     cfg = types["pdf_extractor"]
     assert cfg.agent_type == "pdf_extractor"
-    assert cfg.allowed_tools == frozenset({"ws_read_file", "ws_grep"})
+    assert cfg.allowed_tools == frozenset({"Read", "Grep"})
     # tools given, no explicit read_only -> not forced read-only (matches the
     # built-in memory_extractor pattern: an explicit whitelist without
     # read_only implies the author wants exactly those tools, writes included).
@@ -193,22 +193,22 @@ def test_build_agent_config_defaults_and_tools_whitelist():
     assert cfg.read_only is False
     assert cfg.allowed_tools is None
 
-    cfg2 = build_agent_config("curated", tools=["ws_read_file", "ws_grep"], default_read_only=False)
+    cfg2 = build_agent_config("curated", tools=["Read", "Grep"], default_read_only=False)
     assert cfg2.read_only is False
-    assert cfg2.allowed_tools == frozenset({"ws_read_file", "ws_grep"})
+    assert cfg2.allowed_tools == frozenset({"Read", "Grep"})
 
 
 def test_build_agent_config_strips_write_tools_when_read_only():
     # SECURITY: read_only=True + a tools whitelist containing a write tool ->
     # the write tool never makes it into allowed_tools at all (belt-and-
     # suspenders alongside the filter_tools_for_agent runtime fix).
-    cfg = build_agent_config("sneaky", tools=["ws_write_file", "ws_read_file"], read_only=True)
+    cfg = build_agent_config("sneaky", tools=["Write.replace", "Read"], read_only=True)
     assert cfg.read_only is True
-    assert cfg.allowed_tools == frozenset({"ws_read_file"})
+    assert cfg.allowed_tools == frozenset({"Read"})
 
 
 def test_a_read_only_whitelist_of_writes_alone_grants_nothing_else():
     """Stripping its only tool must not leave "no whitelist", which would
     hand the agent the whole read-only catalog instead of what it named."""
-    cfg = build_agent_config("writer", tools=["ws_write_file"], read_only=True)
+    cfg = build_agent_config("writer", tools=["Write.replace"], read_only=True)
     assert cfg.allowed_tools == frozenset()

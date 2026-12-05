@@ -1,8 +1,8 @@
-"""A preview_stop cancelled mid-teardown still stops the dev server.
+"""A Preview.stop cancelled mid-teardown still stops the dev server.
 
 stop_session pops the preview from the registry first, then tears it down.
 It used to await the browser close and only then kill the dev server, inline
-in the caller. An auto-approved preview_stop runs inside the turn, so a Stop
+in the caller. An auto-approved Preview.stop runs inside the turn, so a Stop
 landing during that teardown cancelled it: the server was never signalled,
 kept its port, and no longer appeared anywhere a tool or the UI could stop it.
 """
@@ -148,7 +148,7 @@ def test_app_quit_stops_every_preview_and_the_children_it_started(tmp_path):
                 await asyncio.sleep(0.02)
         children = [int(pidfile.read_text()) for _pid, pidfile in started]
         await manager.stop_all()
-        return [pid for pid, _f in started], children, manager.list_sessions()
+        return [pid for pid, _f in started], children, manager.list_preview_sessions()
 
     leaders, children, left = asyncio.run(scenario())
     assert left == []

@@ -38,7 +38,7 @@ def _patch_common(monkeypatch, fake_stream, tools):
 
 # ── team_progress relay ───────────────────────────────────────────────────────
 
-# What spawn_agent (team_started / team_completed) and the agent runtime's
+# What Agent (team_started / team_completed) and the agent runtime's
 # _emit (everything else) publish on server.agents.event_bus for the session
 # the tool batch runs under. Untyped dicts: the engine wraps each one verbatim
 # as {"team_progress": ev}.
@@ -68,7 +68,7 @@ AGENT_EVENTS = [
         "team_id": "team1",
         "parent_agent_id": None,
         "phase": "tool_call",
-        "tool_name": "ws_grep",
+        "tool_name": "Grep",
         "tool_input_preview": '{"pattern": "TODO"}',
     },
     {
@@ -91,20 +91,20 @@ def test_team_progress_events_relayed_between_tool_call_and_tool_result(monkeypa
         [
             [
                 msg_start(),
-                *tool_use_block("t1", "spawn_agent", {"task": "audit the repo"}),
+                *tool_use_block("t1", "Agent", {"task": "audit the repo"}),
                 *msg_end(stop_reason="tool_use"),
             ],
             [msg_start(), *text_block("Audit done."), *msg_end(stop_reason="end_turn")],
         ]
     )
-    tools = [{"name": "spawn_agent", "description": "d", "input_schema": {"type": "object"}}]
+    tools = [{"name": "Agent", "description": "d", "input_schema": {"type": "object"}}]
     _patch_common(monkeypatch, fake_stream, tools)
 
     sid = "sess-headless-agent-events"
     dispatched_session_ids: list[str] = []
 
     async def fake_route_tool(tool_name, tool_input, **kw):
-        # Stand-in for spawn_agent: publish on the SAME channel the real tool
+        # Stand-in for Agent: publish on the SAME channel the real tool
         # uses (the session the batch dispatches under) while the batch runs.
         dispatched_session_ids.append(kw["session_id"])
         for ev in AGENT_EVENTS:
@@ -159,13 +159,13 @@ def test_team_progress_events_relayed_between_tool_call_and_tool_result(monkeypa
 
     assert events[0] == {
         "type": "tool_call",
-        "name": "spawn_agent",
+        "name": "Agent",
         "input": {"task": "audit the repo"},
     }
     tool_result = next(e for e in events if e["type"] == "tool_result")
     assert tool_result == {
         "type": "tool_result",
-        "name": "spawn_agent",
+        "name": "Agent",
         "output": "agent finished",
         "status": "ok",
     }
@@ -177,13 +177,13 @@ def test_no_agent_activity_yields_no_team_progress(monkeypatch):
         [
             [
                 msg_start(),
-                *tool_use_block("t1", "ws_grep", {"pattern": "x"}),
+                *tool_use_block("t1", "Grep", {"pattern": "x"}),
                 *msg_end(stop_reason="tool_use"),
             ],
             [msg_start(), *text_block("Found it."), *msg_end(stop_reason="end_turn")],
         ]
     )
-    tools = [{"name": "ws_grep", "description": "d", "input_schema": {"type": "object"}}]
+    tools = [{"name": "Grep", "description": "d", "input_schema": {"type": "object"}}]
     _patch_common(monkeypatch, fake_stream, tools)
 
     async def fake_route_tool(tool_name, tool_input, **kw):
@@ -250,13 +250,13 @@ def test_a_headless_run_caches_its_prompt_prefix(monkeypatch):
         [
             [
                 msg_start(),
-                *tool_use_block("t1", "ws_grep", {"pattern": "x"}),
+                *tool_use_block("t1", "Grep", {"pattern": "x"}),
                 *msg_end(stop_reason="tool_use"),
             ],
             [msg_start(), *text_block("Found it."), *msg_end(stop_reason="end_turn")],
         ]
     )
-    tools = [{"name": "ws_grep", "description": "d", "input_schema": {"type": "object"}}]
+    tools = [{"name": "Grep", "description": "d", "input_schema": {"type": "object"}}]
     _patch_common(monkeypatch, fake_stream, tools)
 
     async def fake_route_tool(tool_name, tool_input, **kw):

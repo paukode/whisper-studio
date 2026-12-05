@@ -19,7 +19,7 @@ from server.workspace import state
 
 
 def _payload(tool_input: dict) -> dict:
-    out = state._workspace_prompt_payload("ws_write_file", tool_input)
+    out = state._workspace_prompt_payload("Write.replace", tool_input)
     assert out.startswith("[WS_WORKSPACE_PROMPT]")
     return json.loads(out[len("[WS_WORKSPACE_PROMPT]") :])
 
@@ -35,7 +35,7 @@ def test_payload_names_the_tool_and_carries_its_input(monkeypatch):
 
     payload = _payload({"path": "notes.txt", "content": "x", "__session_id__": "s"})
 
-    assert payload["tool_name"] == "ws_write_file"
+    assert payload["tool_name"] == "Write.replace"
     assert payload["tool_input"] == {"path": "notes.txt", "content": "x"}
 
 

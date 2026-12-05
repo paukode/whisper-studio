@@ -7,7 +7,7 @@ estimated ones, ``count_detail`` holding both reported sources when they
 disagree).
 
 Since the agent runtime moved onto the shared turn engine (v2.0.0) every agent
-round was already recorded under the parent session, and spawn_agent, team
+round was already recorded under the parent session, and Agent, team
 members and the /subagent stream then wrote the run's cumulative totals again
 as a '<key>_agent' or '<key>_subagent' row. Where a session's own rounds of
 the base model cover the rollups' input tokens the rollups are duplicates:

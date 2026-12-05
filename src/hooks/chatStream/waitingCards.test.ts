@@ -10,7 +10,7 @@ const SID = 'waiting-sess';
 const chat = () => getChatStore(SID).getState();
 
 function card(toolUseId: string): PendingApproval {
-  return { sessionId: SID, toolUseId, action: 'command', category: 'cli', summary: 'echo b >> two.txt' } as PendingApproval;
+  return { sessionId: SID, toolUseId, action: 'Bash', category: 'cli', summary: 'echo b >> two.txt' } as PendingApproval;
 }
 
 const ask: ChatMessage = { role: 'user', content: 'Run echo a, then echo b.', timestamp: 't1' };
@@ -18,7 +18,7 @@ const commandRow: ChatMessage = {
   role: 'assistant',
   content: '',
   timestamp: 't2',
-  toolUse: [{ toolId: 'tu_b', toolName: 'ws_run_command', input: {}, status: 'complete' }],
+  toolUse: [{ toolId: 'tu_b', toolName: 'Bash', input: {}, status: 'complete' }],
 };
 
 function question(toolUseId: string, extra: Partial<NonNullable<ChatMessage['userQuestions']>[number]> = {}): ChatMessage {

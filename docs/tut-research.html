@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Web research - Whisper Studio Docs</title>
-  <meta name="description" content="Ask for current information and get an answer with sources. Add a Tavily key in Settings, read pasted URLs with web_fetch, limit the network of commands, and examine each search in the activity row.">
+  <meta name="description" content="Ask for current information and get an answer with sources. Add a Tavily key in Settings, read pasted URLs with WebFetch, limit the network of commands, and examine each search in the activity row.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23c4841d'/%3E%3Cg stroke='white' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M7 16h1'/%3E%3Cpath d='M12 11v10'/%3E%3Cpath d='M16 7v18'/%3E%3Cpath d='M20 11v10'/%3E%3Cpath d='M24 16h1'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="stylesheet" href="assets/theme.css">
   <link rel="stylesheet" href="assets/site.css">
@@ -21,21 +21,21 @@
 
     <p>The knowledge of a model stops at its training cutoff. For recent information, for example a
       launch, a price, a score, or a policy change, the assistant uses the web. It can call two tools.
-      <code>web_search</code> finds current results. <code>web_fetch</code> reads the text of
+      <code>WebSearch</code> finds current results. <code>WebFetch</code> reads the text of
       specified pages. This tutorial shows how to start a web search, what you see during the search,
       and how to examine the sources.</p>
 
     <figure class="diagram-figure wide">
       <div id="research-flow-diagram" class="diagram"></div>
-      <figcaption>One research turn. If the assistant must search, it uses <em>web_search</em> and
-        then <em>web_fetch</em>. If not, it answers directly. Click a box to see the details of each
+      <figcaption>One research turn. If the assistant must search, it uses <em>WebSearch</em> and
+        then <em>WebFetch</em>. If not, it answers directly. Click a box to see the details of each
         step.</figcaption>
     </figure>
 
     <div class="callout callout--warn">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg></span>
-      <div class="callout__body"><p><b><code>web_search</code> uses a Tavily API key.</b> Without a
-        key, <code>web_search</code> does not search. If an Amazon Bedrock AgentCore MCP server with
+      <div class="callout__body"><p><b><code>WebSearch</code> uses a Tavily API key.</b> Without a
+        key, <code>WebSearch</code> does not search. If an Amazon Bedrock AgentCore MCP server with
         browser tools is enabled, the tool tells the assistant to use that browser. If not, the tool
         returns a message that web search is not configured. All the other functions of the app
         operate without a key. See <a href="configuration.html">Configuration</a>.</p></div>
@@ -56,7 +56,7 @@
         <div class="code-block"><pre><code>export TAVILY_API_KEY=tvly-...</code></pre></div>
       </li>
     </ul>
-    <p><code>web_fetch</code> reads one URL and does not use Tavily. Thus you can paste a link and ask
+    <p><code>WebFetch</code> reads one URL and does not use Tavily. Thus you can paste a link and ask
       about it without a key.</p>
 
     <h2 id="ask-a-question">Ask a question that needs the web</h2>
@@ -72,7 +72,7 @@ conference? Cite sources.</code></pre></div>
       <li>
         <h4>The assistant selects the tool</h4>
         <p>If the model has the answer in its training data, the assistant answers directly. If it
-          needs current facts, it calls <code>web_search</code>. You do not select the tool.</p>
+          needs current facts, it calls <code>WebSearch</code>. You do not select the tool.</p>
       </li>
       <li>
         <h4>Look at the activity row</h4>
@@ -100,49 +100,44 @@ conference? Cite sources.</code></pre></div>
     <div class="table-wrap"><table>
       <thead><tr><th>Tool</th><th>What it does</th><th>Needs Tavily?</th></tr></thead>
       <tbody>
-        <tr><td><code>web_search</code></td><td>Sends the query to Tavily and returns a maximum of 5 results. Each result has a title, a URL, and a short snippet.</td><td>Yes</td></tr>
-        <tr><td><code>web_fetch</code></td><td>Gets one public page over HTTP or HTTPS and returns its text. The output starts with the URL, the HTTP status, and the page title. Then it gives the HTML as plain text with heading and list markers. The tool cuts long pages at 30,000 characters. The request stops after 15 s.</td><td>No</td></tr>
+        <tr><td><code>WebSearch</code></td><td>Sends the query to Tavily and returns a maximum of 5 results. Each result has a title, a URL, and a short snippet.</td><td>Yes</td></tr>
+        <tr><td><code>WebFetch</code></td><td>Gets one public page over HTTP or HTTPS and returns its text. The output starts with the URL, the HTTP status, and the page title. Then it gives the HTML as plain text with heading and list markers. The tool cuts long pages at 30,000 characters. The request stops after 15 s.</td><td>No</td></tr>
       </tbody>
     </table></div>
-    <p><code>web_fetch</code> connects only to public addresses. It refuses private, loopback, and
+    <p><code>WebFetch</code> connects only to public addresses. It refuses private, loopback, and
       link-local addresses, and the cloud metadata address. Thus a page cannot make the app read data
       from your local network.</p>
-    <p>A usual research turn uses the two tools in sequence. <code>web_search</code> finds possible
-      pages. Then the assistant calls <code>web_fetch</code> to read the best pages before it answers.
-      When you paste a URL, the assistant usually calls only <code>web_fetch</code>. For the full list
+    <p>A usual research turn uses the two tools in sequence. <code>WebSearch</code> finds possible
+      pages. Then the assistant calls <code>WebFetch</code> to read the best pages before it answers.
+      When you paste a URL, the assistant usually calls only <code>WebFetch</code>. For the full list
       of tools, see <a href="ref-tools.html">Agent tools</a>.</p>
 
     <h2 id="fetching-a-url">Read a page that you paste</h2>
     <p>You can paste a link and ask about it. The assistant reads that page with
-      <code>web_fetch</code>:</p>
+      <code>WebFetch</code>:</p>
     <div class="code-block"><pre><code>Summarize https://example.com/some-long-article and pull
 out the three main claims.</code></pre></div>
-    <p><code>web_fetch</code> does not use Tavily, so this procedure operates without a Tavily key.
+    <p><code>WebFetch</code> does not use Tavily, so this procedure operates without a Tavily key.
       The app sanitizes the fetched pages before it shows them. Thus a page with a prompt injection
       cannot run scripts in the app. The <a href="ref-security.html">security model</a> shows how the
-      app handles <code>web_fetch</code> output as untrusted data.</p>
+      app handles <code>WebFetch</code> output as untrusted data.</p>
 
     <h2 id="outbound-domains">The network of commands</h2>
-    <p>The network of a <em>shell command</em> is separate from the two web tools. A command in
-      the sandbox can connect to all hosts. The app does not limit the network of commands. See
-      <a href="arch-sandbox.html">Sandbox &amp; security</a> for the limits of the sandbox.</p>
+    <p>The network of a <em>shell command</em> is separate from the two web tools. A command
+      can connect to all hosts. The app does not limit the network of commands. See
+      <a href="arch-sandbox.html#residual-risk">Sandbox &amp; security</a> for the limits of a command.</p>
 
     <h2 id="related-skills">Other tools in research</h2>
     <p>Research can use other functions also when you do not name them. Each call shows in the
       activity row of the turn:</p>
     <div class="card-grid">
       <div class="card">
-        <h3><code>analyze_document</code></h3>
+        <h3><code>AnalyzeDocument</code></h3>
         <p>When you upload a paper or a report, this tool reads the extracted text of the
           attachment into the turn. See <a href="tut-documents.html">Working with documents</a>.</p>
       </div>
       <div class="card">
-        <h3>The translate-text skill</h3>
-        <p>When a source is not in English, the assistant can translate the quoted text. See
-          <a href="tut-skills.html">Skills</a>.</p>
-      </div>
-      <div class="card">
-        <h3><code>web_search</code> and <code>web_fetch</code></h3>
+        <h3><code>WebSearch</code> and <code>WebFetch</code></h3>
         <p>The two tools above. Search uses the Tavily key. Fetch reads the URLs that you
           paste.</p>
       </div>
@@ -155,8 +150,8 @@ out the three main claims.</code></pre></div>
       activity row. When you expand the row, it shows one line for each call. Each line opens to show
       the raw output of the call. This is your audit trail.</p>
     <ul>
-      <li>Expand the activity row to see the <code>web_search</code> query and its results.</li>
-      <li>Open the output of a <code>web_fetch</code> call to see the page and the returned text.</li>
+      <li>Expand the activity row to see the <code>WebSearch</code> query and its results.</li>
+      <li>Open the output of a <code>WebFetch</code> call to see the page and the returned text.</li>
       <li>Open the links in the answer to read each source.</li>
     </ul>
     <p>If a step has an error, the row opens automatically. Thus you can see a failed search
@@ -176,7 +171,7 @@ out the three main claims.</code></pre></div>
     <div class="table-wrap"><table>
       <thead><tr><th>Symptom</th><th>Cause and correction</th></tr></thead>
       <tbody>
-        <tr><td>The assistant answers from its training data, but you want current facts</td><td>Ask more clearly ("as of today", "cite sources"). Or paste a URL so that the assistant uses <code>web_fetch</code>.</td></tr>
+        <tr><td>The assistant answers from its training data, but you want current facts</td><td>Ask more clearly ("as of today", "cite sources"). Or paste a URL so that the assistant uses <code>WebFetch</code>.</td></tr>
         <tr><td>No search occurs</td><td>The Tavily key is missing. Add the key in Settings. See <a href="configuration.html">Configuration</a>.</td></tr>
         <tr><td>Search operated before, but now fails</td><td>The key is expired or rotated. Put the new key in Settings. If you use <code>TAVILY_API_KEY</code>, it has priority over the stored value. Set the new value and start the backend again.</td></tr>
         <tr><td>A pasted URL does not load</td><td>The page blocks automated requests, or it needs a login. Use a public copy of the page, or paste the text.</td></tr>

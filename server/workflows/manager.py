@@ -90,9 +90,9 @@ def _finish_task(run_id: str, status: str, outcome: dict) -> None:
         from server.tasks import registry
         from server.tasks.events import emit_task_event
 
-        task_status, event = _TASK_TERMINAL.get(status, ("failed", "task_failed"))
+        registry_status, event = _TASK_TERMINAL.get(status, ("failed", "task_failed"))
         finished = registry.finish_task(
-            task_id, status=task_status, result_text=_task_result_text(status, outcome)
+            task_id, status=registry_status, result_text=_task_result_text(status, outcome)
         )
         if finished:
             emit_task_event(finished.get("session_id") or "", event, finished)
@@ -105,7 +105,7 @@ def _finish_task(run_id: str, status: str, outcome: dict) -> None:
 
 def _report_back(run_id: str, task: dict, *, stopped_on_request: bool) -> None:
     """Bring a finished run a chat turn launched back to that chat: the
-    workflow_run tool tells the model the run's end wakes it, so the model
+    Workflow.run tool tells the model the run's end wakes it, so the model
     ends its turn and the result must start the next one
     (server/tasks/wake.py)."""
     try:
@@ -203,14 +203,14 @@ def resolve_workflow_workspace(raw: str | None, *, bypass: bool = False) -> tupl
     "check ~/Downloads/project1") must already exist: silently creating it, or
     falling back to whatever else happens to be connected, is exactly the
     "workflow ran against the wrong repo" failure this exists to prevent — the
-    model can call ws_open_folder first if the folder genuinely needs creating.
+    model can call OpenFolder first if the folder genuinely needs creating.
     Omitted, it snapshots whatever is connected RIGHT NOW, so a workspace
     switch after launch can never redirect an already-running run's later
     agents.
 
     Outside the Bypass permission mode a run may only be pinned inside the
     connected workspace: a folder outside it is opened first with
-    ws_open_folder, whose card follows the mode. ``bypass`` lifts that: in
+    OpenFolder, whose card follows the mode. ``bypass`` lifts that: in
     Bypass a run may be pinned to any existing folder with no card, the way
     every other tool reaches outside the workspace in Bypass. The folder must
     still exist.
@@ -228,7 +228,7 @@ def resolve_workflow_workspace(raw: str | None, *, bypass: bool = False) -> tupl
         if not bypass and not inside_workspace(resolved, connected):
             return None, (
                 f"Error: '{raw}' is outside the connected workspace. Call "
-                "ws_open_folder with that path first so the user can approve it, "
+                "OpenFolder with that path first so the user can approve it, "
                 "then retry."
             )
         return resolved, ""
@@ -280,16 +280,10 @@ def start_run(
     name: str = "",
     resume_from: str = "",
     agent_runner=None,
-    unsandboxed: bool | None = None,
     wake_on_finish: bool = False,
 ) -> str:
     """Register + launch a run detached; returns its run_id immediately.
 
-    ``unsandboxed``: the run's agents run their commands with no OS sandbox
-    (server/security/bypass_sandbox.py). None takes it from the launcher: a
-    Bypass turn's tool call launches an unsandboxed run, a confined one a
-    confined run. The run keeps the value it started with, also when it is
-    driven from another thread or loop.
 
     ``workspace_path`` is taken as-is, already resolved by the caller — unlike
     effort, it must NOT be re-derived here: a value shown on an approval card
@@ -300,7 +294,7 @@ def start_run(
     re-validate it still exists right before calling this rather than
     swapping to something else if it does not.
 
-    ``wake_on_finish``: a chat launched the run (the workflow_run tool, or a
+    ``wake_on_finish``: a chat launched the run (the Workflow.run tool, or a
     card or slash command in that chat), so its end reports back there.
     """
     from server.infrastructure.async_tasks import spawn
@@ -374,13 +368,10 @@ def start_run(
         on_event=lambda ev: _publish(run_id, session_id, ev),
     )
     _live[run_id] = run
-    from server.security import bypass_sandbox
     from server.tasks.owner import run_owned
 
-    if unsandboxed is None:
-        unsandboxed = bypass_sandbox.active()
     # The workflow's agents run their own commands: a chat Stop spares them.
-    _schedule(run_owned(f"workflow:{run_id}", _drive(run, unsandboxed)), run_id, spawn)
+    _schedule(run_owned(f"workflow:{run_id}", _drive(run)), run_id, spawn)
     return run_id
 
 
@@ -513,13 +504,10 @@ def _load_trusted_saved(name: str):
     return loaded if loaded and loaded["trusted"] else None
 
 
-async def _drive(run: WorkflowRun, unsandboxed: bool = False) -> None:
-    from server.security import bypass_sandbox
-
+async def _drive(run: WorkflowRun) -> None:
     outcome = {"status": "failed", "error": "runner did not start"}
     try:
-        with bypass_sandbox.entered(unsandboxed):
-            outcome = await run.run()
+        outcome = await run.run()
         outcome = verify_deliverables(outcome, getattr(run, "workspace_path", None))
     except Exception as e:  # noqa: BLE001
         log.error("workflow %s crashed: %s", run.run_id, e, exc_info=True)

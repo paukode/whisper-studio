@@ -12,7 +12,7 @@ import { notRunReason } from '@/hooks/chatStream/notRun';
 
 export type GroupState = 'running' | 'error' | 'stopped' | 'unchecked' | 'done';
 
-export type CallKind = 'file' | 'command' | 'search' | 'list' | 'fetch' | 'git' | 'memory' | 'other' | 'card';
+export type CallKind = 'file' | 'command' | 'search' | 'list' | 'fetch' | 'memory' | 'other' | 'card';
 
 /** One call, reduced to the words the row needs. */
 export interface CallDesc {
@@ -54,82 +54,39 @@ const MAX_TAIL_ITEMS = 3;
 // ── Tool vocabulary ───────────────────────────────────────────────────
 
 const FILE_VERBS: Record<string, [verb: string, base: string]> = {
-  ws_read_file: ['read', 'read'],
   Read: ['read', 'read'],
-  notebook_read: ['read', 'read'],
-  read_artifact: ['read', 'read'],
-  analyze_document: ['read', 'read'],
-  inspect_document: ['read', 'read'],
-  ws_edit_file: ['edited', 'edit'],
+  NotebookRead: ['read', 'read'],
+  'Artifact.read': ['read', 'read'],
+  AnalyzeDocument: ['read', 'read'],
+  InspectDocument: ['read', 'read'],
   Edit: ['edited', 'edit'],
-  notebook_edit: ['edited', 'edit'],
-  edit_artifact: ['edited', 'edit'],
-  ws_create_file: ['created', 'create'],
-  create_docx: ['created', 'create'],
-  create_pdf: ['created', 'create'],
-  create_pptx: ['created', 'create'],
-  create_xlsx: ['created', 'create'],
-  create_chart: ['created', 'create'],
-  create_visual: ['created', 'create'],
-  create_artifact: ['created', 'create'],
-  create_program: ['created', 'create'],
-  save_file: ['created', 'create'],
-  ws_write_file: ['wrote', 'write'],
+  NotebookEdit: ['edited', 'edit'],
+  'Artifact.edit': ['edited', 'edit'],
+  'Write.create': ['created', 'create'],
+  'Visual.chart': ['created', 'create'],
+  'Visual.diagram': ['created', 'create'],
+  'Artifact.create': ['created', 'create'],
+  'Artifact.build': ['created', 'create'],
+  SaveFile: ['created', 'create'],
+  'Write.replace': ['wrote', 'write'],
   Write: ['wrote', 'write'],
-  ws_delete_file: ['deleted', 'delete'],
+  DeleteFile: ['deleted', 'delete'],
 };
 
 const SEARCH_TOOLS = new Set([
-  'ws_grep', 'Grep', 'ws_glob', 'Glob', 'workspace_semantic_search', 'workspace_graph_query',
-  'tool_search', 'session_search', 'web_search', 'WebSearch',
+  'Grep', 'Glob', 'SemanticSearch', 'GraphQuery', 'ToolSearch', 'SessionSearch', 'WebSearch',
 ]);
-const LIST_TOOLS = new Set(['ws_list_directory', 'LS']);
+const LIST_TOOLS = new Set(['LS']);
 const COMMAND_TOOLS = new Set([
-  'ws_run_command', 'Bash', 'terminal_run', 'terminal_send', 'run_python', 'office_script', 'run_tool_script',
+  'Bash', 'Terminal.run', 'Terminal.send', 'Python', 'ToolScript',
 ]);
-const FETCH_TOOLS = new Set(['web_fetch', 'WebFetch']);
+const FETCH_TOOLS = new Set(['WebFetch']);
 
-/** Git tools that change something, with the input key that names the
- *  subject when one does. */
-const GIT_VERBS: Record<string, [verb: string, base: string, subjectKey: string | null]> = {
-  git_add_commit: ['committed', 'commit', null],
-  git_push: ['pushed', 'push', null],
-  git_push_pr: ['pushed', 'push', null],
-  git_pull: ['pulled', 'pull', null],
-  git_fetch: ['fetched', 'fetch', null],
-  git_clone: ['cloned', 'clone', null],
-  git_checkout: ['checked out', 'check out', 'branch'],
-  git_merge: ['merged', 'merge', 'branch'],
-  git_stash: ['stashed', 'stash', null],
-  git_create_branch: ['branched', 'branch', 'name'],
-  git_delete_branch: ['deleted the branch', 'delete the branch', 'branch'],
-};
-
-/** The read-only git tools read as the command they stand for. */
-const GIT_READ: Record<string, string> = {
-  git_status: 'git status',
-  git_diff: 'git diff',
-  git_log: 'git log',
-  git_show: 'git show',
-  git_blame: 'git blame',
-  git_branch_list: 'git branch',
-  git_stash_list: 'git stash list',
-};
-
-const MEMORY_VERBS: Record<string, [verb: string, base: string]> = {
-  memory_write: ['remembered', 'remember'],
-  memory_read: ['recalled', 'recall'],
-  memory_list: ['recalled', 'recall'],
-  memory_delete: ['forgot', 'forget'],
-};
-
-/** rules_write records a rule the user gave in one of four files under
+/** Remember records a rule the user gave in one of four files under
  *  ~/.whisper (server/rules_tools.py), named by its target. */
 const RULE_TARGETS: Record<string, string> = {
   project_rules: 'project rules',
   global_rules: 'global rules',
-  project_whisper_md: 'project WHISPER.md',
-  global_whisper_md: 'global WHISPER.md',
 };
 
 /** The synthetic cards sseEventCards.ts drops into the transcript. */
@@ -164,12 +121,22 @@ export function isSearchTool(name: string): boolean {
   return SEARCH_TOOLS.has(name);
 }
 
-/** A tool that runs a command line, including the read-only git tools. */
+/** A tool that runs a command line. */
 export function isCommandTool(name: string): boolean {
-  return COMMAND_TOOLS.has(name) || name in GIT_READ;
+  return COMMAND_TOOLS.has(name);
 }
 
 // ── Small helpers ─────────────────────────────────────────────────────
+
+/** A tool id in plain words: "ToolScript" reads "tool script", "Cron.create"
+ *  reads "cron create", and a name from outside the app keeps its words. */
+export function plainName(name: string): string {
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[._]+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
 
 function str(v: unknown): string | null {
   return typeof v === 'string' && v.trim() ? v : null;
@@ -288,39 +255,51 @@ export function summariseTool(tool: ToolUseEvent): string {
   const path = str(input.path ?? input.file_path ?? input.filepath);
   const pattern = str(input.pattern ?? input.query);
 
-  if (name === 'ws_run_command' || name === 'Bash' || name === 'terminal_run') {
+  if (name === 'Bash' || name === 'Bash' || name === 'Terminal.run') {
     return oneLine(str(input.command ?? input.cmd) ?? '');
   }
-  if (name === 'terminal_send') {
+  if (name === 'Terminal.send') {
     // The persistent terminal takes its line under `input`, not `command`.
     return oneLine(str(input.input) ?? '');
   }
-  if (name === 'run_python') {
+  if (name === 'Python') {
     return head(str(input.code) ?? '', 80);
   }
   if (name in FILE_VERBS) {
     return path ? path.split('/').slice(-2).join('/') : '';
   }
-  if (name === 'ws_grep' || name === 'Grep') {
+  if (name === 'Grep' || name === 'Grep') {
     const inPath = path ? ` in ${basename(path)}` : '';
     return pattern ? `"${head(pattern, 40)}"${inPath}` : (path ?? '');
   }
-  if (name === 'ws_glob' || name === 'Glob' || name === 'ws_list_directory' || name === 'LS') {
+  if (name === 'Glob' || name === 'Glob' || name === 'LS' || name === 'LS') {
     return head(str(input.pattern ?? input.path) ?? '', 60);
   }
-  if (name === 'task_create' || name === 'task_update' || name === 'TodoWrite') {
-    const subject = str(input.subject ?? input.title);
-    const status = str(input.status);
-    if (subject) return status ? `${subject}: ${status}` : subject;
-    return status ?? '';
-  }
-  if (name === 'web_fetch' || name === 'WebFetch' || name === 'web_search' || name === 'WebSearch') {
+  if (name === 'WebFetch' || name === 'WebFetch' || name === 'WebSearch' || name === 'WebSearch') {
     return oneLine(str(input.url ?? input.query) ?? '');
   }
-  if (name === 'cron_create') {
+  if (name === 'Cron.create') {
     return head(str(input.name) ?? '', 50);
   }
+  if (name === 'Browser') {
+    // The step that runs now, else every step of the call in order.
+    if (tool.step && isRunning(tool)) {
+      const { step, total, name: stepName, input: stepInput } = tool.step;
+      const what = browserStep({ ...stepInput, action: stepName.split('.').pop() });
+      return total > 1 ? `step ${step} of ${total}: ${what}` : what;
+    }
+    const steps = Array.isArray(input.actions) ? input.actions : [];
+    return head(steps.map(browserStep).join(', '), 120);
+  }
   return '';
+}
+
+/** One step of a Browser call: its action and what it acts on. */
+function browserStep(step: unknown): string {
+  const s = (step ?? {}) as Record<string, unknown>;
+  const action = str(s.action) ?? 'step';
+  const target = str(s.url) ?? str(s.selector) ?? str(s.preset) ?? '';
+  return target ? `${action} ${head(target, 40)}` : action;
 }
 
 /** The preview the server sends of a longer result: its first 2000
@@ -354,7 +333,7 @@ function lastFooter(text: string, re: RegExp, group = 1): number | null {
   return m ? Number(m[group]) : null;
 }
 
-/** ws_grep in its three output modes: files_with_matches ends on "(N
+/** Grep in its three output modes: files_with_matches ends on "(N
  *  files)", count on "(N total matches across M files)", content is one
  *  "path:line:text" row per matching line. A paged answer ends on a
  *  "(showing N results, ...)" hint, so its count is a floor. */
@@ -373,7 +352,7 @@ function grepCount(text: string, whole: boolean): string | null {
   return hint ? `${matches}+ matches` : plural(matches, 'match', 'matches');
 }
 
-/** ws_glob: the paths, then "(N files)" or a paging hint. */
+/** Glob: the paths, then "(N files)" or a paging hint. */
 function globCount(text: string): string | null {
   if (text.startsWith('No files matched.')) return '0 files';
   const files = lastFooter(text, FILES_FOOTER);
@@ -382,7 +361,7 @@ function globCount(text: string): string | null {
   return paged !== null ? `${paged}+ files` : null;
 }
 
-/** ws_list_directory: one indented line per entry. */
+/** LS: one indented line per entry. */
 function listCount(text: string, whole: boolean): string | null {
   if (text === '(empty directory)') return '0 items';
   if (!whole) return null;
@@ -400,9 +379,9 @@ export function countFromResult(toolName: string, result?: string, whole = true)
   // trimEnd only: a listing's rows begin with their indent.
   const text = (result ?? '').trimEnd();
   if (!text.trim()) return null;
-  if (toolName === 'ws_grep' || toolName === 'Grep') return grepCount(text, whole);
-  if (toolName === 'ws_glob' || toolName === 'Glob') return globCount(text);
-  if (toolName === 'ws_list_directory') return listCount(text, whole);
+  if (toolName === 'Grep' || toolName === 'Grep') return grepCount(text, whole);
+  if (toolName === 'Glob' || toolName === 'Glob') return globCount(text);
+  if (toolName === 'LS') return listCount(text, whole);
   return null;
 }
 
@@ -437,13 +416,13 @@ const NOUNS: Record<string, [noun: string, pluralForm: string]> = {
 };
 
 /** The path a file call's input names, which the detail line links to the
- *  editor. A bare `filename` is never one: save_file writes it to
- *  ~/Documents or to its destination_path, and analyze_document's names an
+ *  editor. A bare `filename` is never one: SaveFile writes it to
+ *  ~/Documents or to its destination_path, and AnalyzeDocument's names an
  *  attachment, so joining it to the workspace would open the wrong file. A
- *  save_file destination counts when it is absolute or under ~ (the row
+ *  SaveFile destination counts when it is absolute or under ~ (the row
  *  links only the absolute one, see resolvePath). */
 function filePathOf(name: string, input: Record<string, unknown>): string | null {
-  if (name === 'save_file') {
+  if (name === 'SaveFile') {
     const destination = str(input.destination_path);
     return destination && /^[/~]/.test(destination) ? destination : null;
   }
@@ -483,20 +462,15 @@ export function describeCall(tool: ToolUseEvent): CallDesc {
     const subject = path ? basename(path) : filename ? basename(filename) : title ? head(title, 40) : null;
     return make({ kind: 'file', verb, base, subject, line: filename ?? subject ?? '', path });
   }
-  if (name in GIT_READ) {
-    const command = GIT_READ[name];
-    return make({ kind: 'command', verb: 'ran', base: 'run', subject: command, line: command, command });
-  }
   if (COMMAND_TOOLS.has(name)) {
-    const command = name === 'terminal_send' ? str(input.input) : str(input.command ?? input.cmd);
+    const command = name === 'Terminal.send' ? str(input.input) : str(input.command ?? input.cmd);
     if (command) {
       return make({ kind: 'command', verb: 'ran', base: 'run', subject: head(command, MAX_LABEL_COMMAND), line: oneLine(command), command });
     }
     // Code tools carry a program, not a command line.
-    const subject = name === 'run_python' ? 'python'
-      : name === 'office_script' ? 'an office script'
-        : name === 'run_tool_script' ? 'a tool script'
-          : null;
+    const subject = name === 'Python' ? 'python'
+      : name === 'ToolScript' ? 'a tool script'
+        : null;
     const code = str(input.code);
     return make({ kind: 'command', verb: 'ran', base: 'run', subject, line: code ? head(code, 80) : subject ?? '' });
   }
@@ -518,25 +492,19 @@ export function describeCall(tool: ToolUseEvent): CallDesc {
     const url = str(input.url);
     return make({ kind: 'fetch', verb: 'fetched', base: 'fetch', subject: url ? hostOf(url) : null, line: url ?? '' });
   }
-  if (name in GIT_VERBS) {
-    const [verb, base, key] = GIT_VERBS[name];
-    const subject = key ? str(input[key]) : null;
-    const message = str(input.message);
-    return make({ kind: 'git', verb, base, subject, line: subject ?? (message ? head(message, 80) : '') });
-  }
-  if (name in MEMORY_VERBS) {
-    const [verb, base] = MEMORY_VERBS[name];
-    // memory_read and memory_delete name their memory by its file alone.
-    const filename = str(input.filename);
-    const subject = str(input.name ?? input.key ?? input.query) ?? (filename ? basename(filename) : null);
-    return make({ kind: 'memory', verb, base, subject, line: subject ?? '', noun: 'memory', nounPlural: 'memories' });
-  }
-  if (name === 'rules_write') {
+  if (name === 'Remember') {
     const target = str(input.target);
     const subject = target ? RULE_TARGETS[target] ?? target.replace(/_/g, ' ') : null;
     return make({ kind: 'memory', verb: 'saved', base: 'save', subject, line: subject ?? '', noun: 'rule', nounPlural: 'rules' });
   }
-  const friendly = name.replace(/_/g, ' ');
+  if (name === 'Browser') {
+    // The row names the actions of the call: "Ran browser navigate, click".
+    const steps = Array.isArray(input.actions) ? input.actions : [];
+    const actions = unique(steps.map((s) => str((s as Record<string, unknown> | null)?.action)).filter((a): a is string => Boolean(a)));
+    const subject = actions.length ? `browser ${actions.join(', ')}` : 'browser';
+    return make({ kind: 'other', verb: 'ran', base: 'run', subject, line: summariseTool(tool) || subject });
+  }
+  const friendly = plainName(name);
   return make({ kind: 'other', verb: 'ran', base: 'run', subject: friendly, line: summariseTool(tool) || friendly });
 }
 
@@ -644,7 +612,7 @@ export function progressSize(tool: ToolUseEvent): number | null {
 
 /** The call the model still writes (its arguments stream in), named for the
  *  live reply's headline: "Writing report.html", "Creating a file",
- *  "Preparing office script". The newest such call; null when the model
+ *  "Preparing python". The newest such call; null when the model
  *  writes none. `chars` is the size received so far, null when unknown. */
 export function writingCall(tools: readonly ToolUseEvent[]): { text: string; chars: number | null } | null {
   for (let i = tools.length - 1; i >= 0; i--) {
@@ -654,7 +622,7 @@ export function writingCall(tools: readonly ToolUseEvent[]): { text: string; cha
     const desc = describeCall(tool);
     const text = desc.kind === 'file'
       ? `${capitalize(progressive(desc.base))} ${desc.subject ?? 'a file'}`
-      : `Preparing ${tool.toolName.replace(/_/g, ' ')}`;
+      : `Preparing ${plainName(tool.toolName)}`;
     return { text, chars };
   }
   return null;

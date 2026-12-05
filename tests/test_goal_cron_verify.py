@@ -108,7 +108,7 @@ def test_unmet_then_met_pushes_ok(monkeypatch):
 
 
 def test_verify_sees_notify_user_content(monkeypatch):
-    # A run that delivers its report via notify_user must not be judged as
+    # A run that delivers its report via Notify must not be judged as
     # missing its deliverable: the notifications are folded into what the
     # evaluator reads.
     import server.goals.cron_verify as CV
@@ -170,7 +170,7 @@ def test_the_verifier_reads_the_answer_the_run_finished_on(monkeypatch):
             [
                 msg_start(),
                 *text_block("Checking the numbers."),
-                *tool_use_block("tu_1", "web_search", {"query": "weekly numbers"}, index=1),
+                *tool_use_block("tu_1", "WebSearch", {"query": "weekly numbers"}, index=1),
                 *msg_end(stop_reason="tool_use"),
             ],
             [msg_start(), *text_block("weekly report: all good"), *msg_end(stop_reason="end_turn")],

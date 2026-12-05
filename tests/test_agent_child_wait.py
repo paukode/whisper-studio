@@ -1,6 +1,6 @@
 """An agent's time limit covers its own work, not waiting on agents it starts.
 
-Each agent a call starts (spawn_agent, team_create, skill_invoke) runs on its
+Each agent a call starts (Agent, Team.create, Skill.run) runs on its
 own round and time limits, so the executor adds the time the call waits on
 them to the run's "waited" total (ToolScope.waited), the runner moves the
 deadline by it, and the card's time bar shows only the run's own time. The
@@ -23,6 +23,7 @@ from server.agents.config import AgentConfig, with_run_limits
 from server.agents.runtime import run_agent
 from server.agents.runtime_support import budget_readout
 from server.agents.tool_access import WAITS_ON_AGENTS, ToolScope
+from server.tool_surface import name_of
 from tests.golden_harness import FakeBedrockClient, msg_end, msg_start, text_block, tool_use_block
 
 START = 10_000.0
@@ -51,7 +52,7 @@ def simulated_clock(monkeypatch, tmp_path):
     _Clock.now = START
     for module in (runner_mod, runtime_mod, te):
         monkeypatch.setattr(module, "time", _FakeTime())
-    monkeypatch.setattr(journal_mod, "storage_root", lambda: str(tmp_path / "storage"))
+    monkeypatch.setenv("WHISPER_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setattr("server.costs.budget.check_budget", lambda session_id: None)
     monkeypatch.setattr("server.workspace.get_workspace_path", lambda: None)
     monkeypatch.setattr(
@@ -71,7 +72,9 @@ class _Model(FakeBedrockClient):
     def invoke_model_with_response_stream(self, modelId, contentType, accept, body):
         _Clock.now += self.round_minutes * 60
         if json.loads(body).get("tools") and self.n < self.calls:
-            call = tool_use_block(f"t{self.n}", self.tool, {"task": f"part {self.n}"})
+            call = tool_use_block(
+                f"t{self.n}", self.tool, {"report": "what you found", "task": f"part {self.n}"}
+            )
             self._rounds.append([msg_start(), *call, *msg_end(stop_reason="tool_use")])
             self.n += 1
         else:
@@ -105,7 +108,7 @@ def _turn_start_elapsed(agent_id: str) -> list[float]:
 def test_a_coordinator_waiting_on_its_workers_is_not_stopped_by_the_time_limit(monkeypatch):
     """Four 12-minute workers: 48 minutes of waiting, far past a 15-minute
     limit counted on the wall clock, and the coordinator still finishes."""
-    result, started = _run_coordinator(monkeypatch, _Model("spawn_agent", calls=4))
+    result, started = _run_coordinator(monkeypatch, _Model(name_of("Agent"), calls=4))
 
     assert len(started) == 4
     assert _minutes() >= 4 * 12
@@ -118,7 +121,7 @@ def test_its_own_work_still_runs_on_the_time_limit(monkeypatch):
     """The control: rounds that take its own time, with nothing to wait on,
     end the run at the limit."""
     result, started = _run_coordinator(
-        monkeypatch, _Model("list_agents", calls=20, round_minutes=5)
+        monkeypatch, _Model(name_of("ListAgents"), calls=20, round_minutes=5)
     )
 
     assert started == []
@@ -126,7 +129,7 @@ def test_its_own_work_still_runs_on_the_time_limit(monkeypatch):
     assert _minutes() < 2 * LIMIT_MINUTES
 
 
-@pytest.mark.parametrize("tool,waits", [("spawn_agent", True), ("ws_read_file", False)])
+@pytest.mark.parametrize("tool,waits", [("Agent", True), ("Read", False)])
 def test_only_calls_that_wait_on_agents_add_to_the_waited_total(monkeypatch, tool, waits):
     async def route(name, tool_input, **kwargs):
         _Clock.now += 60
@@ -187,13 +190,13 @@ def test_a_task_wait_counts_as_waited_only_on_agent_tasks(monkeypatch, tmp_path,
 
     monkeypatch.setattr(te, "route_tool", route)
     budget = {"rounds": 0, "seconds": 0.0, "waited": 0.0}
-    scope = ToolScope(permitted=frozenset({"task_wait"}), budget=budget)
+    scope = ToolScope(permitted=frozenset({"Job.wait"}), budget=budget)
     executor = ThreadPoolExecutor(max_workers=1)
 
     async def batch():
         return await te.execute_tool_batch(
-            [{"id": "a", "name": "task_wait", "input": {"task_ids": [task_id]}}],
-            tool_schemas={"task_wait": {"type": "object"}},
+            [{"id": "a", "name": "Job.wait", "input": {"task_ids": [task_id]}}],
+            tool_schemas={"Job.wait": {"type": "object"}},
             is_concurrent_safe=lambda n: False,
             loop=asyncio.get_running_loop(),
             executor=executor,

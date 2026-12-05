@@ -79,9 +79,9 @@ def forget_load_error() -> None:
 
 def configured_name() -> str:
     """Which encoder the config asks for (unknown values fall back to ReDimNet2)."""
-    from server.infrastructure.config import get as config_get
+    from server.infrastructure.config import get as config_value
 
-    raw = str(config_get("speaker_embedder") or NAME_REDIMNET).strip().lower()
+    raw = str(config_value("speaker_embedder") or NAME_REDIMNET).strip().lower()
     return raw if raw in (NAME_REDIMNET, NAME_ECAPA) else NAME_REDIMNET
 
 

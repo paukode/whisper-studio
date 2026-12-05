@@ -61,7 +61,7 @@ class ThinkingAdapter:
                 midturn_inbox.push(self.session_id, NOTE, kind=self.kind)
             yield ThinkingDelta(text="still drafting")
             if push_now and self.push_at == "tool":
-                yield ToolCallStart(id="t1", name="memory_list")
+                yield ToolCallStart(id="t1", name="Memory.list")
                 midturn_inbox.push(self.session_id, NOTE, kind=self.kind)
             text = f"draft {round_num}"
             yield TextDelta(text=text)
@@ -85,7 +85,6 @@ def _ctx(session_id: str, adapter, max_rounds: int = 10) -> TurnContext:
         loop=None,
         executor=None,
         tool_exec_model_id="",
-        memory_hooks=lambda msgs: None,
         midturn_inbox=True,
     )
 

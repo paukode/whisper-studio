@@ -1,4 +1,4 @@
-"""Executor for the ``session_search`` tool (see server/infrastructure/session_search.py).
+"""Executor for the ``SessionSearch`` tool (see server/infrastructure/session_fts.py).
 
 Four calling shapes, inferred from the arguments (no mode parameter):
 
@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 
-from server.infrastructure import session_search as _ss
+from server.infrastructure import session_fts as _ss
 
 _TOP_HIT_WINDOW = 3
 
@@ -23,7 +23,7 @@ _TOP_HIT_WINDOW = 3
 def _enabled() -> bool:
     from server.infrastructure.feature_flags import is_enabled
 
-    return is_enabled("session_search")
+    return is_enabled("SessionSearch")
 
 
 def _int(value, default: int | None) -> int | None:
@@ -35,7 +35,7 @@ def _int(value, default: int | None) -> int | None:
 
 def execute_session_search(tool_input: dict, session_id: str = "") -> str:
     if not _enabled():
-        return json.dumps({"error": "session_search is disabled (feature flag session_search)"})
+        return json.dumps({"error": "SessionSearch is disabled (feature flag SessionSearch)"})
     query = str(tool_input.get("query") or "").strip()
     target = str(tool_input.get("session_id") or "").strip() or None
     around = _int(tool_input.get("around_index"), None)

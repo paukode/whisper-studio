@@ -94,7 +94,7 @@ def test_two_texts_on_the_same_side_are_not_a_conflict():
 @pytest.mark.parametrize(
     "demand",
     [
-        "Call task_update immediately when a step is done.",
+        "Call Tasks immediately when a step is done.",
         "Verify with a screenshot after every change.",
     ],
 )
@@ -131,7 +131,7 @@ def test_every_fixed_section_sits_on_a_cached_layer():
     parking it on a per-request layer bills it again on every round. The
     per-request sections with fixed text are the ones a caller fills or
     switches on for one request."""
-    per_request = {"plan_mode", "memory_context", "session_memory_context"}
+    per_request = {"plan_mode", "memory_context"}
     for section in get_registry().get_sections():
         if section.builder is None and section.name not in per_request:
             assert int(section.layer) <= int(PromptLayer.WORKSPACE), section.name
@@ -182,13 +182,11 @@ def test_task_tool_descriptions_agree_with_the_task_tracking_rule():
     texts["prompt"] = TASK_TRACKING
     assert find_conflicts(texts) == []
     by_name = {t["name"]: t["description"] for t in TASK_TOOLS}
-    for name in ("task_create", "task_update", "task_stop"):
-        assert "same round" in by_name[name] or "one round" in by_name[name], name
-    assert "do not call this" in by_name["task_list"]
+    assert "same round" in by_name["Tasks"]
 
 
 def test_the_live_task_list_is_per_request_and_the_rule_is_not(monkeypatch):
-    """The model is told not to call task_list to re-read its own tasks, so
+    """The model has no call that reads its task list back, so
     the list has to reach it another way: the state block of the turn's
     message. The system prompt holds the rule and never the list."""
     from server.prompts import build_turn_state
@@ -201,22 +199,6 @@ def test_the_live_task_list_is_per_request_and_the_rule_is_not(monkeypatch):
     assert TASK_TRACKING in static
 
 
-# ── The deck skill delivers one file ──────────────────────────────────────────
-
-
-def test_the_deck_skill_has_one_deliverable_path(bundled_skills):
-    """One deliverable, one file: the skill writes the deck with the file
-    tools and names no second home for it. An instruction to also make an
-    artifact card is what led a session to keep two copies in step."""
-    skill = bundled_skills["presentation_builder"]
-    body = skill["body"]
-    assert "ws_create_file" in body and "ws_edit_file" in body
-    for text in (body, skill["description"]):
-        assert "create_artifact" not in text
-        assert "edit_artifact" not in text
-    assert find_conflicts({"prompt": FILE_DELIVERY, "skill": body}) == []
-
-
 # ── Verification is stated once ───────────────────────────────────────────────
 
 
@@ -227,8 +209,9 @@ def test_heavy_visual_checks_go_to_an_agent_that_can_run_them():
     full-access agent is refused."""
     from server.agents.config import AGENT_TYPES
     from server.preview.tools import PREVIEW_TOOL_NAMES
+    from server.tool_surface import mention
 
-    assert "spawn_agent" in VERIFICATION
+    assert mention("Agent") in VERIFICATION
     general = AGENT_TYPES["general"]
     assert not general.read_only
     assert general.allowed_tools is None or set(PREVIEW_TOOL_NAMES) <= general.allowed_tools

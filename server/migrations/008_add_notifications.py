@@ -1,6 +1,6 @@
 """Persistent notification log.
 
-notify_user shows a 5-second toast. This table gives every notification, from
+Notify shows a 5-second toast. This table gives every notification, from
 chat turns, agents, and cron runs, a durable, queryable record that outlives
 the toast and feeds the header bell over ``GET /api/notifications``, so a user
 away from the screen can catch up.
@@ -9,7 +9,7 @@ away from the screen can catch up.
 import sqlite3
 
 VERSION = 8
-DESCRIPTION = "Add notifications table for the persistent notify_user log"
+DESCRIPTION = "Add notifications table for the persistent Notify log"
 
 
 def migrate(conn: sqlite3.Connection) -> None:

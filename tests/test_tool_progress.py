@@ -34,7 +34,7 @@ def _fc_round(deltas: list[str]):
         FakeEvent(
             type="response.output_item.added",
             item=FakeEvent(
-                type="function_call", id="item_1", call_id="call_1", name="create_artifact"
+                type="function_call", id="item_1", call_id="call_1", name="Artifact.create"
             ),
         )
     ]
@@ -60,7 +60,7 @@ def test_openai_adapter_reports_progress_per_step(monkeypatch):
     )
     progress = [e for e in evs if isinstance(e, EV.ToolCallProgress)]
     assert progress, "expected progress events for a large tool call"
-    assert all(p.name == "create_artifact" for p in progress)
+    assert all(p.name == "Artifact.create" for p in progress)
     chars = [p.chars for p in progress]
     assert chars == sorted(chars) and chars[0] >= STEP
     # One report per crossed step, never per delta.
@@ -85,7 +85,9 @@ def test_engine_forwards_progress_as_skill_progress_frames(monkeypatch):
         [
             [
                 msg_start(),
-                *tool_use_block("t1", "create_artifact", {"title": "Big", "html": big_html}),
+                *tool_use_block(
+                    "t1", "Artifact", {"action": "create", "title": "Big", "html": big_html}
+                ),
                 *msg_end(stop_reason="tool_use"),
             ],
             [msg_start(), *text_block("Here it is."), *msg_end(stop_reason="end_turn")],
@@ -94,7 +96,7 @@ def test_engine_forwards_progress_as_skill_progress_frames(monkeypatch):
     lines = run_chat_turn(monkeypatch, client, {"question": "build it"})
     frames = [json.loads(ln) for ln in lines if ln.startswith("{")]
     progress = [f["skill_progress"] for f in frames if "skill_progress" in f]
-    assert progress and progress[0]["name"] == "create_artifact"
+    assert progress and progress[0]["name"] == "Artifact.create"
     assert progress[0]["chars"] >= STEP
     # The card and the answer still arrive; the turn ends normally.
     assert any("program_artifact" in f for f in frames)
@@ -106,7 +108,7 @@ def test_small_tool_calls_emit_no_progress_frame(monkeypatch):
         [
             [
                 msg_start(),
-                *tool_use_block("t1", "create_artifact", {"title": "Tiny", "html": "<p>hi</p>"}),
+                *tool_use_block("t1", "Artifact.create", {"title": "Tiny", "html": "<p>hi</p>"}),
                 *msg_end(stop_reason="tool_use"),
             ],
             [msg_start(), *text_block("Done."), *msg_end(stop_reason="end_turn")],
@@ -137,7 +139,7 @@ def test_progress_frame_names_the_file_when_the_path_came_first(monkeypatch):
             [
                 msg_start(),
                 *tool_use_block(
-                    "t1", "ws_write_file", {"path": "site/index.html", "content": "z" * (3 * STEP)}
+                    "t1", "Write.replace", {"path": "site/index.html", "content": "z" * (3 * STEP)}
                 ),
                 *msg_end(stop_reason="tool_use"),
             ],
@@ -168,7 +170,7 @@ def test_a_quiet_tool_call_reports_its_name_before_the_content(monkeypatch):
 
     monkeypatch.setattr(AN, "TOOL_EARLY_REPORT_S", 0.05)
     given = {"path": "site/index.html", "content": "<p>short</p>"}
-    start, delta, stop = tool_use_block("t1", "ws_write_file", given)
+    start, delta, stop = tool_use_block("t1", "Write.replace", given)
     encoded = delta["delta"]["partial_json"]
     cut = encoded.index('"content"')
     first = {**delta, "delta": {**delta["delta"], "partial_json": encoded[:cut]}}
@@ -185,7 +187,7 @@ def test_a_quiet_tool_call_reports_its_name_before_the_content(monkeypatch):
     assert [p["input"] for p in progress] == [{"path": "site/index.html"}]
     assert progress[0]["chars"] < STEP
     # The call still runs with its whole input.
-    (whole,) = [f for f in frames if f.get("skill_input") == "ws_write_file"]
+    (whole,) = [f for f in frames if f.get("skill_input") == "Write.replace"]
     assert whole["input"] == given
 
 

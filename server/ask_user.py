@@ -1,7 +1,7 @@
 """
-Tool descriptors for ask_user_question, sleep and create_artifact.
+Tool descriptors for AskUser, sleep and Artifact.create.
 
-ask_user_question pauses the stream and presents a question with
+AskUser pauses the stream and presents a question with
 multiple-choice options; the frontend renders a question widget and the
 user's selection is sent as the next chat message. Its choices follow one
 rule, enforced by question_options_refusal: none (a typed answer only) or at
@@ -54,7 +54,7 @@ SKIPPED_ANSWER_PREFIX = "The user skipped this question."
 # ── Tool definitions ──────────────────────────────────────────────────────────
 
 ASK_USER_TOOL = {
-    "name": "ask_user_question",
+    "name": "AskUser",
     "description": (
         "Ask the user a multiple-choice question. The turn pauses until they answer. "
         "Ask only when the choice changes what the user will see, costs money, or cannot be "
@@ -93,11 +93,11 @@ ASK_USER_TOOL = {
 }
 
 SLEEP_TOOL = {
-    "name": "sleep",
+    "name": "Sleep",
     "description": (
         "Wait for a specified number of seconds. Use for rate-limiting retries, or when "
         "the user asks you to pause. Do not use it to wait for background tasks, agents "
-        "or workflows: call task_wait or workflow_wait, which block until the work ends, "
+        "or workflows: call Job (action wait) or Workflow (action wait), which block until the work ends, "
         "or end the turn. Maximum 30 seconds per call."
     ),
     "input_schema": {
@@ -113,7 +113,7 @@ SLEEP_TOOL = {
 }
 
 CREATE_ARTIFACT_TOOL = {
-    "name": "create_artifact",
+    "name": "Artifact.create",
     "description": (
         "Create a self-contained artifact and render it as an inline card in the "
         "chat with a title, description, live preview button, and download button. "
@@ -123,10 +123,10 @@ CREATE_ARTIFACT_TOOL = {
         "card of it. The html "
         "field must be a complete, standalone HTML document with <!DOCTYPE html>. "
         "For a new request to build an app, program, tool, game, or dashboard, "
-        "prefer the create_program tool first so the user can choose a single "
-        "page or a modular project; use create_artifact once the HTML is ready. "
+        "prefer the Artifact (action build) tool first so the user can choose a single "
+        "page or a modular project; use Artifact (action create) once the HTML is ready. "
         "To change an artifact that already exists in this session, use "
-        "read_artifact and edit_artifact instead of regenerating it."
+        "Artifact (action read) and Artifact (action edit) instead of regenerating it."
     ),
     "input_schema": {
         "type": "object",

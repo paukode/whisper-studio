@@ -53,7 +53,7 @@ def test_emit_progress_payload_shape(monkeypatch):
         job_name="nightly",
         phase="tool_call",
         turn=2,
-        tool_name="web_search",
+        tool_name="WebSearch",
         tool_input_preview="{'query': 'x'}",
     )
     assert len(published) == 1
@@ -68,7 +68,7 @@ def test_emit_progress_payload_shape(monkeypatch):
     assert payload["agent_name"] == "nightly"
     assert payload["agent_type"] == "cron"
     assert payload["phase"] == "tool_call"
-    assert payload["tool_name"] == "web_search"
+    assert payload["tool_name"] == "WebSearch"
     assert payload["turn"] == 2
 
 

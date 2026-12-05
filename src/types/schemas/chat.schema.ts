@@ -44,19 +44,6 @@ export const TeamProgressEventSchema = z.object({
   agents_completed: z.number().optional(),
 }).passthrough();
 
-/** One claim the server verified (an item of the `deliveries` frame). Every
- *  field is declared, since a nested z.object drops the keys it does not
- *  name; the optional ones also accept null, which reads as absent. `kind`
- *  stays an open string: a kind this client does not know yet still renders. */
-const DeliverySchema = z.object({
-  kind: z.string(),
-  target: z.string(),
-  label: z.string(),
-  detail: z.string().nullable().optional(),
-  href: z.string().nullable().optional(),
-  at: z.string().nullable().optional(),
-});
-
 /** Schema for SSE event data parsed from JSON.parse in useChatStream. */
 export const SSEEventDataSchema = z.object({
   // Text streaming
@@ -110,6 +97,20 @@ export const SSEEventDataSchema = z.object({
     tool_use_id: z.string().optional(),
     input: z.record(z.string(), z.string()).optional(),
   }).optional(),
+  /** The step of a Browser call that starts now. */
+  tool_step: z.object({
+    tool_use_id: z.string(),
+    name: z.string(),
+    step: z.number(),
+    total: z.number(),
+    input: z.record(z.string(), z.unknown()).optional(),
+  }).optional(),
+  /** skill_result of a Browser call: its screenshots, in step order. */
+  preview_images: z.array(z.object({
+    media_type: z.string(),
+    data: z.string(),
+    caption: z.string().optional(),
+  })).optional(),
 
   // Approvals — generic shape; `preview` selects the renderer.
   approval_request: z.object({
@@ -117,6 +118,8 @@ export const SSEEventDataSchema = z.object({
     card_id: z.string(),
     tool_use_id: z.string(),
     action: z.string(),
+    /** The name the model calls this tool by, for the text it reads. */
+    tool: z.string().optional(),
     category: z.string(),
     preview: z.enum(['diff', 'command', 'text']),
     summary: z.string(),
@@ -171,10 +174,6 @@ export const SSEEventDataSchema = z.object({
     reason: z.string().optional(),
     attempt: z.number().optional(),
   }).optional(),
-  // Claims the server verified, one frame per verified sentence.
-  deliveries: z.object({
-    items: z.array(DeliverySchema),
-  }).optional(),
   goal_cap_reached: z.object({
     attempt: z.number().optional(),
     cap: z.number().optional(),
@@ -222,7 +221,7 @@ export const SSEEventDataSchema = z.object({
     source: z.string(),
     tool_use_id: z.string().optional(),
   }).optional(),
-  notify_user: z.record(z.string(), z.unknown()).optional(),
+  notify: z.record(z.string(), z.unknown()).optional(),
   team_results: z.record(z.string(), z.unknown()).optional(),
   team_progress: TeamProgressEventSchema.optional(),
   /** Cron card emitted by server/cron_scheduler.py when a cron is
@@ -241,7 +240,7 @@ export const SSEEventDataSchema = z.object({
     timestamp: z.string(),
   }).passthrough().optional(),
   /** Cross-session message emitted by
-   *  server/agent_tools/cross_session.py:send_session_message.
+   *  server/agent_tools/cross_session.py:SendMessage.session.
    *  Dispatched as a fresh ChatMessage with role='session_message'. */
   session_message: z.object({
     from_session_id: z.string(),

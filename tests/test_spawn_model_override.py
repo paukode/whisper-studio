@@ -1,4 +1,4 @@
-"""spawn_agent ``model`` override.
+"""Agent ``model`` override.
 
 The param used to exist only as an informational hint inside agent_definition
 that never selected anything. It now resolves through the same
@@ -86,7 +86,7 @@ def test_resolver_tool_capable_local_key_is_honoured(monkeypatch):
     assert warning == ""
 
 
-# ── spawn_agent threads the resolution through ───────────────────────────────
+# ── Agent threads the resolution through ───────────────────────────────
 
 
 def _spawn(monkeypatch, tool_input, models=None):
@@ -108,21 +108,21 @@ def _spawn(monkeypatch, tool_input, models=None):
 
 
 def test_spawn_override_reaches_run_agent_and_result(monkeypatch):
-    seen, payload = _spawn(monkeypatch, {"task": "t", "model": "haiku"})
+    seen, payload = _spawn(monkeypatch, {"report": "what you found", "task": "t", "model": "haiku"})
     assert seen["model_id_override"] == "global.anthropic.claude-haiku-4-5"
     assert payload["model_key"] == "haiku"
     assert "model_warning" not in payload
 
 
 def test_spawn_unknown_override_falls_back_and_warns_in_result(monkeypatch):
-    seen, payload = _spawn(monkeypatch, {"task": "t", "model": "nope"})
+    seen, payload = _spawn(monkeypatch, {"report": "what you found", "task": "t", "model": "nope"})
     assert seen["model_id_override"] == "session-model-id"
     assert payload["model_key"] is None
     assert "unknown model" in payload["model_warning"]
 
 
 def test_spawn_without_override_keeps_session_model_and_quiet_result(monkeypatch):
-    seen, payload = _spawn(monkeypatch, {"task": "t"})
+    seen, payload = _spawn(monkeypatch, {"report": "what you found", "task": "t"})
     assert seen["model_id_override"] == "session-model-id"
     assert "model_key" not in payload
     assert "model_warning" not in payload

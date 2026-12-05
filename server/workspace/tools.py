@@ -3,14 +3,14 @@
 Four schema groups, ALL returned unconditionally: the tool catalog is
 byte-stable across workspace connect/disconnect so the prompt-prefix cache
 survives the flip (register always, refuse at execution):
-- get_global_workspace_tools(): ws_open_folder, so the model can connect a
+- get_global_workspace_tools(): OpenFolder, so the model can connect a
   workspace mid-conversation.
 - get_workspace_write_tools(): the five file-write tools. With no workspace,
-  the write tools and ws_create_file work in the session's own scratch
-  folder (server.workspace.state.work_root); save_file saves to ~/Documents
+  the write tools and Write.create work in the session's own scratch
+  folder (server.workspace.state.work_root); SaveFile saves to ~/Documents
   (or the path the user named) through the save approval.
 - get_workspace_tools(): read/list/grep/glob, the write tools and
-  ws_run_command, which runs in the scratch folder when no workspace is
+  Bash, which runs in the scratch folder when no workspace is
   connected; the search tools answer "No workspace connected."
 - get_worktree_tools(): executors refuse when the workspace is not a git repo.
 """
@@ -22,15 +22,15 @@ def get_global_workspace_tools() -> list[dict]:
     """Tools always available regardless of whether a workspace is connected."""
     return [
         {
-            "name": "ws_open_folder",
+            "name": "OpenFolder",
             "description": (
-                "[Workspace] Open (connect) a folder as the workspace when the user asks to open, "
+                "Open (connect) a folder as the workspace when the user asks to open, "
                 "connect or switch to a folder or project. Give the path as said (~ and absolute "
                 "paths work) or just the folder name: a name is looked up case-insensitively and "
                 "spelling-tolerantly under its parent, the usual roots (~, ~/Documents, ~/Desktop, "
                 "~/Downloads, ~/Developer, ~/Projects) and recent workspaces. One confident match "
                 "opens; several matches come back as candidates for you to confirm with the user "
-                "(ask_user_question) before calling again with the chosen path. When a DIFFERENT "
+                "(AskUser) before calling again with the chosen path. When a DIFFERENT "
                 "workspace is already connected, pass switch=true if the user explicitly asked to "
                 "open or switch to this folder; otherwise keep using the connected one. Pass "
                 "create=true only when the user asked for a NEW folder. Opening a folder outside "
@@ -71,14 +71,14 @@ def get_workspace_tools() -> list[dict]:
     # "No workspace connected." at execution when there is none.
     read_tools = [
         {
-            "name": "ws_read_file",
+            "name": "Read",
             "description": (
-                "[Workspace] Read a file from the connected codebase, or any other readable file "
+                "Read a file from the connected codebase, or any other readable file "
                 "on this Mac by absolute path. Returns the content with line numbers: the whole "
                 "file by default. When you already know which part you need, read only that part "
                 "with offset and limit. A large file (over about 25,000 tokens or 256 KB) is not "
                 "returned whole: the call returns its size, and you then read a range or find "
-                "the part with ws_grep. A repeat of a read whose result is still in this "
+                "the part with Grep. A repeat of a read whose result is still in this "
                 "conversation returns one sentence while the file is unchanged, so use the "
                 "earlier result."
             ),
@@ -102,8 +102,8 @@ def get_workspace_tools() -> list[dict]:
             },
         },
         {
-            "name": "ws_list_directory",
-            "description": "[Workspace] List files and directories in a workspace directory, or in any other readable folder on this Mac by absolute path.",
+            "name": "LS",
+            "description": "List files and directories in a workspace directory, or in any other readable folder on this Mac by absolute path.",
             "input_schema": {
                 "type": "object",
                 "properties": {
@@ -116,9 +116,9 @@ def get_workspace_tools() -> list[dict]:
             },
         },
         {
-            "name": "ws_grep",
+            "name": "Grep",
             "description": (
-                "[Workspace] Search file contents with regex powered by ripgrep. "
+                "Search file contents with regex powered by ripgrep. "
                 "Default mode (files_with_matches) returns only file paths for minimal token usage. "
                 "Use output_mode='content' for matching lines, 'count' for per-file match counts."
             ),
@@ -180,9 +180,9 @@ def get_workspace_tools() -> list[dict]:
             },
         },
         {
-            "name": "ws_glob",
+            "name": "Glob",
             "description": (
-                "[Workspace] Find files by glob pattern. Returns file paths sorted by modification time (most recent first)."
+                "Find files by glob pattern. Returns file paths sorted by modification time (most recent first)."
             ),
             "input_schema": {
                 "type": "object",
@@ -204,11 +204,11 @@ def get_workspace_tools() -> list[dict]:
             },
         },
         {
-            "name": "workspace_semantic_search",
+            "name": "SemanticSearch",
             "description": (
-                "[Workspace] Semantic search over the indexed workspace by meaning, not keywords. "
+                "Semantic search over the indexed workspace by meaning, not keywords. "
                 "Covers ALL indexed files (code, PDFs, Word docs, spreadsheets, and scanned/"
-                "image documents OCR'd at index time), so it sees content ws_grep cannot. "
+                "image documents OCR'd at index time), so it sees content Grep cannot. "
                 "Embeds your natural-language query and returns the most relevant passages "
                 "(file paths + line ranges + snippets) plus passages linked through shared "
                 "entities (a knowledge-graph hop). PREFER THIS for any question about what the "
@@ -235,9 +235,9 @@ def get_workspace_tools() -> list[dict]:
             },
         },
         {
-            "name": "workspace_graph_query",
+            "name": "GraphQuery",
             "description": (
-                "[Workspace] Look up TYPED RELATIONSHIPS about a specific entity (person, "
+                "Look up TYPED RELATIONSHIPS about a specific entity (person, "
                 "organization, project, product…) in the indexed knowledge graph: who they "
                 "work with, what they own or contributed to, where they are located, and so "
                 "on, aggregated across all indexed files with a confidence and source "
@@ -273,21 +273,21 @@ def get_workspace_tools() -> list[dict]:
 def get_workspace_write_tools() -> list[dict]:
     """The file-write tools, advertised with or without a connected workspace.
 
-    With no workspace, ws_write_file, ws_edit_file, ws_delete_file and
-    ws_create_file work in the session's own scratch folder
-    (server.workspace.state.work_root). save_file saves to ~/Documents (or a
+    With no workspace, Write.replace, Edit, DeleteFile and
+    Write.create work in the session's own scratch folder
+    (server.workspace.state.work_root). SaveFile saves to ~/Documents (or a
     path the user named) through the save approval.
 
-    ws_run_command is not here: it is advertised by get_workspace_tools and
+    Bash is not here: it is advertised by get_workspace_tools and
     runs in the scratch folder without a workspace.
     """
     return [
         {
-            "name": "ws_write_file",
+            "name": "Write.replace",
             "description": (
-                "[Workspace] Replace the whole content of an existing file. Provide the full new "
+                "Replace the whole content of an existing file. Provide the full new "
                 "content. Use it only for a real complete rewrite: to change part of a file, "
-                "prefer ws_edit_file, which sends only the changed text. The result is one line "
+                "prefer Edit, which sends only the changed text. The result is one line "
                 "with the path, and you then know the file as you wrote it: do not read it "
                 "again to check. May ask the user for approval, depending on the permission mode. "
                 "If no workspace is "
@@ -306,10 +306,10 @@ def get_workspace_write_tools() -> list[dict]:
             },
         },
         {
-            "name": "ws_create_file",
+            "name": "Write.create",
             "description": (
-                "[Workspace] Create a new file (to change an existing one, prefer "
-                "ws_edit_file). May ask the user for approval, depending on the permission "
+                "Create a new file (to change an existing one, prefer "
+                "Edit). May ask the user for approval, depending on the permission "
                 "mode. "
                 "Parent directories are created automatically, so never create them "
                 "as a separate step. Do not read the file first; it does not exist yet. "
@@ -340,9 +340,9 @@ def get_workspace_write_tools() -> list[dict]:
             },
         },
         {
-            "name": "save_file",
+            "name": "SaveFile",
             "description": (
-                "[Workspace] Save a file the user asked for directly to their disk: they said "
+                "Save a file the user asked for directly to their disk: they said "
                 "save, export or download, or named a file, a format or a folder. Without such "
                 "a request the content belongs in your reply. Save it in ONE call and never "
                 "ask the user where: if they named a location ('in Downloads', 'on my "
@@ -352,7 +352,7 @@ def get_workspace_write_tools() -> list[dict]:
                 "it in your reply and offer to open it or to save it where the user wants. "
                 "For a place outside the scratch folder the user confirms the exact path on an "
                 "approval card; your reply must tell the user the full path the file was "
-                "saved to. Use ws_create_file instead for files that belong in the "
+                "saved to. Use Write instead for files that belong in the "
                 "connected workspace."
             ),
             "input_schema": {
@@ -385,15 +385,15 @@ def get_workspace_write_tools() -> list[dict]:
             },
         },
         {
-            "name": "ws_edit_file",
+            "name": "Edit",
             "description": (
-                "[Workspace] Edit an existing file by replacing a specific string. "
-                "Prefer it over ws_write_file for every change that is not a complete rewrite: "
+                "Edit an existing file by replacing a specific string. "
+                "Prefer it over Write for every change that is not a complete rewrite: "
                 "it sends only the changed text. The result is one line with the path and the "
                 "number of replacements, so do not read the file again to check the edit. "
                 "The old_string must match EXACTLY (including indentation). "
                 "The old_string must be unique in the file. "
-                "No ws_read_file is needed first when you already know the exact text. "
+                "No Read is needed first when you already know the exact text. "
                 "Set replace_all=true to replace every occurrence. "
                 "Handles typographic quote normalization automatically."
             ),
@@ -421,9 +421,9 @@ def get_workspace_write_tools() -> list[dict]:
             },
         },
         {
-            "name": "ws_delete_file",
+            "name": "DeleteFile",
             "description": (
-                "[Workspace] Delete a file. Requires user approval. "
+                "Delete a file. Requires user approval. "
                 "If no workspace is connected, a relative path is in this session's scratch folder."
             ),
             "input_schema": {
@@ -441,19 +441,19 @@ def get_workspace_write_tools() -> list[dict]:
 
 
 def _run_command_tool() -> list[dict]:
-    """ws_run_command: needs a real workspace, so it is never advertised without one."""
+    """Bash: needs a real workspace, so it is never advertised without one."""
     return [
         {
-            "name": "ws_run_command",
+            "name": "Bash",
             "description": (
-                "[Workspace] Run a shell command. It starts where the previous command "
+                "Run a shell command. It starts where the previous command "
                 "ended (a `cd` carries over to later calls), in the workspace folder at "
-                "first; the ws_* file tools always resolve relative paths from the "
+                "first; the file tools (Read, Write, Edit) always resolve relative paths from the "
                 "workspace folder. "
                 "A write command may ask the user for approval, depending on the permission "
                 "mode. Read-only commands run directly. "
                 "Its python3 is the system one and lacks this app's libraries, so prefer "
-                "run_python for Python and office_script for documents; do not reuse other "
+                "Python for Python and the docx, xlsx or pptx skill for documents; do not reuse other "
                 "projects' virtualenvs or look for interpreters, and put any package a shell "
                 "task needs into a fresh virtualenv in this session's scratch folder, not in "
                 "the workspace. "
@@ -461,9 +461,7 @@ def _run_command_tool() -> list[dict]:
                 "same process is handed off, not restarted). Set run_in_background=true to "
                 "start in background immediately for known long-running commands. In a "
                 "chat, a finished background command's result comes back to you on its own, "
-                "so do not poll it; task_status and task_output read a task earlier. ps "
-                "cannot run here (macOS refuses setuid programs in the sandbox): use "
-                "pgrep -fl <pattern> to find processes."
+                "so do not poll it; Job (action status) and Job (action output) read a task earlier."
             ),
             "input_schema": {
                 "type": "object",
@@ -487,9 +485,9 @@ def get_worktree_tools() -> list[dict]:
     workspace is connected or the workspace is not a git repo."""
     return [
         {
-            "name": "ws_create_worktree",
+            "name": "Worktree.create",
             "description": (
-                "[Workspace] Create an isolated git worktree branch for multi-file changes. "
+                "Create an isolated git worktree branch for multi-file changes. "
                 "Changes are sandboxed until merged. Returns the worktree name and branch."
             ),
             "input_schema": {
@@ -503,8 +501,8 @@ def get_worktree_tools() -> list[dict]:
             },
         },
         {
-            "name": "ws_diff_worktree",
-            "description": "[Workspace] Show the diff between the worktree branch and the main branch.",
+            "name": "Worktree.diff",
+            "description": "Show the diff between the worktree branch and the main branch.",
             "input_schema": {
                 "type": "object",
                 "properties": {
@@ -514,9 +512,9 @@ def get_worktree_tools() -> list[dict]:
             },
         },
         {
-            "name": "ws_merge_worktree",
+            "name": "Worktree.merge",
             "description": (
-                "[Workspace] Merge a worktree branch back into the current branch "
+                "Merge a worktree branch back into the current branch "
                 "(git merge --no-ff). Follows the permission mode: Bypass merges with no "
                 "card, Don't ask and unattended runs refuse, the other modes show an "
                 "approval card naming the branch and the target."

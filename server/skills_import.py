@@ -3,7 +3,7 @@
 Fetches selected skill folders (``<dir>/SKILL.md`` + ``scripts/`` / ``references/``
 / ``assets/``) from a git URL into the user's skills folder (``~/.whisper/skills``),
 using a shallow, blobless, sparse checkout so a 300-skill mono-repo does not
-download everything. Reuses the clone hygiene from ``server/git/executor.py``.
+download everything.
 
 Two entry points:
   - ``preview(url)``  — cheap tree scan listing candidate skills (no blob fetch)
@@ -14,17 +14,21 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import shutil
 import subprocess
 import tempfile
 
 from server import folder_skills
-from server.git.executor import _GIT_URL_RE
 from server.infrastructure.paths import skills_root
 
 log = logging.getLogger("whisper-studio")
 
 SKILLS_DIR = skills_root()
+
+# Accepted git remote URL forms: no shell metacharacters, spaces or quotes,
+# and no file:// (a local path is not a remote).
+_GIT_URL_RE = re.compile(r"^(https?://|ssh://|git@)[\w./@:_-]+$")
 
 _CLONE_TIMEOUT_S = 300
 _GIT_OP_TIMEOUT_S = 120
@@ -38,24 +42,6 @@ _MAX_UPLOAD_FILES = 3000
 _MAX_UPLOAD_TOTAL_BYTES = 50 * 1024 * 1024  # 50 MB per upload
 
 _ALLOWED_SUBDIRS = {"scripts", "references", "assets"}
-
-# Names a folder skill must not claim — they collide with built-in tools.
-_RESERVED_EXACT = {
-    "terminal_run",
-    "run_python",
-    "aws_cli",
-    "web_search",
-    "web_fetch",
-    "git_clone",
-    "skill_list",
-    "tool_search",
-    "use_tool",
-    "config_get",
-    "list_agents",
-    "spawn_subagent",
-    "team_delete",
-}
-_RESERVED_PREFIXES = ("git_", "ws_", "task_", "cron_", "lsp_", "notebook_", "memory_", "mcp_")
 
 
 class SkillImportError(Exception):
@@ -253,8 +239,22 @@ def _safe_dest_name(folder_name: str) -> str | None:
     return dest if real.startswith(root + os.sep) else None
 
 
+def _plain(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", name.lower())
+
+
 def _is_reserved(norm_name: str) -> bool:
-    return norm_name in _RESERVED_EXACT or norm_name.startswith(_RESERVED_PREFIXES)
+    """A folder skill must not claim the name of a built-in tool or of one
+    job of a built-in tool, whatever its case and separators (``ask_user``
+    is AskUser, ``job_stop`` is Job.stop), or the ``mcp_`` prefix
+    of the MCP tools."""
+    if norm_name.startswith("mcp_"):
+        return True
+    from server.chat.tool_pool import assemble_definitions
+    from server.tool_surface import name_of
+
+    builtin = [t["name"] for t in assemble_definitions(ultracode=True) if t["name"][:1].isupper()]
+    return _plain(norm_name) in {_plain(n) for name in builtin for n in (name, name_of(name))}
 
 
 def _safe_write_file(src_file: str, dst_file: str) -> int:
@@ -436,6 +436,13 @@ def _import_one(tmp: str, subpath: str, claimed: set[str], overwrite: bool = Fal
         return {"subpath": subpath, "status": "error", "reason": "unparseable SKILL.md"}
     if _is_reserved(skill["name"]):
         return {"subpath": subpath, "status": "error", "reason": f"reserved name: {skill['name']}"}
+    # A loaded name has '_' where the folder or the frontmatter has '-'.
+    if not _sk.valid_skill_name(skill["name"].replace("_", "-")):
+        return {
+            "subpath": subpath,
+            "status": "error",
+            "reason": f"{_sk.SKILL_NAME_RULE} ('{skill['name']}' is not accepted)",
+        }
 
     folder_name = os.path.basename(src.rstrip(os.sep)) or skill["name"].replace("_", "-")
     dest = _safe_dest_name(folder_name)

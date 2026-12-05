@@ -40,10 +40,10 @@ describe('FeatureFlagsPanel', () => {
   });
 
   it('says what the active mode leaves out of a flag that stays on', async () => {
-    const note = 'Local mode recalls saved memories but records no new ones.';
-    api.get.mockResolvedValue({ auto_memory: flag({ category: 'memory', local_mode_note: note }) });
+    const note = 'Local mode checks a run with the on-device model.';
+    api.get.mockResolvedValue({ cron_verify: flag({ category: 'agent', local_mode_note: note }) });
     renderPanel();
     expect(await screen.findByText(note)).toBeInTheDocument();
-    expect(screen.getByLabelText('Toggle auto_memory')).toBeChecked();
+    expect(screen.getByLabelText('Toggle cron_verify')).toBeChecked();
   });
 });

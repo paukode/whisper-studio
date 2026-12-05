@@ -1,5 +1,5 @@
 /**
- * The app theme handed to model-authored HTML pages (create_artifact cards).
+ * The app theme handed to model-authored HTML pages (Artifact.create cards).
  *
  * The page runs in a sandboxed iframe on an opaque origin, so it can neither
  * read the app's stylesheet nor load the bundled fonts by URL. The card adds

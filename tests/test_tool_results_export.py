@@ -18,7 +18,7 @@ SID = "sess-export"
 
 @pytest.fixture(autouse=True)
 def data_dir(tmp_path, monkeypatch):
-    monkeypatch.setattr(tool_results, "data_root", lambda: str(tmp_path))
+    monkeypatch.setenv("WHISPER_DATA_DIR", str(tmp_path))
     return tmp_path
 
 
@@ -45,18 +45,15 @@ def test_the_export_puts_the_whole_result_back(monkeypatch):
             "role": "assistant",
             "content": "",
             "toolUse": [
-                {"toolId": "t3", "toolName": "ws_run_command", "result": long[:2000] + "..."},
-                {"toolId": "t4", "toolName": "ws_read_file", "result": "short"},
+                {"toolId": "t3", "toolName": "Bash", "result": long[:2000] + "..."},
+                {"toolId": "t4", "toolName": "Read", "result": "short"},
             ],
         },
     ]
-    row = {
-        "segments": "[]",
-        "chat_history": json.dumps(history),
-        "speaker_names": "{}",
-        "title": "Export me",
-    }
-    _title, lines = sessions_routes._session_export_lines(SID, row)
+    from server.infrastructure.session_store import Session
+
+    stored = Session(id=SID, title="Export me", chat_history=history)
+    _title, lines = sessions_routes._session_export_lines(SID, stored)
     messages = [json.loads(line) for line in lines if json.loads(line)["type"] == "message"]
     cut, short = messages[1]["toolUse"]
     assert cut["result"] == long
@@ -67,21 +64,22 @@ def test_the_export_puts_the_whole_result_back(monkeypatch):
 
 def test_the_last_text_wins_and_a_broken_line_is_skipped(data_dir):
     tool_results.record(SID, "t5", "first")
-    with open(data_dir / "tool_results" / f"{SID}.jsonl", "a") as f:
+    with open(data_dir / "sessions" / SID / "tool-results" / "kept.jsonl", "a") as f:
         f.write('{"id": "t6", "text": "cut off\n')
     tool_results.record(SID, "t5", "second")
     assert tool_results.load(SID) == {"t5": "second"}
 
 
 def test_deleting_the_session_deletes_its_kept_results(data_dir):
+    from server.infrastructure import session_paths
+
     tool_results.record(SID, "t7", "z" * 3000)
-    tool_results.forget(SID)
+    session_paths.forget(SID)
     assert tool_results.load(SID) == {}
-    tool_results.forget(SID)  # nothing left: no error
 
 
 @pytest.mark.parametrize("bad", ["", None, "../x", "a/b", ".hidden", "_staging"])
 def test_an_id_that_cannot_name_one_file_keeps_nothing(bad, data_dir):
     tool_results.record(bad, "t8", "text")
     assert tool_results.load(bad) == {}
-    assert not (data_dir / "tool_results").exists()
+    assert not (data_dir / "sessions").exists()

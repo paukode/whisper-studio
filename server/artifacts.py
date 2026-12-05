@@ -1,6 +1,6 @@
 """Artifacts the assistant built in a session: read them back, edit in place.
 
-``create_artifact`` hands the user a single-file HTML app as a card. Until
+``Artifact.create`` hands the user a single-file HTML app as a card. Until
 now that HTML left the model's context the moment the turn ended (the
 persisted history keeps assistant text, not tool-call inputs), so "add
 English to it" meant regenerating 80 KB from scratch: minutes of silence and
@@ -9,9 +9,9 @@ real session the model even searched its own past sessions for the HTML.
 
 Two tools close that gap:
 
-``read_artifact``   the current HTML of an artifact from this session (whole
+``Artifact.read``   the current HTML of an artifact from this session (whole
                     when it fits, else an outline plus a line range)
-``edit_artifact``   targeted old_text/new_text replacements applied to that
+``Artifact.edit``   targeted old_text/new_text replacements applied to that
                     HTML; the updated card replaces the previous one
 
 Versions live in memory per session (latest last) and fall back to the
@@ -79,13 +79,10 @@ def _history_artifacts(session_id: str) -> list[dict]:
     """Artifacts the frontend persisted on assistant messages, oldest first."""
     if not session_id:
         return []
-    from server.infrastructure.sessions import _get_conn
+    from server.infrastructure.sessions import load_session
 
-    with _get_conn() as conn:
-        row = conn.execute(
-            "SELECT chat_history FROM sessions WHERE id = ?", (session_id,)
-        ).fetchone()
-    history = json.loads(row["chat_history"]) if row and row["chat_history"] else []
+    stored = load_session(session_id)
+    history = stored.chat_history if stored else []
     out: list[dict] = []
     for msg in history or []:
         if not isinstance(msg, dict) or msg.get("role") != "assistant":
@@ -164,7 +161,9 @@ def execute_read_artifact(tool_input: dict, session_id: str) -> str:
         if title and known:
             return json.dumps({"error": f"no artifact titled {title!r}", "artifacts": known})
         return json.dumps(
-            {"error": "no artifact exists in this session yet; create one with create_artifact"}
+            {
+                "error": "no artifact exists in this session yet; create one with Artifact (action create)"
+            }
         )
     html = art["html"]
     lines = html.split("\n")
@@ -176,7 +175,7 @@ def execute_read_artifact(tool_input: dict, session_id: str) -> str:
         "total_lines": total_lines,
         "source": art["source"],
         "hint": (
-            "Change it with edit_artifact (old_text must be unique) instead of regenerating; "
+            "Change it with Artifact (action edit) (old_text must be unique) instead of regenerating; "
             "the card updates in place."
         ),
     }
@@ -251,7 +250,7 @@ def execute_edit_artifact(
     tool_input: dict, session_id: str, tool_use_id: str = ""
 ) -> tuple[str, list[dict]]:
     """Returns (tool output, side effects). A successful edit emits the same
-    ``program_artifact`` side effect ``create_artifact`` does, so the updated
+    ``program_artifact`` side effect ``Artifact.create`` does, so the updated
     card replaces the previous one in the chat."""
     title = str(tool_input.get("title") or "").strip() or None
     edits = tool_input.get("edits")
@@ -263,7 +262,9 @@ def execute_edit_artifact(
     if art is None:
         return (
             json.dumps(
-                {"error": "no artifact to edit in this session; create one with create_artifact"}
+                {
+                    "error": "no artifact to edit in this session; create one with Artifact (action create)"
+                }
             ),
             [],
         )
@@ -274,7 +275,7 @@ def execute_edit_artifact(
                 {
                     "error": error,
                     "applied": 0,
-                    "hint": "Nothing was changed. Call read_artifact to copy the exact text.",
+                    "hint": "Nothing was changed. Call Artifact (action read) to copy the exact text.",
                 }
             ),
             [],
@@ -303,7 +304,7 @@ def execute_edit_artifact(
 
 
 READ_ARTIFACT_TOOL = {
-    "name": "read_artifact",
+    "name": "Artifact.read",
     "description": (
         "Read the current HTML of an artifact you created earlier in this session (the "
         "latest one, or by title). Use it before changing an existing app instead of "
@@ -322,13 +323,13 @@ READ_ARTIFACT_TOOL = {
 }
 
 EDIT_ARTIFACT_TOOL = {
-    "name": "edit_artifact",
+    "name": "Artifact.edit",
     "description": (
         "Change an artifact you created earlier in this session IN PLACE with targeted text "
         "replacements, instead of regenerating the whole HTML. Each edit replaces one unique "
         "old_text with new_text (set replace_all for repeated text). All edits apply "
-        "atomically; the updated card replaces the previous one. Call read_artifact first to "
-        "copy exact text. Use create_artifact only for a full rewrite."
+        "atomically; the updated card replaces the previous one. Call Artifact (action read) first to "
+        "copy exact text. Use Artifact (action create) only for a full rewrite."
     ),
     "input_schema": {
         "type": "object",

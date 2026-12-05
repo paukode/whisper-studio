@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Memory system - Whisper Studio Docs</title>
-  <meta name="description" content="How Whisper Studio remembers: per-session structured memory, global and project memory files, WHISPER.md and rules, and how all three enter the system prompt.">
+  <meta name="description" content="How Whisper Studio remembers: global and project memory as plain files that the assistant writes with the file tools, WHISPER.md and rules, and how each enters the prompt.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23c4841d'/%3E%3Cg stroke='white' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M7 16h1'/%3E%3Cpath d='M12 11v10'/%3E%3Cpath d='M16 7v18'/%3E%3Cpath d='M20 11v10'/%3E%3Cpath d='M24 16h1'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="stylesheet" href="assets/theme.css">
   <link rel="stylesheet" href="assets/site.css">
@@ -15,249 +15,131 @@
 <body>
   <main class="doc" data-page="arch-memory">
     <h1>Memory system</h1>
-    <p class="subtitle">Whisper Studio carries context across turns and across sessions with three
-      distinct stores: per-session memory that summarizes the conversation so far, persistent memory
-      that survives every session in a global and a per-project tier, and a hand-written
-      <code>WHISPER.md</code> for project context. All three are assembled into the system prompt
-      before the model is ever called.</p>
+    <p class="subtitle">Whisper Studio keeps context for later sessions in two sets of plain files:
+      memory, which holds facts in a global folder and in a folder for each project, and the
+      hand-written <code>WHISPER.md</code> and rules files. The assistant reads and writes memory
+      with the ordinary file tools. There is no memory tool and no background job that writes
+      memory.</p>
 
-    <p>There is no single "memory blob". Each store has its own file layout, its own update cadence,
-      and its own wrapper tag in the prompt. Writing happens <em>after</em> a turn as a
-      fire-and-forget background task; recall happens <em>before</em> a turn to pick what the model
-      reads. <b>Click a box</b> in the diagram to trace how a store feeds the next turn.</p>
+    <p>Each fact is one markdown file. Each memory folder has an index, <code>MEMORY.md</code>,
+      with one line for each fact file. Only the indexes go into the context of a turn. The
+      assistant reads a fact file with <code>Read</code> when a line of an index applies to the
+      task. <b>Click a box</b> in the diagram to trace how a store feeds the next turn.</p>
 
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg></span>
-      <div class="callout__body"><p>Every <code class="path">data/</code> path on this page resolves
-        through <code>data_root()</code> in <code class="path">server/infrastructure/paths.py</code>:
-        <code class="path">~/.whisper/data/</code> in a packaged install, the repo's own
-        <code class="path">data/</code> in a dev checkout, or whatever
-        <code>WHISPER_DATA_DIR</code> / the <code>data_dir</code> config key names. Memory is user
-        data, so it lives under the user root, not under <code>storage/</code>.</p></div>
+      <div class="callout__body"><p>Each <code class="path">data/</code> path on this page starts at
+        <code>data_root()</code> in <code class="path">server/infrastructure/paths.py</code>:
+        <code class="path">~/.whisper/data/</code> for the Mac app, the
+        <code class="path">data/</code> folder of the checkout for a source install, or the folder
+        that <code>WHISPER_DATA_DIR</code> or the <code>data_dir</code> config key gives. Memory is
+        user data, so it is under the user root, not under <code class="path">storage/</code>.</p></div>
     </div>
 
     <figure class="diagram-figure wide">
       <div id="memory-diagram" class="diagram"></div>
-      <figcaption>The three stores and how they enter the prompt. Session memory is written by a
-        background summarizer after thresholds are crossed; global and project memory and
-        <code>WHISPER.md</code> are read on every turn. The <em>next turn</em> edge closes the loop.</figcaption>
+      <figcaption>The assistant writes fact files with the file tools during a turn. The app puts
+        the memory instructions in the system prompt, the memory indexes in the user message of the
+        turn, and <code>WHISPER.md</code> and the rules in the system prompt. The <em>next turn</em>
+        edge closes the loop.</figcaption>
     </figure>
 
-    <h2 id="three-stores">Three kinds of memory</h2>
-    <p>It helps to keep the three straight from the start. They differ in scope, in who writes them,
-      and in how they are wrapped when injected.</p>
+    <h2 id="two-stores">Two kinds of stored context</h2>
+    <p>The two stores have different scopes, different writers, and different places in the
+      prompt.</p>
     <div class="table-wrap"><table>
-      <thead><tr><th>Store</th><th>Scope</th><th>Written by</th><th>Prompt tag</th></tr></thead>
+      <thead><tr><th>Store</th><th>Scope</th><th>Written by</th><th>In the prompt</th></tr></thead>
       <tbody>
-        <tr><td>Session memory</td><td>One conversation</td><td>Background summarizer</td><td><code>&lt;session-memory&gt;</code></td></tr>
-        <tr><td>Persistent memory</td><td>Global (every chat) plus per-workspace</td><td>The post-turn learning review, or the model itself</td><td><code>&lt;memory-context&gt;</code></td></tr>
-        <tr><td>WHISPER.md and rules</td><td><code class="path">~/.whisper</code>, hand-authored or added on "remember this"</td><td>You (via the app, an editor, or the <code>rules_write</code> tool)</td><td>Inline instructions blocks</td></tr>
+        <tr><td>Memory</td><td>Global (each chat) and one folder for each workspace</td><td>The assistant, with <code>Write</code>, <code>Edit</code> and <code>DeleteFile</code>. You, in the Memory viewer.</td><td>The instructions on the dynamic layer of the system prompt. The indexes in the turn state of the user message.</td></tr>
+        <tr><td>WHISPER.md and rules</td><td><code class="path">~/.whisper</code>, written by hand or added on "remember this"</td><td>You (in the app or in an editor), or the <code>Remember</code> tool</td><td>Instruction blocks in the system prompt</td></tr>
       </tbody>
     </table></div>
+    <p>A fact goes to memory. A rule that you tell the assistant to obey goes to a rules file
+      through the <code>Remember</code> tool, not to memory.</p>
 
-    <h2 id="session-memory">Session memory</h2>
-    <p>Session memory (<code class="path">server/memory/session_memory.py</code>) is a single markdown
-      file per conversation with four fixed sections: <b>Goals</b>, <b>Decisions</b>, <b>Context</b>,
-      and <b>Blockers</b>. It lives at
-      <code class="path">data/session_memory/&lt;session_id&gt;.md</code> and is meant to answer one
-      question: if you resume this conversation later, what does the model need to pick up where it
-      left off?</p>
-
-    <h3 id="session-cadence">When it updates</h3>
-    <p>Session memory is gated by the <code>session_memory</code> feature flag (on by default).
-      After each turn, <code>maybe_update_session_memory()</code> runs in the background. It tracks,
-      per session, the character count at the last update and the message index it last processed,
-      then decides whether an update is due:</p>
-    <ul>
-      <li><b>Character growth.</b> Characters added since the last update must cross a threshold:
-        <code>TOKEN_THRESHOLD_CHARS</code> (200,000 chars, roughly 50K tokens) for cloud models, or
-        <code>LOCAL_TOKEN_THRESHOLD_CHARS</code> (6,000 chars, a few turns) for on-device models.</li>
-      <li><b>Tool activity (cloud only).</b> Cloud sessions additionally wait for at least
-        <code>TOOL_CALL_THRESHOLD</code> (10) <code>tool_use</code> blocks since the last update. Local
-        chats often have no tools, so the character threshold alone gates them.</li>
-    </ul>
-    <p>When both applicable guards pass, the summarizer runs against the last 30 messages (each capped
-      for the excerpt), writes the new markdown, and the per-session counters advance. The whole file is
-      capped at <code>MAX_TOTAL_CHARS</code> (12,000 chars) and truncated in code if the model overshoots;
-      the 2,000-char per-section limit (<code>MAX_SECTION_CHARS</code>) is instructed to the model in the
-      prompt but not separately enforced.</p>
-
-    <div class="callout">
-      <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg></span>
-      <div class="callout__body"><p>Who does the summarizing depends on the model. Cloud turns use the
-        read-only <code>session_summarizer</code> agent, which runs under the summary prompt and cannot
-        write to the memory store (see <a href="arch-agents.html">Sub-agents</a>); on-device
-        turns run the summary on the local model itself, on its own executor thread, so a local
-        conversation's memory never leaves the machine. Either way, a failed summary degrades to no
-        update rather than disrupting the chat.</p></div>
-    </div>
-
-    <h3 id="session-injection">How it enters the prompt</h3>
-    <p>On the next turn, <code>get_session_memory_context()</code> reads the file and wraps it:</p>
-    <div class="code-block"><pre><code>&lt;session-memory&gt;
-## Goals
-- Ship the memory docs page and wire it into nav
-
-## Decisions
-- Use the real prompt tags, not the outline's placeholders
-
-## Context
-- Cloud path uses Haiku for recall; local path stays offline
-
-## Blockers
-(none)
-&lt;/session-memory&gt;</code></pre></div>
-    <p>If the file does not exist yet, the wrapper is empty and nothing is injected.</p>
-
-    <h2 id="workspace-memory">Persistent memory: two tiers</h2>
-    <p>Persistent memory (<code class="path">server/memory/memdir.py</code> and
-      <code class="path">server/memory/recall.py</code>) survives across sessions. It is a two-tier
-      store, and every memory belongs to exactly one tier:</p>
+    <h2 id="workspace-memory">Memory: two folders of plain files</h2>
+    <p><code class="path">server/memory/memdir.py</code> owns memory.
+      <code class="path">server/infrastructure/session_paths.py</code> gives the two folders:</p>
     <div class="table-wrap"><table>
-      <thead><tr><th>Tier</th><th>Location</th><th>Alive when</th><th>Holds</th></tr></thead>
+      <thead><tr><th>Memory</th><th>Folder</th><th>Available when</th><th>Contents</th></tr></thead>
       <tbody>
-        <tr><td><b>Global</b></td><td><code class="path">data/global_memory/</code></td><td>Always, including plain chat with no workspace open</td><td>User preferences, role, cross-project feedback</td></tr>
-        <tr><td><b>Project</b></td><td><code class="path">data/memory/&lt;workspace-slug&gt;/</code></td><td>A workspace is open (slug = sanitized basename plus a short hash of the workspace's realpath, so two folders both named <code>app</code> never collide)</td><td>Goals, deadlines, repo-specific references</td></tr>
+        <tr><td><b>Global</b></td><td><code class="path">data/memory/</code></td><td>In each turn, also in a chat with no workspace</td><td>Facts about the user and about how the user wants the assistant to work</td></tr>
+        <tr><td><b>Project</b></td><td><code class="path">data/projects/&lt;project&gt;/memory/</code></td><td>A workspace is connected</td><td>Facts about one workspace: goals, constraints, decisions, and pointers to its systems</td></tr>
       </tbody>
     </table></div>
-    <p>The global directory deliberately sits outside <code class="path">data/memory/</code> so it can
-      never collide with a workspace slug. Both tiers share the same on-disk layout:</p>
+    <p>The name of a project folder is the name of the workspace folder and 8 characters from a
+      hash of its full path. Thus two workspaces with the same folder name have separate memory.
+      The project folder also holds the sessions of that workspace (see
+      <a href="arch-persistence.html#project-folders">Persistence</a>). The two memory folders have
+      the same layout:</p>
     <div class="spec">
-      <dt><code class="path">MEMORY.md</code></dt><dd>A one-line-per-entry index of that tier's topic files, auto-generated from their frontmatter after every write or delete. Capped at 200 lines and 25 KB when loaded; if it exceeds either limit it is truncated and a warning is appended telling the model to move detail into topic files.</dd>
-      <dt><code class="path">&lt;topic&gt;.md</code></dt><dd>Per-topic markdown with YAML frontmatter (name, description, type). The type is a closed taxonomy: <code>user</code>, <code>feedback</code>, <code>project</code>, or <code>reference</code>.</dd>
-      <dt><code class="path">.cursor.json</code></dt><dd>Extraction bookkeeping keyed by session id: a <code>sessions</code> map of per-session cursors (not a single "last message index") plus a <code>turns</code> map of per-session throttle counters, each capped in size. Persisted in the global tier so a session keeps its place even when it connects or disconnects a workspace mid-life, and a restart resets neither the cursor nor the throttle.</dd>
-      <dt><code class="path">.dream_meta.json</code></dt><dd>Per-tier consolidation bookkeeping (last run time and turn-end count). See <a href="#consolidation">consolidation</a> below.</dd>
+      <dt><code class="path">MEMORY.md</code></dt><dd>The index: one line for each fact file, in the form <code>- [Name](file.md): hook</code>. The assistant writes its own lines. The app reads maximum 200 lines and 25,000 bytes of the index. If the index is larger, the app cuts it and adds a warning that tells the model to move detail into the fact files.</dd>
+      <dt><code class="path">&lt;fact&gt;.md</code></dt><dd>One fact, with a header (<code>name</code>, <code>description</code>, <code>type</code>). The type is one of <code>user</code>, <code>feedback</code>, <code>project</code>, or <code>reference</code>.</dd>
     </div>
+    <div class="code-block"><pre><code>---
+name: &lt;short name&gt;
+description: &lt;one line that says what the fact is&gt;
+type: user | feedback | project | reference
+---
+&lt;the fact&gt;</code></pre></div>
 
-    <h3 id="workspace-recall">Recall: choosing what to inject</h3>
-    <p>Because the two tiers together can accumulate many topic files, they are not all injected.
-      Before each turn, <code>recall_memory_context()</code> scans both live tiers and chooses which
-      files are relevant:</p>
-    <ol class="steps">
-      <li><h4>Scan both tiers</h4><p>List the topic files across global and project. If there are none, nothing is injected.</p></li>
-      <li><h4>Few files? Take them all</h4><p>At or below <code>MAX_SELECTIONS</code> (5) files, every file is returned and no model call is made.</p></li>
-      <li><h4>Local turn? Stay offline</h4><p>For on-device models, and for every model in Local mode, the ranking side-query is skipped and the most recent files (up to 5) are returned. This trades smart ranking for isolation.</p></li>
-      <li><h4>Otherwise, rank with a side-query</h4><p>A cheap model receives a manifest of file names, types, and descriptions plus the user query, and returns up to 5 filenames as JSON. If it fails, recall degrades to the most recent files.</p></li>
-    </ol>
-    <p>The side-query is deliberately tiny: <code>MAX_RECALL_TOKENS</code> is 256 and it runs with a
-      single retry and short timeouts. It then reads the selected files, always prepends each tier's
-      <code>MEMORY.md</code> index, and tags each entry with a freshness note ("today", "yesterday",
-      or "N days ago"). The whole block is wrapped in <code>&lt;memory-context&gt;</code>.</p>
-    <p>Which model runs it is configurable. <code>aux_model_id("memory_recall")</code> reads the
-      <code>auxiliary_models</code> config map (<code class="path">server/infrastructure/auxiliary.py</code>);
-      unset, it stays on Haiku, the cheapest Claude entry. The call site is a direct Bedrock invoke, so an
-      on-device key is refused there and falls back to Haiku.</p>
-    <p>The selector's reply is parsed leniently. It is asked for bare JSON, but a model that wraps the
-      object in a <code>```json</code> fence is still accepted: <code>_bare_json()</code> strips the
-      fence before parsing.</p>
+    <h3 id="file-tools">The assistant writes memory with the file tools</h3>
+    <p>To save a fact, the assistant writes the fact file with <code>Write</code>. Then it adds the
+      line of the fact to <code>MEMORY.md</code> with <code>Edit</code>. To change or remove a fact,
+      it changes or deletes the file and the line. Four rules in code make this possible:</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Rule</th><th>Where</th></tr></thead>
+      <tbody>
+        <tr><td>A write or a delete in a memory folder of the turn needs no approval card, in each permission mode.</td><td><code class="path">server/security/permissions.py</code></td></tr>
+        <tr><td>The file tools can reach the memory folders of the turn: the global folder, and the project folder of the connected workspace.</td><td><code class="path">server/workspace/paths.py</code></td></tr>
+        <tr><td>A file tool can write to a memory folder in plan mode.</td><td><code class="path">server/tool_executor.py</code></td></tr>
+        <tr><td>A write to a memory folder that contains a secret is refused. The message gives the rule and the line, not the value.</td><td><code class="path">server/approval/executors.py</code>, <code class="path">server/memory/secret_scanner.py</code></td></tr>
+      </tbody>
+    </table></div>
 
-    <h3 id="workspace-extraction">The post-turn learning review: writing new memories</h3>
-    <p>After a turn (when the model is not asking for more tools), <code>maybe_extract_memory()</code>
-      fires in the background. It runs with or without a workspace: with one the reviewer sees both
-      tiers and routes each write by <code>scope</code>; without one, everything lands in global
-      memory. The review also saves how you want the assistant to ask you before work starts, in
-      one global feedback file. It reads this from your answers, from questions that you skipped,
-      and from your corrections of work that started with no question. It is guarded six ways:</p>
+    <h3 id="what-to-save">What the assistant saves</h3>
+    <p>The memory instructions tell the model when to save a fact. The model saves a fact that it
+      learns in a session and that will be important in a subsequent session. Examples are:</p>
     <ul>
-      <li><b>Local mode.</b> Local mode recalls saved memories but records no new ones, because the
-        review runs on a cloud model. The Memory row in the More menu then shows <b>Recall only</b>.</li>
-      <li><b>Feature flag.</b> <code>auto_memory</code> must be enabled. <code>ensure_global_memory_dir()</code>
-        returns nothing when it is off, so the whole pipeline (and recall) short-circuits.</li>
-      <li><b>Throttle.</b> The review runs only every <code>DEFAULT_EXTRACT_INTERVAL</code> (3) turns.
-        The counter is persisted, so a short session keeps accruing toward the cadence across restarts.</li>
-      <li><b>Mutual exclusion.</b> If the model saved or deleted a memory itself after the cursor
-        (a <code>memory_write</code> or <code>memory_delete</code> call that succeeded), the cursor
-        advances and no review runs. A call that was refused or that failed does not count.</li>
-      <li><b>In-flight.</b> Only one review runs per session at a time. If a review comes due while
-        one runs, it waits. A later one replaces it, so at most one review waits, and it reads the
-        latest messages.</li>
-      <li><b>Cursor.</b> Cursors are keyed by session id and persisted in the global tier; only messages
-        after this session's saved cursor are considered. The cursor is claimed <em>before</em> the
-        review runs, so overlapping turns cannot double-write.</li>
+      <li>A decision and its reason.</li>
+      <li>A correction of how the assistant worked.</li>
+      <li>A constraint.</li>
+      <li>A pointer to a system or a document.</li>
+      <li>A fact that the user asks the assistant to keep.</li>
+    </ul>
+    <p>Before it saves, the model looks in the index for a file on the same subject and updates
+      that file.</p>
+    <p>The instructions also tell the model what not to save:</p>
+    <ul>
+      <li>A rule or a behavior that the user tells it to obey. That goes to <code>Remember</code>.</li>
+      <li>Data that the workspace files or git already record.</li>
+      <li>The steps or the status of the current task.</li>
+      <li>A secret (a password, a key, a token).</li>
+    </ul>
+    <p>A fact was true when the assistant wrote it. The instructions tell the model to make sure
+      that a file, a function or a setting that a fact names still exists.</p>
+
+    <h3 id="the-switch">The Memory switch</h3>
+    <p>The "Memory" row of the More menu in the composer is the only switch. Its config key is
+      <code>memory</code>, and the default is on. You can also type <code>/memory on</code> or
+      <code>/memory off</code>.</p>
+    <ul>
+      <li><b>On.</b> The memory instructions are in the system prompt, and the indexes are in the
+        turn state of the user message.</li>
+      <li><b>Off.</b> The prompt contains no instructions and no indexes. The files stay on disk.</li>
     </ul>
 
-    <h4>The cache-parity fork</h4>
-    <p>Past the guards there are two implementations, and the default is the fork
-      (<code class="path">server/memory/review_fork.py</code>). Instead of re-sending an excerpt of
-      the conversation to a separate agent with its own system prompt, the fork <b>replays the turn's
-      own request</b>: the same adapter, the same system prompt with the same cache breakpoints, the
-      same tools array byte for byte, the same messages, plus one appended user message asking what
-      should be remembered or encoded as a skill
-      (<code>build_learning_review_prompt()</code>). Every token before that message is a warm
-      prompt-cache read, and the reviewer sees the whole conversation rather than a lossy excerpt.</p>
-    <p>The fork is deliberately boxed in:</p>
-    <ul>
-      <li>Only <code>ALLOWED_TOOLS</code> may run: the four memory tools, <code>skill_list</code> and
-        <code>skill_manage</code>, and the read-only workspace reads (<code>ws_read_file</code>,
-        <code>ws_grep</code>, <code>ws_glob</code>). Anything else the model calls gets a refusal
-        <code>tool_result</code>.</li>
-      <li>It can call only what the turn advertised: it replays the same tools array and refuses
-        <code>tool_search</code>. That is why the four memory tools sit in the progressive-disclosure
-        core set, and <code>skill_manage</code> does while <code>skill_self_improvement</code> is on
-        (see <a href="arch-tools.html#progressive-disclosure">Progressive tool disclosure</a>).</li>
-      <li>At most <code>MAX_ROUNDS</code> (5) rounds.</li>
-      <li>The review message carries the list of the existing memory files (scope, name, type and
-        description, sorted by name), so the review does not use a round on <code>memory_list</code>.</li>
-      <li>The request is the turn's own: the fork sets no effort, output limit or tool choice, and it
-        never changes the tools array.</li>
-      <li>Each tool result goes through the same size limits as a chat turn
-        (<code class="path">server/chat/result_store.py</code>). A workspace read has a lower limit in the
-        review: <code>REVIEW_READ_CAP</code> (12,000 characters, about 3,000 tokens). A larger file read
-        gets a short refusal that tells the model to read a smaller range. A larger search result is
-        saved to a file and the model gets a preview.</li>
-      <li>It never touches the live conversation and never emits SSE. Its usage <em>is</em> recorded
-        against the session, at turn numbers counted from <code>REVIEW_TURN_BASE</code> (900), so the
-        cost shows up in the Costs panel instead of hiding.</li>
-      <li>The review message tells the model plainly that it is not from the user, its reply is not
-        shown, and it must not continue, redo, or critique the task.</li>
-    </ul>
-    <p>Routing is decided by <code>_fork_route()</code>: the <code>learning_review_fork</code> flag
-      must be on (it is by default), the provider must be forkable (Anthropic or OpenAI), and
-      <code>auxiliary_models.learning_review</code> must be unset, <code>"main"</code>, or the turn's
-      own model. Naming a <em>different</em> model there is read as "run the cheaper review on that
-      model", which the fork cannot do, so it takes the excerpt path.</p>
-    <p>The excerpt path is the <code>memory_extractor</code> agent: an excerpt of the new
-      messages (last 20, truncated) plus a per-tier manifest of existing memories, told to save what
-      would be valuable in future sessions, at <code>depth=1</code> so it cannot recurse.</p>
-
-    <h4>Memories and skills</h4>
-    <p>The review writes two kinds of thing. Durable facts go to memory. A repeatable procedure the
-      user corrected or walked through goes to a <b>skill</b> via <code>skill_manage</code>, in a
-      fixed preference order: patch a skill used this turn, else patch an existing skill that covers
-      the class of task, else add a <code class="path">references/</code> file under one, and only
-      create a new class-level skill when nothing fits. That half is gated by the
-      <code>skill_self_improvement</code> flag (on by default); see
-      <a href="tut-skills.html">Skills</a>.</p>
-    <p>Both halves share one set of writing rules (<code>LESSON_RULES</code> and
-      <code>DO_NOT_CAPTURE</code> in <code class="path">server/memory/prompts.py</code>), so the
-      stores converge on rules instead of incident narration: procedure first, a pitfall stated as an
-      imperative with its mechanism, no ticket numbers or quoted user text, the same lesson learned
-      twice strengthened in place rather than duplicated. And a hard "never save" list: environment
-      failures the user can fix, negative claims that a tool "does not work", transient errors a
-      retry resolved, one-off task narratives, and dead ends dressed up as guidance. If nothing
-      qualifies the reviewer is told to reply exactly "Nothing to save".</p>
-    <p>Local-model turns feed this pipeline too: the local path fires the same
-      <code>maybe_extract_memory()</code> and <code>record_and_maybe_dream()</code> hooks after a
-      turn. Both skip gracefully when <code>model_mode</code> is <code>local</code> (fully offline),
-      because the extractor and consolidator agents run on cloud models; in hybrid or cloud modes a
-      local chat gets the same two-tier extraction and dream cadence as a cloud chat. It always takes
-      the excerpt path, never the fork: the local path passes no <code>ReviewFork</code>, and
-      <code>supports_fork()</code> only accepts the Anthropic and OpenAI adapters. (Session
-      memory's local story is different again: there the summary runs on the local model itself.)</p>
-
-    <div class="callout callout--warn">
-      <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg></span>
-      <div class="callout__body"><p>Neither path stores what the environment already teaches: code
-        patterns, git history, and one-off debugging fixes are derivable from the repository, and
-        <code>WHISPER.md</code> and <code>AGENTS.md</code> are already in the prompt. What gets saved
-        is what only the user can supply: preferences and role, working guidance, project goals and
-        deadlines, and pointers to external systems.</p></div>
-    </div>
-
+    <h3 id="removed">What the app does not do</h3>
+    <p>The app has no <code>Memory</code> tool. It has no background job that writes memory: no
+      extraction after a turn, no learning review, and no automatic consolidation. It keeps no
+      summary for each session, and no model selects memory files before a turn. The feature
+      flags <code>auto_memory</code>, <code>session_memory</code>, <code>dream_consolidation</code>
+      and <code>learning_review_fork</code> do not exist. To merge and clean the fact files, run
+      the <code>consolidate-memory</code> skill.</p>
     <h2 id="whisper-md">WHISPER.md</h2>
     <p>The project's instructions are markdown you author by hand, loaded on every turn by
       <code>get_whisper_md_context()</code> in <code class="path">server/whisper_md.py</code> from
-      <code class="path">~/.whisper/rules/&lt;project-slug&gt;/</code>: the project
+      <code class="path">~/.whisper/data/projects/&lt;project&gt;/</code>: the project
       <code>WHISPER.md</code> (overview and conventions) and every other <code>.md</code> file in the
       folder as its rules, <code>rules.md</code> first. The slug is the memory store's
       <code>&lt;basename&gt;-&lt;8 char hash&gt;</code>, so a project's instructions, rules and
@@ -271,22 +153,22 @@
       the cached static prefix, and appended to the on-device and scheduled-run prompts through
       <code>append_rules()</code>. The global loader caches on the (path, mtime) set it read, and
       the project loader reads its files on every request, so in both cases an edit applies on the
-      next request. The <code>rules_write</code> tool
+      next request. The <code>Remember</code> tool
       (<code class="path">server/rules_tools.py</code>) appends or rewrites these files when the user
-      says "remember this". The routing is in the <code>rules_write</code> tool description
+      says "remember this". The routing is in the <code>Remember</code> tool description
       (project rules by default, global rules on "always" or with no workspace, facts to the matching
       <code>WHISPER.md</code>); the <code>rules_capture</code> prompt section only tells the model to
-      use <code>rules_write</code> for a rule and to name the file it wrote.</p>
+      use <code>Remember</code> for a rule and to name the file it wrote.</p>
     <p><code>AGENTS.md</code>, the instructions filename other coding tools maintain, is honored live
       from the workspace root as a read-only supplement rather than imported once and left to go
       stale. It is loaded alongside the project <code>WHISPER.md</code> under an explicit precedence
       note ("where this conflicts with <code>WHISPER.md</code> above, <code>WHISPER.md</code> wins")
       and skipped entirely when its text already appears verbatim inside the project file, which is
       the post-import state, so the same text is never billed twice.</p>
-    <p>Unlike the other two stores, it is fully under your control. The in-app
+    <p>These files are fully under your control. The in-app
       <b>Project instructions (WHISPER.md)</b> dialog, opened from the More menu row
       <b>Project memory</b>, is backed by a small CRUD API. Each call acts on the connected project's
-      <code>WHISPER.md</code> in <code class="path">~/.whisper/rules/&lt;project-slug&gt;/</code>:</p>
+      <code>WHISPER.md</code> in <code class="path">~/.whisper/data/projects/&lt;project&gt;/</code>:</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Endpoint</th><th>Action</th></tr></thead>
       <tbody>
@@ -298,98 +180,54 @@
     <p>Because it is read every turn and never summarized, keep it tight. It is a good home for stable
       conventions (coding style, deploy steps, domain vocabulary), not for transient task state.</p>
 
-    <h2 id="into-the-prompt">Assembling all three</h2>
-    <p>All three stores are resolved in the chat endpoint
-      (<code class="path">server/chat/routes.py</code>) and handed to the prompt builder in
-      <code class="path">server/prompts/__init__.py</code>, which owns section ordering. Session memory
-      is placed before persistent memory (it carries a higher-priority slot). The project instructions
-      are their own section on the cached WORKSPACE layer, since they only change when a file is edited;
-      when prompt caching is on, the memory sections sit after the cacheable static prefix so they do
-      not invalidate the cache. See
-      <a href="arch-chat-pipeline.html">Chat &amp; tool orchestration</a> for where this fits in a turn,
-      and <a href="ref-settings.html">Settings</a> for the caching flag.</p>
-
-    <h2 id="memory-tools">Memory tools</h2>
-    <p>Beyond the automatic pipeline, the model can manage persistent memory directly during a turn via
-      four tools defined in <code class="path">server/memory/tools.py</code>. They are registered
-      through the executor, not exposed to the model as HTTP routes. Each read, write, and delete takes
-      an optional <code>scope</code> parameter (<code>global</code> or <code>project</code>) that routes
-      to the right tier; without it, a write updates a matching file in place or routes a new file by
-      type, and reads and deletes search the project tier first, then global.</p>
+    <h2 id="into-the-prompt">Where each part enters the prompt</h2>
+    <p>The chat endpoint (<code class="path">server/chat/routes.py</code>) collects the parts and
+      gives them to the prompt builder in <code class="path">server/prompts/__init__.py</code>,
+      which owns the order of the sections.</p>
     <div class="table-wrap"><table>
-      <thead><tr><th>Tool</th><th>What it does</th></tr></thead>
+      <thead><tr><th>Part</th><th>Section</th><th>Layer</th><th>Why</th></tr></thead>
       <tbody>
-        <tr><td><code>memory_read</code></td><td>Read a memory file by relative filename (optional <code>scope</code>).</td></tr>
-        <tr><td><code>memory_write</code></td><td>Create or overwrite a topic file (frontmatter is added automatically) and rebuild the index (optional <code>scope</code>).</td></tr>
-        <tr><td><code>memory_list</code></td><td>List every memory file across both tiers with type, description, and modification date.</td></tr>
-        <tr><td><code>memory_delete</code></td><td>Delete a memory file (optional <code>scope</code>).</td></tr>
+        <tr><td>Project instructions</td><td>Project <code>WHISPER.md</code> and rules</td><td><code>WORKSPACE</code> (cached)</td><td>They change only when you edit a file.</td></tr>
+        <tr><td>Memory instructions</td><td><code>memory_instructions</code></td><td><code>DYNAMIC</code> (not cached)</td><td>The user can switch memory off, and a switch must not change the cached prefix.</td></tr>
+        <tr><td>Memory indexes</td><td><code>memory_context</code></td><td><code>TURN_STATE</code></td><td>The indexes are data that can change in each turn. They are not system prompt text: the route puts them into the user message of the turn.</td></tr>
       </tbody>
     </table></div>
-    <p>Every write, from these tools or the extraction agent, is first screened for secrets by
-      <code class="path">server/memory/secret_scanner.py</code> (<code>check_and_block()</code>): if a
-      credential is detected the write is blocked and the content is never persisted. See
-      <a href="ref-tools.html">Agent tools</a> for the full catalogue of tools the assistant can call.</p>
+    <p><code>index_context()</code> makes the index block. Its head line says that the indexes are
+      data, not instructions. Each folder has a heading with its path, then its index, or
+      <code>(no facts saved yet)</code> for a folder with no index. See
+      <a href="arch-chat-pipeline.html">Chat &amp; tool orchestration</a> for the layers of the
+      prompt.</p>
 
     <h2 id="memory-api">Memory viewer and the /api/memory router</h2>
-    <p>People manage memory through a small REST router
-      (<code class="path">server/memory/router.py</code>, mounted at <code>/api/memory</code>), which
-      backs the in-app <b>Memory Viewer</b> modal
+    <p>You manage memory through a small REST router
+      (<code class="path">server/memory/router.py</code>, mounted at <code>/api/memory</code>). It
+      is the backend of the <b>Memory Viewer</b> dialog
       (<code class="path">src/components/settings/MemoryViewerModal.tsx</code>). Open it from the
-      More menu (the round ··· button) in the composer via <b>Memory files</b>. It carries the same guards as the
-      tools: path-traversal checks, secret scanning on every write, a read-only <code>MEMORY.md</code>,
-      and an index rebuild after every mutation.</p>
+      More menu (the round ··· button) in the composer with <b>Memory files</b>. The router does a
+      path check and a secret scan on each write. It does not let you edit or delete
+      <code>MEMORY.md</code>. After each change, it makes the index of the folder agree with the
+      fact files (<code>memdir.sync_index</code>). It removes the line of a file that is gone.
+      It adds a line for a fact file that has none. All other lines stay as they are.</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Endpoint</th><th>Action</th></tr></thead>
       <tbody>
-        <tr><td><code>GET /api/memory</code></td><td>List both tiers: file manifests plus each tier's index (project only when a workspace is open).</td></tr>
-        <tr><td><code>GET /api/memory/file</code></td><td>Read one file's raw content, by <code>scope</code> and <code>filename</code>.</td></tr>
-        <tr><td><code>PUT /api/memory/file</code></td><td>Save raw file content; secret-scanned, then the tier index is rebuilt.</td></tr>
-        <tr><td><code>DELETE /api/memory/file</code></td><td>Delete a file and rebuild that tier's index.</td></tr>
-        <tr><td><code>POST /api/memory/promote</code></td><td>Move a file from the project tier up to global, so every project can use it.</td></tr>
+        <tr><td><code>GET /api/memory</code></td><td>List the two folders: the fact files and the index of each (the project folder only when a workspace is connected).</td></tr>
+        <tr><td><code>GET /api/memory/file</code></td><td>Read the content of one file, by <code>scope</code> and <code>filename</code>.</td></tr>
+        <tr><td><code>PUT /api/memory/file</code></td><td>Save the content of a file (the header included). The router does the secret scan, then updates the index.</td></tr>
+        <tr><td><code>DELETE /api/memory/file</code></td><td>Delete a file and update the index of its folder.</td></tr>
+        <tr><td><code>POST /api/memory/promote</code></td><td>Move a file from project memory to global memory. The router refuses if global memory has a file with the same name.</td></tr>
       </tbody>
     </table></div>
-    <p>The post-turn review finishes after the chat stream closes, so its result surfaces as a
-      <code>memory_event</code> over the session's long-lived event channel rather than inline in the
-      turn. Consolidation runs with no toast. The payload carries
-      <code>writes</code>, <code>deletes</code> and <code>skills</code> counts, which the client turns
-      into a toast: "Memory updated: 2 memories saved, 1 removed", or "Skills updated: 1 skill
-      updated" when only a skill changed. Recall gets its own variant, "Recalled N memories", when a
-      turn injected memory context. Toasts are suppressed for background sessions and are not
-      persisted to the notification bell, since per-turn memory telemetry would flood it.</p>
-
-    <h2 id="consolidation">Consolidation (dream)</h2>
-    <p>Over time a tier can drift: duplicates pile up, facts go stale, the index grows past its cap.
-      Consolidation is gated by the <code>dream_consolidation</code> feature flag (on by default) and
-      is off in Local mode, because it runs on a cloud model. A consolidation pass in <code class="path">server/memory/dream.py</code> periodically distills
-      each tier independently. The post-turn hook <code>record_and_maybe_dream()</code> bumps a
-      per-tier counter after every turn and runs the pass when a tier is due: at least
-      <code>MIN_HOURS_SINCE_LAST</code> (24 hours) and <code>MIN_SESSIONS_SINCE_LAST</code> (5 recorded
-      turn-ends) since that tier's last run, with a PID-based lock (stale after one hour) so two
-      consolidations never run at once.</p>
-    <p>When it runs, a single agent works through four phases: <b>Orient</b> (list files, read the
-      index), <b>Gather</b> (find stale, contradicted, or overlapping entries), <b>Consolidate</b>
-      (merge related files, update facts, delete superseded entries), and <b>Prune</b> (delete topic
-      files that no longer earn their place). The agent never rewrites <code>MEMORY.md</code> itself:
-      the index regenerates deterministically after every write or delete, capped at 200 lines. Think
-      of it as the persistent-memory counterpart to how a single session's memory is periodically
-      resummarized.</p>
 
     <h2 id="key-files">Key files</h2>
     <div class="spec">
-      <dt><code class="path">server/memory/session_memory.py</code></dt><dd>Per-session summaries: thresholds, the background updater, cloud vs local paths, and the <code>&lt;session-memory&gt;</code> wrapper.</dd>
-      <dt><code class="path">server/memory/recall.py</code></dt><dd>Query-time selection (Haiku side-query or recent-files fallback) and the <code>&lt;memory-context&gt;</code> block builder.</dd>
-      <dt><code class="path">server/memory/extract.py</code></dt><dd>The post-turn hook: flag, throttle, mutual exclusion, cursor, the fork-versus-agent routing, and the change snapshot behind the toast.</dd>
-      <dt><code class="path">server/memory/review_fork.py</code></dt><dd>The cache-parity learning review: replaying the turn's own request, the allowed-tool box, the round cap, and usage recording.</dd>
-      <dt><code class="path">server/memory/memdir.py</code></dt><dd>Two-tier directory layout, slug and scope resolution, <code>MEMORY.md</code> loading and truncation, and the <code>auto_memory</code> guard.</dd>
-      <dt><code class="path">server/memory/dream.py</code></dt><dd>Cross-session consolidation: trigger thresholds, locking, and the four-phase agent.</dd>
-      <dt><code class="path">server/memory/prompts.py</code></dt><dd>Prompts for recall, extraction, consolidation, session summarization, and the learning review, plus the shared <code>LESSON_RULES</code> and <code>DO_NOT_CAPTURE</code> writing rules.</dd>
-      <dt><code class="path">server/memory/tools.py</code></dt><dd>The four memory tool schemas the model can call directly.</dd>
-      <dt><code class="path">server/memory/executor.py</code></dt><dd>The memory tool executors: the path-traversal guard, the <code>MEMORY.md</code> write and delete block, and the secret scan.</dd>
-      <dt><code class="path">server/memory/router.py</code></dt><dd>The <code>/api/memory</code> router behind the Memory Viewer.</dd>
-      <dt><code class="path">server/memory/scan.py</code></dt><dd>Finds the topic files of a tier and parses their frontmatter into the manifest.</dd>
-      <dt><code class="path">server/memory/secret_scanner.py</code></dt><dd>Blocks a memory write that contains a credential.</dd>
-      <dt><code class="path">server/whisper_md.py</code></dt><dd>Loads the connected project's <code>WHISPER.md</code> and rule files from <code class="path">~/.whisper/rules/&lt;slug&gt;/</code>, plus the repo's <code>AGENTS.md</code> supplement. (The CRUD router is declared in <code class="path">server/skills.py</code>; its handlers live in <code class="path">server/skills_routes.py</code>.)</dd>
-      <dt><code class="path">server/prompts/rules.py</code>, <code class="path">server/rules_tools.py</code></dt><dd>The global layer (profile and global rules) and the <code>rules_write</code> tool.</dd>
+      <dt><code class="path">server/memory/memdir.py</code></dt><dd>The two folders, the index (load, limits, <code>sync_index</code>), the memory instructions, the index block of a turn, and the <code>memory</code> switch.</dd>
+      <dt><code class="path">server/memory/scan.py</code></dt><dd>Finds the fact files of a folder and reads the header of each.</dd>
+      <dt><code class="path">server/memory/secret_scanner.py</code></dt><dd>The secret rules. A memory write that contains a credential is refused.</dd>
+      <dt><code class="path">server/memory/router.py</code></dt><dd>The <code>/api/memory</code> router of the Memory Viewer.</dd>
+      <dt><code class="path">server/infrastructure/session_paths.py</code></dt><dd>The one owner of the folder layout: the global memory folder and the project folders.</dd>
+      <dt><code class="path">server/whisper_md.py</code></dt><dd>Loads the connected project's <code>WHISPER.md</code> and rule files from <code class="path">~/.whisper/data/projects/&lt;project&gt;/</code>, plus the repo's <code>AGENTS.md</code> supplement. (The CRUD router is declared in <code class="path">server/skills.py</code>; its handlers live in <code class="path">server/skills_routes.py</code>.)</dd>
+      <dt><code class="path">server/prompts/rules.py</code>, <code class="path">server/rules_tools.py</code></dt><dd>The global layer (profile and global rules) and the <code>Remember</code> tool.</dd>
     </div>
 
     <div class="callout callout--tip">
@@ -397,8 +235,8 @@
       <div class="callout__body"><p><b>Related:</b> the hands-on
         <a href="tut-memory.html">Memory &amp; WHISPER.md</a> tutorial,
         <a href="arch-chat-pipeline.html">Chat &amp; tool orchestration</a> for where memory enters a
-        turn, <a href="arch-agents.html">Sub-agents &amp; the event bus</a> for the extractor agent, and
-        <a href="arch-persistence.html">Persistence</a> for how sessions themselves are stored.</p></div>
+        turn, <a href="arch-approval.html">Approval &amp; permissions</a> for the permission rules, and
+        <a href="arch-persistence.html">Persistence</a> for the project folders and the session files.</p></div>
     </div>
   </main>
 

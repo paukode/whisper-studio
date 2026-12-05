@@ -10,7 +10,7 @@ Layers:
   3. Workspace (workspace and git instructions, project instructions,
      learning guidance, rules capture, task tracking, reply style, visuals,
      MCP note, deferred tool index)
-  4. Dynamic (plan mode, memory, session memory, git status): per request
+  4. Dynamic (plan mode, the memory instructions): per request
   5. Tool guidance (the live task list): per request
 
 The static/dynamic boundary is between layers 3 and 4: layers 1-3 are stable
@@ -124,7 +124,7 @@ def _build_no_workspace_section(
 
     A session always has a working folder (the user's rule): with no folder
     connected it is the session's own scratch folder, where the file tools
-    and ws_run_command work (server.workspace.state.work_root). What no tool
+    and Bash work (server.workspace.state.work_root). What no tool
     schema can say is how the work leaves that folder: the reply links what
     was made and offers to open it or to save it where the user wants.
     """
@@ -135,14 +135,14 @@ def _build_no_workspace_section(
     scratch_dir = get_scratch_dir(session_id)
     return (
         f"\n\nNO CODE WORKSPACE: No folder is connected, so '{scratch_dir}', this session's own "
-        "scratch folder, is your working folder. The file tools and ws_run_command work in it: "
+        "scratch folder, is your working folder. The file tools and Bash work in it: "
         "a relative path is inside it and a command starts in it. Build there, and do not ask "
         "where to save before you start. When the user named a place, save the result there "
-        "(destination_path, or save_file). When they named none, leave the result in the "
+        "(destination_path, or SaveFile). When they named none, leave the result in the "
         "scratch folder, give its link in your reply, and offer to open it or to save it where "
         "the user wants; for more than one file, put them in one folder with a name that says "
         "what it holds, inside the place the user chooses. Delete the helpers you made along "
-        "the way. Do not guess a path with ws_open_folder (use that only when the user names a "
+        "the way. Do not guess a path with OpenFolder (use that only when the user names a "
         "folder to open). For a conversation or a throwaway snippet, just answer; no write tool."
     )
 
@@ -236,16 +236,13 @@ def _build_mcp_tools_section(**_) -> str:
 
 
 def _build_live_task_list(session_id: str = "default", **_) -> str:
-    """The session's task list with ids, or "" when it has none.
+    """The session's task list, or "" when it has none.
 
     The fixed task-tracking rule is the cached ``task_tracking`` section; only
     this list varies per request. It is here so a resumed or continued turn
-    keeps working the SAME plan instead of re-deriving it and creating
-    duplicates, and so the model never spends a round on task_list: the
-    tracker is stored outside the chat transcript, so after a page refresh
-    the model would otherwise come back blind to the tasks it already
-    created. Reading the list also self-heals stray in_progress state
-    (get_session_tasks enforces a single active task).
+    keeps working the SAME plan instead of deriving it again: the list is
+    stored outside the chat transcript, so after a page refresh the model
+    would otherwise come back blind to the list it wrote.
     """
     from server.tasks_tracker import get_session_tasks
 
@@ -253,14 +250,13 @@ def _build_live_task_list(session_id: str = "default", **_) -> str:
     if not tasks:
         return ""
     rendered = "\n".join(
-        f"  - [{t.get('status', 'pending')}] {t.get('id')}: {t.get('subject', '')}" for t in tasks
+        f"  - [{t.get('status', 'pending')}] {t.get('subject', '')}" for t in tasks
     )
     return (
-        "\n\nEXISTING TASKS for this session (already created, do NOT recreate them):\n"
+        "\n\nTASK LIST of this session (the list the user sees now):\n"
         f"{rendered}\n"
-        "Continue this plan: call task_update with the id shown above to advance a task. Only "
-        "call task_create for new work that is not already listed, and keep exactly one task "
-        "in_progress at a time."
+        "Continue this plan. To change it, send the whole list again with Tasks, with at most "
+        "one item in_progress."
     )
 
 
@@ -345,6 +341,26 @@ _registry.register(
     )
 )
 
+
+def _build_memory_instructions(ws_path: str | None = None, **_) -> str:
+    """How the assistant uses its memory folders (server/memory/memdir.py),
+    or "" while the composer's memory switch is off. The user switches it,
+    so it is on the DYNAMIC layer like plan mode; the indexes themselves are
+    data and go with the turn state (memory_context)."""
+    from server.memory.memdir import instructions
+
+    return instructions(ws_path)
+
+
+_registry.register(
+    PromptSection(
+        name="memory_instructions",
+        layer=PromptLayer.DYNAMIC,
+        priority=10,
+        builder=_build_memory_instructions,
+    )
+)
+
 _registry.register(
     PromptSection(
         name="workspace",
@@ -377,14 +393,14 @@ _registry.register(
 
 
 def _build_learning_guidance(**_) -> str:
-    """When to reach for session_search and skill_manage. Flag-gated, and the
+    """When to reach for SessionSearch and SkillManage. Flag-gated, and the
     flags are session-stable, so this sits in the cached STATIC block."""
     from server.infrastructure.feature_flags import is_enabled
 
     parts: list[str] = []
-    if is_enabled("session_search"):
+    if is_enabled("SessionSearch"):
         parts.append(
-            "Past sessions are searchable with session_search. Before asking the user to "
+            "Past sessions are searchable with SessionSearch. Before asking the user to "
             "repeat something from an earlier session, or something from this session that "
             "compaction summarized away, look it up there first."
         )
@@ -392,7 +408,7 @@ def _build_learning_guidance(**_) -> str:
         parts.append(
             "Skills are your procedural memory. When the user asks you to remember a way of "
             "working, or corrects a multi-step procedure you will need again, encode it with "
-            "skill_manage (view the relevant skill first, patch it if one covers the task, "
+            "SkillManage (view the relevant skill first, patch it if one covers the task, "
             "create a class-level skill only when nothing fits). Memory holds facts about the "
             "user; skills hold how to do a class of task."
         )
@@ -413,10 +429,12 @@ _registry.register(
 # (user_rules for the global layer, whisper_md for the project layer); this
 # is the routing the model follows when the user asks it to remember one.
 RULES_CAPTURE = (
-    "\n\nRULES AND INSTRUCTIONS: The user's instructions above come from their own files under "
-    "~/.whisper, and rules_write is how you change them. A behaviour the user asks you to keep is "
-    "a rule for that tool, condensed to one line, not a memory; the tool's description says which "
-    "target fits. Name the file you wrote to in one line of your reply."
+    "\n\nRULES AND FACTS: When the user asks you to keep something, decide first what it is. A "
+    "rule says how you must act (always, never, from now on): record it with Remember, one line. "
+    "A fact says what is true: it is a memory file, never a rule, also when the user says "
+    "'remember that'. WHISPER.md is the user's own "
+    "description: change it only when the user asks for that file. Name the file you wrote to in "
+    "one line of your reply."
 )
 
 _registry.register(
@@ -472,15 +490,6 @@ _registry.register(
         layer=PromptLayer.WORKSPACE,
         priority=90,  # render last within the static block
         builder=_build_deferred_tool_index,
-    )
-)
-
-_registry.register(
-    PromptSection(
-        name="session_memory_context",
-        layer=PromptLayer.TURN_STATE,
-        priority=-10,  # Before memory_context
-        content="",
     )
 )
 
@@ -553,7 +562,6 @@ def _resolve_sections(
     plan_mode: bool = False,
     whisper_md_context: str = "",
     memory_context: str = "",
-    session_memory_context: str = "",
     ultracode: bool = False,
     deferred_tool_index: str = "",
     permission_mode: str = "",
@@ -564,7 +572,7 @@ def _resolve_sections(
       git workflow instructions. Session-stable, so safe to prompt-cache.
     - ``dynamic`` = layers DYNAMIC (40) and TOOL_GUIDANCE (50): instructions
       the user switches (plan mode, the ultracode directive).
-    - ``state``   = layer TURN_STATE (60): memory, session memory, git status,
+    - ``state``   = layer TURN_STATE (60): the memory indexes, git status,
       the task list. Data that changes from turn to turn. It is NOT system
       prompt text: the route puts it into the turn's user message.
 
@@ -597,11 +605,6 @@ def _resolve_sections(
     if mem_section:
         mem_section.content = memory_context or ""
         mem_section.enabled = bool(memory_context)
-
-    sess_mem_section = registry.get("session_memory_context")
-    if sess_mem_section:
-        sess_mem_section.content = session_memory_context or ""
-        sess_mem_section.enabled = bool(session_memory_context)
 
     whisper_md_section = registry.get("whisper_md")
     if whisper_md_section:
@@ -648,7 +651,6 @@ def build_system_prompt(
     plan_mode: bool = False,
     whisper_md_context: str = "",
     memory_context: str = "",
-    session_memory_context: str = "",
     ultracode: bool = False,
     deferred_tool_index: str = "",
     permission_mode: str = "",
@@ -664,7 +666,6 @@ def build_system_prompt(
         plan_mode=plan_mode,
         whisper_md_context=whisper_md_context,
         memory_context=memory_context,
-        session_memory_context=session_memory_context,
         ultracode=ultracode,
         deferred_tool_index=deferred_tool_index,
         permission_mode=permission_mode,
@@ -679,7 +680,6 @@ def build_system_prompt_split(
     plan_mode: bool = False,
     whisper_md_context: str = "",
     memory_context: str = "",
-    session_memory_context: str = "",
     ultracode: bool = False,
     deferred_tool_index: str = "",
     permission_mode: str = "",
@@ -694,7 +694,6 @@ def build_system_prompt_split(
         plan_mode=plan_mode,
         whisper_md_context=whisper_md_context,
         memory_context=memory_context,
-        session_memory_context=session_memory_context,
         ultracode=ultracode,
         deferred_tool_index=deferred_tool_index,
         permission_mode=permission_mode,
@@ -709,13 +708,12 @@ def build_turn_state(
     plan_mode: bool = False,
     whisper_md_context: str = "",
     memory_context: str = "",
-    session_memory_context: str = "",
     ultracode: bool = False,
     deferred_tool_index: str = "",
     permission_mode: str = "",
 ) -> str:
-    """The data of this turn that is not system prompt text: memory, session
-    memory, git status and the task list, or "" when there is none. Same
+    """The data of this turn that is not system prompt text: the memory
+    indexes, git status and the task list, or "" when there is none. Same
     arguments as :func:`build_system_prompt`. The route puts it into the
     turn's user message (server/chat/turn_state.py)."""
     return _resolve_sections(
@@ -724,7 +722,6 @@ def build_turn_state(
         plan_mode=plan_mode,
         whisper_md_context=whisper_md_context,
         memory_context=memory_context,
-        session_memory_context=session_memory_context,
         ultracode=ultracode,
         deferred_tool_index=deferred_tool_index,
         permission_mode=permission_mode,

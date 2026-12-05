@@ -139,7 +139,7 @@ describe('eviction', () => {
     entries[3].chat.setState({
       currentApproval: {
         cardId: 'card-1',
-        toolUseId: 'x', action: 'write', category: 'write', preview: 'text',
+        toolUseId: 'x', action: 'Write.replace', category: 'write', preview: 'text',
         summary: 's', payload: {}, sessionId: 'appr',
         alwaysAsks: false,
         turnSettings: { model: 'm', effort_level: 'normal' },

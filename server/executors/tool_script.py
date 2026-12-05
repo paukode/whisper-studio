@@ -46,8 +46,8 @@ async def do_run_tool_script(payload: dict) -> tuple[bool, str]:
 
     async def _no_agent(prompt, opts):  # noqa: ARG001
         raise RuntimeError(
-            "agent() is unavailable in run_tool_script — it orchestrates read-only "
-            "tools, not model calls. Use tools.<name>(args), or call spawn_agent "
+            "agent() is unavailable in ToolScript — it orchestrates read-only "
+            "tools, not model calls. Use tools.<name>(args), or call Agent "
             "directly as a normal tool."
         )
 
@@ -95,7 +95,7 @@ async def do_run_tool_script(payload: dict) -> tuple[bool, str]:
     return True, text
 
 
-@register_executor("run_tool_script", read_only=False, concurrent_safe=False)
+@register_executor("ToolScript", read_only=False, concurrent_safe=False)
 def _exec_run_tool_script(tool_input, transcript, current_attachments):
     """Emit an approval request. The script runs only after the user approves
     it (or 'Yes, all cli' is set) — the SCRIPT is approved once; its individual
@@ -104,5 +104,5 @@ def _exec_run_tool_script(tool_input, transcript, current_attachments):
     code = (tool_input.get("code") or "").strip()
     if not code:
         return "Error: code is required."
-    payload = json.dumps({"action": "run_tool_script", "code": code, "session_id": session_id})
+    payload = json.dumps({"action": "ToolScript", "code": code, "session_id": session_id})
     return approval_request(payload)

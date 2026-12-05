@@ -62,7 +62,7 @@
         <tr>
           <td><b>Tavily API Key</b></td>
           <td>General</td>
-          <td>Enables the <code>web_search</code> tool; <code>web_fetch</code> works without it. Left
+          <td>Enables the <code>WebSearch</code> tool; <code>WebFetch</code> works without it. Left
             empty by default, which disables web search entirely. The API never returns the raw key
             back to the UI; you only see a masked hint. See <a href="#tavily">Tavily key</a>.</td>
         </tr>
@@ -146,7 +146,7 @@
           <td>Import project</td>
           <td>One-shot migration from a Claude Code or Codex CLI project: its instructions file
             (<code class="path">CLAUDE.md</code> or <code class="path">AGENTS.md</code>) copies to
-            the project's <code class="path">WHISPER.md</code> under <code class="path">~/.whisper/rules/</code>,
+            the project's <code class="path">WHISPER.md</code> in <code class="path">~/.whisper/data/projects/&lt;project&gt;/</code>,
             its skills copy into the skills folder, and its MCP servers (a Claude Code
             <code class="path">.mcp.json</code>, or the <code>[mcp_servers]</code> tables of a Codex
             <code class="path">config.toml</code>) are added to the MCP server config. An existing
@@ -238,7 +238,7 @@
         <tr><td><code>effort_level</code></td><td>string</td><td><code>"medium"</code></td><td>No field. The Thinking row of a cloud model starts from it. When you change the level in the composer, the app writes your choice here, so it stays after a restart or an update</td></tr>
         <tr><td><code>auxiliary_models</code></td><td>object</td><td><code>{}</code></td><td>No field. See <a href="#auxiliary">Auxiliary models</a></td></tr>
         <tr><td><code>progressive_tools_core_extra</code></td><td>array</td><td>not set</td><td>No field, and not in <code class="path">config.example.json</code>. Tool names forced into the always-advertised core tool set (see the <code>progressive_tools</code> flag)</td></tr>
-        <tr><td><code>progressive_tools_defer_extra</code></td><td>array</td><td>not set</td><td>No field, and not in <code class="path">config.example.json</code>. Tool names forced out of the core tool set, so the model finds them through <code>tool_search</code></td></tr>
+        <tr><td><code>progressive_tools_defer_extra</code></td><td>array</td><td>not set</td><td>No field, and not in <code class="path">config.example.json</code>. Tool names forced out of the core tool set, so the model finds them through <code>ToolSearch</code></td></tr>
         <tr><td><code>model_fallback_enabled</code></td><td>boolean</td><td><code>false</code></td><td>Costs &gt; Enable model fallback. Steps the model down a cheaper chain once spend reaches 80 percent of a cost cap</td></tr>
         <tr><td><code>max_session_cost_usd</code></td><td>number</td><td><code>0.0</code> (unlimited)</td><td>Costs &gt; Max Session Cost</td></tr>
         <tr><td><code>max_daily_cost_usd</code></td><td>number</td><td><code>0.0</code> (unlimited)</td><td>Costs &gt; Max Daily Cost (the UTC day, reset at 00:00 UTC)</td></tr>
@@ -256,7 +256,7 @@
         <tr><td><code>auto_mode_soft_deny</code></td><td>array</td><td><code>[]</code></td><td>No field. Patterns the <code>auto</code> classifier should decline</td></tr>
         <tr><td><code>auto_mode_environment</code></td><td>array</td><td><code>[]</code></td><td>No field. Extra context lines given to the <code>auto</code> classifier</td></tr>
         <tr><td><code>tool_loop_caps</code></td><td>object</td><td><code>{}</code></td><td>No field. Per-turn call caps overlaying the loop guard's own. See <a href="#loop-caps">Loop-guard caps</a></td></tr>
-        <tr><td><code>round_limit</code></td><td>number</td><td><code>120</code></td><td>Costs &gt; Round limit. The most model rounds any run takes: chat turns, every agent type, scheduled and headless runs. The memory agents keep their own small caps</td></tr>
+        <tr><td><code>round_limit</code></td><td>number</td><td><code>120</code></td><td>Costs &gt; Round limit. The most model rounds any run takes: chat turns, every agent type, scheduled and headless runs</td></tr>
         <tr><td><code>time_limit_minutes</code></td><td>number</td><td><code>15</code></td><td>Costs &gt; Time limit. The time budget of a run nobody is watching: agents, scheduled runs and unattended headless runs. Time an agent spends waiting on agents it started does not count, since those have their own. Chat has no time limit</td></tr>
         <tr><td><code>wake_parent_on_reports</code></td><td>boolean</td><td><code>true</code></td><td>No field. When agent reports land in a session with no turn running, start a one-round synthesis turn that answers from them. There is no such turn when you stopped the turn that launched the agents, in Local mode, for agents that ran on an on-device model, or when the session cost cap is reached. Off, or in those cases, the reports stay as a card in the chat and your next message reads them</td></tr>
         <tr><td><code>goal_max_consecutive_blocks</code></td><td>number</td><td><code>8</code> (shipped and in code)</td><td>No field. How many times the completion gate may block a turn from ending before it gives up</td></tr>
@@ -284,7 +284,8 @@
         <tr><td><code>cron_timezone</code></td><td>string</td><td><code>""</code></td><td>No field. The timezone wall-clock cron schedules fire in. Blank means the host timezone, read from <code>$TZ</code> then <code class="path">/etc/localtime</code>. A per-job <code>schedule.tz</code> always wins</td></tr>
         <tr><td><code>cron_max_runs_per_job</code></td><td>number</td><td><code>200</code></td><td>No field. How many past runs of one job are kept in the run history</td></tr>
         <tr><td><code>cron_misfire_grace_sec</code></td><td>number</td><td><code>3600</code></td><td>No field. How late a fire missed while the app was off may still run. Booting at 09:15 still runs a 09:00 job; booting at 11:00 skips it</td></tr>
-        <tr><td><code>data_dir</code></td><td>string</td><td><code>""</code></td><td>No field. Where app data lives: the JSON stores (<code class="path">permissions.json</code> among them), the saved tool results, scratch, memory and workflows. Blank means the <code class="path">data</code> folder in your user folder: <code class="path">~/.whisper/data</code> for the Mac app, <code class="path">data/</code> in the checkout for a source install. <code class="path">sessions.db</code> and the indexes stay in the app storage folder. The <code>WHISPER_DATA_DIR</code> environment variable wins over it</td></tr>
+        <tr><td><code>data_dir</code></td><td>string</td><td><code>""</code></td><td>No field. Where app data lives: the JSON stores (<code class="path">permissions.json</code> among them), the session files and their folders (scratch, agent journals, saved tool results, request snapshots), memory and workflows. Blank means the <code class="path">data</code> folder in your user folder: <code class="path">~/.whisper/data</code> for the Mac app, <code class="path">data/</code> in the checkout for a source install. <code class="path">sessions.db</code> (the index of the sessions) and the workspace indexes stay in the app storage folder. The <code>WHISPER_DATA_DIR</code> environment variable wins over it</td></tr>
+        <tr><td><code>memory</code></td><td>boolean</td><td><code>true</code></td><td>The "Memory" row of the More menu in the composer, or <code>/memory on|off</code>. It is the only switch of memory. On: the prompt contains the memory instructions and the <code>MEMORY.md</code> indexes. Off: the prompt contains neither, and the files stay on disk. See <a href="arch-memory.html#the-switch">Memory system</a></td></tr>
         <tr><td><code>mode_notice_seen</code></td><td>boolean</td><td><code>false</code></td><td>Set to <code>true</code> when you dismiss the first-run model-mode notice. It lives in config rather than browser storage because browser storage belongs to the page origin, which changes when the app has to use a port other than its usual one</td></tr>
         <tr><td><code>map_reduce_summary</code></td><td>object</td><td>the block in <code class="path">config.example.json</code></td><td>No field. See <a href="#map-reduce">Transcript condensation keys</a></td></tr>
       </tbody>
@@ -324,44 +325,39 @@
     <p>The <code>auxiliary_models</code> map names the model for each side call the assistant makes
       on your behalf: a value is a <code>chat_models</code> key, and the special value
       <code>"main"</code> means the session's own model. A task absent from the map uses the default
-      in the table below, so the empty default map runs every task on its default. The nine tasks, from
+      in the table below, so the empty default map runs every task on its default. The seven tasks, from
       <code class="path">server/infrastructure/auxiliary.py</code>:</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Task</th><th>Default</th><th>What it does</th></tr></thead>
       <tbody>
-        <tr><td><code>memory_recall</code></td><td>Haiku</td><td>Picks which stored memories are relevant to the turn.</td></tr>
         <tr><td><code>goal_evaluator</code></td><td>Haiku</td><td>Judges whether a cloud-model session's goal is achieved yet. An on-device session is always judged by its own model, in every mode, and ignores this key.</td></tr>
         <tr><td><code>title</code></td><td>Haiku</td><td>Names a session from its first exchange.</td></tr>
         <tr><td><code>auto_mode_classifier</code></td><td>Haiku</td><td>Decides allow or ask for each tool call in <code>auto</code> permission mode.</td></tr>
         <tr><td><code>permission_explainer</code></td><td>Haiku</td><td>Writes the risk level and explanation on an approval card.</td></tr>
         <tr><td><code>query_rewrite</code></td><td>Haiku</td><td>Rewrites a follow-up question into a standalone search query before grounding.</td></tr>
-        <tr><td><code>ci_diagnose</code></td><td>Haiku</td><td>Reads a failing CI run and says what broke.</td></tr>
         <tr><td><code>compaction</code></td><td>the session model</td><td>Summarizes older turns when the context window fills.</td></tr>
-        <tr><td><code>learning_review</code></td><td>the session model</td><td>The post-turn review that turns corrections into memories and skills.</td></tr>
       </tbody>
     </table></div>
-    <p>An on-device model key works for the tasks that go through the one-shot path. Five tasks call
-      Bedrock directly and need a cloud model: <code>memory_recall</code>,
+    <p>An on-device model key works for the tasks that go through the one-shot path. Four tasks call
+      Bedrock directly and need a cloud model:
       <code>auto_mode_classifier</code>, <code>permission_explainer</code>,
       <code>query_rewrite</code> and <code>title</code>. Given an on-device key, they use their
       default model instead. In Local mode no side task calls the cloud: a session keeps its default title,
-      the auto-mode classifier asks you, the permission explainer and query rewriting do nothing, and
-      memory recall returns the newest memories.</p>
+      the auto-mode classifier asks you, and the permission explainer and query rewriting do nothing.</p>
 
     <h2 id="loop-caps">Loop-guard caps</h2>
     <p>The loop guard (<code class="path">server/chat/loop_guard.py</code>, gated by the
       <code>tool_loop_guard</code> feature flag) refuses a tool call that repeats the same arguments
       after two identical results, a call that has already failed three times unchanged, and a
-      repeating cycle of calls. It also caps the tools that run away most: <code>web_search</code>
-      at 50 calls a turn, <code>spawn_agent</code> at 50, <code>team_create</code> at 20 and
-      <code>sleep</code> at 10. From the third <code>sleep</code> call in a turn, each result has a
-      note. The note tells the model to use <code>task_wait</code> or <code>workflow_wait</code>. The
+      repeating cycle of calls. It also caps the tools that run away most: <code>WebSearch</code>
+      at 50 calls a turn, <code>Agent</code> at 50, <code>Team.create</code> at 20 and
+      <code>Sleep</code> at 10. From the third <code>Sleep</code> call in a turn, each result has a
+      note. The note tells the model to use <code>Job.wait</code> or <code>Workflow.wait</code>. The
       <code>tool_loop_caps</code> object overlays those numbers by tool name, and a cap of
       <code>0</code> turns that tool's cap off:</p>
-    <div class="code-block"><pre><code>"tool_loop_caps": { "web_search": 10, "team_create": 0 }</code></pre></div>
-    <p>Tools that repeat on purpose (<code>task_status</code>, <code>task_wait</code>,
-      <code>workflow_wait</code>, <code>sleep</code>, <code>ci_status</code>, <code>git_status</code>
-      and similar tools) are exempt from the repeat checks. The caps still apply to them.</p>
+    <div class="code-block"><pre><code>"tool_loop_caps": { "WebSearch": 10, "Team.create": 0 }</code></pre></div>
+    <p>Tools that repeat on purpose (<code>Job.status</code>, <code>Job.wait</code>,
+      <code>Workflow.wait</code>, <code>Sleep</code> and similar tools) are exempt from the repeat checks. The caps still apply to them.</p>
 
     <h2 id="feature-flags">Feature flags</h2>
     <p>The <code>feature_flags</code> key is a small namespace of booleans that gate optional behavior
@@ -378,22 +374,18 @@
       <tbody>
         <tr><td><code>git_context</code></td><td><code>true</code></td><td>Include git status and instructions in the system prompt.</td></tr>
         <tr><td><code>prompt_caching</code></td><td><code>true</code></td><td>Cloud (Bedrock) prompt caching of tool definitions and the static system prompt, to cut input-token cost on multi-turn conversations. It applies to chat, cron, headless runs, subagents and workflow agents on Claude models. GPT models cache on their own.</td></tr>
-        <tr><td><code>progressive_tools</code></td><td><code>true</code></td><td>Progressive tool disclosure: advertise a core tool set plus session-activated tools, with everything else discoverable via <code>tool_search</code> from a compact index. Cuts roughly 60-75% of tool-schema tokens per turn.</td></tr>
+        <tr><td><code>progressive_tools</code></td><td><code>true</code></td><td>Progressive tool disclosure: advertise a core tool set plus session-activated tools, with everything else discoverable via <code>ToolSearch</code> from a compact index.</td></tr>
         <tr><td><code>rag_hybrid_search</code></td><td><code>true</code></td><td>Fuse keyword/BM25 (SQLite FTS5) results with dense vector search via reciprocal-rank fusion.</td></tr>
         <tr><td><code>rag_reranker</code></td><td><code>false</code></td><td>Cross-encoder reranking of fused retrieval candidates before grounding's top-k (Cohere Rerank 3.5 in cloud mode, Qwen3-Reranker-0.6B in local mode). Off by default: the local model adds seconds per grounded turn and can OOM on memory-pressured machines, for a modest gain on top of hybrid retrieval.</td></tr>
         <tr><td><code>rag_query_rewrite</code></td><td><code>false</code></td><td>Use a fast LLM (Haiku) to rewrite a follow-up question into a standalone search query before grounding. Adds one model call per grounded turn. Off in Local mode, since the rewrite runs on a cloud model; the Feature flags panel says so.</td></tr>
-        <tr><td><code>auto_memory</code></td><td><code>true</code></td><td>Two-tier auto memory with extraction and recall: global (cross-workspace) plus project (workspace-scoped). Also gates whether the <code>memory_*</code> tools appear in the catalog. In Local mode it recalls saved memories but records no new ones, because recording runs on a cloud model.</td></tr>
-        <tr><td><code>session_memory</code></td><td><code>true</code></td><td>Per-session structured summaries injected into the prompt.</td></tr>
-        <tr><td><code>session_search</code></td><td><code>true</code></td><td>Full-text search over past sessions: the <code>session_search</code> tool and the sidebar's content search share one SQLite FTS5 index, with no model call. Also puts a recovery pointer in every compaction summary so summarized-away messages can be read back verbatim.</td></tr>
+        <tr><td><code>SessionSearch</code></td><td><code>true</code></td><td>Full-text search over past sessions: the <code>SessionSearch</code> tool and the sidebar's content search share one SQLite FTS5 index, with no model call. Also puts a recovery pointer in every compaction summary so summarized-away messages can be read back verbatim.</td></tr>
         <tr><td><code>goal_loop</code></td><td><code>true</code></td><td>Goal loop + completion gate: a session goal (set with <code>/goal</code>) auto-continues the turn until a judge says it is achieved (the <code>goal_evaluator</code> model for a cloud session, the session's own model on-device), capped by <code>goal_max_consecutive_blocks</code> (8). See <a href="arch-goals.html">The goal loop &amp; completion gate</a>.</td></tr>
         <tr><td><code>requested_file_check</code></td><td><code>true</code></td><td>When you asked for a file in this turn and none was made, the completion gate asks for it once before the turn ends, so a request for a document, diagram or export is not answered in chat only.</td></tr>
         <tr><td><code>deliverable_check</code></td><td><code>true</code></td><td>Check every delivery a reply claims (a file saved, a folder, a removal, an artifact card, a push, commit, pull request, merge, issue, upload, message, deploy, schedule, link, memory or setting) against the disk and the turn's successful tool calls (a recap of earlier work against what earlier replies verified), and hold back from the chat each sentence whose claim does not hold. The turn continues with the held sentences named to the model, and ends with a note on what did not happen. Off, replies stream unchecked.</td></tr>
         <tr><td><code>code_checks</code></td><td><code>false</code></td><td>The switch for the code tools on the code that the assistant writes. It is the same switch as "Check the assistant's code" in Settings, Tools and automation, Code tools. On: ruff, Prettier and ESLint fix and format each code file after the assistant writes it. When a chat turn that changed code files ends, a card asks if the app must run ruff and ESLint on those files. If you select "Run checks", the app runs the tools. If the tools find issues, the chat sends the issues to the assistant as your next message. If the tools find no issues, the chat shows a notice and sends nothing. Off: the app runs no linter and no formatter on the code of the assistant.</td></tr>
         <tr><td><code>tool_loop_guard</code></td><td><code>true</code></td><td>Refuse a tool call that repeats the same arguments after two identical results, one that already failed three times unchanged, or a repeating cycle of calls; cap runaway web searches and delegation per turn. See <a href="#loop-caps">Loop-guard caps</a>.</td></tr>
         <tr><td><code>cron_verify</code></td><td><code>true</code></td><td>Verify a cron run actually achieved its prompt before pushing an "ok" status.</td></tr>
-        <tr><td><code>dream_consolidation</code></td><td><code>true</code></td><td>Cross-session memory distillation after 24 hours and 5 sessions. Off in Local mode, because it runs on a cloud model.</td></tr>
-        <tr><td><code>learning_review_fork</code></td><td><code>true</code></td><td>Run the post-turn memory and skill review as a fork of the live turn (same system prompt, tools and messages plus one review message), so it is a warm prompt-cache read rather than a cold re-send. Off, the review runs as an excerpt-based extraction agent.</td></tr>
-        <tr><td><code>skill_self_improvement</code></td><td><code>true</code></td><td>Let the assistant create and patch its own folder skills with <code>skill_manage</code>, and let the post-turn review update a skill when you corrected the workflow or a durable technique emerged.</td></tr>
+        <tr><td><code>skill_self_improvement</code></td><td><code>true</code></td><td>Let the assistant create and patch its own folder skills with <code>SkillManage</code> when you corrected the workflow or a durable technique emerged.</td></tr>
       </tbody>
     </table></div>
 
@@ -406,7 +398,7 @@
 
     <h2 id="map-reduce">Transcript condensation keys</h2>
     <p>The <code>map_reduce_summary</code> object tunes how an oversized transcript is condensed before
-      it reaches <code>summarize_transcript</code> or the main model. It has no Settings-UI field, so
+      it reaches <code>SummarizeTranscript</code> or the main model. It has no Settings-UI field, so
       edit it in your user config file (the config.user.json editor). Every size below is in
       <b>characters</b> (roughly 4 characters per token). A numeric value that is not a number is
       logged as a warning and replaced by its default, so it never fails the chat turn.</p>
@@ -439,15 +431,15 @@
       <tbody>
         <tr><td><code>default</code></td><td>Asks first: reads run freely; writes ask for approval.</td></tr>
         <tr><td><code>auto</code></td><td>A classifier decides per tool call; it runs whenever this mode is selected.</td></tr>
-        <tr><td><code>plan</code></td><td>The assistant plans and comes back with a proposal. The workspace write tools (<code>ws_write_file</code>, <code>ws_create_file</code>, <code>ws_edit_file</code>, <code>ws_delete_file</code>, <code>ws_run_command</code>, <code>ws_merge_worktree</code>) are hard-blocked before dispatch; other action tools still go through the normal approval card.</td></tr>
+        <tr><td><code>plan</code></td><td>The assistant plans and comes back with a proposal. The workspace write tools (<code>Write</code>, <code>Edit</code>, <code>DeleteFile</code>, <code>Worktree.merge</code>) are hard-blocked before dispatch. <code>Bash</code> runs only a command that the read-only classifier accepts, under the read-only <code>sandbox-exec</code> profile. Other action tools still go through the normal approval card.</td></tr>
         <tr><td><code>acceptEdits</code></td><td>File edits auto-approve; deletes and shell commands still ask.</td></tr>
-        <tr><td><code>bypassPermissions</code></td><td>Everything runs without prompts.</td></tr>
+        <tr><td><code>bypassPermissions</code></td><td>Actions run without prompts, but the always-ask floors below still ask.</td></tr>
         <tr><td><code>dontAsk</code></td><td>Reads auto-allow; writes are silently denied.</td></tr>
       </tbody>
     </table></div>
     <p>The <code>auto</code> mode reads three companion keys (<code>auto_mode_allow</code>,
       <code>auto_mode_soft_deny</code> and <code>auto_mode_environment</code>), edited in your user
-      config file or with <code>config_set</code> in chat. A <code>config_set</code> change goes
+      config file or with <code>Config.set</code> in chat. A <code>Config.set</code> change goes
       through the approval gate under its own <code>config</code> category, so it follows the
       permission mode like any other write. A project's
       <code class="path">.whisper/settings.json</code> cannot set these keys. Selecting the mode is the
@@ -456,16 +448,17 @@
 
     <h3 id="floors">The always-ask floors</h3>
     <p>Two actions always ask, in every mode and after a session approval:
-      <b><code>github-destructive</code></b> (repository or ref deletion, PR merge, archive or
-      rename, a raw API DELETE), and a call to an MCP server configured with
-      <code>approval_mode: "approve"</code>. In <code>dontAsk</code>, the app denies a destructive
-      GitHub action, because that mode never shows a card.</p>
-    <p>Three more actions ask in every mode except <code>bypassPermissions</code>:</p>
+      a call to an MCP server configured with
+      <code>approval_mode: "approve"</code>, and a read of the content of a credential store (see
+      <a href="arch-sandbox.html#secret-reads">Reads of a credential store</a>). In
+      <code>dontAsk</code>, the app denies a read of a credential
+      store, because that mode never shows a card. No floor is specific to GitHub: a
+      <code>gh</code> command runs through <code>Bash</code> and follows the mode.</p>
+    <p>Two more actions ask in every mode except <code>bypassPermissions</code>:</p>
     <ul>
       <li>A command that is <b><code>rm</code></b> or a close cousin of it and deletes outside the
         connected workspace and the app's own folders. A delete inside them follows the mode.</li>
-      <li>A tool call that asks for <b><code>sandbox_permissions: "danger-full-access"</code></b>.</li>
-      <li>A <code>terminal_run</code> typed into your visible terminal.</li>
+      <li>A <code>Terminal.run</code> typed into your visible terminal.</li>
     </ul>
     <p>Bypass has no workspace boundary: a file saved to a path outside the workspace and a folder
       opened outside it run with no card. The command validator refuses <code>rm -rf /</code> in
@@ -504,7 +497,7 @@
       <dt><code class="path">enabled_tools</code> / <code class="path">disabled_tools</code></dt><dd>Allow/deny lists of tool names for the server. An empty allowlist permits everything; <code>disabled_tools</code> wins on overlap with <code>enabled_tools</code>.</dd>
       <dt><code class="path">enabled</code></dt><dd>Switches the whole server on or off. Default <code>true</code>.</dd>
       <dt><code class="path">call_timeout_seconds</code></dt><dd>The time limit for one tool call on this server. Default 1800 seconds; set it higher for a tool that runs longer still.</dd>
-      <dt><code class="path">read_only</code> / <code class="path">read_only_tools</code></dt><dd>Which of the server's tools a read-only agent (explore, plan, or any agent started in plan mode) may run. <code>true</code> marks every tool, <code>read_only_tools</code> names some, and <code>false</code> ignores the server's own <code>readOnlyHint</code> annotations. Unmarked tools are kept from read-only agents. A tool script (<code>run_tool_script</code>) uses the same marks.</dd>
+      <dt><code class="path">read_only</code> / <code class="path">read_only_tools</code></dt><dd>Which of the server's tools a read-only agent (explore, plan, or any agent started in plan mode) may run. <code>true</code> marks every tool, <code>read_only_tools</code> names some, and <code>false</code> ignores the server's own <code>readOnlyHint</code> annotations. Unmarked tools are kept from read-only agents. A tool script (<code>ToolScript</code>) uses the same marks.</dd>
     </div>
     <p>When a connected server asks the human a question mid-call (an <b>elicitation</b>), it is
       surfaced through the approval pipeline under its own category, <code>mcp-elicit</code>, rather
@@ -552,7 +545,7 @@
       Mac app, the checkout root for a source install. <code>WHISPER_USER_DIR</code> overrides the
       folder. Only your own actions write this file: a save or toggle in Settings, the
       config.user.json editor, a model install from Discover (which can set
-      <code>backends.index_llm</code>, see above), or a <code>config_set</code> call that the
+      <code>backends.index_llm</code>, see above), or a <code>Config.set</code> call that the
       permission mode allows. Startup never changes it. On a
       first run with no user file, both install paths write a
       <code class="path">config.user.json</code> that holds only the first-run defaults (local mode

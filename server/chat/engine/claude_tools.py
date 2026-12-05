@@ -12,13 +12,13 @@ nothing.
 So for a Claude model the request is built from the same turn data in a
 different form:
 
-  tools     the listed tools without the dispatcher (use_tool), then every
-            tool a tool_search of this conversation found, each declared
+  tools     the listed tools without the dispatcher (UseTool), then every
+            tool a ToolSearch of this conversation found, each declared
             with ``defer_loading``
-  messages  each tool_search result that found such a tool carries only the
+  messages  each ToolSearch result that found such a tool carries only the
             references to them
 
-The conversation that is stored stays as tool_search wrote it (names,
+The conversation that is stored stays as ToolSearch wrote it (names,
 descriptions and schemas as text), so the same history serves a GPT or an
 on-device model, which call a found tool through the dispatcher. This module
 only changes the form of what is sent. It is a pure function of the history,
@@ -35,16 +35,16 @@ from __future__ import annotations
 
 import json
 
-from server.tool_dispatch import DISPATCH_TOOL_NAME
+from server.tool_dispatch import DISPATCH_TOOL_NAME, SEARCH_TOOL_NAME
 from server.tool_inputs import ToolCatalog
 
-SEARCH_TOOL_NAME = "tool_search"
+SEARCH_TOOL_NAME = SEARCH_TOOL_NAME
 # The provider gate of defer_loading and tool_reference on Bedrock.
 TOOL_SEARCH_BETA = "tool-search-tool-2025-10-19"
 
 
 def _matches(content) -> list[str]:
-    """The names a stored tool_search result returned with their schema."""
+    """The names a stored ToolSearch result returned with their schema."""
     if not isinstance(content, str) or not content.startswith("{"):
         return []
     try:
@@ -58,7 +58,7 @@ def _matches(content) -> list[str]:
 
 
 def _search_results(messages: list[dict]):
-    """Yield (message index, block index, names) for each tool_search result."""
+    """Yield (message index, block index, names) for each ToolSearch result."""
     searches: set[str] = set()
     for i, message in enumerate(messages or []):
         content = message.get("content") if isinstance(message, dict) else None

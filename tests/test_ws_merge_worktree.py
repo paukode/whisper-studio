@@ -1,10 +1,10 @@
 """Security tests for the worktree merge in server/workspace/executors.py.
 
-`_exec_ws_merge_worktree` asks for approval (the [WS_APPROVAL] sentinel);
-`do_ws_merge_worktree` runs the merge once the mode or a person allows it.
+`_exec_merge_worktree` asks for approval (the [WS_APPROVAL] sentinel);
+`do_merge_worktree` runs the merge once the mode or a person allows it.
 
 Regression guard for a command-injection fix. The merge executor used to emit
-a shell `{"action": "command", "command": f"git merge --no-ff {branch} ..."}`
+a shell `{"action": "Bash", "command": f"git merge --no-ff {branch} ..."}`
 payload that later ran through a shell. Git ref names permit shell-active
 characters without spaces (brace expansion `{a,b}`, `;`, `(`) and the message
 was single-quoted, so a crafted worktree name yielded command injection (or, at
@@ -12,7 +12,7 @@ minimum, broke the `-m '...'` quoting).
 
 The fix runs the merge with ARGV, `["git", "merge", "--no-ff", branch, "-m",
 msg]` via subprocess.run, the same argv approach do_git_merge and the sibling
-worktree ops (ws_create_worktree, ws_diff_worktree) use. These tests assert the
+worktree ops (Worktree.create, Worktree.diff) use. These tests assert the
 metacharacter branch/name reaches git as one literal argument, never a shell
 string, and that a normal branch still merges end-to-end.
 """
@@ -24,7 +24,7 @@ import pytest
 
 from server.approval.markers import APPROVAL
 from server.workspace import executors
-from server.workspace.executors import _exec_ws_merge_worktree, do_ws_merge_worktree
+from server.workspace.executors import _exec_merge_worktree, do_merge_worktree
 
 
 @pytest.fixture(autouse=True)
@@ -46,10 +46,10 @@ class _FakeCompleted:
 
 def _merge(name):
     """Ask, then run what was asked: the two halves the approval gate joins."""
-    out = _exec_ws_merge_worktree({"name": name}, [], [])
+    out = _exec_merge_worktree({"name": name}, [], [])
     if not out.startswith(APPROVAL):
         return out
-    _ok, text = do_ws_merge_worktree(json.loads(out[len(APPROVAL) :]))
+    _ok, text = do_merge_worktree(json.loads(out[len(APPROVAL) :]))
     return text
 
 
@@ -145,7 +145,7 @@ def test_merge_worktree_single_quote_name_does_not_break(tmp_path, monkeypatch):
 def test_merge_worktree_unknown_name_reports_not_found(tmp_path, monkeypatch):
     monkeypatch.setattr(executors, "get_workspace_path", lambda: str(tmp_path))
     calls = _capture_subprocess(monkeypatch)
-    out = _exec_ws_merge_worktree({"name": "nope"}, [], [])
+    out = _exec_merge_worktree({"name": "nope"}, [], [])
     assert "not found" in out
     assert not calls, "git must not run for an unknown worktree"
 
@@ -266,7 +266,7 @@ def connected_repo(git_repo, monkeypatch):
 class _State:
     def __init__(self, output, root):
         self.tool_id = "tu_merge"
-        self.tool_name = "ws_merge_worktree"
+        self.tool_name = "Worktree.merge"
         self.output = output
         self.side_effects = []
         self.status = "pending"
@@ -283,7 +283,7 @@ def _gate(name, root, *, mode, unattended=False):
     from server.tool_executor import process_tool_results
 
     register_defaults()
-    output = _exec_ws_merge_worktree({"name": name, "__session_id__": "s1"}, [], [])
+    output = _exec_merge_worktree({"name": name, "__session_id__": "s1"}, [], [])
     assert output.startswith(APPROVAL)
     results, events, _pending, _q = asyncio.run(
         process_tool_results(
@@ -321,7 +321,7 @@ def test_merge_card_names_branch_and_target_in_asking_modes(connected_repo):
     for mode in (MODE_DEFAULT, MODE_ACCEPT_EDITS, MODE_AUTO):
         _out, request = _gate(name, connected_repo, mode=mode)
         assert request is not None, mode
-        assert request["action"] == "ws_merge_worktree"
+        assert request["action"] == "Worktree.merge"
         assert request["summary"] == f"Merge worktree branch {branch} into {target}"
         assert request["payload"]["command"] == (
             f"git merge --no-ff {branch} -m 'Merge worktree {name}'"
@@ -361,14 +361,14 @@ def test_merge_is_refused_unattended(connected_repo):
 def test_merge_is_blocked_in_plan_mode(connected_repo):
     from server.tool_executor import _PLAN_MODE_BLOCKED
 
-    assert "ws_merge_worktree" in _PLAN_MODE_BLOCKED
+    assert "Worktree.merge" in _PLAN_MODE_BLOCKED
 
 
 def test_a_yes_after_a_branch_switch_merges_nothing(connected_repo):
     name, _branch = _feature_repo(connected_repo)
-    out = _exec_ws_merge_worktree({"name": name}, [], [])
+    out = _exec_merge_worktree({"name": name}, [], [])
     payload = json.loads(out[len(APPROVAL) :])
     _git(connected_repo, "checkout", "-b", "elsewhere")
-    ok, text = do_ws_merge_worktree(payload)
+    ok, text = do_merge_worktree(payload)
     assert not ok and "Nothing was merged" in text
     assert not _merged(connected_repo)

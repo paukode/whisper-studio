@@ -1,7 +1,7 @@
 """Record the side-task model calls the turn engine never sees.
 
 Titles, compaction summaries, the auto-mode classifier, the permission
-explainer, memory recall, query rewriting, the goal evaluator, index passes
+explainer, query rewriting, the goal evaluator, index passes
 (including Cohere embed and rerank), OCR, transcript condensation,
 structured-output distillation and the like call Bedrock directly. Each is
 billed like a chat round, so each is logged once, here, with its ``source``,

@@ -6,7 +6,7 @@ classifier before each tool call. The classifier runs whenever the ``auto``
 permission mode is selected: tools that clearly match an allow rule are
 auto-approved; anything else (soft_deny matches, uncertainty) asks the user.
 Rules live in the ``auto_mode_allow`` / ``auto_mode_soft_deny`` /
-``auto_mode_environment`` config keys, edited via ``config_set`` in chat.
+``auto_mode_environment`` config keys, edited via ``Config.set`` in chat.
 
 The classifier also receives a small, bounded slice of the turn's recent
 tool-call history (see ``_build_turn_context``) so it can catch a multi-step
@@ -88,7 +88,7 @@ def _summarize_message(msg: dict) -> str:
     Bedrock-shaped assistant messages carry a list of content blocks
     (text/tool_use/thinking) rather than a plain string; a raw ``str(list)``
     repr is unreadable noise to the classifier. Pull out the tool name +
-    input and any text so a prior "called ws_read_file(path=...)" step is
+    input and any text so a prior "called Read(path=...)" step is
     actually legible.
     """
     content = msg.get("content", "")

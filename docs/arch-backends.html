@@ -209,7 +209,7 @@
       <dt><code class="path">server/local/server_stream.py</code></dt>
       <dd>llama-server protocol helpers the LocalAdapter builds on: the
         <code>/v1/chat/completions</code> SSE parser, the streamed <code>tool_calls</code> accumulator,
-        loose-argument coercion, tool-result message rendering, and the local post-turn memory hooks.
+        loose-argument coercion, and tool-result message rendering.
         The agentic loop itself lives in the unified engine.</dd>
       <dt><code class="path">server/local/registry.py</code></dt>
       <dd>The effective model registry: every <code>is_local</code> entry in config's
@@ -357,7 +357,7 @@
       progressive tool disclosure is on (the <code>progressive_tools</code> flag,
       <code class="path">server/chat/tool_partition.py</code>), the advertised pool everywhere is the
       core set plus session-activated tools, with the rest reachable through a deferred index via
-      <code>tool_search</code>. On-device turns are billed at $0 but still emit a <code>usage</code>
+      <code>ToolSearch</code>. On-device turns are billed at $0 but still emit a <code>usage</code>
       frame in the cloud shape. It never touches AWS.</p>
 
     <div class="callout callout--tip">
@@ -395,7 +395,7 @@
     <div class="callout callout--tip">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1h6c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2Z"/></svg></span>
       <div class="callout__body"><p>GPT follows instructions literally, so a prompt like "think for
-        N seconds" can turn into an actual wait. To avoid that, the OpenAI path drops the <code>sleep</code>
+        N seconds" can turn into an actual wait. To avoid that, the OpenAI path drops the <code>Sleep</code>
         tool from the pool and appends a short note to the (Claude-tuned) system prompt telling the model
         to interpret timing phrases as "reason briefly." Requests route to the app-wide
         <code>bedrock_region</code>, with an optional per-model <code>openai_region</code> override in

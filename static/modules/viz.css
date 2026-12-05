@@ -1,5 +1,5 @@
-/* Inline visuals in chat: SVG diagrams (create_visual) and Vega-Lite charts
- * (create_chart). Both render in the same card.
+/* Inline visuals in chat: SVG diagrams (Visual.diagram) and Vega-Lite charts
+ * (Visual.chart). Both render in the same card.
  *
  * The diagram classes below are the whole styling contract handed to the
  * model: it picks structure and semantics, the theme picks every colour. That

@@ -7,30 +7,14 @@ import { SKILL_COMMAND_PLACEHOLDER } from '@/components/chat/composerMenus';
 // requested skill has something to anchor on), but the bubble must show only
 // what the user typed.
 describe('buildDisplayQuestion', () => {
-  it('renders a bare skill command as just /skill, hiding the placeholder payload', () => {
-    expect(
-      buildDisplayQuestion(SKILL_COMMAND_PLACEHOLDER, {
-        forceSkill: 'summarize',
-        displayText: '',
-      }),
-    ).toBe('/summarize');
+  it('shows what the user typed and hides the placeholder payload of a bare skill command', () => {
+    expect(buildDisplayQuestion(SKILL_COMMAND_PLACEHOLDER, { displayText: '/summarize' })).toBe('/summarize');
   });
 
-  it('renders the command plus the user text when they typed some', () => {
+  it('shows a skill named inside a sentence as it was typed', () => {
     expect(
-      buildDisplayQuestion('with action items', {
-        forceSkill: 'meeting_notes',
-        displayText: 'with action items',
-      }),
-    ).toBe('/meeting_notes with action items');
-  });
-
-  it('falls back to the payload question when no displayText is given', () => {
-    // Callers that never split payload from display (e.g. programmatic sends)
-    // keep today's behavior.
-    expect(buildDisplayQuestion('catch me up', { forceSkill: 'catch_up' })).toBe(
-      '/catch_up catch me up',
-    );
+      buildDisplayQuestion('use /meeting-notes on this', { displayText: 'use /meeting-notes on this' }),
+    ).toBe('use /meeting-notes on this');
   });
 
   it('leaves plain messages untouched', () => {

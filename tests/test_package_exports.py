@@ -17,7 +17,7 @@ WORKSPACE_EXPORTS = [
     "get_workspace_write_tools",
     "get_global_workspace_tools",
     "get_worktree_tools",
-    "execute_ws_open_folder",
+    "execute_open_folder",
     "is_plan_mode",
     "connect_workspace",
     # private symbols other packages read off server.workspace
@@ -55,16 +55,16 @@ def test_workspace_tool_executors_registered():
     from server.executors import EXECUTORS
 
     expected = {
-        "ws_read_file",
-        "ws_write_file",
-        "ws_edit_file",
-        "ws_create_file",
-        "ws_delete_file",
-        "ws_list_directory",
-        "ws_run_command",
-        "ws_create_worktree",
-        "ws_diff_worktree",
-        "ws_merge_worktree",
+        "Read",
+        "Write.replace",
+        "Edit",
+        "Write.create",
+        "DeleteFile",
+        "LS",
+        "Bash",
+        "Worktree.create",
+        "Worktree.diff",
+        "Worktree.merge",
     }
     missing = expected - set(EXECUTORS)
     assert not missing, f"workspace executors not registered on import: {missing}"

@@ -55,7 +55,7 @@ def test_off_nothing_runs_after_a_write(monkeypatch, tmp_path):
 def test_off_a_turn_that_changed_code_gets_no_offer(monkeypatch, tmp_path):
     monkeypatch.setattr(turn_checks, "enabled", lambda: False)
     (tmp_path / "a.py").write_text("x = 1\n")
-    assert turn_checks.offer(_turn(("ws_write_file", {"path": "a.py"})), str(tmp_path)) is None
+    assert turn_checks.offer(_turn(("Write.replace", {"path": "a.py"})), str(tmp_path)) is None
 
 
 def test_the_offer_names_the_code_files_the_turn_wrote(switched_on, tmp_path):
@@ -65,13 +65,13 @@ def test_the_offer_names_the_code_files_the_turn_wrote(switched_on, tmp_path):
     outside = tmp_path.parent / "elsewhere.py"
     outside.write_text("y = 2\n")
     turn = _turn(
-        ("ws_write_file", {"path": "a.py"}),
-        ("ws_edit_file", {"path": "a.py"}),
-        ("ws_create_file", {"path": "b.ts"}),
-        ("ws_write_file", {"path": "notes.md"}),
-        ("ws_write_file", {"path": "gone.py"}),
-        ("save_file", {"destination": str(outside)}),
-        ("ws_read_file", {"path": "unread.py"}),
+        ("Write.replace", {"path": "a.py"}),
+        ("Edit", {"path": "a.py"}),
+        ("Write.create", {"path": "b.ts"}),
+        ("Write.replace", {"path": "notes.md"}),
+        ("Write.replace", {"path": "gone.py"}),
+        ("SaveFile", {"destination": str(outside)}),
+        ("Read", {"path": "unread.py"}),
     )
     frame = turn_checks.offer(turn, str(tmp_path))
     written = [str((tmp_path / "a.py").resolve()), str((tmp_path / "b.ts").resolve())]
@@ -80,10 +80,10 @@ def test_the_offer_names_the_code_files_the_turn_wrote(switched_on, tmp_path):
 
 def test_a_turn_with_no_code_change_gets_no_offer(switched_on, tmp_path):
     (tmp_path / "notes.md").write_text("notes\n")
-    assert turn_checks.offer(_turn(("ws_write_file", {"path": "notes.md"})), str(tmp_path)) is None
+    assert turn_checks.offer(_turn(("Write.replace", {"path": "notes.md"})), str(tmp_path)) is None
     # An earlier turn's write is not this turn's.
     (tmp_path / "a.py").write_text("x = 1\n")
-    earlier = [*_turn(("ws_write_file", {"path": "a.py"})), {"role": "user", "content": "thanks"}]
+    earlier = [*_turn(("Write.replace", {"path": "a.py"})), {"role": "user", "content": "thanks"}]
     assert turn_checks.offer(earlier, str(tmp_path)) is None
 
 
@@ -174,7 +174,7 @@ def _run_chat_turn(monkeypatch, tmp_path, *, completion_gate):
     from server.goals import GateDecision
 
     (tmp_path / "a.py").write_text("x = 1\n")
-    write = {"type": "tool_use", "name": "ws_write_file", "id": "w1", "input": {"path": "a.py"}}
+    write = {"type": "tool_use", "name": "Write.replace", "id": "w1", "input": {"path": "a.py"}}
     rounds = [
         RoundResult(stop_reason="tool_use", content=[write], usage=Usage()),
         RoundResult(
@@ -208,12 +208,11 @@ def _run_chat_turn(monkeypatch, tmp_path, *, completion_gate):
             loop=asyncio.get_running_loop(),
             executor=None,
             cost_source="chat",
-            memory_hooks=lambda messages: None,
             tool_exec_model_id="",
             ws_path=str(tmp_path),
             mode="bypassPermissions",
             tool_catalog=lambda: (
-                [{"name": "ws_write_file", "input_schema": {"type": "object"}}],
+                [{"name": "Write.replace", "input_schema": {"type": "object"}}],
                 None,
             ),
         )

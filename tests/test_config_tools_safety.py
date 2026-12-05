@@ -1,13 +1,13 @@
-"""Safety guards for the config_get / config_set agent tools.
+"""Safety guards for the Config.get / Config.set agent tools.
 
-(A) the config_set write (_apply_config_updates) must write the RAW on-disk config, not load_config()'s
+(A) the Config.set write (_apply_config_updates) must write the RAW on-disk config, not load_config()'s
     fully merged view. Persisting the merged view flattened chat_models to
     {key: id} (dropping label/thinking/provider/effort_tier/is_local/
     requires_data_retention — the Fable 5 consent gate), baked in the derived
     chat_model_meta key, and wrote the env TAVILY_API_KEY overlay to disk.
 
 (B) execute_config_get must mask secrets on the explicit-`keys` branch too,
-    not only the list-all branch: config_get(keys=["tavily_api_key"]) used to
+    not only the list-all branch: Config.get(keys=["tavily_api_key"]) used to
     return the raw key into the tool result, model context and sessions.db.
 """
 
@@ -44,7 +44,7 @@ def test_config_set_preserves_rich_shape_and_no_secret_on_disk(tmp_path, monkeyp
     cfg.write_text(json.dumps(RICH_CONFIG))
     # The user layer is this throwaway file, so the repo's is never touched.
     monkeypatch.setattr(config_mod, "USER_CONFIG_PATH", str(cfg))
-    # An env secret must NOT be baked into config.user.json by a config_set. It only
+    # An env secret must NOT be baked into config.user.json by a Config.set. It only
     # lives in the merged view load_config() produces; the raw-config write path
     # never sees it.
     monkeypatch.setenv("TAVILY_API_KEY", "tvly-SECRET-1234567890")

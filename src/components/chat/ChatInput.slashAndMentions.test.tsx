@@ -86,7 +86,18 @@ describe('ChatInput sends', () => {
     await waitFor(() => expect(h.send).toHaveBeenCalled());
     expect(h.send).toHaveBeenCalledWith('tidy these up', expect.objectContaining({
       forceSkill: 'meeting_notes',
-      displayText: 'tidy these up',
+      displayText: '/meeting_notes tidy these up',
+    }));
+  });
+
+  it('a skill named inside a sentence, with the full sentence as the message', async () => {
+    const ta = renderChatInput();
+    await sendText(ta, 'tidy these up with /meeting-notes');
+
+    await waitFor(() => expect(h.send).toHaveBeenCalled());
+    expect(h.send).toHaveBeenCalledWith('tidy these up with /meeting-notes', expect.objectContaining({
+      forceSkill: 'meeting_notes',
+      displayText: 'tidy these up with /meeting-notes',
     }));
   });
 

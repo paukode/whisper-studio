@@ -98,7 +98,7 @@ class PreviewManager:
                     where = " in this chat" if existing.owner and existing.owner == owner else ""
                     raise ValueError(
                         f"Preview session '{name}' is already running{where}. Reuse it "
-                        "(preview_navigate), or preview_stop it first to restart it."
+                        "(Browser (action navigate)), or Preview (action stop) it first to restart it."
                     )
             process = None
             if command:
@@ -124,13 +124,13 @@ class PreviewManager:
         # The session has already left the registry, so a teardown that stops
         # halfway leaves a server nothing can reach any more. It runs as its
         # own tracked task awaited under shield: a caller cancelled mid-stop
-        # (Stop on the turn that auto-ran preview_stop) no longer skips it.
+        # (Stop on the turn that auto-ran Preview.stop) no longer skips it.
         from server.infrastructure.async_tasks import spawn
 
         await asyncio.shield(spawn(_teardown(session), name=f"preview-stop-{name}"))
         return True
 
-    def list_sessions(self) -> list[dict]:
+    def list_preview_sessions(self) -> list[dict]:
         return [
             {
                 "id": s.id,
@@ -167,7 +167,7 @@ def _require_session(name: str) -> PreviewSession:
     session = preview_manager.get(name)
     if not session:
         raise ValueError(
-            f"No preview session named '{name}'. Call preview_start first, or check preview_list."
+            f"No preview session named '{name}'. Call Preview (action start) first, or check Preview (action list)."
         )
     return session
 
@@ -188,9 +188,9 @@ async def owner_label(owner: str) -> str:
 async def _not_owned_message(name: str, owner: str, verb: str) -> str:
     return (
         f"Preview session '{name}' belongs to {await owner_label(owner)}; only that chat "
-        f"can {verb} it. This chat can still inspect it (preview_screenshot, "
-        "preview_snapshot, preview_logs, preview_console_logs, preview_network), or "
-        "start its own preview with preview_start and a different session_name."
+        f"can {verb} it. This chat can still inspect it (Browser (action screenshot), "
+        "Browser (action snapshot), Preview (action logs), Browser (action console), Browser (action network)), or "
+        "start its own preview with Preview (action start) and a different session_name."
     )
 
 
@@ -262,7 +262,7 @@ async def start_preview_session(payload: dict) -> tuple[bool, str]:
         return False, str(e)
     return (
         True,
-        f"Started preview session '{name}' (cwd={cwd}). Use preview_navigate to load a page.",
+        f"Started preview session '{name}' (cwd={cwd}). Use Browser (action navigate) to load a page.",
     )
 
 
@@ -298,7 +298,7 @@ async def navigate_in_preview(payload: dict) -> tuple[bool, str]:
     except PlaywrightTimeoutError:
         return False, (
             f"Navigation to {url!r} timed out; the dev server may still be "
-            "starting or is unreachable. Check preview_logs, then retry preview_navigate."
+            "starting or is unreachable. Check Preview (action logs), then retry Browser (action navigate)."
         )
     except Exception as e:  # noqa: BLE001
         return False, f"Navigation failed: {e}"
@@ -421,7 +421,7 @@ def list_preview_sessions(caller: str = "") -> str:
     they can be inspected from here but never stopped or driven."""
     import json
 
-    sessions = preview_manager.list_sessions()
+    sessions = preview_manager.list_preview_sessions()
     if not sessions:
         return "No preview sessions running."
     mine: list[dict] = []
@@ -439,6 +439,16 @@ def list_preview_sessions(caller: str = "") -> str:
             "never stop or drive them, and pick a new session_name for your own."
         )
     return json.dumps(out, indent=2)
+
+
+# What a read of the page opens with when it could not read it: a Browser
+# call stops at that step (server/preview/batch.py).
+READ_FAILURES = (
+    "No such session",
+    "No page loaded yet",
+    "selector is required",
+    "Inspect failed:",
+)
 
 
 async def preview_logs_text(payload: dict) -> str:
@@ -473,7 +483,7 @@ def preview_network_text(payload: dict) -> str:
 async def preview_snapshot_text(payload: dict) -> str:
     session = preview_manager.get(payload.get("session_name", ""))
     if not session or session.browser.page is None:
-        return "No page loaded yet for this session; call preview_navigate first."
+        return "No page loaded yet for this session; call Browser (action navigate) first."
     snapshot = await session.browser.page.aria_snapshot()
     return snapshot or "(empty accessibility tree)"
 
@@ -481,7 +491,7 @@ async def preview_snapshot_text(payload: dict) -> str:
 async def preview_inspect_text(payload: dict) -> str:
     session = preview_manager.get(payload.get("session_name", ""))
     if not session or session.browser.page is None:
-        return "No page loaded yet for this session; call preview_navigate first."
+        return "No page loaded yet for this session; call Browser (action navigate) first."
     selector = payload.get("selector") or ""
     if not selector:
         return "selector is required"

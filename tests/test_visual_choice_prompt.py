@@ -45,10 +45,11 @@ def test_a_mode_flip_keeps_the_rule_and_plan_mode_keeps_the_static_block():
 
 def test_the_rule_names_only_the_visual_tools_the_chat_always_has():
     from server.chat.tool_partition import CORE_TOOLS
+    from server.tool_surface import mention, name_of
 
-    for tool in ("create_visual", "create_chart"):
-        assert tool in VISUAL_CHOICE
-        assert tool in CORE_TOOLS
+    for handler in ("Visual.diagram", "Visual.chart"):
+        assert mention(handler) in VISUAL_CHOICE
+        assert name_of(handler) in CORE_TOOLS
 
 
 def test_only_diagram_and_chart_cards_are_told_to_set_no_colors():
@@ -56,7 +57,11 @@ def test_only_diagram_and_chart_cards_are_told_to_set_no_colors():
     # out grey in the browser's default font. The no-colors rule is tied to
     # the two card tools; the rest is the model's to design, and to look at.
     theme, rest = VISUAL_CHOICE.split("so set no colors or fonts on those.")
-    assert "create_visual and create_chart" in theme.rsplit(". ", 1)[-1]
+    from server.tool_surface import mention
+
+    # Both cards are one surface tool, so the sentence names it for each.
+    assert mention("Visual.diagram") in theme.rsplit(". ", 1)[-1]
+    assert mention("Visual.chart") in theme.rsplit(". ", 1)[-1]
     assert "yours to design" in rest
     assert "inherits nothing" in rest
     assert "look at it" in rest

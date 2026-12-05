@@ -125,7 +125,6 @@ def install_local_stack(monkeypatch, *, replies=None, judge_replies=None, mode="
     from server.local import thinking
 
     monkeypatch.setattr(thinking, "caps_for", lambda key: thinking.Caps(True, False))
-    monkeypatch.setattr(server_stream, "_spawn_memory_hooks", lambda *a, **kw: None)
     server.turns = turns
     return server
 

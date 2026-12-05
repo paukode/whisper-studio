@@ -134,23 +134,18 @@ def test_client_leaving_during_setup_frees_the_slot(monkeypatch):
     """Stop pressed while the status line still says "preparing": the setup
     is cancelled and the session accepts the next message at once."""
     sid = "slot-left-during-setup"
-    state = {"recall_started": False, "recall_cancelled": False}
+    state = {"setup_started": False, "setup_cancelled": False}
 
-    async def _stuck_recall(*a, **kw):
-        state["recall_started"] = True
+    async def _stuck_setup(*a, **kw):
+        state["setup_started"] = True
         try:
             await asyncio.Event().wait()
         except asyncio.CancelledError:
-            state["recall_cancelled"] = True
+            state["setup_cancelled"] = True
             raise
         return "", 0
 
-    import server.infrastructure.feature_flags as ff
-    import server.memory.recall as recall
-
-    real_enabled = ff.is_enabled
-    monkeypatch.setattr(ff, "is_enabled", lambda name: name == "auto_memory" or real_enabled(name))
-    monkeypatch.setattr(recall, "recall_memory_context", _stuck_recall)
+    monkeypatch.setattr("server.chat.mentions.resolve_mentions", _stuck_setup)
     monkeypatch.setattr(routes, "get_workspace_path", lambda: None)
 
     async def go():
@@ -159,7 +154,7 @@ def test_client_leaving_during_setup_frees_the_slot(monkeypatch):
         )
         it = resp.body_iterator
         assert "preparing" in await it.__anext__()
-        while not state["recall_started"]:
+        while not state["setup_started"]:
             await asyncio.sleep(0)
         assert stream_slot.is_live(sid)
         await it.aclose()
@@ -168,7 +163,7 @@ def test_client_leaving_during_setup_frees_the_slot(monkeypatch):
         return held
 
     assert asyncio.run(go()) is False
-    assert state["recall_cancelled"] is True
+    assert state["setup_cancelled"] is True
 
 
 def test_release_never_evicts_a_turn_that_reclaimed_the_slot():

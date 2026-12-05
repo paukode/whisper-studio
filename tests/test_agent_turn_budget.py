@@ -4,8 +4,7 @@ Two behaviours guarded here:
 
 1. Every agent type runs on the one round limit and time limit in Settings
    (server/infrastructure/run_limits.py, resolved by get_agent_config): no
-   preset carries numbers of its own, and the internal memory agents keep
-   their own small round caps. Time spent waiting on child agents does not
+   preset carries numbers of its own. Time spent waiting on child agents does not
    count against the limit (tests/test_agent_child_wait.py).
 
 2. When an agent exhausts its turn budget the loop must still yield a usable
@@ -31,36 +30,20 @@ def _settings(monkeypatch, **values) -> None:
     monkeypatch.setattr("server.infrastructure.config.load_config", lambda: dict(values))
 
 
-def _internal_types() -> list[str]:
-    return sorted(name for name, cfg in AGENT_TYPES.items() if cfg.internal)
-
-
 def test_no_preset_carries_a_limit_of_its_own():
     """One control: a preset that hard-coded rounds or time would quietly
-    override Settings, the way a per-model region pin did. Only an internal
-    preset sets a round cap."""
+    override Settings, the way a per-model region pin did."""
     for name, preset in AGENT_TYPES.items():
         assert preset.deadline_seconds is None, name
-        assert (preset.max_turns is not None) == preset.internal, name
+        assert preset.max_turns is None, name
 
 
 def test_every_spawnable_type_takes_the_settings_limits(monkeypatch):
     _settings(monkeypatch, round_limit=33, time_limit_minutes=4)
-    for name, preset in AGENT_TYPES.items():
-        if preset.internal:
-            continue
+    for name in AGENT_TYPES:
         cfg = get_agent_config(name)
         assert cfg.max_turns == 33, name
         assert cfg.deadline_seconds == 4 * 60, name
-
-
-def test_internal_presets_keep_their_rounds_and_take_the_settings_time(monkeypatch):
-    for limit in (1, 500):
-        _settings(monkeypatch, round_limit=limit, time_limit_minutes=4)
-        for name in _internal_types():
-            cfg = get_agent_config(name)
-            assert cfg.max_turns == AGENT_TYPES[name].max_turns, name
-            assert cfg.deadline_seconds == 4 * 60, name
 
 
 def test_invalid_settings_read_as_the_shipped_defaults(monkeypatch):
@@ -88,15 +71,6 @@ def test_a_limit_set_on_a_config_built_in_code_is_kept(monkeypatch):
     _settings(monkeypatch, round_limit=33, time_limit_minutes=4)
     cfg = with_run_limits(AgentConfig(agent_type="general", max_turns=2, deadline_seconds=5))
     assert (cfg.max_turns, cfg.deadline_seconds) == (2, 5)
-
-
-def test_memory_presets_are_internal_and_never_offered_to_the_model():
-    internal = set(_internal_types())
-    assert {"memory_extractor", "memory_consolidator", "session_summarizer"} <= internal
-    offered = set(SPAWN_AGENT_TOOL["input_schema"]["properties"]["agent_type"]["enum"])
-    member = TEAM_CREATE_TOOL["input_schema"]["properties"]["agents"]["items"]
-    offered |= set(member["properties"]["agent_type"]["enum"])
-    assert offered and offered.isdisjoint(internal)
 
 
 # ── graceful finalize at the turn limit ───────────────────────────────────────
@@ -154,7 +128,7 @@ def test_turn_limit_distills_structured_output(monkeypatch):
         [
             [
                 msg_start(),
-                *tool_use_block("t1", "ws_grep", {"pattern": "x"}),
+                *tool_use_block("t1", "Grep", {"pattern": "x"}),
                 *msg_end(stop_reason="tool_use"),
             ],
             [msg_start(), *text_block("partial progress"), *msg_end(stop_reason="end_turn")],
@@ -206,7 +180,7 @@ def test_turn_limit_finalizes_text_when_no_schema(monkeypatch):
         [
             [
                 msg_start(),
-                *tool_use_block("t1", "ws_grep", {"pattern": "x"}),
+                *tool_use_block("t1", "Grep", {"pattern": "x"}),
                 *msg_end(stop_reason="tool_use"),
             ],
             [
@@ -234,41 +208,3 @@ def test_turn_limit_finalizes_text_when_no_schema(monkeypatch):
     # is_last_round handling omits the key entirely, so the model had no
     # choice but to answer in text.
     assert not fake_stream.requests[-1].get("tools")
-
-
-# ── an internal run ends at its own cap ───────────────────────────────────────
-
-
-def test_consolidator_run_ends_at_its_own_cap_under_a_larger_round_limit(monkeypatch, tmp_path):
-    """The field case end to end: a consolidator whose model never stops
-    calling tools ends at its own cap, not at the round limit in Settings
-    that every spawned agent gets."""
-    cap = AGENT_TYPES["memory_consolidator"].max_turns
-    fake_stream = FakeBedrockClient(
-        [
-            [
-                msg_start(),
-                *tool_use_block(f"t{i}", "memory_list", {"page": i}),
-                *msg_end(stop_reason="tool_use"),
-            ]
-            for i in range(cap + 5)
-        ]
-    )
-    _patch_common(monkeypatch, fake_stream)
-    monkeypatch.setattr("server.infrastructure.run_limits.round_limit", lambda: cap + 100)
-    monkeypatch.setattr("server.agents.journal.storage_root", lambda: str(tmp_path / "storage"))
-    monkeypatch.setattr("server.costs.budget.check_budget", lambda session_id: None)
-
-    result = asyncio.run(
-        run_agent(
-            "consolidate the global tier",
-            agent_type="memory_consolidator",
-            session_id="dream",
-            depth=1,
-            model_id_override="test-model",
-            cost_source="memory",
-        )
-    )
-    assert result.turns_used == cap
-    assert len(fake_stream.requests) == cap
-    assert result.stop_reason == "turn_limit"

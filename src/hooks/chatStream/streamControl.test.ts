@@ -152,15 +152,15 @@ describe('killSessionStream — aborts the registered controller', () => {
 // commit the activity shown so far, with running steps frozen as 'stopped'.
 describe('killSessionStream — keeps the tool activity shown so far', () => {
   const readStep: ToolUseEvent = {
-    toolId: 'ws_read_file',
-    toolName: 'ws_read_file',
+    toolId: 'Read',
+    toolName: 'Read',
     input: { path: '/repo/src/a.ts' },
     result: 'export const a = 1;',
     status: 'complete',
   };
   const grepStep: ToolUseEvent = {
-    toolId: 'ws_grep',
-    toolName: 'ws_grep',
+    toolId: 'Grep',
+    toolName: 'Grep',
     input: { pattern: 'TODO' },
     status: 'running',
   };
@@ -197,7 +197,7 @@ describe('killSessionStream — keeps the tool activity shown so far', () => {
     expect(msg.toolUse).toHaveLength(2);
     expect(msg.toolUse?.[0]).toEqual(readStep);
     expect(msg.toolUse?.[1]).toMatchObject({
-      toolName: 'ws_grep',
+      toolName: 'Grep',
       status: 'stopped',
       result: STOPPED_TOOL_RESULT,
     });
@@ -222,7 +222,7 @@ describe('killSessionStream — keeps the tool activity shown so far', () => {
     // Rows keyed by the provider's call ids, as tagged frames produce them.
     const failedRun: ToolUseEvent = {
       toolId: 'tu_run',
-      toolName: 'ws_run_command',
+      toolName: 'Bash',
       input: { command: 'npm test' },
       result: '2 failed\n(exit code 1)',
       status: 'error',
@@ -231,7 +231,7 @@ describe('killSessionStream — keeps the tool activity shown so far', () => {
     };
     const readingStill: ToolUseEvent = {
       toolId: 'tu_read',
-      toolName: 'ws_read_file',
+      toolName: 'Read',
       input: { path: '/repo/src/b.ts' },
       status: 'running',
     };

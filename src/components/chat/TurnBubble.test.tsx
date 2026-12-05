@@ -1,8 +1,8 @@
 /**
  * One assistant turn, one bubble: the rows a turn committed (prose before a
  * tool call, the tool work, the cards) render in order inside one
- * .chat-msg.assistant, and the turn's chrome comes once: the Verified chips
- * merged over every row, the timestamp of the last row, one set of actions.
+ * .chat-msg.assistant, and the turn's chrome comes once: the timestamp of the
+ * last row and one set of actions.
  * The actions address the store rows the turn covers, and every card still
  * answers on its own row.
  */
@@ -13,7 +13,7 @@ import { getActiveChatStore } from '@/stores/sessionRuntimes';
 import { useUIStore } from '@/stores/uiStore';
 import { stubExecCommand } from '@/test/clipboardCopy';
 import type { SessionTask } from '@/stores/taskStore';
-import type { ChatMessage, Delivery, ToolUseEvent } from '@/types/chat';
+import type { ChatMessage, ToolUseEvent } from '@/types/chat';
 import { resendUserMessage } from '@/hooks/chatStream/resend';
 
 // Patched where pausedAnswer reads it: a card's answer resumes through sendChatTurn.
@@ -22,13 +22,9 @@ vi.mock('@/hooks/useChatStream', () => ({ sendChatTurn }));
 vi.mock('@/hooks/chatStream/resend', () => ({ resendUserMessage: vi.fn() }));
 const resumedWith = () => sendChatTurn.mock.calls.map((c) => c[1]);
 
-const REPORT: Delivery = { kind: 'file', target: '/Users/me/Downloads/report.html', label: 'report.html', detail: '12.4 KB' };
-const RESAVED: Delivery = { ...REPORT, detail: '13.0 KB' };
-const PUSH: Delivery = { kind: 'push', target: 'main', label: 'main', detail: 'to origin/main' };
-
 const read = (path: string, id: string): ToolUseEvent => ({
   toolId: id,
-  toolName: 'ws_read_file',
+  toolName: 'Read',
   input: { path },
   result: 'const a = 1;',
   status: 'complete',
@@ -47,7 +43,6 @@ const reads: ChatMessage = {
   content: 'The reducer commits prose on its own. Saved report.html.',
   timestamp: at(2),
   toolUse: [read('/repo/src/sseStream.ts', 'tu_1'), read('/repo/src/ActivityRow.tsx', 'tu_2')],
-  deliveries: [REPORT],
 };
 const card: ChatMessage = {
   role: 'assistant',
@@ -59,7 +54,6 @@ const recap: ChatMessage = {
   role: 'assistant',
   content: 'Done: pushed main.',
   timestamp: at(4),
-  deliveries: [PUSH, RESAVED],
 };
 const next: ChatMessage = { role: 'user', content: 'Thanks.', timestamp: at(5) };
 
@@ -78,7 +72,7 @@ afterEach(() => {
 });
 
 describe('TurnBubble', () => {
-  it('draws the whole turn in one bubble, with the chips, timestamp and actions once', () => {
+  it('draws the whole turn in one bubble, with the timestamp and actions once', () => {
     const { container } = render(<TurnBubble rows={turn} indices={indices} />);
     const bubbles = container.querySelectorAll('.chat-msg.assistant');
     expect(bubbles).toHaveLength(1);
@@ -91,15 +85,8 @@ describe('TurnBubble', () => {
       'Done: pushed main.',
     ]);
     expect(bubble.querySelectorAll('.activity-row')).toHaveLength(2);
-    // One Verified row, merged by kind and target in first-seen order: the
-    // resaved report replaces the first report where it stood.
-    const rows = bubble.querySelectorAll('.delivery-row');
-    expect(rows).toHaveLength(1);
-    const chips = [...rows[0].querySelectorAll('.delivery-chip')].map((c) => c.textContent);
-    expect(chips).toEqual(['report.html13.0 KB', 'mainto origin/main']);
-    // The last row's timestamp, once, after the chips; one set of actions.
+    // The last row's timestamp, once; one set of actions.
     expect(bubble.querySelectorAll('.msg-timestamp')).toHaveLength(1);
-    expect(rows[0].compareDocumentPosition(bubble.querySelector('.msg-timestamp')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(bubble.querySelectorAll('.msg-actions')).toHaveLength(1);
     expect(within(bubble as HTMLElement).getAllByTitle('Copy')).toHaveLength(1);
   });
@@ -149,19 +136,16 @@ describe('TurnBubble', () => {
     expect(resendUserMessage).toHaveBeenCalledWith(0);
   });
 
-  it('draws the live tail inside the same bubble, with the committed chips, and no timestamp or actions yet', () => {
-    const renderLive = vi.fn((prior: readonly Delivery[]) => (
-      <div className="live-tail">{prior.map((d) => d.label).join(',')}</div>
-    ));
+  it('draws the live tail inside the same bubble, and no timestamp or actions yet', () => {
+    const renderLive = vi.fn(() => <div className="live-tail">writing</div>);
     const { container } = render(<TurnBubble rows={[opening, reads]} indices={[1, 2]} renderLive={renderLive} />);
     const bubble = container.querySelector('.chat-msg.assistant')!;
     const tail = bubble.querySelector('.live-tail');
-    expect(tail?.textContent).toBe('report.html');
+    expect(tail?.textContent).toBe('writing');
     // The tail comes after the committed rows.
     const lastProse = [...bubble.querySelectorAll('.markdown-content')].pop()!;
     expect(lastProse.compareDocumentPosition(tail!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // The tail carries the chips while the turn runs; the rest waits for the end.
-    expect(bubble.querySelector('.delivery-row')).toBeNull();
+    // The timestamp and actions wait for the turn to end.
     expect(bubble.querySelector('.msg-timestamp')).toBeNull();
     expect(bubble.querySelector('.msg-actions')).toBeNull();
   });
@@ -170,11 +154,11 @@ describe('TurnBubble', () => {
     const tasks = (status: string): SessionTask[] => [{ id: '1', subject: 'Write the fold', status }];
     const created: ChatMessage = {
       role: 'assistant', content: 'Planning.', timestamp: at(1),
-      toolUse: [{ toolId: 'tu_c', toolName: 'task_create', input: { subject: 'Write the fold' }, status: 'complete' }],
+      toolUse: [{ toolId: 'tu_c', toolName: 'Tasks', input: { items: [{ content: 'Write the fold', status: 'pending' }] }, status: 'complete' }],
     };
     const updated: ChatMessage = {
       role: 'assistant', content: 'Done with it.', timestamp: at(2),
-      toolUse: [{ toolId: 'tu_u', toolName: 'task_update', input: { task_id: '1', status: 'completed' }, status: 'complete' }],
+      toolUse: [{ toolId: 'tu_u', toolName: 'Tasks', input: { items: [{ content: 'Write the fold', status: 'completed' }] }, status: 'complete' }],
     };
     const { container } = render(
       <TurnBubble
@@ -220,12 +204,12 @@ describe('TurnBubble', () => {
       role: 'assistant', content: '', timestamp: at(2),
       toolUse: [
         read('/repo/a.ts', 'tu_a'),
-        { toolId: 'tu_rm', toolName: 'ws_run_command', input: { command: 'rm -rf build' }, status: 'error', result: 'Blocked by hook' },
+        { toolId: 'tu_rm', toolName: 'Bash', input: { command: 'rm -rf build' }, status: 'error', result: 'Blocked by hook' },
       ],
     };
     const refused: ChatMessage = {
       role: 'assistant', content: '', timestamp: at(3),
-      toolUse: [{ toolId: 'hook_blocked', toolName: 'hook_blocked', input: { tool_name: 'ws_run_command', reason: 'rm is not allowed' }, status: 'error' }],
+      toolUse: [{ toolId: 'hook_blocked', toolName: 'hook_blocked', input: { tool_name: 'Bash', reason: 'rm is not allowed' }, status: 'error' }],
     };
     const after: ChatMessage = { role: 'assistant', content: 'The hook refused it.', timestamp: at(4) };
     const { container } = render(<TurnBubble rows={[opening, tried, refused, after]} indices={[1, 2, 3, 4]} />);
@@ -240,20 +224,20 @@ describe('TurnBubble', () => {
     // Three rounds with no prose between them, stopped during the third: one
     // row, as a Stop commits it. Each round's label names its own group.
     const run = (id: string, command: string, round: number, failed = false): ToolUseEvent => ({
-      toolId: id, toolName: 'ws_run_command', input: { command }, round,
+      toolId: id, toolName: 'Bash', input: { command }, round,
       status: failed ? 'error' : 'complete', isError: failed, exitCode: failed ? 1 : 0,
       result: failed ? 'E501 Line too long\nFound 1 error.\n(exit code 1)' : 'ok',
     });
     const stopped: ChatMessage = {
       role: 'assistant', content: '*(Stopped)*', timestamp: at(2), stopped: true,
       toolUse: [
-        { toolId: 'tu_e', toolName: 'ws_edit_file', input: { path: '/repo/src/ActivityRow.tsx' }, status: 'complete', round: 0 },
-        { toolId: 'tu_c', toolName: 'ws_create_file', input: { path: '/repo/src/ActivityRow.test.ts' }, status: 'complete', round: 0 },
+        { toolId: 'tu_e', toolName: 'Edit', input: { path: '/repo/src/ActivityRow.tsx' }, status: 'complete', round: 0 },
+        { toolId: 'tu_c', toolName: 'Write.create', input: { path: '/repo/src/ActivityRow.test.ts' }, status: 'complete', round: 0 },
         run('tu_t', 'npx tsc --noEmit', 0),
         run('tu_v', 'npm test', 0),
         run('tu_ruff', 'venv/bin/ruff check .', 1, true),
         { ...read('/repo/src/types/chat.ts', 'tu_r1'), round: 2 },
-        { toolId: 'tu_r2', toolName: 'ws_read_file', input: { path: '/repo/src/deliveries.ts' }, status: 'stopped', result: '[Stopped by user]', round: 2 },
+        { toolId: 'tu_r2', toolName: 'Read', input: { path: '/repo/src/history.ts' }, status: 'stopped', result: '[Stopped by user]', round: 2 },
       ],
     };
     const { container } = render(<TurnBubble rows={[opening, stopped]} indices={[1, 2]} />);
@@ -278,7 +262,7 @@ describe('TurnBubble', () => {
     };
     const planned: ChatMessage = {
       role: 'assistant', content: '', timestamp: at(3),
-      toolUse: [{ toolId: 'tu_c', toolName: 'task_create', input: { subject: 'Write the fold' }, status: 'complete' }],
+      toolUse: [{ toolId: 'tu_c', toolName: 'Tasks', input: { items: [{ content: 'Write the fold', status: 'pending' }] }, status: 'complete' }],
     };
     const { container } = render(
       <TurnBubble rows={[looked, planned]} indices={[1, 2]} taskCheckpoints={new Map([[2, tasks]])} liveCheckpointIdx={2} />,
@@ -300,7 +284,7 @@ describe('TurnBubble', () => {
       role: 'assistant', content: '', timestamp: at(2),
       toolUse: [{
         toolId: 'tu_ws', toolName: 'ws_workspace_prompt', status: 'complete',
-        input: { suggested: '/Users/me/Projects/site', recent: [], tool_name: 'ws_edit_file' },
+        input: { suggested: '/Users/me/Projects/site', recent: [], tool_name: 'Edit' },
       }],
       turnSettings: { model: 'test-model', effort_level: 'normal' },
     };

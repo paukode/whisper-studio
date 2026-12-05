@@ -171,7 +171,7 @@ class Incomplete:
 @dataclass(frozen=True)
 class Frame:
     """A ready SSE payload an engine layer adds between the provider's events
-    (the claim guard's verified deliveries, server/chat/claim_guard.py)."""
+    (the on-device adapter's status line, server/chat/engine/local.py)."""
 
     payload: dict = field(default_factory=dict)
 

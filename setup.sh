@@ -292,7 +292,7 @@ fi
 
 # ── Command-line tools from Homebrew ───────────────────────────────────────
 # git: skill/plugin cloning and the workspace git integration. AWS CLI: the
-# assistant's aws_cli tool (Bedrock credentials come from `aws configure`,
+# assistant's AwsCli tool (Bedrock credentials come from `aws configure`,
 # which this script cannot do for you). ripgrep comes from requirements.txt.
 if ! command -v git >/dev/null 2>&1; then
     run_quiet "Installing git via Homebrew" brew install git

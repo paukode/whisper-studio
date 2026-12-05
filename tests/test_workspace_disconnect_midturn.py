@@ -28,10 +28,9 @@ import pytest
 from fastapi import FastAPI
 
 import server.cwd_tracker as cwd_tracker
-import server.executors.code  # noqa: F401 - registers run_python
-import server.executors.terminal_run  # noqa: F401 - registers terminal_run
-import server.git.executor  # noqa: F401 - registers the git tool executors
-import server.search  # noqa: F401 - registers ws_grep / ws_glob
+import server.executors.code  # noqa: F401 - registers Python
+import server.executors.terminal  # noqa: F401 - registers Terminal.run
+import server.search  # noqa: F401 - registers Grep / Glob
 import server.tool_executor as te
 import server.workspace.executors as ws_executors
 import server.workspace.state as state
@@ -295,7 +294,7 @@ async def _run_batch(tool_uses: list[dict], latch):
     from concurrent.futures import ThreadPoolExecutor
 
     from server.approval.bootstrap import register_defaults
-    from server.chat.tool_pool import assemble_full_catalog
+    from server.chat.tool_pool import assemble_definitions
     from server.tool_inputs import schemas_for_tools
 
     register_defaults()
@@ -303,7 +302,7 @@ async def _run_batch(tool_uses: list[dict], latch):
     try:
         states = await te.execute_tool_batch(
             tool_uses,
-            tool_schemas=schemas_for_tools(assemble_full_catalog()),
+            tool_schemas=schemas_for_tools(assemble_definitions()),
             is_concurrent_safe=lambda n: False,
             loop=asyncio.get_running_loop(),
             executor=pool,
@@ -329,17 +328,16 @@ async def _run_batch(tool_uses: list[dict], latch):
 
 
 _WORKSPACE_CALLS = [
-    ("ws_read_file", {"path": "a.txt"}),
-    ("ws_list_directory", {"path": "."}),
-    ("ws_grep", {"pattern": "original"}),
-    ("git_status", {}),
-    ("ws_write_file", {"path": "a.txt", "content": "clobbered\n"}),
-    ("ws_edit_file", {"path": "a.txt", "old_string": "original", "new_string": "edited"}),
-    ("ws_delete_file", {"path": "a.txt"}),
-    ("ws_create_file", {"path": "made.txt", "content": "new\n"}),
-    ("ws_run_command", {"command": "ls"}),
-    ("terminal_run", {"command": "ls"}),
-    ("run_python", {"code": "print(1)"}),
+    ("Read", {"path": "a.txt"}),
+    ("LS", {"path": "."}),
+    ("Grep", {"pattern": "original"}),
+    ("Write.replace", {"path": "a.txt", "content": "clobbered\n"}),
+    ("Edit", {"path": "a.txt", "old_string": "original", "new_string": "edited"}),
+    ("DeleteFile", {"path": "a.txt"}),
+    ("Write.create", {"path": "made.txt", "content": "new\n"}),
+    ("Bash", {"command": "ls"}),
+    ("Terminal.run", {"command": "ls"}),
+    ("Python", {"code": "print(1)"}),
 ]
 
 
@@ -373,7 +371,7 @@ def test_a_turn_that_never_had_a_workspace_works_in_its_scratch_folder():
     latch = latch_workspace()
     assert latch.path is None
     states, _results, sse, pending = asyncio.run(
-        _run_batch(_uses([("ws_write_file", {"path": "a.txt", "content": "x"})]), latch)
+        _run_batch(_uses([("Write.replace", {"path": "a.txt", "content": "x"})]), latch)
     )
     assert states[0].output.startswith("File not found: a.txt")
     assert pending is False and not any("ws_workspace_prompt" in e for e in sse)
@@ -385,7 +383,7 @@ def test_reconnecting_the_same_folder_gives_the_turn_its_tools_back(ws_a):
     state.disconnect_workspace()
     connect_workspace(str(ws_a), by_user=True)
 
-    states, *_ = asyncio.run(_run_batch(_uses([("ws_read_file", {"path": "a.txt"})]), latch))
+    states, *_ = asyncio.run(_run_batch(_uses([("Read", {"path": "a.txt"})]), latch))
     assert "ws_a original" in states[0].output
 
 
@@ -400,8 +398,8 @@ def test_switching_workspace_in_the_ui_releases_the_running_turn(ws_a, ws_b):
         _run_batch(
             _uses(
                 [
-                    ("ws_read_file", {"path": "a.txt"}),
-                    ("ws_write_file", {"path": "a.txt", "content": "clobbered\n"}),
+                    ("Read", {"path": "a.txt"}),
+                    ("Write.replace", {"path": "a.txt", "content": "clobbered\n"}),
                 ]
             ),
             latch,
@@ -415,13 +413,13 @@ def test_switching_workspace_in_the_ui_releases_the_running_turn(ws_a, ws_b):
 
 
 def test_a_tool_that_opens_a_folder_does_not_release_its_own_turn(ws_a, ws_b):
-    """git_clone and ws_open_folder connect a folder mid-turn on purpose; the
+    """OpenFolder connects a folder mid-turn on purpose; the
     same turn goes on working there."""
     connect_workspace(str(ws_a))
     latch = latch_workspace()
     connect_workspace(str(ws_b))  # not by_user: a tool did it
 
-    states, *_ = asyncio.run(_run_batch(_uses([("ws_read_file", {"path": "a.txt"})]), latch))
+    states, *_ = asyncio.run(_run_batch(_uses([("Read", {"path": "a.txt"})]), latch))
     assert "ws_b original" in states[0].output
 
 
@@ -479,10 +477,10 @@ def test_a_command_started_after_the_disconnect_still_tracks_its_cwd(ws_b):
 
 
 def _raise_delete_card(ws_root) -> dict:
-    """Raise a real ws_delete_file card through the gate; return its frame."""
+    """Raise a real DeleteFile card through the gate; return its frame."""
     connect_workspace(str(ws_root))
     _states, _results, sse, pending = asyncio.run(
-        _run_batch(_uses([("ws_delete_file", {"path": "build/out.txt"})]), latch_workspace())
+        _run_batch(_uses([("DeleteFile", {"path": "build/out.txt"})]), latch_workspace())
     )
     assert pending is True
     cards = [json.loads(e)["approval_request"] for e in sse if "approval_request" in e]
@@ -625,7 +623,7 @@ def test_no_async_handler_runs_a_blocking_subprocess_on_the_loop():
     }
     # The workspace's own tree walkers: the file search walks every folder,
     # and the file-tree endpoints list a whole directory per call.
-    blocking_helpers = {"_ws_search_files", "_ws_list_dir"}
+    blocking_helpers = {"_ws_search_files", "_list_dir"}
     root = pathlib.Path(__file__).resolve().parent.parent / "server"
     offenders = []
 

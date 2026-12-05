@@ -35,17 +35,11 @@ def test_flags_registry_holds_only_live_flags():
         "rag_hybrid_search",
         "rag_reranker",
         "rag_query_rewrite",
-        "auto_memory",
-        "session_memory",
-        "dream_consolidation",
         "goal_loop",
         "cron_verify",
-        "deliverable_check",
-        "requested_file_check",
         # Hermes adoptions: each is read by is_enabled/_flag_on at its call site.
-        "learning_review_fork",
         "skill_self_improvement",
-        "session_search",
+        "SessionSearch",
         "tool_loop_guard",
         # Read by turn_checks.enabled in server/code_tools/turn_checks.py.
         "code_checks",

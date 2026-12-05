@@ -5,7 +5,7 @@ A dev backend launched with the packaged app's WHISPER_HOME shares
 connected a workspace and then disconnected wrote ``{"path": null}`` there and
 silently disconnected the user's running app: its frontend kept rendering the
 cached tree, while every turn assembled the tool pool with ws_connected=False
-and dropped the git and GitHub tools from the catalog. The model was then left
+and dropped the workspace tools from the catalog. The model was then left
 retrying `gh` through the shell until it gave up.
 
 conftest's ``_isolate_workspace_state`` redirects those files per test, the

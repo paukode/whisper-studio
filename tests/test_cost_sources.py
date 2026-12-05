@@ -47,7 +47,6 @@ def _turn(session_id: str, source: str, usage: Usage) -> None:
         executor=None,
         cost_source=source,
         tool_exec_model_id="",
-        memory_hooks=lambda msgs: None,
     )
 
     async def go():
@@ -191,12 +190,6 @@ def test_migration_026_relabels_voice_rows_as_unattributed(tmp_path):
     assert by_session["voice-abc-1234"] == "unattributed"
     assert by_session["dream"] == "memory"
     assert "voice" not in tracker_sources.SOURCE_LABELS
-
-
-def test_migration_021_reads_review_rows_by_the_forks_own_turn_base():
-    from server.memory.review_fork import REVIEW_TURN_BASE
-
-    assert m021.REVIEW_TURN_BASE == REVIEW_TURN_BASE
 
 
 def test_migration_021_leaves_a_current_table_alone(tmp_path):

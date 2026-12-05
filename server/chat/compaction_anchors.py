@@ -16,7 +16,7 @@ A summary paraphrases. Two kinds of content must never be paraphrased:
 Both blocks are appended to whatever summary message compaction produces
 (the LLM summary or the session-memory shortcut), together with a recovery
 pointer: the persisted session history still holds every message, and the
-``session_search`` tool can pull any of them back verbatim.
+``SessionSearch`` tool can pull any of them back verbatim.
 """
 
 from __future__ import annotations
@@ -168,7 +168,7 @@ def extract_anchors(
 def recovery_pointer(session_id: str) -> str:
     return (
         "Recovery: every summarized message is still stored verbatim in this session's "
-        f'history. Call session_search with session_id="{session_id}" and a query (or an '
+        f'history. Call SessionSearch with session_id="{session_id}" and a query (or an '
         "around_index) to read any of it back before asking the user to repeat themselves."
     )
 

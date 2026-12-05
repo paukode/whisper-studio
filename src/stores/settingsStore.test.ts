@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// settingsStore.setAutoMemory persists via put() from the api client.
+// settingsStore.setMemoryOn persists via put() from the api client.
 const { putMock, getMock } = vi.hoisted(() => ({ putMock: vi.fn(), getMock: vi.fn() }));
 vi.mock('@/api/client', () => ({ get: getMock, put: putMock }));
 
@@ -118,25 +118,25 @@ describe('loadModels catalog refresh (live picker updates)', () => {
   });
 });
 
-describe('setAutoMemory persistence', () => {
+describe('setMemoryOn persistence', () => {
   beforeEach(() => {
     putMock.mockReset();
-    useSettingsStore.setState({ autoMemory: true });
+    useSettingsStore.setState({ memoryOn: true });
   });
 
-  it('optimistically flips the toggle and PUTs the auto_memory feature flag', () => {
+  it('optimistically flips the switch and saves the memory setting', () => {
     putMock.mockResolvedValue({});
-    useSettingsStore.getState().setAutoMemory(false);
-    expect(useSettingsStore.getState().autoMemory).toBe(false);
-    expect(putMock).toHaveBeenCalledWith('/api/feature-flags/auto_memory', { enabled: false });
+    useSettingsStore.getState().setMemoryOn(false);
+    expect(useSettingsStore.getState().memoryOn).toBe(false);
+    expect(putMock).toHaveBeenCalledWith('/api/config', { memory: false });
   });
 
   it('rolls the toggle back when the write fails', async () => {
     putMock.mockRejectedValue(new Error('network'));
-    useSettingsStore.getState().setAutoMemory(false);
-    expect(useSettingsStore.getState().autoMemory).toBe(false); // optimistic
+    useSettingsStore.getState().setMemoryOn(false);
+    expect(useSettingsStore.getState().memoryOn).toBe(false); // optimistic
     await new Promise((r) => setTimeout(r, 0)); // let the rejection's catch run
-    expect(useSettingsStore.getState().autoMemory).toBe(true);  // rolled back
+    expect(useSettingsStore.getState().memoryOn).toBe(true);  // rolled back
   });
 });
 

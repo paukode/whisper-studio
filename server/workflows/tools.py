@@ -1,15 +1,15 @@
 """Model-facing workflow tools (ultracode only).
 
-- workflow_run: launch a run. A NEW inline script (or an untrusted saved one)
+- Workflow.run: launch a run. A NEW inline script (or an untrusted saved one)
   returns a preview side-effect for the user to approve before it executes; a
   TRUSTED saved workflow or a resume launches immediately.
-- workflow_status: phase tree + journal tail + spend for a run (or the list).
-- workflow_wait: block until the given runs end (any or all), bounded, then
+- Workflow.status: phase tree + journal tail + spend for a run (or the list).
+- Workflow.wait: block until the given runs end (any or all), bounded, then
   return their status. It replaces sleep-and-poll loops.
-- workflow_save: persist a named workflow (untrusted until approved).
-- workflow_list: saved workflows + this session's recent runs.
+- Workflow.save: persist a named workflow (untrusted until approved).
+- Workflow.list: saved workflows + this session's recent runs.
 
-Dispatched directly in tool_router (like spawn_agent) so they run async on the
+Dispatched directly in tool_router (like Agent) so they run async on the
 server loop with the session's model_id — no worker-thread bridge.
 """
 
@@ -35,7 +35,7 @@ log = logging.getLogger("whisper-studio")
 
 WORKFLOW_TOOLS: list[dict] = [
     {
-        "name": "workflow_run",
+        "name": "Workflow.run",
         "description": (
             "Launch a deterministic multi-agent workflow you author as a JS orchestration "
             "script (see the ultracode directive for the script contract). A new script is "
@@ -44,7 +44,7 @@ WORKFLOW_TOOLS: list[dict] = [
             "workflow (by `name`) or a `resume_from_run_id` launches immediately. Runs "
             "detached from this turn. Do not poll: end the turn or do other work, and "
             "the run's completion wakes you; to block until it ends, call "
-            "workflow_wait. Use for "
+            "Workflow (action wait). Use for "
             "comprehensive, parallel, or adversarially-verified work; answer directly for "
             "simple tasks."
         ),
@@ -77,7 +77,7 @@ WORKFLOW_TOOLS: list[dict] = [
                         "Pin every agent this run spawns to this folder (e.g. the exact path "
                         "the user named, like '~/Downloads/project1'), instead of whatever "
                         "workspace happens to be connected. Must already exist as a directory — "
-                        "use ws_open_folder first if it needs creating. Omit to pin to the "
+                        "use OpenFolder first if it needs creating. Omit to pin to the "
                         "CURRENTLY connected workspace at launch time (frozen for the whole run, "
                         "so a later workspace switch cannot redirect it mid-run)."
                     ),
@@ -86,7 +86,7 @@ WORKFLOW_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "workflow_status",
+        "name": "Workflow.status",
         "description": "Get a workflow run's status, phase/agent journal tail, and spend. Omit run_id to list this session's runs.",
         "input_schema": {
             "type": "object",
@@ -94,13 +94,13 @@ WORKFLOW_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "workflow_wait",
+        "name": "Workflow.wait",
         "description": (
             "Wait until workflow runs end, then return their status, spend and result. "
             "mode 'all' (default) waits for every run_id, 'any' returns when the first "
             "one ends. Returns early with timed_out true after timeout_seconds (default "
             "600, at most 1800); call it again to keep waiting. Use this instead of "
-            "sleep or repeated workflow_status calls. Time spent here does not count "
+            "Sleep or repeated Workflow (action status) calls. Time spent here does not count "
             "against an agent's time limit."
         ),
         "input_schema": {
@@ -123,8 +123,8 @@ WORKFLOW_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "workflow_save",
-        "description": "Save a named, reusable workflow script (invocable later by name via workflow_run). A script the user already approved this session is saved trusted; otherwise the first run by name shows an approval preview card, and the user approving it trusts it durably (trust also allows nested workflow(name) calls).",
+        "name": "Workflow.save",
+        "description": "Save a named, reusable workflow script (invocable later by name via Workflow (action run)). A script the user already approved this session is saved trusted; otherwise the first run by name shows an approval preview card, and the user approving it trusts it durably (trust also allows nested workflow(name) calls).",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -135,12 +135,12 @@ WORKFLOW_TOOLS: list[dict] = [
         },
     },
     {
-        "name": "workflow_list",
+        "name": "Workflow.list",
         "description": "List saved workflows (name + description + trust) and this session's recent runs.",
         "input_schema": {"type": "object", "properties": {}},
     },
     {
-        "name": "workflow_delete",
+        "name": "Workflow.delete",
         "description": "Delete a saved workflow from the library (past runs are kept). The only removal surface — there is no Settings UI for workflows.",
         "input_schema": {
             "type": "object",

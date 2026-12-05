@@ -133,4 +133,6 @@ def test_preview_tools_stay_in_the_catalog_without_the_browser(monkeypatch):
     monkeypatch.setattr(capability, "preview_capability_ok", lambda: False)
     without_browser = [t["name"] for t in assemble_full_catalog()]
     assert with_browser == without_browser
-    assert PREVIEW_TOOL_NAMES <= set(with_browser)
+    from server.tool_surface import surface_names
+
+    assert surface_names(PREVIEW_TOOL_NAMES) <= set(with_browser)

@@ -1,12 +1,12 @@
-"""Pause-and-resume tests for the ask_user_question tool.
+"""Pause-and-resume tests for the AskUser tool.
 
 The engine must stash the turn in server/chat/engine/pause.paused_sessions
-when a tool batch contains ask_user_question; otherwise the user's answer arrives as a fresh user message
+when a tool batch contains AskUser; otherwise the user's answer arrives as a fresh user message
 and Bedrock sees a tool_use without a matching tool_result.
 
 These tests pin the contract:
   1. process_tool_results emits a placeholder tool_result for every
-     ask_user_question tool_use_id, so the messages array is well-formed.
+     AskUser tool_use_id, so the messages array is well-formed.
   2. The placeholder is the ASK_USER_PAUSE marker: a later
      continuation turn can find and replace it by tool_use_id.
   3. has_user_question is True so the engine stashes the paused turn.
@@ -44,7 +44,7 @@ def _run(states):
 def test_single_ask_user_question_pauses_and_emits_placeholder():
     state = _State(
         tool_id="tu_1",
-        tool_name="ask_user_question",
+        tool_name="AskUser",
         output="[PAUSE] Waiting for user to answer the question.",
         side_effects=[
             {
@@ -70,13 +70,13 @@ def test_single_ask_user_question_pauses_and_emits_placeholder():
 
 
 def test_multiple_ask_user_questions_get_independent_placeholders():
-    """The model can fire several ask_user_question calls in one round
+    """The model can fire several AskUser calls in one round
     (parallel tool_use). Each one must get its own placeholder, keyed by
     tool_use_id, so the continuation can fill them all in independently."""
     states = [
         _State(
             tool_id="tu_a",
-            tool_name="ask_user_question",
+            tool_name="AskUser",
             output="[PAUSE] q1",
             side_effects=[
                 {
@@ -91,7 +91,7 @@ def test_multiple_ask_user_questions_get_independent_placeholders():
         ),
         _State(
             tool_id="tu_b",
-            tool_name="ask_user_question",
+            tool_name="AskUser",
             output="[PAUSE] q2",
             side_effects=[
                 {
@@ -111,7 +111,7 @@ def test_multiple_ask_user_questions_get_independent_placeholders():
     assert has_pending_approval is False
     # Two user_question SSE events emitted, one per tool_use. We match the
     # JSON key precisely so the skill_result preview events (which include
-    # the skill name "ask_user_question" as a value) don't get counted.
+    # the skill name "AskUser" as a value) don't get counted.
     user_q_events = [e for e in sse_events if '"user_question":' in e]
     assert len(user_q_events) == 2
     # Two tool_results, one per tool_use_id, both marked as placeholders.

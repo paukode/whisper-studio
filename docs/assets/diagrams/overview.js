@@ -39,18 +39,18 @@ WSDiagram.mount("overview-diagram", {
 
     { id: "trouter", group: "tools", col: 4, row: 0, label: "tool_router", sub: "dispatch", desc: "Pure dispatch: maps each tool call to its executor." },
     { id: "texec", group: "tools", col: 4, row: 1, label: "tool_executor", sub: "SSE + result shaping", desc: "Runs the batch (read-safe tools in parallel, writes serialized), applies permissions, hooks and the loop guard, emits side-effect events, and shapes results." },
-    { id: "agents", group: "agents", col: 4, row: 2, label: "agent runtime", sub: "spawn · teams", desc: "spawn_agent and team_create run parallel sub-agents, each with its own tool loop." },
+    { id: "agents", group: "agents", col: 4, row: 2, label: "agent runtime", sub: "spawn · teams", desc: "Agent and Team.create run parallel sub-agents, each with its own tool loop." },
     { id: "ebus", group: "agents", col: 4, row: 3, label: "event bus", sub: "per-session pub/sub", desc: "Fans sub-agent and team activity out to the browser over SSE." },
 
     { id: "ex_web", group: "tools", col: 5, row: 0, label: "web", sub: "search · fetch", desc: "Web search and fetch executors; reach Tavily when a key is configured." },
-    { id: "ex_code", group: "tools", col: 5, row: 1, label: "code", sub: "run_python", desc: "Runs Python for calculation and parsing, validated and sandboxed." },
-    { id: "ex_term", group: "tools", col: 5, row: 2, label: "terminal", sub: "PTY run", desc: "The hidden terminal_run path: a real PTY, validated then sandboxed." },
-    { id: "ex_git", group: "tools", col: 5, row: 3, label: "git", sub: "status · diff · commit", desc: "Git operations against the workspace repo." },
-    { id: "ex_mem", group: "tools", col: 5, row: 4, label: "memory", sub: "recall · write", desc: "Reads and writes the cross-session memory store. content, search, and other executors sit alongside these." },
+    { id: "ex_code", group: "tools", col: 5, row: 1, label: "code", sub: "Python", desc: "Runs a Python script for calculation, parsing, and Office or PDF files. The script runs with no OS sandbox outside a read-only scope." },
+    { id: "ex_term", group: "tools", col: 5, row: 2, label: "terminal", sub: "PTY run", desc: "The hidden Terminal.run path: a real PTY. The command rules examine the command before it runs." },
+    { id: "ex_git", group: "tools", col: 5, row: 3, label: "shell", sub: "Bash · git · gh", desc: "Bash runs shell commands. git and gh run here too, with your own credentials: there is no Git tool and no GitHub tool. The permission mode decides each command." },
+    { id: "ex_mem", group: "tools", col: 5, row: 4, label: "files", sub: "Read · Write · Edit", desc: "The file tools read and change the workspace files. They also read and write the memory fact files: there is no memory tool. content, search, and other executors sit alongside these." },
 
-    { id: "validator", group: "security", col: 6, row: 0, label: "command validator", sub: "deny-list", desc: "Deny-list in front of the sandbox: catches rm -rf /, mkfs, sensitive reads, hidden command substitution and in-place edits. A command that deletes outside the workspace and the app's own folders always raises an approval card; a delete inside them follows the permission mode." },
+    { id: "validator", group: "security", col: 6, row: 0, label: "command validator", sub: "deny-list", desc: "The command rules, applied before a command starts: they find rm -rf /, mkfs, sensitive reads, hidden command substitution and in-place edits. A command that deletes outside the workspace and the app's own folders always raises an approval card; a delete inside them follows the permission mode." },
     { id: "apprReg", group: "security", col: 6, row: 1, label: "approval registry", sub: "action to executor", desc: "Maps each approval action name to its ApprovalSpec and executor. The executor re-validates the payload at execute time, since the endpoint could in principle be POSTed directly." },
-    { id: "sandbox", group: "security", col: 6, row: 2, label: "sandbox", sub: "sandbox-exec", desc: "The macOS jail around every shell and code path, with a secret-store deny-list and three write modes (anywhere, workspace only, nothing). It fails closed: when sandbox-exec cannot be used, the command does not run. The boundary trusted last and most." },
+    { id: "sandbox", group: "security", col: 6, row: 2, label: "command start", sub: "sandbox.py", desc: "server/sandbox.py starts each command as /bin/sh -c with your own rights and with no OS sandbox. Only a read-only scope (plan mode, a read-only agent) adds a sandbox-exec profile that denies each write. That scope fails closed: when sandbox-exec is not available, the command does not run." },
 
     { id: "whisper", group: "local", col: 6, row: 3, label: "On-device ASR", sub: "2 engines + Canary translate", desc: "Whisper or Parakeet transcribes on-device, with optional live translation (Canary, or Apple Translation in the Mac app). Audio bytes never leave the machine." },
     { id: "diarize", group: "local", col: 6, row: 4, label: "Speaker encoder", sub: "ReDimNet2 / ECAPA", desc: "Speaker embeddings and clustering on-device (server/diarization/embedder.py). speaker_embedder picks the encoder: ReDimNet2 by default, ECAPA when selected. Named voices are remembered across sessions only when speaker_voiceprints is on (off by default)." },
@@ -58,12 +58,12 @@ WSDiagram.mount("overview-diagram", {
     { id: "sched", group: "local", col: 6, row: 6, label: "APScheduler", sub: "cron jobs", desc: "Fires scheduled jobs, which run a chat turn in the background." },
     { id: "localchat", group: "local", col: 6, row: 7, label: "On-device chat model", sub: "llama-server / MLX", desc: "In local mode, chat runs entirely on your machine through the same turn engine: GGUF weights through llama-server, or an MLX model through mlx-lm. No Bedrock call at all." },
 
-    { id: "db", group: "persist", kind: "store", col: 7, row: 0, label: "SQLite (WAL)", sub: "sessions · costs · cron", desc: "sessions.db holds sessions, the cost log, and cron runs. Each indexed workspace has its own index database." },
+    { id: "db", group: "persist", kind: "store", col: 7, row: 0, label: "SQLite (WAL)", sub: "index · costs · cron", desc: "sessions.db holds the index of the session files, the search mirror, the cost log, and cron runs. The sessions are .jsonl files in project folders under the data root. Each indexed workspace has its own index database." },
     { id: "wsfs", group: "persist", kind: "store", col: 7, row: 1, label: "Workspace files", sub: "+ WHISPER.md", desc: "Your connected project files and the project WHISPER.md." },
     { id: "cfg", group: "persist", kind: "store", col: 7, row: 2, label: "config.user.json", sub: "+ env overlay", desc: "Your settings, over the shipped config.example.json defaults: in ~/.whisper for the Mac app, at the checkout root for a source install, with the TAVILY_API_KEY env overlay on top." },
-    { id: "memdir", group: "persist", kind: "store", col: 7, row: 3, label: "memory store", sub: "data/memory + global_memory", desc: "The two-tier memory store: project memory in data/memory, global memory in data/global_memory, injected into later prompts." },
+    { id: "memdir", group: "persist", kind: "store", col: 7, row: 3, label: "memory files", sub: "memory/ + projects/*/memory/", desc: "Memory as plain files: global memory in data/memory, project memory in data/projects/&lt;project&gt;/memory. Each folder has one file for each fact and the MEMORY.md index. Only the indexes go into later prompts." },
 
-    { id: "bedrock", group: "external", kind: "external", col: 7, row: 4, label: "Amazon Bedrock", sub: "Claude · GPT", desc: "The only cloud LLM. Called for chat turns on cloud models and for background work (memory recall, titles, captions, the goal judge, CI diagnosis, cron runs, cloud-mode indexing), never in Local mode. Bedrock hosts the Claude and GPT models in the picker." },
+    { id: "bedrock", group: "external", kind: "external", col: 7, row: 4, label: "Amazon Bedrock", sub: "Claude · GPT", desc: "The only cloud LLM. Called for chat turns on cloud models and for background work (titles, captions, the goal judge, cron runs, cloud-mode indexing), never in Local mode. Bedrock hosts the Claude and GPT models in the picker." },
     { id: "mcp", group: "external", kind: "external", col: 7, row: 5, label: "MCP servers", sub: "stdio or HTTP, optional", desc: "External tool providers: local child processes over stdio, or remote HTTP servers you explicitly configure (URL plus optional bearer-token env var). Per-server approval_mode and tool allow/deny lists gate what they expose." },
     { id: "tavily", group: "external", kind: "external", col: 7, row: 6, label: "Tavily", sub: "web search", desc: "Optional web-search provider for the research tools." }
   ],
@@ -93,9 +93,10 @@ WSDiagram.mount("overview-diagram", {
     { from: "agents", to: "ebus" },
     { from: "ebus", to: "sse", label: "events" },
     { from: "apprR", to: "apprReg" },
-    { from: "apprReg", to: "sandbox", label: "re-validated" },
+    { from: "apprReg", to: "sandbox", label: "approved" },
     { from: "ex_code", to: "validator" },
     { from: "ex_term", to: "validator" },
+    { from: "ex_git", to: "validator" },
     { from: "validator", to: "sandbox" },
     { from: "ws", to: "whisper", label: "audio" },
     { from: "whisper", to: "diarize" },

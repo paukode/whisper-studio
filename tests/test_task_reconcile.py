@@ -1,90 +1,107 @@
-"""Task-tracker single-active invariant and resume-context injection.
+"""The task list of a session: one Tasks call replaces the whole list."""
 
-Covers the three fixes for the "refresh mid-plan then continue" bug:
-  - Bug 3: update_task to in_progress demotes any other in_progress task.
-  - Bug 2: get_session_tasks self-heals a session left with >1 in_progress
-    (a zombie from an interrupted turn), keeping the most recent active task.
-  - Bug 1: the system prompt injects the existing task list with IDs so a
-    resumed turn continues the plan instead of recreating it.
-"""
+import pytest
 
 import server.tasks_tracker as tt
 
 
-def _fresh(monkeypatch, tmp_path, session_id):
-    monkeypatch.setattr(tt, "_DB_PATH", str(tmp_path / "tasks.db"))
-    tt._task_store.pop(session_id, None)
+@pytest.fixture
+def sid(monkeypatch, tmp_path):
+    monkeypatch.setenv("WHISPER_DATA_DIR", str(tmp_path))
+    tt._task_store.pop("sess", None)
+    yield "sess"
+    tt._task_store.pop("sess", None)
 
 
-def test_update_to_in_progress_demotes_others(monkeypatch, tmp_path):
-    sid = "sess-demote"
-    _fresh(monkeypatch, tmp_path, sid)
-    a = tt.create_task(sid, "task A")
-    b = tt.create_task(sid, "task B")
-
-    tt.update_task(sid, a["id"], status="in_progress")
-    tt.update_task(sid, b["id"], status="in_progress")
-
-    by_id = {t["id"]: t for t in tt.get_session_tasks(sid)}
-    assert by_id[b["id"]]["status"] == "in_progress"
-    assert by_id[a["id"]]["status"] == "pending"
-    assert sum(t["status"] == "in_progress" for t in by_id.values()) == 1
+def _items(*pairs):
+    return [{"content": content, "status": status} for content, status in pairs]
 
 
-def test_get_session_tasks_self_heals_zombie(monkeypatch, tmp_path):
-    sid = "sess-zombie"
-    _fresh(monkeypatch, tmp_path, sid)
-    a = tt.create_task(sid, "zombie A")
-    b = tt.create_task(sid, "live B")
-
-    # Simulate a pre-fix corrupted state: two in_progress written directly,
-    # as if a page refresh froze A while a resumed turn started B.
-    for t in tt._task_store[sid]:
-        t["status"] = "in_progress"
-        t["updated_at"] = 100.0 if t["id"] == a["id"] else 200.0  # B is newer
-
-    healed = {t["id"]: t for t in tt.get_session_tasks(sid)}
-    assert healed[b["id"]]["status"] == "in_progress"  # most recent stays active
-    assert healed[a["id"]]["status"] == "pending"  # zombie demoted
+def _view(tasks):
+    return [(t["subject"], t["status"]) for t in tasks]
 
 
-def test_completed_tasks_are_never_demoted(monkeypatch, tmp_path):
-    sid = "sess-completed"
-    _fresh(monkeypatch, tmp_path, sid)
-    a = tt.create_task(sid, "done A")
-    b = tt.create_task(sid, "active B")
-    tt.update_task(sid, a["id"], status="completed")
-    tt.update_task(sid, b["id"], status="in_progress")
+def test_a_call_replaces_the_whole_list(sid):
+    tt.set_session_tasks(sid, _items(("A", "in_progress"), ("B", "pending")))
+    tt.set_session_tasks(sid, _items(("A", "completed"), ("C", "in_progress")))
 
-    by_id = {t["id"]: t for t in tt.get_session_tasks(sid)}
-    assert by_id[a["id"]]["status"] == "completed"
-    assert by_id[b["id"]]["status"] == "in_progress"
+    assert _view(tt.get_session_tasks(sid)) == [("A", "completed"), ("C", "in_progress")]
 
 
-def test_prompt_injects_existing_tasks(monkeypatch, tmp_path):
-    sid = "sess-prompt"
-    _fresh(monkeypatch, tmp_path, sid)
-    task = tt.create_task(sid, "Fix the thing")
+def test_the_list_is_read_back_from_its_file_in_order(sid):
+    tt.set_session_tasks(sid, _items(("A", "completed"), ("B", "in_progress"), ("C", "pending")))
+    tt._task_store.pop(sid)
 
-    from server.prompts import build_system_prompt, build_turn_state
-
-    # The list changes as the model works, so it is in the turn's state
-    # block and not in the system prompt.
-    state = build_turn_state(ws_path=None, session_id=sid)
-
-    assert "EXISTING TASKS" in state
-    assert task["id"] in state  # the model gets the real id to update
-    assert "Fix the thing" in state
-    assert "Fix the thing" not in build_system_prompt(ws_path=None, session_id=sid)
+    tasks = tt.get_session_tasks(sid)
+    assert _view(tasks) == [("A", "completed"), ("B", "in_progress"), ("C", "pending")]
+    assert [t["id"] for t in tasks] == ["1", "2", "3"]
 
 
-def test_prompt_omits_task_list_when_none(monkeypatch, tmp_path):
-    sid = "sess-empty"
-    _fresh(monkeypatch, tmp_path, sid)
+def test_two_items_in_progress_are_refused_and_nothing_changes(sid):
+    tt.set_session_tasks(sid, _items(("A", "in_progress"), ("B", "pending")))
 
-    from server.prompts import build_system_prompt
+    text = tt.execute_task_tool({"items": _items(("A", "in_progress"), ("B", "in_progress"))}, sid)
 
-    prompt = build_system_prompt(ws_path=None, session_id=sid)
+    assert text.startswith("Error:") and "At most one" in text
+    assert _view(tt.get_session_tasks(sid)) == [("A", "in_progress"), ("B", "pending")]
+    tt._task_store.pop(sid)
+    assert _view(tt.get_session_tasks(sid)) == [("A", "in_progress"), ("B", "pending")]
 
-    assert "TASK TRACKING" in prompt  # base guidance always present
-    assert "EXISTING TASKS" not in prompt  # nothing injected for an empty plan
+
+@pytest.mark.parametrize(
+    "items",
+    [
+        None,
+        "A",
+        ["A"],
+        [{"content": "", "status": "pending"}],
+        [{"content": "A", "status": "done"}],
+        [{"content": "A"}],
+        [{"status": "pending"}],
+    ],
+)
+def test_a_list_that_breaks_a_rule_is_refused(sid, items):
+    tt.set_session_tasks(sid, _items(("kept", "pending")))
+
+    assert tt.execute_task_tool({"items": items}, sid).startswith("Error:")
+    assert _view(tt.get_session_tasks(sid)) == [("kept", "pending")]
+
+
+def test_an_empty_list_clears_the_session(sid):
+    tt.set_session_tasks(sid, _items(("A", "completed")))
+
+    assert tt.execute_task_tool({"items": []}, sid) == "Task list cleared."
+    assert tt.get_session_tasks(sid) == []
+
+
+def test_the_result_counts_the_items_by_status(sid):
+    text = tt.execute_task_tool(
+        {"items": _items(("A", "completed"), ("B", "in_progress"), ("C", "pending"))}, sid
+    )
+
+    assert text == "Task list saved: 3 items (1 completed, 1 in progress, 1 pending)."
+
+
+def test_an_unchanged_item_keeps_its_first_time(sid):
+    first = tt.set_session_tasks(sid, _items(("A", "pending")))[0]["created_at"]
+    again = tt.set_session_tasks(sid, _items(("A", "completed"), ("B", "pending")))
+
+    assert again[0]["created_at"] == first
+
+
+def test_the_tool_schema_and_the_tracker_know_the_same_statuses():
+    schema = tt.TASK_TOOLS[0]["input_schema"]["properties"]["items"]["items"]
+    assert tuple(schema["properties"]["status"]["enum"]) == tt.TASK_STATUSES
+    assert tt.TASK_TOOLS[0]["name"] == "Tasks"
+
+
+def test_resume_prompt_shows_the_list(sid, monkeypatch):
+    from server.prompts import _build_live_task_list
+
+    assert _build_live_task_list(session_id=sid) == ""
+    tt.set_session_tasks(sid, _items(("Read the config", "completed"), ("Edit it", "in_progress")))
+
+    text = _build_live_task_list(session_id=sid)
+    assert "[completed] Read the config" in text
+    assert "[in_progress] Edit it" in text
+    assert "whole list" in text

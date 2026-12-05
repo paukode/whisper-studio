@@ -1,6 +1,6 @@
 """Prompt tools — native built-in tools whose output is a model prompt.
 
-verify_change, create_program, and github_actions have no computation of
+VerifyChange, Artifact.build, and ActionsSetup have no computation of
 their own: each call returns an instruction script (the tool's BODY) that the
 model then carries out with other tools. They are wired exactly like every
 other native tool — schema dict next to the implementation, registered via
@@ -12,12 +12,12 @@ budgeter the same way.
 """
 
 # Importing the submodules is what runs @register_executor.
-from server.prompt_tools import create_program, github_actions, verify_change
+from server.prompt_tools import actions_setup, artifact_build, verify
 
 PROMPT_TOOLS = [
-    create_program.TOOL,
-    github_actions.TOOL,
-    verify_change.TOOL,
+    artifact_build.TOOL,
+    actions_setup.TOOL,
+    verify.TOOL,
 ]
 
-__all__ = ["PROMPT_TOOLS", "create_program", "github_actions", "verify_change"]
+__all__ = ["PROMPT_TOOLS", "Artifact.build", "ActionsSetup", "VerifyChange"]

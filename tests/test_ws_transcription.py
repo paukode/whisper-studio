@@ -82,7 +82,7 @@ def harness(monkeypatch):
         "speaker_split_turns": False,
     }
     monkeypatch.setattr(ws_mod, "get_backend", lambda name: backend)
-    monkeypatch.setattr(ws_mod, "config_get", lambda key, default=None: conf.get(key, default))
+    monkeypatch.setattr(ws_mod, "config_value", lambda key, default=None: conf.get(key, default))
     # No speaker encoder: every final takes the continuity label.
     monkeypatch.setattr(diarization, "embed", lambda audio: None)
     # Canary never loads: a translation decode returns a fixed line.

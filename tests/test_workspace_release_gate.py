@@ -19,8 +19,7 @@ import subprocess
 
 import pytest
 
-import server.executors.terminal_run  # noqa: F401 - registers terminal_run / terminal_send
-import server.git.executor  # noqa: F401 - registers the git tool executors
+import server.executors.terminal  # noqa: F401 - registers Terminal.run / Terminal.send
 import server.tool_approvals as tool_approvals
 import server.tool_executor as te
 import server.workspace.executors  # noqa: F401 - registers the ws_* executors
@@ -49,21 +48,6 @@ def ws_b(tmp_path):
     return _make_ws(tmp_path, "ws_b")
 
 
-def _git(ws, *args) -> str:
-    return subprocess.run(
-        ["git", "-C", str(ws), *args], check=True, capture_output=True, text=True
-    ).stdout.strip()
-
-
-def _make_repo(ws) -> None:
-    _git(ws, "init", "-q", "-b", "main")
-    _git(ws, "config", "user.email", "t@example.com")
-    _git(ws, "config", "user.name", "t")
-    _git(ws, "add", "-A")
-    _git(ws, "commit", "-q", "-m", "init")
-    (ws / "new.txt").write_text("uncommitted\n")
-
-
 def _uses(calls):
     return [{"id": f"t{i}", "name": n, "input": dict(inp)} for i, (n, inp) in enumerate(calls)]
 
@@ -72,14 +56,14 @@ async def _batch(tool_uses, latch, *, unattended=False):
     from concurrent.futures import ThreadPoolExecutor
 
     from server.approval.bootstrap import register_defaults
-    from server.chat.tool_pool import assemble_full_catalog
+    from server.chat.tool_pool import assemble_definitions
     from server.preview.tools import PREVIEW_TOOLS
     from server.tool_inputs import schemas_for_tools
 
     register_defaults()
     # Exercise workspace release with canonical preview schemas, independently
     # of whether this test machine has installed the optional browser runtime.
-    schemas = schemas_for_tools([*assemble_full_catalog(), *PREVIEW_TOOLS])
+    schemas = schemas_for_tools([*assemble_definitions(), *PREVIEW_TOOLS])
     pool = ThreadPoolExecutor(max_workers=2)
     try:
         return await te.execute_tool_batch(
@@ -128,33 +112,10 @@ def _cards(sse):
 # ── The gate: pre-approved, unattended and carded actions ─────────────────
 
 
-@pytest.mark.parametrize("approvals", [{"cli": "allow"}, {}], ids=["pre-approved", "card"])
-def test_a_git_commit_is_refused_after_a_switch(ws_a, ws_b, approvals):
-    """The git write tools emit a bare approval sentinel without resolving the
-    workspace, so only the gate can refuse them. Pre-approved, the commit ran
-    in B; carded, the card was stamped with B and its Yes ran there too."""
-    _make_repo(ws_a)
-    _make_repo(ws_b)
-    connect_workspace(str(ws_a))
-    latch = latch_workspace()
-    connect_workspace(str(ws_b), by_user=True)
-
-    states, (results, sse, pending, _q) = _run(
-        [("git_add_commit", {"message": "m", "all": True})], latch, approvals=approvals
-    )
-
-    assert results[0]["content"].startswith("No workspace connected: the user disconnected")
-    assert pending is False and _cards(sse) == []
-    assert _git(ws_b, "rev-list", "--count", "HEAD") == "1", "the commit landed in B"
-    assert _git(ws_a, "rev-list", "--count", "HEAD") == "1"
-
-
 @pytest.mark.parametrize(
     "calls",
     [
-        [("git_push", {})],
-        [("git_checkout", {"branch": "main"})],
-        [("preview_start", {"session_name": "web", "runtimeExecutable": "true"})],
+        [("Preview.start", {"session_name": "web", "runtimeExecutable": "true"})],
     ],
     ids=lambda c: c[0][0],
 )
@@ -178,7 +139,7 @@ def test_a_switch_between_the_batch_and_the_gate_is_refused(ws_a, ws_b, approval
     latch = latch_workspace()
 
     async def go():
-        states = await _batch(_uses([("ws_delete_file", {"path": "build/out.txt"})]), latch)
+        states = await _batch(_uses([("DeleteFile", {"path": "build/out.txt"})]), latch)
         assert states[0].output.startswith("[WS_APPROVAL]")
         state.disconnect_workspace()
         connect_workspace(str(ws_b), by_user=True)
@@ -205,7 +166,7 @@ def test_a_switch_while_the_auto_mode_classifier_runs_is_refused(ws_a, ws_b, mon
     monkeypatch.setattr(tool_approvals, "classify_tool_call", classify_while_the_user_switches)
 
     _states, (results, _sse, pending, _q) = _run(
-        [("ws_delete_file", {"path": "build/out.txt"})], latch, mode="auto", model_id="m"
+        [("DeleteFile", {"path": "build/out.txt"})], latch, mode="auto", model_id="m"
     )
 
     assert results[0]["content"].startswith("No workspace connected"), results[0]["content"]
@@ -220,7 +181,7 @@ def test_a_card_keeps_the_root_its_tool_ran_in(ws_a, ws_b):
     latch = latch_workspace()
 
     async def go():
-        states = await _batch(_uses([("ws_delete_file", {"path": "build/out.txt"})]), latch)
+        states = await _batch(_uses([("DeleteFile", {"path": "build/out.txt"})]), latch)
         connect_workspace(str(ws_b))  # not by_user: a tool did it
         return await _gate(states, latch)
 
@@ -235,9 +196,7 @@ def test_a_card_keeps_the_root_its_tool_ran_in(ws_a, ws_b):
 def test_a_card_in_an_unchanged_workspace_is_still_raised(ws_a):
     connect_workspace(str(ws_a))
     latch = latch_workspace()
-    _states, (_results, sse, pending, _q) = _run(
-        [("ws_delete_file", {"path": "build/out.txt"})], latch
-    )
+    _states, (_results, sse, pending, _q) = _run([("DeleteFile", {"path": "build/out.txt"})], latch)
     cards = _cards(sse)
     assert pending is True and len(cards) == 1
     assert cards[0]["payload"]["workspace_root"] == os.path.realpath(ws_a)
@@ -251,7 +210,7 @@ def test_an_unattended_turn_is_refused_after_a_switch(ws_a, ws_b):
 
     async def go():
         states = await _batch(
-            _uses([("ws_delete_file", {"path": "build/out.txt"})]), latch, unattended=True
+            _uses([("DeleteFile", {"path": "build/out.txt"})]), latch, unattended=True
         )
         connect_workspace(str(ws_b), by_user=True)
         return await _gate(states, latch, unattended=True)
@@ -275,29 +234,28 @@ def test_a_terminal_cwd_that_is_not_a_directory_is_workspace_bound(ws_a, ws_b):
     missing = str(ws_a / "missing")
 
     _states, (results, sse, _pending, _q) = _run(
-        [("terminal_run", {"command": "touch made_here", "cwd": missing})],
+        [("Terminal.run", {"command": "touch made_here", "cwd": missing})],
         latch,
         approvals={"cli": "allow"},
     )
     assert results[0]["content"].startswith("No workspace connected"), results[0]["content"]
     assert not (ws_b / "made_here").exists()
 
-    # terminal_send opens its terminal in the same fallback cwd.
-    _states, (results, sse, pending, _q) = _run([("terminal_send", {"input": "ls"})], latch)
+    # Terminal.send opens its terminal in the same fallback cwd.
+    _states, (results, sse, pending, _q) = _run([("Terminal.send", {"input": "ls"})], latch)
     assert results[0]["content"].startswith("No workspace connected"), results[0]["content"]
     assert pending is False and _cards(sse) == []
 
-    for action in ("terminal_run", "terminal_send"):
+    for action in ("Terminal.run", "Terminal.send"):
         spec = registry.get(action)
         assert spec.binds_workspace({"cwd": ""})
         assert spec.binds_workspace({"cwd": missing})
         assert spec.binds_workspace({"cwd": "relative/to/the/workspace"})
-        # A confined run writes only in the workspace, wherever it starts.
-        assert spec.binds_workspace({"cwd": str(ws_a)})
+        assert not spec.binds_workspace({"cwd": str(ws_a)})
 
     # Only a run whose writes are not confined to the workspace, started in a
     # folder of its own, does not depend on the workspace.
-    spec = registry.get("terminal_run")
+    spec = registry.get("Terminal.run")
     for unconfined in (
         {"mode": "visible"},
         {"sandbox_permissions": "read-only"},
@@ -310,13 +268,13 @@ def test_a_terminal_cwd_that_is_not_a_directory_is_workspace_bound(ws_a, ws_b):
 
 
 def test_a_released_turn_cannot_reopen_the_folder_the_user_let_go_of(ws_a, monkeypatch):
-    """ws_open_folder is how a model recovers from "No workspace connected",
+    """OpenFolder is how a model recovers from "No workspace connected",
     and in Bypass it connects with no card, undoing the disconnect."""
     connect_workspace(str(ws_a))
     latch = latch_workspace()
     state.disconnect_workspace()
 
-    _states, (results, _sse, _pending, _q) = _run([("ws_open_folder", {"path": str(ws_a)})], latch)
+    _states, (results, _sse, _pending, _q) = _run([("OpenFolder", {"path": str(ws_a)})], latch)
 
     assert "No workspace connected" in json.loads(results[0]["content"])["error"]
     assert state.load_workspace_config().get("path") is None
@@ -377,7 +335,7 @@ def _patch_agent_model(monkeypatch, fake_bedrock):
     tools = [
         t
         for t in [*get_workspace_tools(), *get_workspace_write_tools()]
-        if t["name"] in {"ws_read_file", "ws_delete_file"}
+        if t["name"] in {"Read", "DeleteFile"}
     ]
     monkeypatch.setattr("server.chat.engine.anthropic._get_bedrock_client", lambda: fake_bedrock)
     monkeypatch.setattr(
@@ -391,7 +349,7 @@ def _delete_then_stop():
         [
             [
                 msg_start(),
-                *tool_use_block("tu_1", "ws_delete_file", {"path": "build/out.txt"}),
+                *tool_use_block("tu_1", "DeleteFile", {"path": "build/out.txt"}),
                 *msg_end(stop_reason="tool_use"),
             ],
             [msg_start(), *text_block("Done."), *msg_end(stop_reason="end_turn")],
@@ -404,8 +362,8 @@ def _read_and_delete_then_stop():
         [
             [
                 msg_start(),
-                *tool_use_block("tu_1", "ws_read_file", {"path": "a.txt"}),
-                *tool_use_block("tu_2", "ws_delete_file", {"path": "build/out.txt"}, index=1),
+                *tool_use_block("tu_1", "Read", {"path": "a.txt"}),
+                *tool_use_block("tu_2", "DeleteFile", {"path": "build/out.txt"}, index=1),
                 *msg_end(stop_reason="tool_use"),
             ],
             [msg_start(), *text_block("Done."), *msg_end(stop_reason="end_turn")],

@@ -73,7 +73,7 @@ def test_pretooluse_hook_blocks_a_cron_tool_call(monkeypatch):
     try:
 
         async def deny(payload):
-            if payload.get("tool_name") == "web_search":
+            if payload.get("tool_name") == "WebSearch":
                 return {"decision": "deny", "reason": "no web access this run"}
             return None
 
@@ -83,7 +83,7 @@ def test_pretooluse_hook_blocks_a_cron_tool_call(monkeypatch):
             [
                 [
                     msg_start(),
-                    *tool_use_block("tu_1", "web_search", {"query": "x"}),
+                    *tool_use_block("tu_1", "WebSearch", {"query": "x"}),
                     *msg_end(stop_reason="tool_use"),
                 ],
                 [msg_start(), *text_block("done"), *msg_end(stop_reason="end_turn")],
@@ -181,13 +181,13 @@ def test_old_hand_rolled_loop_is_fully_retired():
     import pathlib
     import subprocess
 
-    import server.cron_run as CR
+    import server.cron_runner as CR
 
     assert not hasattr(CR, "_cron_pre_hook")
     assert not hasattr(CR, "_finish_stopped")
 
     # Call-syntax search (not a bare substring): a prose mention explaining
-    # what changed (like this test's own docstring, or cron_run.py's module
+    # what changed (like this test's own docstring, or cron_runner.py's module
     # docstring) must not trip this — an actual call or def is what matters.
     repo_root = pathlib.Path(__file__).resolve().parents[1]
     this_file = pathlib.Path(__file__).name

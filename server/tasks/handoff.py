@@ -1,6 +1,6 @@
 """Foreground wait with live hand-off to background.
 
-``run_with_handoff`` starts the process exactly once (``popen_sandboxed``
+``run_with_handoff`` starts the process exactly once (``popen_shell``
 streaming to the task output file), waits up to the foreground budget, and on
 timeout registers the LIVE process in the task registry and hands it to the
 shell waiter — zero work lost, zero double execution.
@@ -13,7 +13,7 @@ background tasks the stopped turn started.
 A command that finishes inline but leaves work running in its process group
 (``npm run dev &``, ``nohup ... &``: the shell returns, the server keeps its
 port) is not forgotten either: that group becomes a registry row of its own,
-so Stop, the task panel, task_cancel and the runtime cap all still reach it.
+so Stop, the task panel, Job.stop and the runtime cap all still reach it.
 """
 
 import logging
@@ -77,9 +77,6 @@ def run_with_handoff(
     cwd: str,
     session_id: str = "",
     timeout: float = FOREGROUND_BUDGET_S,
-    write_mode: str = "open",
-    write_root: str | None = None,
-    scratch_dir: str | None = None,
     secret_reads: bool = False,
     wake_on_finish: bool = False,
 ) -> HandoffResult:
@@ -99,16 +96,15 @@ def run_with_handoff(
     Stopped by the session's Stop while still in the foreground: returns
     inline with whatever it printed, and is never handed off.
 
-    ``write_mode``, ``write_root``, ``scratch_dir`` and ``secret_reads`` are the sandbox's (see
-    ``popen_sandboxed``); a handed-off process keeps the sandbox it started in.
-    Without sandbox-exec, popen_sandboxed raises SandboxUnavailableError: it
-    propagates to the caller, nothing runs and no registry row is made.
+    ``secret_reads`` is ``popen_shell``'s. In a read-only scope without
+    sandbox-exec, popen_shell raises SandboxUnavailableError: it propagates
+    to the caller, nothing runs and no registry row is made.
     ``wake_on_finish``: a chat turn started it, so a handed-off command reports
     back to that chat when it finishes (server/tasks/wake.py). Work it left
     running in its group never does.
     """
     from server.process_utils import wait_group_gone
-    from server.sandbox import popen_sandboxed
+    from server.sandbox import popen_shell
 
     task_id = uuid.uuid4().hex[:12]
     out_path = shell.output_path_for(task_id)
@@ -117,13 +113,10 @@ def run_with_handoff(
     owner = work_owner.current()
     out_file = open(out_path, "w")
     try:
-        proc, profile_path = popen_sandboxed(
+        proc, profile_path = popen_shell(
             exec_command,
             cwd=cwd,
             stdout_file=out_file,
-            write_mode=write_mode,
-            write_root=write_root,
-            scratch_dir=scratch_dir,
             secret_reads=secret_reads,
         )
     except Exception:

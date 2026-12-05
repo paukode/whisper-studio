@@ -9,7 +9,7 @@ honored live, read-only, as a supplement.
 
 import os
 
-from server.memory.memdir import get_workspace_slug
+from server.infrastructure.session_paths import project_name as get_workspace_slug
 from server.prompts.rules import MAX_FILE_CHARS, project_profile_path, project_rules_dir
 from server.whisper_md import get_whisper_md_context
 
@@ -29,8 +29,10 @@ def test_project_folder_uses_the_memory_slug(tmp_path):
     ws = str(tmp_path / "app")
     os.makedirs(ws)
     slug = get_workspace_slug(ws)
-    assert os.path.basename(project_rules_dir(ws)) == slug
-    assert project_profile_path(ws) == os.path.join(project_rules_dir(ws), "WHISPER.md")
+    project = os.path.dirname(project_profile_path(ws))
+    assert os.path.basename(project) == slug
+    assert os.path.basename(os.path.dirname(project)) == "projects"
+    assert project_rules_dir(ws) == os.path.join(project, "rules")
     # Two projects that share a basename never share a folder.
     other = str(tmp_path / "elsewhere" / "app")
     os.makedirs(other)
@@ -52,9 +54,9 @@ def test_project_profile_and_rules_load_with_labels(tmp_path):
     _write(os.path.join(project_rules_dir(ws), "testing.md"), "- Run pytest first.")
 
     out = get_whisper_md_context(ws)
-    assert f"[rules/{slug}/WHISPER.md, project instructions]" in out
+    assert f"[projects/{slug}/WHISPER.md, project instructions]" in out
     assert "This project is a planner." in out
-    assert f"[rules/{slug}/rules.md, project rules]" in out
+    assert f"[projects/{slug}/rules/rules.md, project rules]" in out
     # rules.md leads, other rule files follow in name order.
     assert out.index("Use uv.") < out.index("Run pytest first.")
     assert out.startswith("\n\n")

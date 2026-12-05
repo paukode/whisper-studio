@@ -32,7 +32,7 @@ def _paused():
                     {
                         "type": "tool_use",
                         "id": "tu_1",
-                        "name": "git_create_branch",
+                        "name": "create_branch",
                         "input": {"name": "docs/x"},
                     }
                 ],
@@ -45,7 +45,7 @@ def _paused():
     }
 
 
-ANSWER = {"tool_use_id": "tu_1", "content": "[User approved] git_create_branch: docs/x."}
+ANSWER = {"tool_use_id": "tu_1", "content": "[User approved] create_branch: docs/x."}
 
 
 def test_paused_state_fills_the_placeholder_by_tool_use_id():
@@ -95,7 +95,7 @@ def test_lost_pause_replays_the_outcome_as_text_on_top_of_history():
     last = out[-1]
     assert last["role"] == "user"
     assert isinstance(last["content"], str)
-    assert "[User approved] git_create_branch: docs/x." in last["content"]
+    assert "[User approved] create_branch: docs/x." in last["content"]
     assert "restarted" in last["content"]
 
 
@@ -152,13 +152,13 @@ def test_a_question_left_unanswered_gets_a_plain_note_not_the_pause_marker():
         {
             "type": "tool_use",
             "id": "tu_1",
-            "name": "ask_user_question",
+            "name": "AskUser",
             "input": {"question": "One?"},
         },
         {
             "type": "tool_use",
             "id": "tu_2",
-            "name": "ask_user_question",
+            "name": "AskUser",
             "input": {"question": "Two?"},
         },
     ]

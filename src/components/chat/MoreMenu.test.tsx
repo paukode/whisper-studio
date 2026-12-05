@@ -22,28 +22,26 @@ function renderMenu() {
 
 describe('MoreMenu Memory row', () => {
   beforeEach(() => {
-    useSettingsStore.setState({ autoMemory: true, autoMemoryNote: null });
+    useSettingsStore.setState({ memoryOn: true });
   });
 
-  it('reads On when memories are recorded and recalled', () => {
+  it('reads On when memory is on', () => {
     renderMenu();
     const row = screen.getByText('Memory').closest('button')!;
     expect(row).toHaveTextContent('On');
   });
 
-  it('reads Recall only, with the reason, when the mode records nothing', () => {
-    const note = 'Local mode recalls saved memories but records no new ones.';
-    useSettingsStore.setState({ autoMemoryNote: note });
+  it('reads Off when memory is off', () => {
+    useSettingsStore.setState({ memoryOn: false });
     renderMenu();
     const row = screen.getByText('Memory').closest('button')!;
-    expect(row).toHaveTextContent('Recall only');
-    expect(row.getAttribute('title')).toContain(note);
+    expect(row).toHaveTextContent('Off');
   });
 });
 
 describe('MoreMenu count badge', () => {
   it('counts the hidden settings that are switched on', () => {
-    useSettingsStore.setState({ autoMemory: true, autoMemoryNote: null });
+    useSettingsStore.setState({ memoryOn: true });
     render(
       <MoreMenu
         open={false}
@@ -63,7 +61,7 @@ describe('MoreMenu count badge', () => {
   });
 
   it('shows no badge when nothing hidden is on', () => {
-    useSettingsStore.setState({ autoMemory: false, autoMemoryNote: null });
+    useSettingsStore.setState({ memoryOn: false });
     renderMenu();
     expect(screen.queryByTestId('more-badge')).toBeNull();
   });
