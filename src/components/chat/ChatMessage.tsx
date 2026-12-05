@@ -1,7 +1,9 @@
-import React, { useState, useCallback, useRef, useLayoutEffect } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import type { ChatMessage as ChatMessageType } from '@/types/chat';
 import { MarkdownRenderer } from '@/components/markdown/MarkdownRenderer';
-import { SkillLinkedText } from './SkillLinkedText';
+import { UserMessageText } from './UserMessageText';
+import { ComposerEditor } from './composer/ComposerEditor';
+import { useSettingsStore } from '@/stores/settingsStore';
 import { TaskReportCard } from './TaskReportCard';
 import { AgentReportCard } from './AgentReportCard';
 import { CompactSummaryCard } from './CompactSummaryCard';
@@ -10,6 +12,14 @@ import { SessionMessageCard } from '@/components/chat/SessionMessageCard';
 import { getActiveChatStore } from '@/stores/sessionRuntimes';
 import { resendUserMessage } from '@/hooks/chatStream/resend';
 import { formatMessageTimestamp } from '@/utils/formatTimestamp';
+
+/** The edit box's editable element: the box style and its name. */
+const EDIT_ATTRIBUTES = {
+  class: 'user-msg-edit-input',
+  'aria-label': 'Edit message',
+  role: 'textbox',
+  'aria-multiline': 'true',
+};
 
 export interface ChatMessageProps {
   message: ChatMessageType;
@@ -29,43 +39,26 @@ export interface ChatMessageProps {
 const ChatMessageView: React.FC<ChatMessageProps> = ({ message, index }) => {
   const [isEditing, setIsEditing] = useState(false);
   const [editText, setEditText] = useState('');
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  // Whether the user changed the text: an unchanged edit box never resends,
+  // even when its markdown reads a little differently from the original.
+  const editedRef = useRef(false);
+  const skills = useSettingsStore((s) => s.skills);
 
   const handleEdit = useCallback(() => {
     setEditText(message.content);
+    editedRef.current = false;
     setIsEditing(true);
-    requestAnimationFrame(() => {
-      const ta = textareaRef.current;
-      if (!ta) return;
-      ta.focus();
-      // Place caret at the end so users continue typing where they
-      // left off rather than overwriting from the start.
-      const len = ta.value.length;
-      ta.setSelectionRange(len, len);
-    });
   }, [message.content]);
 
-  // Auto-grow the edit textarea so it always fits its content without
-  // a scrollbar until the 50vh cap kicks in. Reset height to 'auto'
-  // first so shrinking text also collapses the box.
-  const autoResizeTextarea = useCallback(() => {
-    const ta = textareaRef.current;
-    if (!ta) return;
-    ta.style.height = 'auto';
-    const cap = Math.round(window.innerHeight * 0.5);
-    ta.style.height = `${Math.min(ta.scrollHeight, cap)}px`;
+  const handleEditChange = useCallback((markdown: string) => {
+    editedRef.current = true;
+    setEditText(markdown);
   }, []);
-
-  // useLayoutEffect runs before the browser paints, so the textarea
-  // never visibly "pops" to its final size on entry or on each keystroke.
-  useLayoutEffect(() => {
-    if (isEditing) autoResizeTextarea();
-  }, [isEditing, editText, autoResizeTextarea]);
 
   const handleEditConfirm = useCallback(() => {
     const trimmed = editText.trim();
     setIsEditing(false);
-    if (!trimmed || trimmed === message.content) return;
+    if (!trimmed || !editedRef.current || trimmed === message.content) return;
     resendUserMessage(index, trimmed);
   }, [editText, message.content, index]);
 
@@ -167,17 +160,23 @@ const ChatMessageView: React.FC<ChatMessageProps> = ({ message, index }) => {
       <div className={`chat-msg user${isEditing ? ' editing' : ''}`}>
         {isEditing ? (
           <>
-            <textarea
-              ref={textareaRef}
-              className="user-msg-edit-textarea"
+            <ComposerEditor
               value={editText}
-              onChange={(e) => setEditText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleEditConfirm(); }
-                if (e.key === 'Escape') { e.preventDefault(); handleEditCancel(); }
+              onChange={handleEditChange}
+              onKeyDown={(e, ctx) => {
+                if (e.key === 'Escape') { handleEditCancel(); return true; }
+                if (e.key !== 'Enter' || ctx.composing) return false;
+                if (e.metaKey) { handleEditConfirm(); return true; }
+                // In a list Enter makes the next item; in code, a newline.
+                if (e.shiftKey || ctx.inList || ctx.inCode) return false;
+                handleEditConfirm();
+                return true;
               }}
-              // rows={1} as the seed; the layout effect grows it from there.
-              rows={1}
+              skills={skills}
+              placeholder=""
+              attributes={EDIT_ATTRIBUTES}
+              className="user-msg-edit-wrap"
+              autoFocus
             />
             <div className="user-msg-edit-hint">
               <kbd>Enter</kbd> to save &middot;{' '}
@@ -218,7 +217,7 @@ const ChatMessageView: React.FC<ChatMessageProps> = ({ message, index }) => {
                 ))}
               </div>
             )}
-            <div style={{ whiteSpace: 'pre-wrap' }}><SkillLinkedText text={message.content} /></div>
+            <UserMessageText text={message.content} />
           </>
         )}
 
