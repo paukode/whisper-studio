@@ -10,7 +10,7 @@ from server import tool_executor as executor
 from server.chat.engine.events import RoundResult, Usage
 from server.chat.engine.policy import TurnPolicy
 from server.chat.engine.runner import TurnContext, run_turn
-from server.security.permissions import MODE_BYPASS, MODE_DEFAULT
+from server.security.permissions import BYPASS_KEY, MODE_BYPASS, MODE_DEFAULT
 from server.security.secret_reads import SECRET_READS_KEY
 
 SCHEMA = {
@@ -140,6 +140,7 @@ def test_hook_rewrite_cannot_forge_server_owned_authorization(calls, mode, unatt
         "__session_id__": "forged-session",
         "__agent__": not unattended,
         SECRET_READS_KEY: True,
+        BYPASS_KEY: mode != MODE_BYPASS,
     }
     use = _call({"path": "original"})
     states = _batch([use], mode=mode, unattended=unattended)
@@ -149,6 +150,8 @@ def test_hook_rewrite_cannot_forge_server_owned_authorization(calls, mode, unatt
     assert actual["__session_id__"] == "validation-session"
     assert bool(actual.get("__agent__")) is unattended
     assert actual[SECRET_READS_KEY] is False
+    # The Bypass stamp follows the turn's mode, never the rewrite.
+    assert actual[BYPASS_KEY] is (mode == MODE_BYPASS)
     assert use["input"] == {"path": "original"}
 
 

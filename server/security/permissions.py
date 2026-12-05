@@ -231,8 +231,7 @@ def approval_floor(
     ``mode`` is the session's permission mode. In bypassPermissions the
     floors in BYPASS_LIFTED_FLOORS do not apply (the user's decision of
     2026-11-02: Bypass works like Claude Code's bypass, so a delete outside
-    the workspace, a sandbox escalation and a visible terminal run show no
-    card). mcp-approve keeps asking in every mode. ``mode``
+    the workspace and a visible terminal run show no card). mcp-approve keeps asking in every mode. ``mode``
     None (a caller that only asks whether any floor could apply) lifts
     nothing.
     """
@@ -251,19 +250,23 @@ def bypass_now() -> bool:
     return get_mode() == MODE_BYPASS
 
 
+# Stamped by server/tool_executor.py on every attended call input: whether
+# the turn runs in bypassPermissions. The executor overwrites it on every
+# call, so a model or a hook cannot set it.
+BYPASS_KEY = "__bypass__"
+
+
 def bypass_call(call_input: dict | None) -> bool:
     """Whether a dispatched tool call runs in bypassPermissions.
 
     An attended call carries server/tool_executor.py's stamp of the turn's
-    mode (secret_reads.SECRET_READS_KEY). An unattended one (``__agent__``: a
-    subagent, a workflow script) carries no mode of its own, so the app's
-    mode decides (bypass_now)."""
+    mode (BYPASS_KEY). An unattended one (``__agent__``: a subagent, a
+    workflow script) carries no mode of its own, so the app's mode decides
+    (bypass_now)."""
     call_input = call_input or {}
     if call_input.get("__agent__"):
         return bypass_now()
-    from server.security.secret_reads import stamped
-
-    return stamped(call_input)
+    return bool(call_input.get(BYPASS_KEY))
 
 
 def _floor(tool_name: str, tool_input: dict, category: str) -> str | None:
@@ -563,8 +566,8 @@ def resolve_static_decision(
     else resolved it (the caller then falls back to the classifier).
 
     Evaluation order: hard floors (MCP server marked
-    approve, and outside bypass a delete outside the workspace, sandbox
-    escalation and a visible terminal run; see approval_floor) → app
+    approve, and outside bypass a delete outside the workspace and a
+    visible terminal run; see approval_floor) → app
     storage (a write under ~/.whisper is allowed in every mode, a delete there
     only in bypassPermissions; see targets_app_storage) → bypassPermissions
     (allows everything left, anywhere on the machine) → trusted skill script →

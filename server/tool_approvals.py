@@ -156,9 +156,9 @@ def _bind_to_workspace(spec, state, ws_parsed: dict) -> str | None:
 
 def _explainer_input(spec, ws_parsed: dict, secret: str | None) -> dict:
     """What the risk explainer reads: the fields the card shows, never the
-    server's own stamps. Bypass stamps ``secret_access`` on every call, so
-    passing it on made the explainer warn about a Keychain read the call
-    never asked for. It goes only with a card that asks for that read."""
+    server's own stamps. ``secret_access`` goes on only with a card that asks
+    for that read, so the explainer never warns about a Keychain read the
+    call did not ask for."""
     shown = spec.build_payload(ws_parsed)
     for key in list(shown):
         if key.startswith("__") or key in (WORKSPACE_ROOT_KEY, "session_id"):
@@ -170,10 +170,9 @@ def _explainer_input(spec, ws_parsed: dict, secret: str | None) -> dict:
 
 def _settle_secret_access(spec, ws_parsed: dict, mode: str) -> str | None:
     """Settle the payload's credential-store read for ``mode``: None when the
-    call asks for none, else "allow" | "ask" | "deny" (secret_reads.decision).
-    In bypassPermissions every action runs with them readable, asked or not
-    (executors that start no command ignore the key). Anywhere else the
-    request is kept only for a person to approve on the card."""
+    call asks for none, else "ask" | "deny" (secret_reads.decision). In every
+    mode, bypassPermissions included, the request is kept only for a person
+    to approve on the card; dontAsk refuses it."""
     key = secret_reads.SECRET_ACCESS_KEY
     asked = spec.category == secret_reads.SECRET_READ_CATEGORY or secret_reads.requested(ws_parsed)
     ws_parsed.pop(secret_reads.SECRET_READS_KEY, None)
@@ -278,9 +277,9 @@ async def gate_approval(
     if refusal:
         return ApprovalStep(OUTPUT, refusal)
     # Reading the credential stores (server/security/secret_reads.py): the
-    # one place a command's secret_access is settled. Bypass reads them with
-    # no card; anywhere else the request asks a person every time, Don't ask
-    # refuses it, and so does a run with no person to ask.
+    # one place a command's secret_access is settled. The request asks a
+    # person every time, in every mode with a person (bypassPermissions
+    # included); Don't ask refuses it, and so does a run with no person to ask.
     secret = _settle_secret_access(spec, ws_parsed, mode)
     if secret == "deny":
         return ApprovalStep(OUTPUT, secret_reads.REFUSED_DONT_ASK)
@@ -333,8 +332,8 @@ async def gate_approval(
     )
 
     # Precedence: the hard floors (MCP-approve, and
-    # outside bypass a delete outside the workspace, sandbox escalation, a
-    # visible terminal run), app storage, bypassPermissions (allows the rest,
+    # outside bypass a delete outside the workspace and a visible terminal
+    # run), app storage, bypassPermissions (allows the rest,
     # anywhere), trusted skill, session approvals, approved launch.json
     # preview (allow), dontAsk, acceptEdits, auto (classifier), ask. See
     # server.security.permissions.resolve_static_decision.

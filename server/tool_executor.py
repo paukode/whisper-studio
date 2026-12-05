@@ -33,7 +33,7 @@ from server.approval.markers import (
 )
 from server.hooks import run_hooks
 from server.preview.start_policy import never_prompts
-from server.security.permissions import MODE_BYPASS
+from server.security.permissions import BYPASS_KEY, MODE_BYPASS
 from server.tool_approvals import PAUSE as APPROVAL_PAUSE
 from server.tool_approvals import REPLY as APPROVAL_REPLY
 from server.tool_approvals import gate_approval
@@ -581,7 +581,9 @@ async def execute_tool_batch(
             call_input["__agent__"] = True
         from server.security.secret_reads import SECRET_READS_KEY
 
+        # Only the approval hub turns the credential stamp on (a person's yes).
         call_input[SECRET_READS_KEY] = False
+        call_input[BYPASS_KEY] = mode == MODE_BYPASS
 
         # --- Dispatch ---
         if tool_scope is not None:

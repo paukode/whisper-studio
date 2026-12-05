@@ -1,7 +1,7 @@
 """Bypass shows no approval card (the user's decision of 2026-11-02).
 
 Bypass works like Claude Code's bypass: a delete outside the workspace, a
-sandbox escalation, a save outside the workspace, reach into a new folder, and
+save outside the workspace, reach into a new folder, and
 a ws_* file change anywhere on the machine run with no card. What still asks
 or refuses in Bypass: a tool of an MCP server
 marked approval_mode "approve", a category row of the user's that names
@@ -14,6 +14,7 @@ import json
 import pytest
 
 from server.security.permissions import (
+    BYPASS_KEY,
     MODE_ACCEPT_EDITS,
     MODE_BYPASS,
     MODE_DEFAULT,
@@ -22,7 +23,6 @@ from server.security.permissions import (
     bypass_call,
     resolve_static_decision,
 )
-from server.security.secret_reads import SECRET_READS_KEY
 from server.workspace import executors
 
 NON_BYPASS = (MODE_DEFAULT, MODE_ACCEPT_EDITS, MODE_DONT_ASK)
@@ -134,18 +134,18 @@ def _calls(note):
 
 def test_ws_file_tools_change_files_outside_the_workspace_in_bypass(workspace, outside):
     for fn, tool_input in _calls(outside):
-        out = fn({**tool_input, "__session_id__": "s1", SECRET_READS_KEY: True}, [], [])
+        out = fn({**tool_input, "__session_id__": "s1", BYPASS_KEY: True}, [], [])
         assert _approval(out)["path"] == str(outside), fn.__name__
 
 
 def test_ws_file_tools_refuse_outside_the_workspace_in_other_modes(workspace, outside):
     for fn, tool_input in _calls(outside):
-        out = fn({**tool_input, "__session_id__": "s1", SECRET_READS_KEY: False}, [], [])
+        out = fn({**tool_input, "__session_id__": "s1", BYPASS_KEY: False}, [], [])
         assert out.startswith("Error:") and "outside the connected workspace" in out
 
 
 def test_an_agent_of_a_bypass_session_reaches_outside_too(workspace, outside, app_mode):
-    agent = {"path": str(outside), "content": "x", "__agent__": True, SECRET_READS_KEY: False}
+    agent = {"path": str(outside), "content": "x", "__agent__": True, BYPASS_KEY: False}
     app_mode(MODE_BYPASS)
     assert bypass_call(agent)
     assert _approval(executors._exec_write_file(dict(agent), [], []))
@@ -159,7 +159,7 @@ def test_another_sessions_scratch_folder_stays_out_of_reach_in_bypass(workspace)
 
     other = f"{session_paths.scratch_dir('other-session')}/x.txt"
     out = executors._exec_write_file(
-        {"path": other, "content": "x", "__session_id__": "s1", SECRET_READS_KEY: True}, [], []
+        {"path": other, "content": "x", "__session_id__": "s1", BYPASS_KEY: True}, [], []
     )
     assert out.startswith("Error:")
 
@@ -207,7 +207,7 @@ def test_ws_delete_of_the_root_or_home_is_refused_in_bypass(workspace, fake_home
     app_mode(MODE_BYPASS)
     for target in ("/", "/System", "/Users", str(fake_home)):
         assert not ws_path_changeable(target, str(workspace), "s1", True), target
-        attended = {"path": target, "__session_id__": "s1", SECRET_READS_KEY: True}
+        attended = {"path": target, "__session_id__": "s1", BYPASS_KEY: True}
         agent = {"path": target, "__session_id__": "s1", "__agent__": True}
         for tool_input in (attended, agent):
             out = executors._exec_delete_file(dict(tool_input), [], [])
@@ -244,6 +244,6 @@ def test_bypass_does_not_write_the_credential_stores(workspace, fake_home):
     assert is_sensitive_path(str(keys))
     assert not ws_path_changeable(str(keys), str(workspace), "s1", True)
     out = executors._exec_write_file(
-        {"path": str(keys), "content": "x", "__session_id__": "s1", SECRET_READS_KEY: True}, [], []
+        {"path": str(keys), "content": "x", "__session_id__": "s1", BYPASS_KEY: True}, [], []
     )
     assert out.startswith("Error:")

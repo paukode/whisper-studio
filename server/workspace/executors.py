@@ -715,12 +715,12 @@ def _exec_run_command(tool_input, transcript, current_attachments):
     # (server/security/secret_reads.py).
     from server.security.command_validator import reads_secret_content
 
-    bypass = secret_reads_policy.stamped(tool_input)
+    approved = secret_reads_policy.stamped(tool_input)
     asked = secret_reads_policy.requested(tool_input) or reads_secret_content(command)
 
     # Read-only commands execute directly, no approval needed.
-    if _is_read_only_command(command) and (bypass or not asked):
-        warning = _validate_command(command, secret_reads=bypass)
+    if _is_read_only_command(command) and (approved or not asked):
+        warning = _validate_command(command, secret_reads=approved)
         if warning:
             return f"Error: {warning}"
         try:
@@ -729,7 +729,7 @@ def _exec_run_command(tool_input, transcript, current_attachments):
                 ws,
                 session_id=session_id,
                 run_in_background=run_in_background,
-                secret_reads=bypass,
+                secret_reads=approved,
                 wake_on_finish=not tool_input.get("__agent__"),
             ).text
         except Exception as e:
