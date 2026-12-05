@@ -909,6 +909,8 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                 tool_schemas=tool_schemas,
                 scope_id=_scope_id,
                 round_num=round_num,
+                tools=tools,
+                core_count=core_count,
             )
             async for _frame in _tool_round:
                 yield _frame

@@ -501,6 +501,7 @@ async def route_tool(
             depth=_nesting["depth"] if _nesting else 0,
             team_id=_nesting["team_id"] if _nesting else None,
             event_channel=(_nesting["event_channel"] if _nesting else None) or event_channel,
+            in_fork=bool(_nesting and _nesting.get("fork")),
         )
         return output, side_effects
 

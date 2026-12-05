@@ -24,6 +24,7 @@ from server.agents.config import (
     with_run_limits,
 )
 from server.agents.event_bus import event_bus
+from server.agents.fork import FORK_TYPE, ForkSource, fork_adapter, fork_messages
 from server.agents.journal import REPORT_TEMPLATE, AgentJournal, salvage_report
 from server.agents.journal import close_quietly as _close_journal
 from server.agents.messaging import message_bus
@@ -139,6 +140,7 @@ async def run_agent(
     resume_agent_id: str | None = None,
     cost_source: str = "agent",
     workflow_run_id: str | None = None,
+    fork: ForkSource | None = None,
 ) -> AgentResult:
     """Run an agent with full tool execution loop.
 
@@ -153,6 +155,9 @@ async def run_agent(
         model_id_override: Explicit Bedrock model ID. If None, resolved from the config default.
         context: Additional context prepended to the task.
         depth: Nesting depth (prevents infinite recursion).
+        fork: The caller's request (server/agents/fork.py): the agent starts
+            with the caller's system prompt, tools and messages instead of a
+            fresh conversation, as a general agent of the type "fork".
         workspace_path: Pin this agent's workspace to an explicit root instead
             of whatever is globally connected — a workflow run's frozen
             launch-time workspace (server.workflows.manager.
@@ -177,7 +182,14 @@ async def run_agent(
     # Resolve config; a config passed in takes the limits it leaves unset from
     # Settings too (with_run_limits).
     try:
-        config = get_agent_config(agent_type) if config is None else with_run_limits(config)
+        if fork is not None:
+            # A fork is a general agent (a background one may come read-only).
+            from dataclasses import replace as _dc_replace
+
+            base = with_run_limits(config) if config is not None else get_agent_config("general")
+            config = _dc_replace(base, agent_type=FORK_TYPE)
+        else:
+            config = get_agent_config(agent_type) if config is None else with_run_limits(config)
     except UnknownAgentType as e:
         return AgentResult(
             agent_id="",
@@ -330,14 +342,20 @@ async def run_agent(
     _extension = budget_extensions.new_extension()
     budget_extensions.register(agent_id, _extension)
 
-    # Give this agent its own working-directory identity. Worktree isolation
-    # already separates agents by their unique worktree path, but a
-    # NON-isolated agent shares its session_id — and, in a pinned workflow
-    # run, its workspace path — with every sibling, so without this one
-    # agent's `cd sub` silently relocates the next agent's commands.
-    from server.cwd_tracker import set_cwd_scope
+    # Give this agent its own scope (server/agent_scope.py): its working
+    # directory, the files it read and its task list are its own, so a fresh
+    # agent starts with none of the chat's and changes none of them. A fork
+    # starts with a copy of what its caller read. Worktree isolation already
+    # separates working directories by path, but a NON-isolated agent shares
+    # its session_id (and, in a pinned workflow run, its workspace path) with
+    # every sibling: without the scope, one agent's `cd sub` relocates the next
+    # agent's commands and its Tasks call replaces the chat's list.
+    from server import agent_scope, file_state
 
-    _cwd_scope_token = set_cwd_scope(agent_id)
+    _caller_scope = agent_scope.current()
+    _scope_token = agent_scope.enter(agent_id)
+    if fork is not None:
+        file_state.copy_scope(session_id, _caller_scope, agent_id)
 
     def _pin_plain_override(path: str):
         # Mark the override live BEFORE any tool call can dispatch a command
@@ -424,6 +442,7 @@ async def run_agent(
             journal=journal,
             resume_messages=_resume["messages"] if _resume else None,
             extension=_extension,
+            fork=fork,
         )
         result.run_id = run_id
         if _wt_session is not None:
@@ -533,14 +552,18 @@ async def run_agent(
             except Exception as e:  # noqa: BLE001 - teardown continues
                 log.warning("agent %s teardown: cwd override clear failed: %s", agent_id, e)
         try:
-            from server.cwd_tracker import clear_scope, reset_cwd_scope
+            from server.cwd_tracker import clear_scope
+            from server.tasks_tracker import forget_agent_tasks
 
-            reset_cwd_scope(_cwd_scope_token)
-            # Drop this agent's own cwd entries so a long-lived server does
-            # not accumulate one per agent forever.
+            agent_scope.leave(_scope_token)
+            # Drop this agent's own entries so a long-lived server does not
+            # keep one per agent forever. Its task list stays in its record
+            # folder for a resume.
             clear_scope(session_id, agent_id)
+            file_state.clear_scope(session_id, agent_id)
+            forget_agent_tasks(session_id, agent_id)
         except Exception as e:  # noqa: BLE001 - teardown continues
-            log.warning("agent %s teardown: cwd scope clear failed: %s", agent_id, e)
+            log.warning("agent %s teardown: scope clear failed: %s", agent_id, e)
         if _wt_session is not None:
             # Non-success exit (cancel / unexpected exception): never apply, but
             # tidy a pristine worktree and keep a dirty one for inspection —
@@ -600,6 +623,7 @@ async def _run_agent_loop(
     resume_messages: list | None = None,
     extension: dict | None = None,
     cost_source: str = "agent",
+    fork: ForkSource | None = None,
 ) -> AgentResult:
     """Internal agent loop — the shared chat/engine turn loop
     (server.chat.engine.runner.run_turn) instead of a hand-rolled round loop.
@@ -653,7 +677,7 @@ async def _run_agent_loop(
         "Do not use em dashes or en dashes; prefer commas, parentheses, a colon, or a short spaced hyphen."
         + AGENT_METHOD
     )
-    if ws_note:
+    if ws_note and fork is None:
         system += ws_note
 
     # Check for pending messages and inject if available
@@ -673,6 +697,9 @@ async def _run_agent_loop(
         # messages first, then the caller's follow-up as the new user turn.
         user_content += f"[Follow-up from the caller after this run stopped]\n{task}"
         messages = [*resume_messages, {"role": "user", "content": user_content}]
+    elif fork is not None:
+        user_content += f"Task: {task}"
+        messages = fork_messages(fork, user_content)
     else:
         user_content += f"Task: {task}"
         messages = [{"role": "user", "content": user_content}]
@@ -698,12 +725,22 @@ async def _run_agent_loop(
     deferred_tool_index = access.deferred_index(
         dispatcher=uses_dispatcher(model_key_for_id(model_id))
     )
-    if deferred_tool_index:
+    if deferred_tool_index and fork is None:
         system += "\n\n" + deferred_tool_index
 
     from server.chat.tool_pool import fixed_for_turn
 
-    _tool_catalog = fixed_for_turn(lambda: (access.offered(), None))
+    if fork is not None:
+        # The caller's tools array, unchanged, so the request keeps the
+        # caller's prefix. What runs is still the fork's own scope, read again
+        # each round.
+        def _fork_catalog():
+            access.refresh()
+            return fork.tools, fork.core_count
+
+        _tool_catalog = fixed_for_turn(_fork_catalog)
+    else:
+        _tool_catalog = fixed_for_turn(lambda: (access.offered(), None))
 
     # Provider adapter selection — the same chat_model_meta.provider check
     # server/chat/routes.py uses to choose between the two chat/engine
@@ -746,6 +783,10 @@ async def _run_agent_loop(
         # Built after _emit exists (below): serving the model can fail, and
         # that failure must reach the team card as a failed phase.
         adapter = None
+    elif fork is not None:
+        # The caller's request shape: its system prompt, cache settings, model
+        # and effort.
+        adapter = fork_adapter(fork.adapter)
     elif _provider == "openai_bedrock":
         from server.chat.engine.openai import OpenAIResponsesAdapter
 
@@ -828,16 +869,20 @@ async def _run_agent_loop(
                 stop_reason="failed",
             )
         _local_turn_marked = True
-        adapter = LocalAdapter(
-            model_key=model_key,
-            base_url=base_url,
-            system_prompt=system,
-            thinking_level=effort_label,
-            # Only tool-capable local models reach this loop (run_agent gates
-            # on supports_tools), and an agent without tools is pointless.
-            tools_enabled=True,
-            wire_model=serving.wire_model(model_key),
-            supports_tool_choice=serving.supports_tool_choice(model_key),
+        adapter = (
+            fork_adapter(fork.adapter)
+            if fork is not None
+            else LocalAdapter(
+                model_key=model_key,
+                base_url=base_url,
+                system_prompt=system,
+                thinking_level=effort_label,
+                # Only tool-capable local models reach this loop (run_agent gates
+                # on supports_tools), and an agent without tools is pointless.
+                tools_enabled=True,
+                wire_model=serving.wire_model(model_key),
+                supports_tool_choice=serving.supports_tool_choice(model_key),
+            )
         )
 
     from server.chat.engine.policy import TurnPolicy
@@ -914,6 +959,8 @@ async def _run_agent_loop(
             "depth": depth,
             "team_id": team_id,
             "event_channel": event_channel,
+            # A fork cannot start a fork (server/agent_tools/spawn.py).
+            "fork": fork is not None,
         }
     )
     drain = asyncio.ensure_future(run_owned(owner, _drain()))

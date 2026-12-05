@@ -88,12 +88,16 @@ async def run_tool_round(
     tool_schemas: dict,
     scope_id: str,
     round_num: int,
+    tools: list | None = None,
+    core_count: int | None = None,
 ):
     """Yield the SSE strings of one round's tool phase.
 
     ``ctx`` is the turn's TurnContext. ``messages`` is the live
     message list, with the round's assistant content (the one holding
-    ``tool_uses``) already appended. ``scope_id`` keys the turn-scoped
+    ``tool_uses``) already appended. ``tools`` and ``core_count`` are the
+    tools array the round sent, for a fork started in the batch
+    (server/agents/fork.py). ``scope_id`` keys the turn-scoped
     stores (the paused store, the auto-mode breaker, the loop guard).
     ``outcome`` is filled in as the phase progresses. Closing the generator
     mid-phase (the turn torn down by a Stop or a closed tab) cancels a tool
@@ -134,6 +138,16 @@ async def run_tool_round(
     from server import file_state
 
     _batch_context.run(file_state.reads_in_context.set, file_state.reads_in_messages(messages))
+    # The request this round sent, for an Agent call with fork true.
+    from server.agents.fork import ForkSource, fork_source
+
+    if tools is not None:
+        _batch_context.run(
+            fork_source.set,
+            ForkSource(
+                adapter=ctx.adapter, tools=tools, core_count=core_count, messages=list(messages)
+            ),
+        )
     _batch_task = asyncio.create_task(
         execute_tool_batch(
             tool_uses,

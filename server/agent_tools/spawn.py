@@ -131,6 +131,17 @@ def _persist_agent_result(
         )
     except Exception as e:
         log.debug("agent result persistence failed: %s", e)
+    finally:
+        _mark_read(agent_id)
+
+
+def _mark_read(agent_id: str) -> None:
+    """The caller reads a blocking run's report as the tool result, so the
+    next turn's background updates (server/agents/completion_inject.py) do not
+    report it a second time."""
+    from server.agents.completion_inject import mark_delivered
+
+    mark_delivered([agent_id])
 
 
 def _journal_report(agent_id: str, session_id: str) -> str:
@@ -236,6 +247,7 @@ def _start_background(
     effort_label: str | None,
     isolation: str,
     name: str,
+    fork=None,
 ) -> str:
     from server.tasks import registry
     from server.tasks.agents import start_detached_agent
@@ -264,6 +276,7 @@ def _start_background(
         read_only=read_only,
         isolation=isolation,
         agent_name=name,
+        fork=fork,
     )
     return json.dumps(
         {
@@ -297,6 +310,7 @@ async def execute_spawn_agent(
     depth: int = 0,
     team_id: str | None = None,
     event_channel: str | None = None,
+    in_fork: bool = False,
 ) -> str:
     """Start one agent with a full tool loop, the only way the model starts
     agent work. The agent runs on this chat's model (``model_id``) and effort:
@@ -316,6 +330,10 @@ async def execute_spawn_agent(
     the parent's depth + 1 (so run_agent's depth guard holds) and the
     parent's card (``team_id``, the card id of the pinned agent-row frames)
     and event channel. A top-level call from chat leaves all four unset.
+
+    ``fork: true`` starts the agent with this conversation (server/agents/
+    fork.py): the request the caller's model just answered. ``in_fork`` is
+    True when the caller is itself a fork, which cannot start one.
     """
     # Progress cards go where this turn drains them (a workflow run uses its
     # own channel so a concurrent chat turn never adopts its agents).
@@ -329,6 +347,23 @@ async def execute_spawn_agent(
         task = compose(tool_input)
     except ToolInputError as exc:
         return f"Error: {exc}"
+    fork = None
+    if tool_input.get("fork"):
+        from server.agents.fork import fork_source
+
+        if in_fork:
+            return (
+                "Error: a fork cannot start a fork, so no agent started. Start a fresh "
+                "agent (leave fork out) with a brief that gives it what it needs."
+            )
+        if str(tool_input.get("agent_type") or "").strip():
+            return (
+                "Error: a fork runs as this conversation, so it has no agent type. "
+                "Leave agent_type out, or leave fork out to start an agent of that type."
+            )
+        fork = fork_source.get()
+        if fork is None:
+            return "Error: this call has no conversation to fork, so no agent started."
     agent_type = str(tool_input.get("agent_type") or "").strip() or "general"
     try:
         get_agent_config(agent_type)
@@ -337,6 +372,11 @@ async def execute_spawn_agent(
             f"Error: no agent type is named {agent_type!r}, so no agent started. "
             f"The types are: {_known_types_text()}. An agent file adds a type."
         )
+    if fork is not None:
+        from server.agents.fork import FORK_TYPE
+
+        # The rows and the record name the run a fork.
+        agent_type = FORK_TYPE
     isolation = tool_input.get("isolation") or "none"
     background = bool(tool_input.get("background"))
     # The row is named after the agent's name, else the task alone (not the
@@ -372,6 +412,7 @@ async def execute_spawn_agent(
                 model_id_override=model_id,
                 team_id=team_id,
                 event_channel=event_channel,
+                fork=fork,
             )
         finally:
             _release_agent_slot(session_id)
@@ -385,7 +426,7 @@ async def execute_spawn_agent(
 
     if background:
         return _start_background(
-            task, agent_type, session_id, model_id, effort_label, isolation, label
+            task, agent_type, session_id, model_id, effort_label, isolation, label, fork
         )
 
     # A blocking agent shares the session-wide concurrency cap and the
@@ -443,6 +484,7 @@ async def execute_spawn_agent(
             effort_label=effort_label,
             isolation=isolation,
             agent_id=spawn_agent_id,
+            fork=fork,
         )
     )
     _live_runs[card_id]["task"] = run_task
@@ -481,6 +523,7 @@ async def execute_spawn_agent(
             )
 
     if stopped_by_user:
+        _mark_read(spawn_agent_id)
         return json.dumps(
             {
                 "agent_id": spawn_agent_id,

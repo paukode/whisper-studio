@@ -12,6 +12,7 @@ import asyncio
 import logging
 import os
 
+from server.agents.fork import FORK_TYPE
 from server.agents.journal import REPORT_CHARS
 from server.agents.outcome import TASK_EVENTS
 from server.tasks import registry, shell
@@ -47,8 +48,10 @@ def start_detached_agent(
     read_only: bool = False,
     isolation: str = "none",
     agent_name: str | None = None,
+    fork=None,
 ) -> str:
     """Launch an agent in the background; returns its registry task_id.
+    ``fork`` (server/agents/fork.py) starts it with the caller's conversation.
 
     The row is 'pending' until a slot of DETACHED_CONCURRENCY frees; the run's
     journal then moves it to 'running' (server/agents/journal.py).
@@ -59,7 +62,11 @@ def start_detached_agent(
         "agent",
         session_id=session_id,
         title=task,
-        meta={"agent_type": agent_type, "model": model_id or "", "agent_name": agent_name or ""},
+        meta={
+            "agent_type": FORK_TYPE if fork is not None else agent_type,
+            "model": model_id or "",
+            "agent_name": agent_name or "",
+        },
         pending=True,
     )
     out_path = shell.output_path_for(task_id)
@@ -86,6 +93,7 @@ def start_detached_agent(
                 # The registry row and the on-disk journal share the agent's id.
                 agent_id=task_id,
                 agent_name=agent_name,
+                fork=fork,
             ),
         ),
         name=f"detached-agent-{task_id}",
@@ -109,6 +117,7 @@ async def _run_detached(
     agent_id: str | None = None,
     resume_agent_id: str | None = None,
     agent_name: str | None = None,
+    fork=None,
 ) -> None:
     from server.agents.event_bus import event_bus
     from server.agents.runtime import run_agent
@@ -131,7 +140,8 @@ async def _run_detached(
 
             from server.agents.config import get_agent_config
 
-            config = dataclasses.replace(get_agent_config(agent_type), read_only=True)
+            base = get_agent_config("general" if fork is not None else agent_type)
+            config = dataclasses.replace(base, read_only=True)
         async with _semaphore():
             result = await run_agent(
                 task,
@@ -147,6 +157,7 @@ async def _run_detached(
                 agent_name=agent_name,
                 # Only the chat starts a background agent: the first level.
                 depth=1,
+                fork=fork,
             )
         result_text = (result.output or "").strip()
         status = result.status

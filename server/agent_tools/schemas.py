@@ -339,6 +339,15 @@ SPAWN_AGENT_TOOL = {
                     "SendMessage (action agent) can address the agent by it."
                 ),
             },
+            "fork": {
+                "type": "boolean",
+                "description": (
+                    "true: the agent starts with this conversation (the same instructions, "
+                    "tools and history) instead of only the brief, so the brief can be "
+                    "short. Use it for a side task that needs what this conversation "
+                    "knows. Leave agent_type out. A fork cannot start a fork. Default false."
+                ),
+            },
         },
         "required": list(BRIEF_REQUIRED),
     },
