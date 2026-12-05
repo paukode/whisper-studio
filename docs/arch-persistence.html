@@ -49,13 +49,13 @@
     <div class="code-block"><pre><code>memory/                        global memory: MEMORY.md and one file for each fact
 sessions/                      sessions with no workspace
   &lt;session-id&gt;.jsonl
-  &lt;session-id&gt;/                scratch/ subagents/ tool-results/ requests/
+  &lt;session-id&gt;/                scratch/ subagents/ tool-results/ requests/ rewind/ versions.json
 projects/
   &lt;folder name&gt;-&lt;8 characters&gt;/
     project.json               the full workspace path
     memory/                    MEMORY.md and one file for each fact
     &lt;session-id&gt;.jsonl
-    &lt;session-id&gt;/              scratch/ subagents/ tool-results/ requests/</code></pre></div>
+    &lt;session-id&gt;/              scratch/ subagents/ tool-results/ requests/ rewind/ versions.json</code></pre></div>
     <p>The name of a project folder is the name of the workspace folder and 8 characters from a
       hash of its full path. Thus two workspaces with the same folder name do not share a project
       folder. The rules folder of a workspace has the same name.</p>
@@ -70,6 +70,9 @@ projects/
       <dt><code class="path">&lt;session-id&gt;/subagents/</code></dt><dd>The journal of each agent run of the session. See <a href="arch-agent-recorder.html">The agent flight recorder</a>.</dd>
       <dt><code class="path">&lt;session-id&gt;/tool-results/</code></dt><dd>The large tool results that the app saved to files, and <code>kept.jsonl</code>, the complete text of the long results for the export.</dd>
       <dt><code class="path">&lt;session-id&gt;/requests/</code></dt><dd>The request snapshots of the session.</dd>
+      <dt><code class="path">&lt;session-id&gt;/versions.json</code></dt><dd>The earlier versions of the user messages of the session. See <a href="#message-versions">Message versions and the rewind store</a>.</dd>
+      <dt><code class="path">&lt;session-id&gt;/versions.pending.json</code></dt><dd>A versions operation that is not complete. See <a href="#versions-journal">The versions journal</a>.</dd>
+      <dt><code class="path">&lt;session-id&gt;/rewind/</code></dt><dd>The copy of each file before and after each write of the session, so that the app can undo and restore the write. See <a href="#rewind-store">The rewind store</a>.</dd>
       <dt><code class="path">&lt;session-id&gt;/goal.json</code>, <code class="path">tasks.json</code></dt><dd>The goal of the session with its state (<code class="path">server/goals/store.py</code>), and the task list (<code class="path">server/tasks_tracker.py</code>).</dd>
     </div>
 
@@ -80,8 +83,12 @@ projects/
 {"type": "segment", "segment": {...}}                  one line for each transcript segment
 {"type": "message", "message": {...}}                  one line for each chat row</code></pre></div>
     <p>The metadata line holds the id, the title and its two flags, and the timestamps. It also
-      holds the workspace path, the <code>pinned</code> and <code>archived</code> flags, and the
-      speaker names. A save writes the whole file to a temporary file and then moves it into place. Thus
+      holds the workspace path, the <code>pinned</code> and <code>archived</code> flags, the
+      speaker names, and <code>historyRev</code>, the version count of the chat history (see
+      <a href="#message-versions">Message versions</a>). Each chat row has a stable
+      <code>id</code>. The frontend chat store gives an id to each row that it adds. The server
+      gives an id to each row that it writes without one, before it sends the row to a live
+      client. A save writes the whole file to a temporary file and then moves it into place. Thus
       a reader gets the old file or the new file, not a part of a file. A write does not replace a
       file that the app cannot read as a session.</p>
     <h2 id="one-database">The database: WAL mode</h2>
@@ -317,6 +324,7 @@ projects/
         <tr><td>026</td><td><code class="path">026_retire_voice_cost_source.py</code></td><td>Relabels the voice cost rows as unattributed.</td></tr>
         <tr><td>027</td><td><code class="path">027_one_tool_namespace.py</code></td><td>Rewrites the stored tool names to the one tool namespace.</td></tr>
         <tr><td>028</td><td><code class="path">028_sessions_to_project_folders.py</code></td><td>Moves the sessions, their folders and memory to files in project folders. See <a href="#storage-migration">The move to project folders</a>.</td></tr>
+        <tr><td>031</td><td><code class="path">031_stamp_chat_row_ids.py</code></td><td>Gives an id to each stored chat row that has no id, in each session file of each home. A row that has an id keeps it. Message versions use these ids.</td></tr>
       </tbody>
     </table></div>
     <p>Two of these carry an instructive pattern. Migrations 014, 015 and 016 each widen a table whose
@@ -403,6 +411,15 @@ projects/
           A save that changes nothing writes nothing, so the stored <code>updated_at</code>
           stays.</p>
       </li>
+      <li>
+        <h4>A stale save keeps the stored chat history</h4>
+        <p>Each save and each beacon sends <code>historyRev</code>, the version count of the chat
+          history that the client holds. Each versions operation increments the stored
+          <code>history_rev</code>. When the count of a save is lower than the stored count,
+          <code>_upsert_session()</code> keeps the stored <code>chat_history</code> and writes
+          only the other fields. Thus a save that started before a cut does not bring back the
+          rows that the cut removed.</p>
+      </li>
     </ol>
     <p>Every backend-owned row cap is re-applied after the merge, so merging can never push a
       count over its limit. Two save paths
@@ -415,10 +432,12 @@ projects/
         with <code>session_fts.drop_session</code>), and the <code>attachments</code> and
         <code>grounding</code> rows of the session.</li>
       <li>It removes the stored edit texts of the diff dialog
-        (<code>forget_session_edits</code>).</li>
+        (<code>forget_session_edits</code>). This includes the edits of the earlier versions in
+        <code class="path">versions.json</code>.</li>
       <li>It removes the session file and the folder of the session. The folder holds the
         scratch files, the agent journals, the saved tool results, the request snapshots, the
-        goal and the task list.</li>
+        goal, the task list, the earlier versions (<code class="path">versions.json</code>) and
+        the rewind store (<code class="path">rewind/</code>).</li>
       <li>It gives the cron jobs of the session to
         <code>cron_scheduler.on_session_deleted</code>. That function disables the jobs, marks
         them as orphaned, and points their run history to the Scheduled Reports inbox.</li>
@@ -430,6 +449,128 @@ projects/
       The session's <code>session_costs</code> rows are kept on purpose: those calls were billed, so
       the Costs tab keeps counting them (as "Deleted session") and range totals keep matching the
       bill.</p>
+
+    <h2 id="message-versions">Message versions and the rewind store</h2>
+    <p>Edit, Regenerate and Delete act on the last user message only. Edit, Regenerate and a
+      switch do not discard the rows that they remove. The server keeps those rows as an earlier
+      version of the message, and the user can go back to it with the
+      <code>&lt; 2/3 &gt;</code> switcher on the message. Delete removes the rows permanently.
+      When a cut removes rows, the server also undoes the file writes of those rows. When the
+      user switches back to a version, the server writes its files again.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Operation</th><th>Route</th><th>What it does</th></tr></thead>
+      <tbody>
+        <tr><td>Edit, Regenerate</td><td><code>POST .../versions/edit</code> <code>{row_id, new_head_id}</code></td><td>Undoes the writes of the tail that starts at the last user row, keeps that tail as a version, and ends the chat before the row. The next save brings the new user row with the id <code>new_head_id</code>, which is the selected version.</td></tr>
+        <tr><td>Switch</td><td><code>POST .../versions/switch</code> <code>{row_id, to_head}</code></td><td>Undoes the writes of the current tail, keeps it, puts the tail of <code>to_head</code> in the chat, and writes its files again, oldest first.</td></tr>
+        <tr><td>Delete (message)</td><td><code>POST .../versions/delete</code> <code>{row_id}</code></td><td>Undoes the writes of the tail and removes it permanently. If other versions exist, the nearest one (the previous one, else the next one) becomes the active version, as in a switch. If not, the chat ends before the message.</td></tr>
+        <tr><td>Delete (reply)</td><td><code>POST .../versions/delete_reply</code> <code>{row_id}</code></td><td>Undoes the writes of the rows after the last user row and removes these rows permanently.</td></tr>
+        <tr><td>Clear</td><td><code>POST .../versions/clear</code></td><td>Empties the chat history and removes all earlier versions permanently, with their rewind entries and edit records. It does not undo files and it does not stop work. The Clear button and <code>/clear</code> use it.</td></tr>
+      </tbody>
+    </table></div>
+    <p>All routes are under <code>/api/sessions/{id}/versions</code>
+      (<code class="path">server/infrastructure/session_versions_routes.py</code>). Each operation
+      except Clear does these steps in this order:</p>
+    <ol>
+      <li>It checks the operation against the stored session.</li>
+      <li>It stops the work that the removed rows started: their commands, their background
+        shell tasks, their agents and their workflows, and a wake turn that answers agent
+        reports. The reports of the stopped tasks do not go into the chat
+        (<code>mark_cut</code> in <code class="path">server/tasks/events.py</code>).</li>
+      <li>It waits up to 5 s for the turn of the session to release its stream slot. If the
+        slot is still live (for example, a turn in another window), the operation answers 409
+        and changes nothing more.</li>
+      <li>It resets the turn state of the session (the paused turn, the approval cards and the
+        mid-turn inbox).</li>
+      <li>It holds the session lock, reads the stored session, and commits the change (see
+        <a href="#versions-journal">The versions journal</a>).</li>
+    </ol>
+    <p>Each operation increments <code>history_rev</code> and answers with the stored chat
+      history, the fork index, the new <code>history_rev</code>, and a report of the files that
+      it undid, restored or skipped. It also sends a <code>versions_changed</code> event on the
+      session events channel. Another window of the session then loads the chat history again.
+      A save with a lower <code>historyRev</code> answers <code>{"ok": true, "stale": true}</code>,
+      and the client then loads the chat history again too.</p>
+    <p><code>POST .../versions/preview</code> with <code>{op, row_id, to_head?}</code> changes
+      nothing. It returns the writes that the operation undoes and restores, and the list of
+      changes that it cannot undo or restore. The frontend shows a dialog only when that list is
+      not empty.</p>
+
+    <h3 id="versions-sidecar">The versions sidecar</h3>
+    <p>The earlier versions are in <code class="path">&lt;session-id&gt;/versions.json</code>, not
+      in the session file. Thus search, export and Branch see only the active path. A missing file
+      means that the session has no versions. The server writes the file atomically.</p>
+    <div class="code-block"><pre><code>{"forks": {
+  "&lt;id of the row before the user row, or __root__&gt;": {
+    "order": ["&lt;head id&gt;", ...],           every version, oldest first
+    "selected": "&lt;head id&gt;",              the version in the active path
+    "tails": {                              the other versions only
+      "&lt;head id&gt;": {"rows": [...], "writes": [&lt;rewind seq&gt;, ...]}}}}}</code></pre></div>
+    <p>A tail holds all the rows from its user row to the end of the chat, the backend rows
+      included. <code>writes</code> lists the rewind entries that the server undid when it put
+      the tail away, oldest first, so that a switch can write them again. <code>kept</code>
+      lists the entries of the tail that the server could not undo, so that no other version
+      takes them. A fork in a stored tail
+      stays in the same <code>forks</code> object, because row ids are unique. The client gets a
+      fork index with the session (<code>forks</code> in <code>GET /api/sessions/{id}</code>) and
+      with each operation: for each head id of each fork whose parent row is in the active path,
+      its place (<code>pos</code>), the number of versions (<code>count</code>) and the
+      <code>siblings</code>.</p>
+
+    <h3 id="versions-journal">The versions journal</h3>
+    <p>An operation changes the session file, <code class="path">versions.json</code> and the
+      files on disk. These changes cannot occur in one step. Thus the server writes a journal,
+      <code class="path">&lt;session-id&gt;/versions.pending.json</code>, before it changes
+      something. The journal holds the new versions table, the entries to undo, to restore and
+      to remove, and the <code>history_rev</code> of the new session. The order is:</p>
+    <ol>
+      <li>Write the journal.</li>
+      <li>Store the session with its new active path.</li>
+      <li>Write <code class="path">versions.json</code>, undo and restore the files, and remove
+        the entries and edit records that go permanently.</li>
+      <li>Remove the journal.</li>
+    </ol>
+    <p>If the session write fails, the server removes the journal and nothing else changes. If
+      the app stops after step 2, the next read of the session (<code>GET
+      /api/sessions/{id}</code> or a versions operation) finishes step 3 and 4. If the app stops
+      before step 2, the next read removes the journal. An entry that the server cannot undo
+      because of a file error is skipped and reported, and stays in the <code>kept</code> list
+      of its version.</p>
+
+    <h3 id="rewind-store">The rewind store</h3>
+    <p>Each file write of a session (<code>_do_write</code> in
+      <code class="path">server/approval/executors.py</code>) records one entry in
+      <code class="path">&lt;session-id&gt;/rewind/</code>
+      (<code class="path">server/workspace/rewind.py</code>). A subagent write records its entry
+      in the session of its parent. A write without a session records nothing.</p>
+    <div class="spec">
+      <dt><code class="path">&lt;seq&gt;.json</code></dt><dd>The entry: <code>seq</code>, <code>tool_use_id</code>, the path, the time (<code>at</code>), the run that made the write (<code>owner</code>, <code>owner_at</code>), <code>created</code>, the hash of the file before and after the write, <code>stored</code>, <code>applied</code>, and the <code>reason</code> when the copies are not stored.</dd>
+      <dt><code class="path">&lt;seq&gt;.before</code>, <code class="path">&lt;seq&gt;.after</code></dt><dd>The bytes of the file before and after the write. A write that created the file has no <code>.before</code> file.</dd>
+    </div>
+    <p>The server records the entry immediately after the write, off the event loop, and
+      updates it after the formatter of the file. A stop of the turn during the formatter does not
+      cut this step in two. A file that is larger than 10 MB before or after the write gets an
+      entry with <code>stored</code> false and no copies. The cut lists it as a change that it cannot undo.
+      The copies stay on disk until the session is deleted.</p>
+    <p>Each entry also records the run that made the write: <code>owner</code> is empty for the
+      chat turn and its in-turn agents, or it names the background agent, workflow or cron job.
+      <code>owner_at</code> is the time that this run started. To undo a tail, the server takes
+      the applied entries of the session that belong to the removed rows, newest first:</p>
+    <ul>
+      <li>An entry of a tool call in a row that stays is never taken.</li>
+      <li>An entry of the chat turn is taken when it is not older than the cut time. The cut
+        time is the time of the removed user row, or the time of the row before it when that is
+        later. A message sent into a running turn joins the chat only when the model reads it,
+        after the reply part before it.</li>
+      <li>An entry of a background run is taken when the run started at or after the cut time.
+        An entry of a cron job is never taken.</li>
+      <li>An entry in the <code>writes</code> or <code>kept</code> list of a stored version is
+        never taken.</li>
+    </ul>
+    <p>The server restores each file only when the file on disk still has the hash from after
+      the write. It skips and reports each other entry, and continues. To write a tail again, it
+      takes the entries in the <code>writes</code> list of the tail, oldest first, with the same
+      check against the hash from before the write. The Undo button of the diff dialog
+      (<code>POST /api/workspace/undo</code>) uses the same store for one write.</p>
 
     <h2 id="export-import">Session export &amp; import</h2>
     <p>A session can also leave the app as a portable file, independent of the copy that
@@ -482,6 +623,9 @@ projects/
       <dt><code class="path">server/infrastructure/session_paths.py</code></dt><dd>The one owner of the layout: project folders, the home of a session, and the folders of a session.</dd>
       <dt><code class="path">server/infrastructure/session_store.py</code></dt><dd>The session file: its format, the atomic save, and the lock for each session.</dd>
       <dt><code class="path">server/infrastructure/storage_migration.py</code></dt><dd>The one-time move to project folders (migration 028).</dd>
+      <dt><code class="path">server/infrastructure/session_versions.py</code></dt><dd>The versions sidecar and the operations on the rows: edit, switch, delete, delete the reply, and the fork index.</dd>
+      <dt><code class="path">server/infrastructure/session_versions_routes.py</code></dt><dd>The <code>/api/sessions/{id}/versions/*</code> routes: the preview, the operations, and the stop of the work of the removed rows.</dd>
+      <dt><code class="path">server/workspace/rewind.py</code></dt><dd>The rewind store: one entry for each file write, and the undo and the restore of the writes.</dd>
       <dt><code class="path">server/infrastructure/sessions_routes.py</code></dt><dd>The <code>/api/sessions/*</code> REST surface, including <code>/branch</code> and the export/import routes above.</dd>
       <dt><code class="path">server/infrastructure/config.py</code></dt><dd><code>latch_session()</code> / <code>unlatch_session()</code> and the set of latched fields.</dd>
       <dt><code class="path">server/infrastructure/paths.py</code></dt><dd>The single owner of on-disk locations: <code>app_home()</code> and <code>user_root()</code>, <code>storage_root()</code> / <code>data_root()</code> / <code>models_root()</code>.</dd>

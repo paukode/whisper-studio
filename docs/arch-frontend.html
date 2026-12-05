@@ -164,7 +164,7 @@
     <div class="table-wrap"><table>
       <thead><tr><th>Store</th><th>Kind</th><th>Owns</th></tr></thead>
       <tbody>
-        <tr><td><code>chatStore</code></td><td>per-session</td><td>Messages, streaming buffers, tool traces, pending approvals, team reports.</td></tr>
+        <tr><td><code>chatStore</code></td><td>per-session</td><td>Messages, streaming buffers, tool traces, pending approvals, team reports, the version switchers (<code>forks</code>) and the version count (<code>historyRev</code>) of the chat history.</td></tr>
         <tr><td><code>transcriptionStore</code></td><td>per-session</td><td>Diarized segments and speaker names for that session's recording.</td></tr>
         <tr><td><code>sessionStore</code></td><td>singleton</td><td>The session list, <code>currentSessionId</code>, switching, titling, and saves.</td></tr>
         <tr><td><code>workspaceStore</code></td><td>singleton</td><td>File tree, editor tabs, and dirty state for the connected repo.</td></tr>
@@ -274,6 +274,67 @@
       <code>resources</code> of each server, from <code class="path">server/mcp_catalog.py</code>.
       <code class="path">server/chat/mentions.py</code> resolves the <code>@</code> text when the
       turn starts. Refer to <a href="arch-chat-turn.html">Anatomy of a chat turn</a>.</p>
+
+    <h3 id="message-versions">Edit, Regenerate, Delete and message versions</h3>
+    <p>Each chat row has a stable <code>id</code>. The chat store sets the ids in one place: its
+      <code>set</code> function gives an id to each row that enters <code>messages</code> or
+      <code>pendingMidTurn</code> without one (<code>withRowIds</code> in
+      <code class="path">src/stores/chatStore.ts</code>). A row that has an id keeps it. A row that
+      comes from the event channel takes the <code>row_id</code> of its frame, which is the id of
+      the stored row.</p>
+    <p>Edit, Regenerate and Delete show only on the last user message, and Regenerate and Delete
+      on the assistant turn show only on the reply to that message. Copy shows on each message.
+      <code>ChatPanel</code> gives <code>isLastUser</code> to <code>ChatMessage</code> and
+      <code>isLastTurn</code> to <code>TurnBubble</code>. These props are part of the memo
+      comparison, so a row draws its actions again when it becomes the last row or stops being
+      the last row.</p>
+    <p>All these actions go through <code class="path">src/hooks/chatStream/versions.ts</code>,
+      in this order:</p>
+    <ol class="steps">
+      <li><h4>Stop the stream</h4><p><code>killSessionStream</code> stops the stream of the
+        session and the commands that it started. Before that, the app takes the messages that the
+        user sent into the running turn and that the model did not read yet
+        (<code>takePendingNotes</code>). They belong to the turn that the cut removes, so they do
+        not join the transcript. If the operation does not run, the app adds them to the
+        transcript, as a plain stop does.</p></li>
+      <li><h4>Save the session</h4><p>The app sends the save and waits for it, with
+        <code>historyRev</code>. Thus the server cuts what the user sees. If the save fails, the
+        operation stops.</p></li>
+      <li><h4>Ask what the cut changes</h4><p><code>POST /api/sessions/{id}/versions/preview</code>
+        changes nothing. When its <code>blocked</code> list is not empty, a danger dialog lists the
+        changes that the app cannot undo or restore, with the buttons Continue and Cancel. Cancel
+        changes nothing more.</p></li>
+      <li><h4>Run the operation</h4><p>The app sends the operation. It puts the
+        <code>chat_history</code>, the <code>forks</code> and the <code>history_rev</code> of the
+        answer in the store with <code>setHistory</code>, and marks the session as saved. A toast
+        gives the number of files that the server undid or restored, and the app sends
+        <code>whisper-workspace-refresh</code>. A warning toast names the changes that the server
+        skipped.</p></li>
+    </ol>
+    <p>Edit and Regenerate (<code class="path">src/hooks/chatStream/resend.ts</code>) make a new row
+      id first and send it as <code>new_head_id</code>. After the operation, the send adds the user
+      row with this id, so the new row is the version that the server selected. A message whose
+      files did not finish uploading and that has no workspace paths is not sent. The app says so
+      before step 1, and nothing changes. <code>resendUserMessage</code> resolves to false when
+      the message was not sent again (for example, Cancel in the dialog). The edit box then opens
+      again with the text that the user wrote. Edit, Regenerate and Delete are disabled while an
+      operation of the session runs.</p>
+    <p>A save that the server answers with <code>stale: true</code>, or a
+      <code>versions_changed</code> frame on the event channel with a higher
+      <code>history_rev</code>, makes the window load the chat history again
+      (<code>reloadHistory</code> in <code class="path">src/stores/sessionStore.ts</code>). Thus a
+      second window of the session shows the result of an operation that another window ran. The
+      Clear button and <code>/clear</code> call <code>POST /api/sessions/{id}/versions/clear</code>
+      (<code class="path">src/hooks/chatStream/clearConversation.ts</code>), so the earlier
+      versions go with the chat. If the server cannot clear the chat, the chat stays and an error
+      toast shows.</p>
+    <p>A user message that has more than one version shows the switcher
+      <code>&lt; 2/3 &gt;</code> in its actions row, also when it is not the last message. The
+      switcher stays visible, and the other actions show on hover. A button is disabled at the
+      end of the list and while an operation runs (<code>versionsBusy</code>). A click calls the
+      switch operation with the id of the version next to it. For the server side, the sidecar and
+      the rewind store, see
+      <a href="arch-persistence.html#message-versions">Message versions and the rewind store</a>.</p>
 
     <h3 id="routing-events">Routing SSE events</h3>
     <p><code class="path">src/hooks/chatStream/sseStream.ts</code> holds
@@ -415,10 +476,11 @@
         with a file link, a diff pill, and an output toggle. The diff pill opens the diff dialog of the
         Git panel (<code class="path">src/components/git/DiffDialog.tsx</code>) through
         <code class="path">src/components/chat/EditDiffViewer.tsx</code>. The dialog shows
-        the file before and after that call, from <code>GET /api/workspace/edits/{tool_use_id}</code>.
+        the file before and after that call, from <code>GET /api/workspace/edits/{tool_use_id}</code>
+        with the id of the open session.
         The header of the dialog shows the full path of the file. When the record says
         <code>undoable</code>, the dialog has an <b>Undo</b> button for that one write
-        (<code>POST /api/workspace/undo</code>).
+        (<code>POST /api/workspace/undo</code>, with the same session id).
         <b>Expand all</b> shows each output, and
         a row with an error is open at the start. Because the streaming view and the saved
         transcript use the same constant, <code>ACTIVITY_MIN_RUN</code>, the row does not move when
@@ -429,8 +491,8 @@
         failed</b> (<code class="path">src/components/chat/activityLabel.ts</code>).</dd>
       <dt>One bubble for each assistant turn</dt><dd>Text that the model writes <em>before</em> a
         tool call is a complete thought, so the stream commits it as a row of its own. The store keeps
-        these rows separate, because their indices control edit, delete, regenerate, the task
-        checkpoints, and the deliveries. <code class="path">src/components/chat/turnEntries.ts</code>
+        these rows separate, because the task checkpoints and the deliveries use their indices, and
+        each row keeps its own id. <code class="path">src/components/chat/turnEntries.ts</code>
         puts each run of consecutive assistant rows into one turn, and <code>TurnBubble</code>
         (<code class="path">src/components/chat/TurnBubble.tsx</code>) shows the turn in one bubble.
         Each row shows as a <code>TurnSegment</code>. When a row has no text after its tool calls,
@@ -555,7 +617,9 @@
       <dt><code class="path">src/utils/sanitizeHtml.ts</code></dt><dd>Safe Markdown rendering (marked + DOMPurify).</dd>
       <dt><code class="path">src/utils/wsFileLinks.ts</code></dt><dd>Delegated click handling for citation, created-file, and localhost links in rendered messages.</dd>
       <dt><code class="path">src/components/chat/WorkspacePromptCard.tsx</code></dt><dd>The workspace-connect-only prompt card and its answers-array resume.</dd>
-      <dt><code class="path">src/components/chat/ChatMessage.tsx</code></dt><dd>The user bubble and the card roles.</dd>
+      <dt><code class="path">src/components/chat/ChatMessage.tsx</code></dt><dd>The user bubble and the card roles, and the version switcher of a user message.</dd>
+      <dt><code class="path">src/hooks/chatStream/versions.ts</code></dt><dd>Each cut of the transcript (edit, regenerate, delete, switch version): stop, save, preview, the dialog, the operation.</dd>
+      <dt><code class="path">src/hooks/chatStream/resend.ts</code></dt><dd>Edit and Regenerate: the files check, the edit operation, then the send of the new version.</dd>
       <dt><code class="path">src/components/chat/turnEntries.ts</code></dt><dd>The display fold: each run of consecutive assistant rows becomes one turn, and <code>traceRuns</code> finds the rows whose tool calls show as one list.</dd>
       <dt><code class="path">src/components/chat/TurnBubble.tsx</code></dt><dd>One bubble for each assistant turn: the rows of the turn, then the Verified chips, the timestamp, and the actions.</dd>
       <dt><code class="path">src/components/chat/TurnSegment.tsx</code></dt><dd>One set of rows in the bubble of their turn: the thinking, the tool groups of all the rows as one list, the prose, and the cards.</dd>
