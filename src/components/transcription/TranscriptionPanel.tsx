@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { trackSheen } from '@/utils/sheen';
+import { quoteMarkdown } from '@/components/chat/composer/composerMarkdown';
 import { CHAT_INSERT_EVENT, SEGMENT_EDIT_EVENT } from '@/utils/uiEvents';
 import { createPortal } from 'react-dom';
 import { getActiveTranscriptionStore, useActiveTranscriptionStore } from '@/stores/sessionRuntimes';
@@ -245,9 +246,7 @@ function TranscriptContextMenu({ state, onClose }: { state: ContextMenuState; on
         }
         case 'quote': {
           const label = state.speaker ? (speakerNames[state.speaker] ?? state.speaker) : null;
-          const quoted = label
-            ? `> **${label}:** ${text}\n\n`
-            : `> ${text}\n\n`;
+          const quoted = quoteMarkdown(text, label);
           window.dispatchEvent(new CustomEvent(CHAT_INSERT_EVENT, { detail: { text: quoted } }));
           return;
         }

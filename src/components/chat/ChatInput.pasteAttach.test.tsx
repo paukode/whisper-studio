@@ -1,9 +1,10 @@
 /**
  * DOM-level wiring test for paste-to-attach: a paste event carrying files on
- * the composer textarea must become an attachment chip (uploading badge, then
- * the real id from /api/upload), while a plain text paste leaves the chips
- * alone. The hook unit tests cover the handler logic; this pins the textarea
- * onPaste wiring itself.
+ * the composer's editable element must become an attachment chip (uploading
+ * badge, then the real id from /api/upload), while a plain text paste leaves
+ * the chips alone and goes into the message. The hook unit tests cover the
+ * handler logic; this pins the editor's paste wiring (ComposerEditor's
+ * handlePaste) itself.
  */
 import { render, act, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -22,6 +23,7 @@ vi.mock('@/hooks/useChatStream', () => ({
 
 import { ChatInput } from './ChatInput';
 import { ThemeProvider } from '@/providers/ThemeProvider';
+import { editorOf } from '@/test/composer';
 import { useComposerAttachmentsStore } from '@/stores/composerAttachmentsStore';
 
 const renderChatInput = () => {
@@ -31,8 +33,16 @@ const renderChatInput = () => {
       <ThemeProvider>{children}</ThemeProvider>
     </QueryClientProvider>
   );
-  return render(<ChatInput sessionId="s1" />, { wrapper });
+  const view = render(<ChatInput sessionId="s1" />, { wrapper });
+  return { ...view, input: view.container.querySelector('#chatInput') as HTMLElement };
 };
+
+/** A clipboard as the paste event carries it: files, and text by type. */
+const clipboard = (files: File[], text = '') => ({
+  files,
+  types: text ? ['text/plain'] : [],
+  getData: (type: string) => (type === 'text/plain' ? text : ''),
+});
 
 describe('ChatInput paste-to-attach', () => {
   const realFetch = globalThis.fetch;
@@ -56,12 +66,11 @@ describe('ChatInput paste-to-attach', () => {
   afterEach(() => { globalThis.fetch = realFetch; });
 
   it('turns a pasted file into an attachment chip', async () => {
-    const { container } = renderChatInput();
-    const textarea = container.querySelector('textarea') as HTMLTextAreaElement;
+    const { container, input } = renderChatInput();
     const file = new File(['x'], 'shot.png', { type: 'image/png' });
 
     await act(async () => {
-      fireEvent.paste(textarea, { clipboardData: { files: [file] } });
+      fireEvent.paste(input, { clipboardData: clipboard([file]) });
     });
 
     // Instant placeholder chip while the upload is in flight.
@@ -78,14 +87,26 @@ describe('ChatInput paste-to-attach', () => {
     expect(container.querySelector('.attachment-chip')?.textContent).toContain('shot.png');
   });
 
-  it('leaves a text-only paste to the textarea', async () => {
-    const { container } = renderChatInput();
-    const textarea = container.querySelector('textarea') as HTMLTextAreaElement;
+  it('leaves a text-only paste to the editor: no chip, the text is in the message', async () => {
+    const { container, input } = renderChatInput();
 
     await act(async () => {
-      fireEvent.paste(textarea, { clipboardData: { files: [], getData: () => 'plain text' } });
+      fireEvent.paste(input, { clipboardData: clipboard([], 'plain text') });
     });
 
     expect(container.querySelector('.attachment-chip')).toBeNull();
+    expect(editorOf(input).getText()).toBe('plain text');
+  });
+
+  it('keeps the text out of the message when files come with it', async () => {
+    const { container, input } = renderChatInput();
+    const file = new File(['x'], 'notes.txt', { type: 'text/plain' });
+
+    await act(async () => {
+      fireEvent.paste(input, { clipboardData: clipboard([file], 'notes.txt') });
+    });
+
+    expect(container.querySelector('.attachment-chip')?.textContent).toContain('notes.txt');
+    expect(editorOf(input).getText()).toBe('');
   });
 });

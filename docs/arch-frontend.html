@@ -222,6 +222,18 @@
       sent nothing. For the server side, see
       <a href="arch-chat-turn.html#mid-turn">Sending while it works</a>.</p>
 
+    <h3 id="composer-editor">The composer editor</h3>
+    <p>The composer and the edit box of a sent message use <code>ComposerEditor</code>
+      (<code class="path">src/components/chat/composer/</code>). It is a TipTap editor on ProseMirror.
+      <code class="path">composerMarkdown.ts</code> converts the document to markdown and markdown to
+      the document. A block goes out as the user typed it when markdown reads it back as the same
+      block. If not, the composer puts a backslash before each character that markdown can read as
+      a format (for example <code>__init__</code> or a <code>#</code> at the start of a line).
+      Web addresses do not change. A line break is one newline. The draft store keeps this markdown for each session.
+      A value that comes from outside the editor (a session change, dictation, a quote) replaces the
+      document. A selected skill is a <code>skillMention</code> node, and it goes out as
+      <code>/skill-name</code>.</p>
+
     <h3 id="composer-menus">The composer menus</h3>
     <p>The composer has two menus. <code>/</code> runs something, and <code>@</code> points at
       something to use as context. <code class="path">src/components/chat/composerMenus.ts</code>
@@ -242,8 +254,9 @@
     <p>On send, <code class="path">src/components/chat/ChatInput.tsx</code> calls
       <code>parseSlashSend</code>. A message that names a skill, at its start or inside the sentence
       (<code>skillMentions</code>), goes to <code>/api/chat</code> with <code>force_skill</code>.
-      The bubble shows the text as typed, and <code>SkillLinkedText</code> makes each
-      <code>/skill-name</code> a link that calls <code>POST /api/skills/{name}/reveal</code>. A
+      The bubble shows the message as markdown (<code>UserMessageText</code>), and each
+      <code>/skill-name</code> of an enabled skill is a link that calls
+      <code>POST /api/skills/{name}/reveal</code>. A
       <code>/server:prompt</code> message first calls <code>POST /api/mcp/prompt</code> with the
       body <code>{"command": "server:prompt", "arguments": "..."}</code>. <code>render_prompt</code>
       in <code class="path">server/mcp_catalog.py</code> runs the prompt, and the route returns the

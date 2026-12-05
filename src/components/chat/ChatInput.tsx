@@ -27,7 +27,8 @@ import {
   VOICE_SUBMIT_TRIGGERS,
   type SlashCommand,
 } from './chatInputConstants';
-import { parseSlashSend, SKILL_COMMAND_PLACEHOLDER } from './composerMenus';
+import { parseSlashSend, skillCommand, SKILL_COMMAND_PLACEHOLDER } from './composerMenus';
+import { ComposerEditor, type ComposerHandle, type ComposerKeyContext } from './composer/ComposerEditor';
 import { fetchAgentTypes, type AgentTypeInfo } from '@/api/agents';
 import { runMcpPrompt } from '@/api/mcp';
 import { sendWithWorkspaceRefs } from '@/hooks/chatStream/workspaceFileTurn';
@@ -64,14 +65,14 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
   const [moreOpen, setMoreOpen] = useState(false);
   const [moreSection, setMoreSection] = useState<MoreSection>(null);
 
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const composerRef = useRef<ComposerHandle>(null);
   const acRef = useRef<HTMLDivElement>(null);
 
   const chatStream = useChatStream();
   const { mic, handleMicClick, inputTextRef, submitRef, stopMic } = useDictationInput({
     text,
     setText,
-    textareaRef,
+    composerRef,
     sessionId,
   });
   const {
@@ -81,7 +82,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
     handleDragOver,
     handleDragLeave,
     handleDrop,
-    handlePaste,
+    pasteFiles,
   } = useComposerDragDrop(uploadFilesAsChips);
 
   /* ── Workspace dropdown helpers ── */
@@ -216,16 +217,11 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
       const detail = (e as CustomEvent<{ text?: string }>).detail;
       const insert = detail?.text;
       if (!insert) return;
-      setText((prev) => (prev ? prev + (prev.endsWith('\n') ? '' : '\n') + insert : insert));
-      // Bring focus to the composer so the user can immediately keep typing.
-      requestAnimationFrame(() => {
-        textareaRef.current?.focus();
-        const el = textareaRef.current;
-        if (el) {
-          const len = el.value.length;
-          el.setSelectionRange(len, len);
-        }
-      });
+      // The quote is a block of its own after what is typed already.
+      setText((prev) => (prev ? prev.replace(/\n*$/, '\n\n') + insert : insert));
+      // Bring focus to the composer so the user can immediately keep typing,
+      // on a line of its own after a quoted block.
+      requestAnimationFrame(() => composerRef.current?.focusEnd());
     };
     window.addEventListener(CHAT_INSERT_EVENT, handler);
     return () => window.removeEventListener(CHAT_INSERT_EVENT, handler);
@@ -378,9 +374,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
     selectAcItem,
     computeAutocomplete,
   } = useChatAutocomplete({
-    text,
-    setText,
-    textareaRef,
+    composerRef,
     slashCommands: SLASH_COMMANDS,
     skills,
     mcpPrompts,
@@ -582,61 +576,57 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- submitRef is a stable ref from useDictationInput
   }, [submitMessage]);
 
-  const handleTextChange = useCallback((e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    const val = e.target.value;
-    setText(val);
-    const cursorPos = e.target.selectionStart;
-    computeAutocomplete(val, cursorPos);
-  }, [computeAutocomplete, setText]);
 
+
+  /** The composer's keys. True means handled: the editor then types
+   *  nothing and the key goes no further. */
   const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      // Cmd+Enter always sends, even while the autocomplete popup is up: an
-      // explicit "send now" that never gets captured as an item selection.
+    (e: KeyboardEvent, ctx: ComposerKeyContext): boolean => {
+      // Cmd+Enter always sends, even while the autocomplete popup is up or
+      // the caret is in a list: an explicit "send now" that never gets
+      // captured as an item selection.
       if (e.key === 'Enter' && e.metaKey) {
-        e.preventDefault();
-        void handleSubmit(e as unknown as React.FormEvent);
-        return;
+        void submitMessage(composerRef.current?.markdown() ?? text);
+        return true;
       }
 
-      if (acVisible && acItems.length > 0) {
+      // In a code block the keys are the code's: the menus stay closed there.
+      if (acVisible && acItems.length > 0 && !ctx.inCode) {
         if (e.key === 'ArrowDown') {
-          e.preventDefault();
           setAcIndex((prev) => (prev + 1) % acItems.length);
-          return;
+          return true;
         }
         if (e.key === 'ArrowUp') {
-          e.preventDefault();
           setAcIndex((prev) => (prev - 1 + acItems.length) % acItems.length);
-          return;
+          return true;
         }
         // Enter runs an item that needs no more text; Tab only completes it.
-        if (e.key === 'Enter') {
-          e.preventDefault();
+        if (e.key === 'Enter' && !ctx.composing) {
           const send = selectAcItem(acItems[acIndex], 'run');
           if (send) void submitMessage(send);
-          return;
+          return true;
         }
         if (e.key === 'Tab') {
-          e.preventDefault();
           selectAcItem(acItems[acIndex]);
-          return;
+          return true;
         }
         if (e.key === 'Escape') {
-          e.preventDefault();
           closeAc();
-          return;
+          return true;
         }
       }
 
-      // Plain Enter sends; Shift+Enter inserts a newline. Enter that confirms
-      // an IME composition (CJK input) must not submit.
-      if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-        e.preventDefault();
-        void handleSubmit(e as unknown as React.FormEvent);
+      // Plain Enter sends. In a list it makes the next item (on an empty
+      // item it ends the list), in a code block it is a newline, and
+      // Shift+Enter is a line break: the editor does those. Enter that
+      // confirms an IME composition (CJK input) must not submit.
+      if (e.key === 'Enter' && !e.shiftKey && !ctx.composing && !ctx.inList && !ctx.inCode) {
+        void submitMessage(composerRef.current?.markdown() ?? text);
+        return true;
       }
+      return false;
     },
-    [acVisible, acItems, acIndex, setAcIndex, selectAcItem, closeAc, handleSubmit, submitMessage],
+    [acVisible, acItems, acIndex, setAcIndex, selectAcItem, closeAc, submitMessage, text],
   );
 
   /* ── Scroll selected item into view ── */
@@ -646,39 +636,24 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
     selected?.scrollIntoView({ block: 'nearest' });
   }, [acIndex, acVisible]);
 
-  /* ── Auto-grow the composer with its content: expand up to ~2.5x the
-        resting two-row height (the CSS max-height clamps the growth), after
-        which the textarea scrolls as before. Keyed on `text` so programmatic
-        inserts (quote-to-chat, skill mentions) resize too. Looked up by id
-        rather than through textareaRef: that ref is owned by
-        useChatAutocomplete, and hook arguments must stay unmutated.
-
-        Deferred one frame via requestAnimationFrame: index.html loads
-        static/style.css as a render-blocking <link>, but that's a real
-        network fetch (proxied through Vite in dev) that can still be
-        in flight when this effect's mount run fires. Measuring synchronously
-        then can read the textarea before min-height/max-height/padding are
-        applied, computing a wrong (often huge) scrollHeight that gets baked
-        into the inline height — and since this effect only re-runs on `text`
-        changes, that bad value never self-corrects until the user types.
-        rAF runs just before the next paint, by which point a render-blocking
-        stylesheet is guaranteed to have resolved. ── */
-  useEffect(() => {
-    const raf = requestAnimationFrame(() => {
-      const ta = document.getElementById('chatInput');
-      if (!(ta instanceof HTMLTextAreaElement)) return;
-      ta.style.height = 'auto'; // reset so deletions shrink it back
-      // +2 for the top/bottom borders: scrollHeight excludes them but the
-      // element is border-box, so without it the content gets a scrollbar one
-      // line early. Clamp to the CSS resting floor (min-height) so an empty
-      // composer never collapses below two rows — otherwise scrollHeight of
-      // the empty textarea sets a one-line height on first mount and clips
-      // the placeholder until the user focuses or types.
-      const resting = parseFloat(getComputedStyle(ta).minHeight) || 0;
-      ta.style.height = `${Math.max(ta.scrollHeight + 2, resting)}px`;
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [text]);
+  // The editable element's attributes: the id other code focuses it by, the
+  // box style, and what a screen reader needs, including the open menu.
+  const acOpen = acVisible && acItems.length > 0;
+  const placeholder = isStreaming ? 'Add to the running turn...' : 'Fix a bug, build a feature, ask anything...';
+  const editorAttributes = useMemo(() => {
+    const attrs: Record<string, string> = {
+      id: 'chatInput',
+      class: 'chat-input',
+      role: 'textbox',
+      'aria-multiline': 'true',
+      'aria-label': 'Chat message input',
+      'aria-placeholder': placeholder,
+      'aria-haspopup': 'listbox',
+      'aria-expanded': String(acOpen),
+    };
+    if (acOpen) attrs['aria-activedescendant'] = `ac-item-${acIndex}`;
+    return attrs;
+  }, [placeholder, acOpen, acIndex]);
 
   // Abort handler for stop button
   const handleAbort = useCallback(() => {
@@ -725,20 +700,17 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
         </div>
 
         <div className="chat-input-row" style={{ position: 'relative' }}>
-          <textarea
-            ref={textareaRef}
-            className="chat-input"
-            id="chatInput"
-            aria-label="Chat message input"
-            aria-haspopup="listbox"
-            aria-expanded={acVisible && acItems.length > 0}
-            aria-activedescendant={acVisible && acItems.length > 0 ? `ac-item-${acIndex}` : undefined}
-            placeholder={isStreaming ? 'Add to the running turn...' : 'Fix a bug, build a feature, ask anything...'}
-            rows={2}
+          <ComposerEditor
+            ref={composerRef}
             value={text}
-            onChange={handleTextChange}
+            onChange={setText}
+            onTextChange={(before, inCode) => (inCode ? closeAc() : computeAutocomplete(before))}
             onKeyDown={handleKeyDown}
-            onPaste={handlePaste}
+            onPasteFiles={pasteFiles}
+            skills={skills}
+            placeholder={placeholder}
+            attributes={editorAttributes}
+            className="chat-input-editor"
           />
 
           {/* Autocomplete popup (skill-autocomplete CSS classes) */}
@@ -865,9 +837,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
               toggleIndex={toggleIndex}
               wsConnected={wsConnected}
               onInsertSkill={(name) => {
-                setText((prev) => `/${name} ${prev}`);
+                composerRef.current?.insertSkillAtStart(skillCommand(name));
                 setMoreOpen(false);
-                textareaRef.current?.focus();
               }}
             />
           </div>

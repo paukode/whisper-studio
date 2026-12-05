@@ -12,6 +12,7 @@ vi.mock('@/api/client', () => ({ get: vi.fn(), patch: vi.fn() }));
 import { useChatAutocomplete } from './useChatAutocomplete';
 import { BASE_SLASH_COMMANDS } from '@/components/chat/chatInputConstants';
 import { connectedPrompts, connectedResources, useMcpStore, type MCPServerInfo } from '@/stores/mcpStore';
+import { fakeComposer } from '@/test/composer';
 
 function server(name: string, over: Partial<MCPServerInfo> = {}): MCPServerInfo {
   return {
@@ -38,9 +39,7 @@ function server(name: string, over: Partial<MCPServerInfo> = {}): MCPServerInfo 
 function useComposerMenus() {
   const servers = useMcpStore((s) => s.servers);
   return useChatAutocomplete({
-    text: '',
-    setText: () => {},
-    textareaRef: { current: null },
+    composerRef: { current: fakeComposer() },
     slashCommands: BASE_SLASH_COMMANDS,
     skills: [],
     mcpPrompts: connectedPrompts(servers),
@@ -63,16 +62,16 @@ describe('composer MCP menus', () => {
   it('list the prompts and resources of a server added after the composer mounted', () => {
     const { result } = renderHook(() => useComposerMenus());
 
-    act(() => { result.current.computeAutocomplete('/git', 4); });
+    act(() => { result.current.computeAutocomplete('/git'); });
     expect(result.current.acItems).toEqual([]);
 
     act(() => {
       useMcpStore.setState({ servers: [server('github', { prompts: [review], resources: [issue] })], revision: 2 });
     });
-    act(() => { result.current.computeAutocomplete('/git', 4); });
+    act(() => { result.current.computeAutocomplete('/git'); });
     expect(result.current.acItems.map((i) => i.name)).toEqual(['/github:review']);
 
-    act(() => { result.current.computeAutocomplete('@issue', 6); });
+    act(() => { result.current.computeAutocomplete('@issue'); });
     expect(result.current.acItems.map((i) => i.name)).toEqual(['@github:issue://12']);
   });
 
@@ -82,9 +81,9 @@ describe('composer MCP menus', () => {
     });
     const { result } = renderHook(() => useComposerMenus());
 
-    act(() => { result.current.computeAutocomplete('/git', 4); });
+    act(() => { result.current.computeAutocomplete('/git'); });
     expect(result.current.acItems).toEqual([]);
-    act(() => { result.current.computeAutocomplete('@issue', 6); });
+    act(() => { result.current.computeAutocomplete('@issue'); });
     expect(result.current.acItems).toEqual([]);
   });
 });

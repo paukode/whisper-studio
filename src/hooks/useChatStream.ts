@@ -539,7 +539,7 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
     // Re-focus chat input, unless the app started this turn: the user may be
     // typing somewhere else.
     if (!opts?.runtimeWake) {
-      const chatInput = document.getElementById('chatInput') as HTMLTextAreaElement | null;
+      const chatInput = document.getElementById('chatInput');
       chatInput?.focus();
     }
   }

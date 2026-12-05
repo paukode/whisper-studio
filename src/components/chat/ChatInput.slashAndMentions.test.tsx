@@ -3,7 +3,7 @@
  * for that skill, `/server:prompt` runs the MCP prompt and sends its text as
  * an attachment, and a workspace file or folder chip uploads with the message.
  */
-import { render, act, fireEvent, waitFor } from '@testing-library/react';
+import { render, act, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -28,6 +28,7 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { useMcpStore, type MCPServerInfo } from '@/stores/mcpStore';
 import { useUIStore } from '@/stores/uiStore';
 import { useComposerAttachmentsStore } from '@/stores/composerAttachmentsStore';
+import { editorOf, pressKey, typeInto } from '@/test/composer';
 
 const SID = 'slash';
 
@@ -58,13 +59,15 @@ const renderChatInput = () => {
     </QueryClientProvider>
   );
   const { container } = render(<ChatInput sessionId={SID} />, { wrapper });
-  return container.querySelector('#chatInput') as HTMLTextAreaElement;
+  return container.querySelector('#chatInput') as HTMLElement;
 };
 
 /** Type the message, then send it with Cmd+Enter (never a menu pick). */
-const sendText = async (ta: HTMLTextAreaElement, value: string) => {
-  await act(async () => { fireEvent.change(ta, { target: { value } }); });
-  await act(async () => { fireEvent.keyDown(ta, { key: 'Enter', code: 'Enter', metaKey: true }); });
+const sendText = async (input: HTMLElement, value: string) => {
+  typeInto(value, input);
+  expect(pressKey('Enter', { metaKey: true }, input)).toBe(true);
+  // Let the async send path (the MCP prompt run) settle.
+  await act(async () => {});
 };
 
 beforeEach(() => {
@@ -80,8 +83,8 @@ beforeEach(() => {
 
 describe('ChatInput sends', () => {
   it('/skill-name with the user text, asking for that skill', async () => {
-    const ta = renderChatInput();
-    await sendText(ta, '/meeting_notes tidy these up');
+    const input = renderChatInput();
+    await sendText(input, '/meeting_notes tidy these up');
 
     await waitFor(() => expect(h.send).toHaveBeenCalled());
     expect(h.send).toHaveBeenCalledWith('tidy these up', expect.objectContaining({
@@ -91,8 +94,8 @@ describe('ChatInput sends', () => {
   });
 
   it('a skill named inside a sentence, with the full sentence as the message', async () => {
-    const ta = renderChatInput();
-    await sendText(ta, 'tidy these up with /meeting-notes');
+    const input = renderChatInput();
+    await sendText(input, 'tidy these up with /meeting-notes');
 
     await waitFor(() => expect(h.send).toHaveBeenCalled());
     expect(h.send).toHaveBeenCalledWith('tidy these up with /meeting-notes', expect.objectContaining({
@@ -103,8 +106,8 @@ describe('ChatInput sends', () => {
 
   it('/server:prompt as the typed text with the prompt text attached', async () => {
     h.runMcpPrompt.mockResolvedValue({ id: 'p1', filename: '/github:review (MCP prompt)' });
-    const ta = renderChatInput();
-    await sendText(ta, '/github:review 456');
+    const input = renderChatInput();
+    await sendText(input, '/github:review 456');
 
     await waitFor(() => expect(h.send).toHaveBeenCalled());
     expect(h.runMcpPrompt).toHaveBeenCalledWith('github:review', '456');
@@ -117,12 +120,12 @@ describe('ChatInput sends', () => {
 
   it('nothing when the prompt cannot run: the text stays and a toast says why', async () => {
     h.runMcpPrompt.mockRejectedValue(new Error('/github:review needs: number.'));
-    const ta = renderChatInput();
-    await sendText(ta, '/github:review');
+    const input = renderChatInput();
+    await sendText(input, '/github:review');
 
     await waitFor(() => expect(useUIStore.getState().toasts.map((t) => t.message)).toContain('/github:review needs: number.'));
     expect(h.send).not.toHaveBeenCalled();
-    expect(ta.value).toBe('/github:review');
+    expect(editorOf(input).getText()).toBe('/github:review');
   });
 
   it('workspace chips through the upload-then-send flow, with the other chips', async () => {
@@ -134,8 +137,8 @@ describe('ChatInput sends', () => {
         ],
       },
     });
-    const ta = renderChatInput();
-    await sendText(ta, 'What is in here?');
+    const input = renderChatInput();
+    await sendText(input, 'What is in here?');
 
     await waitFor(() => expect(h.sendWithWorkspaceRefs).toHaveBeenCalled());
     expect(h.sendWithWorkspaceRefs).toHaveBeenCalledWith(SID, 'What is in here?', expect.objectContaining({
