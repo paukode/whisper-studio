@@ -218,7 +218,7 @@ def test_worktree_isolation_end_to_end_through_new_loop(monkeypatch, tmp_path):
     assert "new.txt" in status, "harvested change must be uncommitted (git status shows it)"
 
 
-def test_worktree_kept_not_applied_on_turn_limit_exit(monkeypatch, tmp_path):
+def test_worktree_kept_not_applied_on_round_limit_exit(monkeypatch, tmp_path):
     """The stopped_early counterpart: a turn-limited run must NOT apply its
     worktree changes — result.status/result.stopped_early must reflect the
     capped exit so the outer shell keeps the worktree for inspection."""
@@ -265,7 +265,7 @@ def test_worktree_kept_not_applied_on_turn_limit_exit(monkeypatch, tmp_path):
         )
     )
 
-    assert result.status == "stopped"  # a limit stop: partial work
+    assert result.status == "killed"  # a limit stop: partial work
     assert result.stopped_early is True
     # The write really ran, in the agent's worktree: a refused call would
     # leave the repo clean too and prove nothing below.

@@ -7,7 +7,7 @@ crashed member left nothing). The journal makes the record primary:
 
     <session folder>/subagents/<agent_id>/
         meta.json       the whole task, type, model, workflow run, budgets,
-                        status, stop reason, usage
+                        status, stop reason, usage, and the run ids
         events.jsonl    every progress event as it happened
         messages.json   the API message list, rewritten at every round start
         report.md       the final report: the model's own, or a salvage one
@@ -16,6 +16,10 @@ The task registry row (server/tasks/registry.py) is created when the run
 starts and points at events.jsonl, so ``Job.output`` tails a live agent and
 returns a finished one's report regardless of how it ended. ``messages.json``
 is what lets a stopped agent be resumed with its context intact.
+
+The agent id names the conversation; each assignment (the first brief, and
+each resume) is a run with its own run id, rounds and deadline. ``run_id`` in
+meta.json is the current run, ``run_ids`` every run in order.
 """
 
 from __future__ import annotations
@@ -223,10 +227,10 @@ def salvage_report(
     where the full record lives."""
     label = {
         "cancelled": "cancelled before it could report",
-        "error": "failed before it could report",
+        "failed": "failed before it could report",
         "cost_cap": "stopped at the cost cap before it could report",
         "deadline": "stopped at the time limit before it could report",
-        "turn_limit": "stopped at the turn limit before it could report",
+        "round_limit": "stopped at the round limit before it could report",
         "refused_calls": "stopped after repeated refused calls before it could report",
     }.get(reason, f"stopped ({reason}) before it could report")
     lines = [
@@ -293,6 +297,7 @@ class AgentJournal:
         agent_name: str | None = None,
         workflow_run_id: str | None = None,
         resumed: bool = False,
+        run_id: str = "",
     ) -> AgentJournal | None:
         """Create (or reopen) the record and its registry row. Returns None
         when the disk is not writable; callers treat that as "no journal".
@@ -333,6 +338,8 @@ class AgentJournal:
             "status": "running",
             "stop_reason": "",
             "runs": runs,
+            "run_id": run_id,
+            "run_ids": [*(prev.get("run_ids") or []), run_id],
             "started_at": prev.get("started_at") or _now(),
             "resumed_at": _now() if resumed else None,
             "finished_at": None,
@@ -340,7 +347,12 @@ class AgentJournal:
             "usage": prev.get("usage") or {},
         }
         j._save_meta()
-        j.event("started" if not resumed else "resumed", task=(task or "")[:2000], model=model)
+        j.event(
+            "started" if not resumed else "resumed",
+            task=(task or "")[:2000],
+            model=model,
+            run_id=run_id,
+        )
         # The registry row is what the header's task list shows; announcing it
         # here, and its end in finish(), is what puts every agent there live,
         # however it was started (a chat turn, detached, resumed, a workflow).
@@ -363,6 +375,7 @@ class AgentJournal:
                     "journal_dir": d,
                     "team_id": team_id or "",
                     "parent_agent_id": parent_agent_id or "",
+                    "run_id": run_id,
                 },
             )
             row = registry.get_task(agent_id)
@@ -434,7 +447,13 @@ class AgentJournal:
             usage=usage or self._meta.get("usage") or {},
         )
         self._save_meta()
-        self.event("finished", status=status, stop_reason=stop_reason, turns_used=turns_used)
+        self.event(
+            "finished",
+            status=status,
+            stop_reason=stop_reason,
+            turns_used=turns_used,
+            run_id=self._meta.get("run_id") or "",
+        )
         try:
             from server.tasks import registry
             from server.tasks.events import emit_task_event

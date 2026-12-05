@@ -341,7 +341,7 @@ def test_run_agent_applies_only_on_genuine_finish(monkeypatch, repo):
             agent_id="x",
             agent_type="general",
             output="ran out",
-            stop_reason="turn_limit",
+            stop_reason="round_limit",
         )
 
     monkeypatch.setattr(rt, "_run_agent_loop", _limited)

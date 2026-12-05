@@ -68,7 +68,7 @@ def test_task_cancel_stops_running_shell(tmp_path):
     deadline = time.time() + 3
     while time.time() < deadline and registry.get_task(info["task_id"])["status"] == "running":
         time.sleep(0.05)
-    assert registry.get_task(info["task_id"])["status"] == "stopped"
+    assert registry.get_task(info["task_id"])["status"] == "killed"
 
 
 def test_task_cancel_rejects_finished():

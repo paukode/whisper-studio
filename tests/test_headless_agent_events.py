@@ -169,7 +169,12 @@ def test_team_progress_events_relayed_between_tool_call_and_tool_result(monkeypa
         "output": "agent finished",
         "status": "ok",
     }
-    assert events[-1] == {"type": "done", "status": "completed", "session_id": sid}
+    assert events[-1] == {
+        "type": "done",
+        "status": "completed",
+        "stop_reason": "completed",
+        "session_id": sid,
+    }
 
 
 def test_no_agent_activity_yields_no_team_progress(monkeypatch):
@@ -238,7 +243,12 @@ def test_scope_id_keys_the_turn_state_while_session_id_drives_the_context(monkey
             )
         )
     )
-    assert events[-1] == {"type": "done", "status": "completed", "session_id": sid}
+    assert events[-1] == {
+        "type": "done",
+        "status": "completed",
+        "stop_reason": "completed",
+        "session_id": sid,
+    }
     assert captured == [{"session_id": sid, "turn_scope_id": f"exec:{scope}"}]
 
 

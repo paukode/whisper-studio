@@ -283,7 +283,7 @@ def test_an_agent_that_keeps_calling_what_it_may_not_run_answers_early(monkeypat
     assert "tools" not in fake.requests[-1]
     assert list(workspace.iterdir()) == []
     # Reported as a stop, so a worktree agent's partial work is kept, not applied.
-    assert result.status == "stopped"
+    assert result.status == "killed"
     assert result.stopped_early is True
     assert result.stop_reason == "refused_calls"
 

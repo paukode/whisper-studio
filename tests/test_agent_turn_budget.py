@@ -72,7 +72,7 @@ def test_a_limit_set_on_a_config_built_in_code_is_kept(monkeypatch):
     assert (cfg.max_turns, cfg.deadline_seconds) == (2, 5)
 
 
-# ── graceful finalize at the turn limit ───────────────────────────────────────
+# ── graceful finalize at the round limit ───────────────────────────────────────
 #
 # The agent loop now runs through server/chat/engine/runner.py — the same
 # shared turn engine interactive chat uses — so its own model calls are
@@ -113,7 +113,7 @@ def _patch_common(monkeypatch, fake_stream):
     monkeypatch.setattr("server.tool_executor.route_tool", AsyncMock(return_value=("ok", [])))
 
 
-def test_turn_limit_distills_structured_output(monkeypatch):
+def test_round_limit_distills_structured_output(monkeypatch):
     schema = {
         "type": "object",
         "properties": {"answer": {"type": "string"}},
@@ -161,16 +161,16 @@ def test_turn_limit_distills_structured_output(monkeypatch):
         )
     )
     assert result.structured_output == {"answer": "partial but usable"}
-    assert result.status == "stopped"
+    assert result.status == "killed"
     assert result.stopped_early is True
-    assert "turn limit" in result.output.lower()
+    assert "round limit" in result.output.lower()
     # The distillation call left the choice to the model (tool_choice auto),
     # no retry needed since it validated on the first attempt.
     assert fake_old.requests[-1]["tool_choice"] == {"type": "auto"}
     assert len(fake_old.requests) == 1
 
 
-def test_turn_limit_finalizes_text_when_no_schema(monkeypatch):
+def test_round_limit_finalizes_text_when_no_schema(monkeypatch):
     # Round 0: a tool call. Round 1 is the forced-no-tools last round — the
     # model has nothing left to call, so its own answer IS the final text
     # (the engine's own last-round handling replaces the pre-migration
@@ -201,7 +201,7 @@ def test_turn_limit_finalizes_text_when_no_schema(monkeypatch):
         )
     )
     assert "best summary" in result.output
-    assert result.status == "stopped"
+    assert result.status == "killed"
     assert result.stopped_early is True
     # The last round's request must not offer tools at all — Anthropic's
     # is_last_round handling omits the key entirely, so the model had no

@@ -102,7 +102,7 @@ def test_limit_stop_reaches_the_script_as_incomplete(monkeypatch):
 def test_clean_finish_and_failure_keep_their_status(monkeypatch):
     done, _ = _adapter_call(monkeypatch, _agent_result())
     assert done["status"] == "completed" and done["stopped_early"] is False
-    failed, _ = _adapter_call(monkeypatch, _agent_result(status="failed", stop_reason="error"))
+    failed, _ = _adapter_call(monkeypatch, _agent_result(status="failed", stop_reason="failed"))
     assert failed["status"] == "failed"
 
 
@@ -118,7 +118,7 @@ def test_incomplete_agents_are_counted_journaled_and_never_replayed(tmp_path):
             "output": None,
             "usage": {"output_tokens": 1},
             "status": "incomplete" if stopped else "completed",
-            "stop_reason": "turn_limit" if stopped else "completed",
+            "stop_reason": "round_limit" if stopped else "completed",
         }
 
     src = (
@@ -132,7 +132,7 @@ def test_incomplete_agents_are_counted_journaled_and_never_replayed(tmp_path):
     assert out["agents_incomplete"] == 1
     calls = [e for e in read_journal("run-inc") if e.get("type") == "agent_call"]
     stopped = [e for e in calls if e["status"] == "incomplete"]
-    assert [e["stop_reason"] for e in stopped] == ["turn_limit"]
+    assert [e["stop_reason"] for e in stopped] == ["round_limit"]
     # A resume replays the finished agent only; the partial one runs again.
     cache = load_resume_cache("run-inc")
     assert sum(len(v) for v in cache.values()) == len(calls) - len(stopped)

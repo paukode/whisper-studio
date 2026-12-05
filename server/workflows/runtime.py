@@ -551,7 +551,7 @@ class WorkflowRun:
                 "phase": phase,
                 "label": opts.get("label", ""),
                 "status": result.get("status", "completed"),
-                # Why the agent ended ("turn_limit", "deadline", ...): an
+                # Why the agent ended ("round_limit", "deadline", ...): an
                 # incomplete agent is never replayed by a resume, so the
                 # journal says which limit stopped it.
                 "stop_reason": result.get("stop_reason", ""),

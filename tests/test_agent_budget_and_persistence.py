@@ -34,6 +34,7 @@ def _fake_result(**overrides):
         agent_type="explore",
         status="completed",
         stop_reason="completed",
+        run_id="r1",
         turns_used=1,
         tools_called=[],
         usage={},

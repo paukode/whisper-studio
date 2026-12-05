@@ -46,7 +46,12 @@ def test_headless_compaction_failure_keeps_prompt_and_skips_distillation(monkeyp
             )
         )
     )
-    assert events[-1] == {"type": "done", "status": "failed", "session_id": sid}
+    assert events[-1] == {
+        "type": "done",
+        "status": "failed",
+        "stop_reason": "failed",
+        "session_id": sid,
+    }
     assert sum(event["type"] == "done" for event in events) == 1
     assert any("Context compaction failed" in event.get("message", "") for event in events)
     assert not any(event["type"] == "structured" for event in events)
@@ -115,7 +120,7 @@ def test_agent_compaction_failure_keeps_partial_report_and_journal(monkeypatch):
             structured_schema={"type": "object"},
         )
     )
-    assert result.status == "failed" and result.stop_reason == "error"
+    assert result.status == "failed" and result.stop_reason == "failed"
     assert "Partial report" in result.output and "Context compaction failed" in result.output
     assert len(client.requests) == 1
     assert history == original and seen[0][: len(original)] == original
@@ -126,4 +131,4 @@ def test_agent_compaction_failure_keeps_partial_report_and_journal(monkeypatch):
     assert record["messages"][: len(original)] == original
     assert "Partial report" in json.dumps(record)
     assert record["meta"]["status"] == "failed"
-    assert record["meta"]["stop_reason"] == "error"
+    assert record["meta"]["stop_reason"] == "failed"

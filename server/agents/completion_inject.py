@@ -15,6 +15,8 @@ perturbs the prompt-cache prefix as little as possible.
 import json
 import logging
 
+from server.agents.outcome import END_STATES
+
 log = logging.getLogger("whisper-studio")
 
 MAX_INJECTED = 5
@@ -44,7 +46,7 @@ def pending_completions(session_id: str) -> list[dict]:
     for t in rows:
         if t.get("kind") not in ("agent", "workflow"):
             continue
-        if t.get("status") not in ("completed", "failed", "stopped", "interrupted"):
+        if t.get("status") not in END_STATES:
             continue
         if (t.get("meta") or {}).get("delivered"):
             continue

@@ -78,7 +78,7 @@ def test_journal_announces_its_row_live(monkeypatch):
     frames = [(sid, ev["taskEvent"]) for sid, ev in published if ev.get("type") == "task_event"]
     assert [(sid, f["event_type"], f["kind"]) for sid, f in frames] == [
         ("s7", "task_started", "agent"),
-        ("s7", "task_stopped", "agent"),
+        ("s7", "task_killed", "agent"),
     ]
     assert frames[0][1]["task_id"] == "a6"
     assert frames[1][1]["result_tail"] == "salvaged"
@@ -196,6 +196,7 @@ def test_the_workflow_adapter_records_the_run_on_each_agent(monkeypatch):
             agent_id="a",
             status="completed",
             stop_reason="completed",
+            run_id="r1",
             stopped_early=False,
             output="x",
             structured_output=None,

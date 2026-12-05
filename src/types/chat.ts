@@ -348,10 +348,10 @@ export interface TeamProgressEvent {
     | 'tool_call'
     | 'tool_result'
     | 'completed'
-    // Records written before a limit stop became 'stopped' (utils/agentOutcome).
-    | 'turn_limit'
     | 'failed'
-    | 'stopped'
+    // A limit or a cancel ended the run (server/agents/outcome.py); its
+    // stop_reason names which.
+    | 'killed'
     | 'finished';
   // payload, phase-dependent
   task?: string;
@@ -396,7 +396,7 @@ export interface AgentReportRow {
   task: string;
   result: string;
   status: string;
-  /** completed | turn_limit | deadline | cost_cap | refused_calls | cancelled | error */
+  /** completed | round_limit | deadline | cost_cap | refused_calls | cancelled | failed */
   stop_reason?: string;
   turns_used?: number;
 }
@@ -423,7 +423,7 @@ export interface CompactSummaryPayload {
 export interface TaskReportPayload {
   task_id: string;
   command: string;
-  /** completed | failed | stopped */
+  /** completed | failed | killed */
   status: string;
   exit_code?: number | null;
   started_at?: string;
@@ -448,13 +448,13 @@ export interface TeamAgentReport {
   task: string;
   agent_type: string;
   role: 'team';
-  /** See utils/agentOutcome: a limit stop is 'stopped', its stop_reason names the limit. */
+  /** See utils/agentOutcome: a killed run shows 'stopped', its stop_reason names why. */
   status: 'pending' | 'running' | 'completed' | 'failed' | 'stopped';
   model?: string | null;
   /** Set when this row is a Agent child of another agent. */
   parent_agent_id?: string | null;
   turns_used?: number;
-  /** Why the run ended, when the backend named it (turn_limit, deadline, cost_cap, refused_calls, cancelled). */
+  /** Why the run ended, when the backend named it (round_limit, deadline, cost_cap, refused_calls, cancelled). */
   stop_reason?: string;
 }
 

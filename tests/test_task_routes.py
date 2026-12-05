@@ -48,7 +48,7 @@ def test_stop_endpoint_kills_shell_task(tmp_path, client):
     deadline = time.time() + 3
     while time.time() < deadline and registry.get_task(info["task_id"])["status"] == "running":
         time.sleep(0.05)
-    assert registry.get_task(info["task_id"])["status"] == "stopped"
+    assert registry.get_task(info["task_id"])["status"] == "killed"
 
 
 def test_stop_endpoint_on_finished_task(client):

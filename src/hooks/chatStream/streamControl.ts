@@ -130,7 +130,8 @@ function closeLiveTeams(chat: ChatState): void {
         team_id: report.team_id,
         agent_name: key,
         agent_id: agent.agent_id,
-        phase: 'stopped',
+        phase: 'killed',
+        stop_reason: 'cancelled',
       });
     }
     chat.foldTeamEvent({ team_id: report.team_id, phase: 'team_completed' });

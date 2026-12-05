@@ -34,7 +34,8 @@ describe('statusText', () => {
     expect(statusText(row({ status: 'completed', exit_code: 0, finished_at: new Date(T0 + 1400).toISOString() }), T0 + 9000)).toBe('exit 0 · 1.4s');
     expect(statusText(row({ kind: 'agent', status: 'completed', exit_code: null, finished_at: new Date(T0 + 64000).toISOString() }), T0)).toBe('done · 1m 04s');
     expect(statusText(row({ status: 'failed', exit_code: 1, finished_at: new Date(T0 + 500).toISOString() }), T0)).toBe('failed · exit 1 · 500ms');
-    expect(statusText(row({ status: 'stopped', finished_at: new Date(T0 + 500).toISOString() }), T0)).toBe('stopped · 500ms');
+    expect(statusText(row({ status: 'killed', finished_at: new Date(T0 + 500).toISOString() }), T0)).toBe('killed · 500ms');
+    expect(statusText(row({ kind: 'agent', status: 'pending' }), T0 + 2000)).toBe('waiting for a slot · 2.0s');
   });
 
   it('formats durations and home paths', () => {

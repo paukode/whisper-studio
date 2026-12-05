@@ -139,12 +139,14 @@ def emit_task_event(session_id: str, event_type: str, task: dict) -> None:
     """Announce a background task's lifecycle on the app's event channel.
 
     ``event_type`` is one of task_started | task_completed | task_failed |
-    task_stopped. ``task`` is a registry row dict (server.tasks.registry).
+    task_killed. ``task`` is a registry row dict (server.tasks.registry); a
+    pending row announces task_started with status 'pending', and again with
+    'running' when its work starts.
     Published on the owning session's channel (the app-wide one when the task
     has no session) and never persisted: the header's task list is global and
     hydrates from the registry, the chat shows nothing for it.
     """
-    if event_type not in ("task_started", "task_completed", "task_failed", "task_stopped"):
+    if event_type not in ("task_started", "task_completed", "task_failed", "task_killed"):
         raise ValueError(f"unknown task event type: {event_type!r}")
     meta = task.get("meta")
     payload = {

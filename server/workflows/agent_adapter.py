@@ -114,7 +114,7 @@ async def run_workflow_agent(
             "usage": {},
             "status": "failed",
             "agent_id": "",
-            "stop_reason": "error",
+            "stop_reason": "failed",
             "stopped_early": False,
         }
 
@@ -134,6 +134,6 @@ def agent_status(res) -> str:
     """The status a script reads for one finished agent: the run's status
     (server.agents.outcome), with a limit stop named ``"incomplete"``, the
     script API's word for partial work a script must not take as finished.
-    A cancel stays ``"stopped"`` and a failure ``"failed"``.
+    A cancel stays ``"killed"`` and a failure ``"failed"``.
     """
     return "incomplete" if res.stopped_early else res.status

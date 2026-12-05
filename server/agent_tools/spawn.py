@@ -208,7 +208,7 @@ _live_runs: dict[str, dict] = {}
 
 def stop_live_run(card_id: str) -> bool:
     """Cancel a running blocking Agent. The cancellation reaches run_agent,
-    which publishes the agent's "stopped" event before it re-raises; the tool
+    which publishes the agent's "killed" event before it re-raises; the tool
     then gives the model the agent's salvage report. False when nothing with
     that id is running."""
     run = _live_runs.get(card_id)
@@ -434,6 +434,8 @@ async def execute_spawn_agent(
             task,
             agent_type=agent_type,
             session_id=session_id,
+            # The chat's own agent is the first level (MAX_AGENT_DEPTH).
+            depth=depth + 1,
             agent_name=label,
             team_id=card_id,
             event_channel=event_channel,
@@ -458,7 +460,7 @@ async def execute_spawn_agent(
                 session_id, card_id, label, agent_type, task, spawn_agent_id, run_task
             )
             raise
-        # Stop button: the agent already published its "stopped" event; give the
+        # Stop button: the agent already published its "killed" event; give the
         # model its salvage report instead of an exception.
         stopped_by_user = True
         result = None
@@ -485,7 +487,7 @@ async def execute_spawn_agent(
                 "name": label,
                 "card_id": card_id,
                 "agent_type": agent_type,
-                "status": "stopped",
+                "status": "killed",
                 "stop_reason": "cancelled",
                 "output": _journal_report(spawn_agent_id, session_id) or "[Stopped by user]",
                 "relay": RELAY_NOTE,
@@ -515,6 +517,8 @@ async def execute_spawn_agent(
     return json.dumps(
         {
             "agent_id": result.agent_id,
+            # This assignment's run: a resume of the same agent is a new run.
+            "run_id": result.run_id,
             "name": label,
             # The agent row's id: the chat view finds the agent's card by it.
             "card_id": card_id,

@@ -99,7 +99,7 @@ BACKGROUND_TASK_TOOLS: list[dict] = [
         "description": (
             "Stop a RUNNING background task (shell command, background agent, or "
             "workflow run, NOT an item of the task list, which Tasks writes). The "
-            "task records status 'stopped' and a task event fires in the "
+            "task records status 'killed' and a task event fires in the "
             "session."
         ),
         "input_schema": {

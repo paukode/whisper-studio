@@ -130,7 +130,7 @@ def test_a_result_the_turn_never_read_asks_for_a_wake(out):
         (_task(meta={"cwd": "/w"}), False),  # an agent's or the user's command
         (_task(session_id=""), False),
         (_task(kind="agent"), False),
-        (_task(status="stopped", exit_code=None), True),  # Stop or Job.stop
+        (_task(status="killed", exit_code=None), True),  # Stop or Job.stop
     ],
 )
 def test_who_wakes_nobody(out, task, stopped):
@@ -141,9 +141,9 @@ def test_who_wakes_nobody(out, task, stopped):
 
 def test_the_runtime_cap_still_reports_back(out):
     rows, _ = out
-    capped = _task(status="stopped", exit_code=-9, result_text="[stopped: exceeded the cap]")
+    capped = _task(status="killed", exit_code=-9, result_text="[killed: exceeded the cap]")
     assert task_wake.report_finished(capped, stopped_on_request=False) == "wake"
-    assert rows[0][1]["status"] == "stopped"
+    assert rows[0][1]["status"] == "killed"
 
 
 # ── the shell runner and the command tools set it up ───────────────────────

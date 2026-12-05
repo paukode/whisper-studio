@@ -26,7 +26,7 @@ DETACHED_CONCURRENCY = 2
 _sem: asyncio.Semaphore | None = None
 
 # task_id -> asyncio.Task, for cancellation. In-memory by nature (a restart
-# kills the coroutine; boot reconcile marks the row interrupted).
+# kills the coroutine; boot reconcile marks the row killed).
 _running: dict[str, asyncio.Task] = {}
 
 
@@ -50,6 +50,9 @@ def start_detached_agent(
 ) -> str:
     """Launch an agent in the background; returns its registry task_id.
 
+    The row is 'pending' until a slot of DETACHED_CONCURRENCY frees; the run's
+    journal then moves it to 'running' (server/agents/journal.py).
+
     Must be called from the server event loop (route handlers, tool dispatch).
     """
     task_id = registry.create_task(
@@ -57,10 +60,14 @@ def start_detached_agent(
         session_id=session_id,
         title=task,
         meta={"agent_type": agent_type, "model": model_id or "", "agent_name": agent_name or ""},
+        pending=True,
     )
     out_path = shell.output_path_for(task_id)
     with registry._get_conn() as conn:
         conn.execute("UPDATE agent_tasks SET output_path=? WHERE task_id=?", (out_path, task_id))
+    row = registry.get_task(task_id)
+    if row:
+        emit_task_event(session_id, "task_started", row)
 
     aio_task = asyncio.create_task(
         # Its own commands: a chat Stop in the session never reaches them.
@@ -111,7 +118,7 @@ async def _run_detached(
     pump = asyncio.create_task(_pump_events(queue, session_id, task_id, out_path))
     status = "failed"
     result_text = ""
-    stop_reason = "error"
+    stop_reason = "failed"
     turns_used = 0
     try:
         config = None
@@ -138,24 +145,26 @@ async def _run_detached(
                 agent_id=agent_id,
                 resume_agent_id=resume_agent_id,
                 agent_name=agent_name,
+                # Only the chat starts a background agent: the first level.
+                depth=1,
             )
         result_text = (result.output or "").strip()
         status = result.status
         stop_reason = result.stop_reason
         turns_used = result.turns_used
     except asyncio.CancelledError:
-        status = "stopped"
+        status = "killed"
         stop_reason = "cancelled"
         rec = _journal_record(task_id, session_id)
         result_text = rec or "[Stopped by user]"
     except Exception as e:
         status = "failed"
-        stop_reason = "error"
+        stop_reason = "failed"
         result_text = f"[Agent Error] {e}"
         log.error("detached agent %s failed: %s", task_id, e)
     finally:
         # Orderly pump shutdown: cancelling immediately dropped whatever was
-        # still queued, including the agent's FINAL completed or stopped event,
+        # still queued, including the agent's FINAL completed or killed event,
         # so the output file ended mid-run. Publish a stop sentinel so the pump
         # drains everything ahead of it in order, then falls out of its loop;
         # cancel only as a backstop if it doesn't finish promptly.
@@ -304,7 +313,7 @@ def _event_line(ev: dict) -> str:
         "turn_start",
         "completed",
         "failed",
-        "stopped",
+        "killed",
     ):
         return ""
     if phase == "tool_call":
@@ -319,7 +328,7 @@ def _event_line(ev: dict) -> str:
         detail = f"turn {ev.get('turn', '')}"
     elif phase == "completed":
         detail = f"turns_used={ev.get('turns_used', '')}"
-    elif phase == "stopped":
+    elif phase == "killed":
         # A cancel, or a limit (server.agents.outcome) named by its reason.
         reason = ev.get("stop_reason") or "cancelled"
         if reason == "cancelled":

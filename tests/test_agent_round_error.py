@@ -51,14 +51,14 @@ def test_agent_round_error_is_a_failed_run(monkeypatch):
             structured_schema={"type": "object"},
         )
     )
-    assert result.status == "failed" and result.stop_reason == "error"
+    assert result.status == "failed" and result.stop_reason == "failed"
     assert result.output.startswith("[Agent Error]")
     assert not _agent_finished(result)
     distill.assert_not_called()
     assert not any(event.get("phase") == "completed" for event in emitted)
     assert any(event.get("phase") == "failed" for event in emitted)
     meta = load(aid, sid)["meta"]
-    assert meta["status"] == "failed" and meta["stop_reason"] == "error"
+    assert meta["status"] == "failed" and meta["stop_reason"] == "failed"
 
 
 def test_unknown_agent_type_fails_instead_of_running_as_general():
@@ -70,5 +70,5 @@ def test_unknown_agent_type_fails_instead_of_running_as_general():
     with pytest.raises(UnknownAgentType):
         get_agent_config("no-such-reviewer")
     result = asyncio.run(run_agent("review", agent_type="no-such-reviewer", session_id="s1"))
-    assert result.status == "failed" and result.stop_reason == "error"
+    assert result.status == "failed" and result.stop_reason == "failed"
     assert "unknown agent type 'no-such-reviewer'" in result.output

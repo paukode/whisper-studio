@@ -40,9 +40,9 @@ describe('foldTeamProgressIntoMap', () => {
     expect(early.t2.agents.abc123.task).toBe('full task text');
   });
 
-  it('maps the stopped phase onto the stopped status', () => {
+  it('maps the killed phase onto the stopped status', () => {
     const out = foldTeamProgressIntoMap(undefined, {
-      phase: 'stopped', team_id: 't3', agent_name: 'a',
+      phase: 'killed', team_id: 't3', agent_name: 'a',
     } as TeamProgressEvent)!;
     expect(out.t3.agents.a.status).toBe('stopped');
   });
@@ -78,7 +78,7 @@ describe('foldTeamProgressIntoMap', () => {
       } as TeamProgressEvent)!;
     }
     map = foldTeamProgressIntoMap(map, {
-      phase: 'stopped', team_id: 't6', agent_id: 'a1', turns_used: 450, stop_reason: 'deadline',
+      phase: 'killed', team_id: 't6', agent_id: 'a1', turns_used: 450, stop_reason: 'deadline',
     } as TeamProgressEvent)!;
     expect(map.t6.agents.a1).toEqual({
       name: 'a1', task: '', agent_type: 'general', role: 'team',

@@ -1,6 +1,12 @@
 /** Registry row shape returned by /api/background-tasks (server/tasks/routes.py). */
 export type BackgroundTaskKind = 'shell' | 'agent' | 'workflow';
-export type BackgroundTaskStatus = 'running' | 'completed' | 'failed' | 'stopped' | 'interrupted';
+/** The job states of server/agents/outcome.py: a pending task waits for a slot. */
+export type BackgroundTaskStatus = 'pending' | 'running' | 'completed' | 'failed' | 'killed';
+
+/** A task that has not ended: pending or running. */
+export function isActive(status: BackgroundTaskStatus | string): boolean {
+  return status === 'pending' || status === 'running';
+}
 
 export interface BackgroundTaskInfo {
   task_id: string;
@@ -24,7 +30,7 @@ export interface BackgroundTaskInfo {
  *  emit_task_event): a task started or reached a terminal state. Live only;
  *  the registry row is the durable record. */
 export interface TaskEventPayload {
-  event_type: 'task_started' | 'task_completed' | 'task_failed' | 'task_stopped';
+  event_type: 'task_started' | 'task_completed' | 'task_failed' | 'task_killed';
   task_id: string;
   kind: BackgroundTaskKind;
   title: string;

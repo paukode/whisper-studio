@@ -171,7 +171,7 @@ def test_local_mode_headless_run_is_refused_before_any_client(user_layer, no_clo
     events = asyncio.run(_collect())
     assert events == [
         {"type": "error", "message": cloud_refusal("A background assistant turn")},
-        {"type": "done", "status": "failed", "session_id": "lm-headless"},
+        {"type": "done", "status": "failed", "stop_reason": "failed", "session_id": "lm-headless"},
     ]
 
 

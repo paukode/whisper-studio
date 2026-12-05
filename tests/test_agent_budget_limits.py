@@ -1,6 +1,8 @@
 """Soft limits and live extensions: the final (reporting) round starts at 90
 percent of a time or cost budget, a running agent's cap can be raised from
-outside, and every turn_start event carries the budget readout the cards draw."""
+outside, and every turn_start event carries the budget readout the cards draw.
+The time cases run on a simulated clock: each tool call takes the seconds it
+adds to it."""
 
 import asyncio
 import dataclasses
@@ -8,6 +10,8 @@ from types import SimpleNamespace
 
 import pytest
 
+import server.agents.runtime as runtime_mod
+import server.chat.engine.runner as runner_mod
 from server.agents import extensions
 from server.agents import journal as journal_mod
 from server.agents.config import get_agent_config
@@ -27,6 +31,25 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(
         "server.costs.budget.check_budget_soft", lambda session_id, fraction=0.9: None
     )
+
+
+class _Clock:
+    now = 5_000.0
+
+    @staticmethod
+    def monotonic() -> float:
+        return _Clock.now
+
+    def __getattr__(self, name):
+        import time
+
+        return getattr(time, name)
+
+
+def _simulated_clock(monkeypatch) -> None:
+    _Clock.now = 5_000.0
+    for module in (runner_mod, runtime_mod):
+        monkeypatch.setattr(module, "time", _Clock())
 
 
 def _patch_engine(monkeypatch, fake_stream, route_tool=None):
@@ -52,11 +75,13 @@ def _text_round(text: str):
 
 
 def test_time_budget_starts_the_report_round_at_ninety_percent(monkeypatch):
-    """Two slow tool rounds cross 90 percent of a 1 s budget; the third round
-    is the finale (tools off, report), and the reason is named as deadline."""
+    """Two tool rounds of 7 minutes cross 90 percent of a 15-minute budget;
+    the third round is the finale (tools off, report) and ends before the hard
+    end, and the reason is named as deadline."""
+    _simulated_clock(monkeypatch)
 
     async def _slow(tool_name, tool_input, **kw):
-        await asyncio.sleep(0.5)
+        _Clock.now += 7 * 60
         return "ok", []
 
     _patch_engine(
@@ -64,7 +89,7 @@ def test_time_budget_starts_the_report_round_at_ninety_percent(monkeypatch):
         FakeBedrockClient([_tool_round("t1"), _tool_round("t2"), _text_round("FINDINGS: done.")]),
         route_tool=_slow,
     )
-    cfg = dataclasses.replace(get_agent_config("general"), max_turns=10, deadline_seconds=1.0)
+    cfg = dataclasses.replace(get_agent_config("general"), max_turns=10, deadline_seconds=900.0)
     result = asyncio.run(run_agent("go", config=cfg, session_id="s1", model_id_override="m"))
     assert result.stop_reason == "deadline"
     assert result.output.startswith("[Agent stopped - reached time limit]")
@@ -107,7 +132,11 @@ def test_extension_raises_a_running_agents_cap(monkeypatch):
     async def _extend_on_first_call(tool_name, tool_input, **kw):
         if not granted["done"]:
             granted["done"] = True
-            assert extensions.extend("ext-me", rounds=2) == {"rounds": 2, "seconds": 0.0}
+            assert extensions.extend("ext-me", rounds=2) == {
+                "rounds": 2,
+                "seconds": 0.0,
+                "waited": 0.0,
+            }
         return "ok", []
 
     _patch_engine(
@@ -120,8 +149,8 @@ def test_extension_raises_a_running_agents_cap(monkeypatch):
         run_agent("go", config=cfg, session_id="s1", model_id_override="m", agent_id="ext-me")
     )
     assert result.turns_used == 3
-    assert result.stop_reason == "turn_limit"
-    assert "reached turn limit (3)" in result.output
+    assert result.stop_reason == "round_limit"
+    assert "reached the round limit (3)" in result.output
     assert "ext-me" not in extensions._live  # unregistered once the run ends
 
 

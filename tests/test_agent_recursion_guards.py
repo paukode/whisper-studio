@@ -32,6 +32,7 @@ def _fake_result(**overrides):
         agent_type="explore",
         status="completed",
         stop_reason="completed",
+        run_id="r1",
         turns_used=1,
         tools_called=[],
         usage={},
@@ -59,11 +60,11 @@ def test_an_agent_started_inside_an_agent_runs_one_level_deeper(monkeypatch):
 
     asyncio.run(
         agent_tools.execute_spawn_agent(
-            BRIEF, "sess1", "model-x", parent_agent_id="caller-id", depth=2
+            BRIEF, "sess1", "model-x", parent_agent_id="caller-id", depth=1
         )
     )
 
-    assert captured[0]["depth"] == 3
+    assert captured[0]["depth"] == 2
     assert captured[0]["parent_agent_id"] == "caller-id"
 
 
@@ -120,13 +121,13 @@ def test_spawn_agent_refuses_past_concurrency_cap(monkeypatch):
 
 def test_strip_delegation_tools_below_depth_limit_is_a_no_op():
     tools = [{"name": "Agent"}, {"name": "Grep"}]
-    out = agent_runtime_tools.strip_delegation_tools_at_depth_limit(tools, depth=3)
+    out = agent_runtime_tools.strip_delegation_tools_at_depth_limit(tools, depth=2)
     assert out == tools
 
 
 def test_strip_delegation_tools_at_depth_limit_removes_agent():
     tools = [{"name": "Agent"}, {"name": "Grep"}]
-    out = agent_runtime_tools.strip_delegation_tools_at_depth_limit(tools, depth=4)
+    out = agent_runtime_tools.strip_delegation_tools_at_depth_limit(tools, depth=3)
     assert [t["name"] for t in out] == ["Grep"]
 
 

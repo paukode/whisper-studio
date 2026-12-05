@@ -280,9 +280,8 @@ export function feedItems(events: AgentProgressEvent[]): FeedItem[] {
         break;
       }
       case 'completed':
-      case 'turn_limit':
       case 'failed':
-      case 'stopped':
+      case 'killed':
       case 'finished':
         items.push({ kind: 'end', ev });
         break;

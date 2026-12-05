@@ -83,7 +83,10 @@ class ToolScope:
     (AgentToolAccess.offered). ``budget`` is the run's live budget
     (server.agents.extensions): REFUSAL_STREAK_LIMIT refused calls in a row
     set its "finish" flag, which the runner reads at the next round start, and
-    the time spent waiting on child agents adds up in its "waited" total."""
+    the time spent waiting on child agents adds up in its "waited" total.
+    While such a wait runs, "waiting" counts it, so the watchdog of the hard
+    deadline (server/agents/run_clock.py) does not take the wait for the
+    run's own time."""
 
     permitted: frozenset[str]
     budget: dict | None = None
@@ -97,8 +100,14 @@ class ToolScope:
     def ran(self) -> None:
         self.refused_in_a_row = 0
 
-    def waited(self, seconds: float) -> None:
+    def begin_wait(self) -> None:
         if self.budget is not None:
+            self.budget["waiting"] = int(self.budget.get("waiting") or 0) + 1
+
+    def waited(self, seconds: float) -> None:
+        """End a wait that ``begin_wait`` started; it took ``seconds``."""
+        if self.budget is not None:
+            self.budget["waiting"] = max(0, int(self.budget.get("waiting") or 0) - 1)
             self.budget["waited"] = float(self.budget.get("waited") or 0.0) + max(0.0, seconds)
 
 

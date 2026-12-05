@@ -165,6 +165,68 @@ def msg_end(stop_reason="end_turn", output_tokens=50):
 # ── Runner ────────────────────────────────────────────────────────────────────
 
 
+class ModelRouter:
+    """One Bedrock client for a chat and the agents it starts. Each script
+    is picked by the [marker] in the first message of a request, so the chat
+    and every agent get rounds of their own. A script is a list of rounds,
+    or a function of (request, n) that returns the round, for a model that
+    reads its tool results before it calls the next tool."""
+
+    def __init__(self, **scripts):
+        self.scripts = {k: list(v) if isinstance(v, list) else v for k, v in scripts.items()}
+        self.requests: dict[str, list[dict]] = {k: [] for k in scripts}
+
+    def invoke_model_with_response_stream(self, modelId, contentType, accept, body):
+        request = json.loads(body)
+        first = json.dumps(request["messages"][0])
+        for marker, script in self.scripts.items():
+            if f"[{marker}]" not in first:
+                continue
+            self.requests[marker].append(request)
+            if callable(script):
+                rounds = [script(request, len(self.requests[marker]))]
+            else:
+                if not script:
+                    raise RuntimeError(f"no scripted round left for [{marker}]")
+                rounds = [script.pop(0)]
+            return FakeBedrockClient(rounds).invoke_model_with_response_stream(
+                modelId, contentType, accept, body
+            )
+        raise RuntimeError(f"a model call no script names: {first[:300]}")
+
+    def invoke_model(self, *a, **kw):  # compaction is not part of these turns
+        raise AssertionError("no summary call expected")
+
+
+def text_round(text: str) -> list[dict]:
+    """A model round that writes ``text`` and ends its turn."""
+    return [msg_start(), *text_block(text), *msg_end()]
+
+
+def tool_round(*calls: tuple[str, str, dict]) -> list[dict]:
+    """A model round that calls each (id, tool name, input) in one reply."""
+    blocks = []
+    for i, (tool_id, name, tool_input) in enumerate(calls):
+        blocks += tool_use_block(tool_id, name, tool_input, index=i)
+    return [msg_start(), *blocks, *msg_end("tool_use")]
+
+
+def tool_results(request: dict) -> list[str]:
+    """The tool_result texts of the last user message of a request, in call
+    order."""
+    out = []
+    for block in request["messages"][-1]["content"]:
+        if isinstance(block, dict) and block.get("type") == "tool_result":
+            c = block["content"]
+            out.append(c if isinstance(c, str) else "".join(x.get("text", "") for x in c))
+    return out
+
+
+def offered_tools(request: dict) -> set[str]:
+    """The names of the tools a request offers, deferred ones left out."""
+    return {t["name"] for t in request.get("tools", []) if not t.get("defer_loading")}
+
+
 def run_chat_turn(monkeypatch, fake_client, body):
     """POST /api/chat against a scripted client; return raw SSE data lines."""
     import server.chat.engine.anthropic as engine_anthropic_mod

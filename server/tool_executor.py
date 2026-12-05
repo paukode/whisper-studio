@@ -604,6 +604,8 @@ async def execute_tool_batch(
 
             _waits = waits_on_agents(tool_name, call_input)
         _started = time.monotonic()
+        if _waits:
+            tool_scope.begin_wait()
         try:
             try:
                 output, side_effects = await route_tool(

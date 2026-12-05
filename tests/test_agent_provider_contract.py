@@ -193,6 +193,32 @@ def _claude_text_round(text, cache_read=0):
     return [msg_start(input_tokens=40, cache_read=cache_read), *text_block(text), *msg_end()]
 
 
+class _Clock:
+    """A simulated clock: a tool call of 7 minutes adds them to it, so two
+    calls cross 90 percent of a 15-minute limit and the report round ends
+    before the hard end (server/agents/run_clock.py)."""
+
+    now = 5_000.0
+
+    @staticmethod
+    def monotonic() -> float:
+        return _Clock.now
+
+    def __getattr__(self, name):
+        import time
+
+        return getattr(time, name)
+
+
+def _simulated_clock(monkeypatch) -> None:
+    import server.agents.runtime as runtime_mod
+    import server.chat.engine.runner as runner_mod
+
+    _Clock.now = 5_000.0
+    for module in (runner_mod, runtime_mod):
+        monkeypatch.setattr(module, "time", _Clock())
+
+
 def _install(monkeypatch, *, claude_rounds=(), distill=(), gpt_rounds=(), route_tool=None):
     """Fake both providers' transports, at the bindings production reads."""
     import server.openai_bedrock.runtime as oai
@@ -334,10 +360,11 @@ def test_every_claude_model_runs_an_agent_with_a_cached_prefix(monkeypatch):
 
 def test_every_claude_model_reports_when_the_deadline_stops_it(monkeypatch):
     async def _slow(tool_name, tool_input, **kw):
-        await asyncio.sleep(0.25)
+        _Clock.now += 7 * 60
         return "ok", []
 
-    cfg = dataclasses.replace(get_agent_config("general"), max_turns=10, deadline_seconds=0.4)
+    _simulated_clock(monkeypatch)
+    cfg = dataclasses.replace(get_agent_config("general"), max_turns=10, deadline_seconds=900.0)
     for key, model_id, _, _ in _claude_models():
         stream, _, _, _ = _install(
             monkeypatch,
@@ -428,10 +455,11 @@ def test_every_gpt_model_runs_an_agent_and_keeps_its_cache_key(monkeypatch):
 
 def test_every_gpt_model_reports_when_the_deadline_stops_it(monkeypatch):
     async def _slow(tool_name, tool_input, **kw):
-        await asyncio.sleep(0.25)
+        _Clock.now += 7 * 60
         return "ok", []
 
-    cfg = dataclasses.replace(get_agent_config("general"), max_turns=10, deadline_seconds=0.4)
+    _simulated_clock(monkeypatch)
+    cfg = dataclasses.replace(get_agent_config("general"), max_turns=10, deadline_seconds=900.0)
     for key, model_id, _, _ in _gpt_models():
         _, _, responses, _ = _install(
             monkeypatch,

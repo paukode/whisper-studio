@@ -92,6 +92,10 @@ WRITE_TOOLS = frozenset(
     }
 )
 
+# Agents nest at most this many levels under the chat: the chat's agent is
+# level 1, its agent level 2, and an agent at this level starts none.
+MAX_AGENT_DEPTH = 3
+
 # Shared working method appended to every user-facing agent type's system
 # prompt. Two goals: structured step-by-step work, and an explicit
 # self-assessment BEFORE the final answer (the self-check surfaces in the

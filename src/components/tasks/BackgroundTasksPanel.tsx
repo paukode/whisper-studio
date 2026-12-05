@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { LINGER_MS, lingerUntil, useBackgroundTaskStore } from '@/stores/backgroundTaskStore';
 import { useDockStore } from '@/stores/dockStore';
-import type { BackgroundTaskInfo } from '@/types/backgroundTasks';
+import { isActive, type BackgroundTaskInfo } from '@/types/backgroundTasks';
 import { CheckIcon, ChevronIcon, CloseIcon } from '@/components/common/icons';
 import { useNow } from '@/hooks/useNow';
 import { formatMessageTimestamp } from '@/utils/formatTimestamp';
@@ -82,7 +82,7 @@ const TaskRow: React.FC<{ task: BackgroundTaskInfo; now: number }> = ({ task, no
   const dismiss = useBackgroundTaskStore((s) => s.dismiss);
   const openAgent = useDockStore((s) => s.openAgent);
   const label = taskLabel(task);
-  const running = task.status === 'running';
+  const running = isActive(task.status);
   const leaveAt = running ? null : lingerUntil(task);
   const secondsLeft = leaveAt === null ? 0 : Math.max(0, Math.ceil((leaveAt - now) / 1000));
   const lingerPct = leaveAt === null ? 0 : Math.max(0, Math.min(100, ((leaveAt - now) / LINGER_MS) * 100));
@@ -160,7 +160,7 @@ const TaskRow: React.FC<{ task: BackgroundTaskInfo; now: number }> = ({ task, no
  *  with. A finished agent's result is its report, written as markdown, so it
  *  reads like a chat reply; shell output and live tails stay preformatted. */
 const TaskDetail: React.FC<{ task: BackgroundTaskInfo }> = ({ task }) => {
-  const running = task.status === 'running';
+  const running = isActive(task.status);
   const liveTail = useOutputTail(task.task_id, running && task.kind !== 'agent');
   const tail = running ? liveTail : (task.result_text ?? '');
   const cwd = typeof task.meta?.cwd === 'string' ? task.meta.cwd : '';
@@ -191,7 +191,7 @@ const TaskDetail: React.FC<{ task: BackgroundTaskInfo }> = ({ task }) => {
 
 /** A finished agent's result: its report, rendered as markdown. */
 export function isReport(task: BackgroundTaskInfo): boolean {
-  return task.kind === 'agent' && task.status !== 'running';
+  return task.kind === 'agent' && !isActive(task.status);
 }
 
 function useOutputTail(taskId: string, active: boolean): string {
@@ -228,8 +228,8 @@ export function taskLabel(t: BackgroundTaskInfo): string {
 }
 
 function byRunningThenNewest(a: BackgroundTaskInfo, b: BackgroundTaskInfo): number {
-  const ar = a.status === 'running' ? 0 : 1;
-  const br = b.status === 'running' ? 0 : 1;
+  const ar = isActive(a.status) ? 0 : 1;
+  const br = isActive(b.status) ? 0 : 1;
   if (ar !== br) return ar - br;
   return (b.created_at || '').localeCompare(a.created_at || '');
 }
@@ -239,6 +239,7 @@ export function statusText(t: BackgroundTaskInfo, now: number): string {
   const started = Date.parse(t.created_at);
   const ended = t.finished_at ? Date.parse(t.finished_at) : now;
   const took = Number.isFinite(started) && Number.isFinite(ended) ? formatDuration(Math.max(0, ended - started)) : '';
+  if (t.status === 'pending') return took ? `waiting for a slot · ${took}` : 'waiting for a slot';
   if (t.status === 'running') return took ? `running · ${took}` : 'running';
   const exit = typeof t.exit_code === 'number' ? `exit ${t.exit_code}` : '';
   const outcome =

@@ -139,9 +139,8 @@ const DETAIL_PHASES = new Set([
   'tool_call',
   'tool_result',
   'completed',
-  'turn_limit',
   'failed',
-  'stopped',
+  'killed',
 ]);
 
 function phaseToStatus(phase: string): TeamAgentReport['status'] {

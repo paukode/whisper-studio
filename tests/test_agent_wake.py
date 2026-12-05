@@ -48,7 +48,7 @@ REPORT = {
             "agent_id": "abc",
             "agent_type": "general",
             "result": "FINDINGS: the company is a payments processor in Krakow.",
-            "status": "stopped",
+            "status": "killed",
             "stop_reason": "cancelled",
             "turns_used": 12,
         }

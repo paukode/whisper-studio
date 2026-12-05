@@ -46,12 +46,12 @@ def test_turn_start_and_completed():
     assert _event_line({"phase": "completed", "turns_used": 5}) == "[completed] turns_used=5"
 
 
-def test_stopped_phase_rendered():
-    assert _event_line({"phase": "stopped"}) == "[stopped] stopped by user"
-    # A limit stop is a stopped phase that names its limit.
+def test_killed_phase_rendered():
+    assert _event_line({"phase": "killed"}) == "[killed] stopped by user"
+    # A limit stop is a killed phase that names its limit.
     assert (
-        _event_line({"phase": "stopped", "stop_reason": "turn_limit", "turns_used": 30})
-        == "[stopped] turn_limit turns_used=30"
+        _event_line({"phase": "killed", "stop_reason": "round_limit", "turns_used": 30})
+        == "[killed] round_limit turns_used=30"
     )
 
 

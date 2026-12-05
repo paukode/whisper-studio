@@ -56,13 +56,13 @@ def test_stop_spares_tasks_from_earlier_turns(tmp_path):
         result = handoff.stop_turn_work("s-scope", since)
         assert this_turn["task_id"] in result["stopped"]
         assert earlier["task_id"] not in result["stopped"]
-        assert _wait_status(this_turn["task_id"], "stopped")
+        assert _wait_status(this_turn["task_id"], "killed")
         assert registry.get_task(earlier["task_id"])["status"] == "running", (
             "Stop killed a task an earlier turn started"
         )
     finally:
         shell.stop_task(earlier["task_id"])
-        _wait_status(earlier["task_id"], "stopped")
+        _wait_status(earlier["task_id"], "killed")
 
 
 def test_stop_never_touches_another_sessions_tasks(tmp_path):
@@ -73,7 +73,7 @@ def test_stop_never_touches_another_sessions_tasks(tmp_path):
         assert registry.get_task(other["task_id"])["status"] == "running"
     finally:
         shell.stop_task(other["task_id"])
-        _wait_status(other["task_id"], "stopped")
+        _wait_status(other["task_id"], "killed")
 
 
 def test_stop_kills_a_foreground_command_before_its_handoff(tmp_path):
@@ -132,7 +132,7 @@ def test_a_handed_off_task_of_this_turn_is_stopped(tmp_path):
     )
     assert result.background
     assert result.task_id in handoff.stop_turn_work("s-ho", since)["stopped"]
-    assert _wait_status(result.task_id, "stopped")
+    assert _wait_status(result.task_id, "killed")
 
 
 class _JsonRequest:

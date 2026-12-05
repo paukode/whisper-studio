@@ -100,7 +100,12 @@ def test_headless_turn_scripted_event_sequence(monkeypatch):
     assert final_usage["output_tokens"] == 100  # 50 + 50, msg_end defaults
 
     done = events[-1]
-    assert done == {"type": "done", "status": "completed", "session_id": "sess-headless-events"}
+    assert done == {
+        "type": "done",
+        "status": "completed",
+        "stop_reason": "completed",
+        "session_id": "sess-headless-events",
+    }
 
 
 def test_headless_tool_result_status_follows_the_gate(monkeypatch):
@@ -478,6 +483,7 @@ def test_headless_refuses_explicit_local_model(monkeypatch):
     assert events[-1] == {
         "type": "done",
         "status": "failed",
+        "stop_reason": "failed",
         "session_id": events[-1]["session_id"],
     }
 

@@ -1,15 +1,15 @@
 """
 Agent runtime — executes an agent with a full tool loop.
 
-Unlike the main chat stream (SSE, streaming), agent runtime uses
-non-streaming invoke_model calls in a loop until the agent produces
-a final text response or hits its turn limit.
+An agent runs the chat's turn engine unattended until it writes a final
+text response or a limit ends the run: its rounds, its time (cancelled at the
+hard end, server/agents/run_clock.py) or the session's cost cap.
 """
 
 import asyncio
 import contextvars
-import json
 import logging
+import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 
 from server.agents import extensions as budget_extensions
 from server.agents.config import (
+    MAX_AGENT_DEPTH,
     AgentConfig,
     UnknownAgentType,
     get_agent_config,
@@ -29,6 +30,8 @@ from server.agents.messaging import message_bus
 from server.agents.outcome import RunStatus, hit_limit, run_status
 from server.agents.providers.base import AGENT_CALL_CONCURRENCY
 from server.agents.registry import agent_registry
+from server.agents.run_clock import pair_interrupted, watch_deadline
+from server.agents.run_frames import RunFrames, preview
 from server.agents.runtime_support import (  # noqa: F401 - re-exported for callers/tests
     _agent_finished,
     _enter_agent_worktree,
@@ -41,6 +44,8 @@ from server.agents.runtime_support import (  # noqa: F401 - re-exported for call
     no_agent_model_reason,
 )
 from server.chat.engine.runner import SOFT_LIMIT_FRACTION
+from server.tasks.handoff import stop_owned_work
+from server.tasks.owner import run_owned
 
 log = logging.getLogger("whisper-studio")
 
@@ -86,10 +91,13 @@ class AgentResult:
     usage: dict = field(default_factory=dict)
     # Schema-validated result object when the caller passed structured_schema.
     structured_output: dict | None = None
+    # This assignment's run: the agent id names the conversation, each run
+    # (the first brief, each resume) has its own id, rounds and deadline.
+    run_id: str = ""
 
     @property
     def status(self) -> RunStatus:
-        """completed | stopped | failed, from stop_reason (outcome.run_status)."""
+        """completed | killed | failed, from stop_reason (outcome.run_status)."""
         return run_status(self.stop_reason)
 
     @property
@@ -97,6 +105,17 @@ class AgentResult:
         """A limit ended the run: its work is partial, so the worktree harvest
         keeps the worktree instead of applying it (see _agent_finished)."""
         return hit_limit(self.stop_reason)
+
+
+def _stop_owned_work(session_id: str, owner: str, wait: bool = True) -> None:
+    """Stop the commands a run started (server/tasks/handoff.py). From a
+    cancelled task, ``wait=False``: the kills run on a thread of their own."""
+    if wait:
+        stop_owned_work(session_id, owner)
+        return
+    threading.Thread(
+        target=stop_owned_work, args=(session_id, owner), daemon=True, name=f"stop-{owner}"
+    ).start()
 
 
 async def run_agent(
@@ -144,14 +163,15 @@ async def run_agent(
     Returns:
         AgentResult with the agent's final output.
     """
-    MAX_DEPTH = 5
-
-    if depth >= MAX_DEPTH:
+    if depth > MAX_AGENT_DEPTH:
         return AgentResult(
             agent_id="",
             agent_type=agent_type,
-            output=f"[Agent Error] Maximum nesting depth ({MAX_DEPTH}) exceeded.",
-            stop_reason="error",
+            output=(
+                f"[Agent Error] Agents nest at most {MAX_AGENT_DEPTH} levels; "
+                "this agent cannot start another."
+            ),
+            stop_reason="failed",
         )
 
     # Resolve config; a config passed in takes the limits it leaves unset from
@@ -163,7 +183,7 @@ async def run_agent(
             agent_id="",
             agent_type=agent_type,
             output=f"[Agent Error] {e}",
-            stop_reason="error",
+            stop_reason="failed",
         )
     # Agents approve their own writes, so an agent may only read when it is
     # started from a plan-mode turn or by a read-only agent (a resume through
@@ -194,7 +214,7 @@ async def run_agent(
             agent_id="",
             agent_type=config.agent_type,
             output=f"[Agent Error] {why_not}",
-            stop_reason="error",
+            stop_reason="failed",
         )
 
     from server.agents.providers import model_key_for_id as _model_key_for_id
@@ -222,7 +242,7 @@ async def run_agent(
                 agent_id="",
                 agent_type=config.agent_type,
                 output=f"[Agent Error] {_why}",
-                stop_reason="error",
+                stop_reason="failed",
             )
 
     # Pre-flight data-retention gate. Mythos-class models (e.g. Fable 5) reject
@@ -251,7 +271,7 @@ async def run_agent(
             agent_id="",
             agent_type=config.agent_type,
             output=f"[Data retention required] {_dr_reason}",
-            stop_reason="error",
+            stop_reason="failed",
         )
 
     # Generate agent ID and register. A caller may pre-assign the id (team
@@ -268,7 +288,7 @@ async def run_agent(
                 agent_id=resume_agent_id,
                 agent_type=agent_type,
                 output=f"[Agent Error] No stored record for agent {resume_agent_id}; nothing to resume.",
-                stop_reason="error",
+                stop_reason="failed",
             )
         agent_id = resume_agent_id
     else:
@@ -287,7 +307,9 @@ async def run_agent(
     )
     # The on-disk record (and its task registry row) exists from this moment,
     # so a run that is cancelled, crashes or outlives the parent turn still
-    # leaves its transcript, checkpoints and a report behind.
+    # leaves its transcript, checkpoints and a report behind. The agent id
+    # names the conversation; this assignment is a run of its own.
+    run_id = uuid.uuid4().hex[:12]
     journal = AgentJournal.open(
         agent_id,
         session_id=session_id,
@@ -301,6 +323,7 @@ async def run_agent(
         agent_name=agent_name,
         workflow_run_id=workflow_run_id,
         resumed=_resume is not None,
+        run_id=run_id,
     )
     # Live budget grant (Extend on the card): rounds/seconds added to the cap
     # and deadline, read by the runner at every round start.
@@ -402,6 +425,7 @@ async def run_agent(
             resume_messages=_resume["messages"] if _resume else None,
             extension=_extension,
         )
+        result.run_id = run_id
         if _wt_session is not None:
             # Bring the agent's work home: apply its changes UNCOMMITTED to the
             # originating working tree (git status shows them) and remove the
@@ -445,11 +469,11 @@ async def run_agent(
         return result
     except asyncio.CancelledError:
         # The agent was stopped (Stop team button, user clicked Stop, or the
-        # SSE client disconnected). Mark stopped so ListAgents reflects it
-        # and tell the UI so the card row flips to the stopped state, then
+        # SSE client disconnected). Mark it killed so ListAgents reflects it
+        # and tell the UI so the card row flips to the killed state, then
         # re-raise so the cancellation propagates normally.
         log.info("Agent %s cancelled", agent_id)
-        agent_registry.update_status(agent_id, "stopped", "Cancelled by user")
+        agent_registry.update_status(agent_id, "killed", "Cancelled by user")
         _close_journal(journal, "cancelled", "[Agent cancelled before it started working]")
         stop_channel = event_channel or session_id
         if stop_channel:
@@ -461,7 +485,7 @@ async def run_agent(
                     "agent_type": config.agent_type,
                     "team_id": team_id,
                     "parent_agent_id": parent_agent_id,
-                    "phase": "stopped",
+                    "phase": "killed",
                     "stop_reason": "cancelled",
                 },
             )
@@ -469,7 +493,7 @@ async def run_agent(
     except Exception as e:
         log.error("Agent %s failed: %s", agent_id, e, exc_info=True)
         agent_registry.update_status(agent_id, "failed", str(e))
-        _close_journal(journal, "error", f"[Agent Error] {e}")
+        _close_journal(journal, "failed", f"[Agent Error] {e}")
         fail_channel = event_channel or session_id
         if fail_channel:
             event_bus.publish(
@@ -480,7 +504,7 @@ async def run_agent(
                     "agent_type": config.agent_type,
                     "team_id": team_id,
                     "phase": "failed",
-                    "stop_reason": "error",
+                    "stop_reason": "failed",
                     "error": str(e),
                 },
             )
@@ -488,7 +512,8 @@ async def run_agent(
             agent_id=agent_id,
             agent_type=config.agent_type,
             output=f"[Agent Error] {e}",
-            stop_reason="error",
+            stop_reason="failed",
+            run_id=run_id,
         )
     finally:
         if _ro_token is not None:
@@ -744,27 +769,6 @@ async def _run_agent_loop(
             effort_label=effort_label,
         )
 
-    tools_called: list[str] = []
-    all_text_parts: list[str] = []
-    # Notify delivers its message as a route_tool side-effect, not as tool
-    # output or model text. A subagent's result is its returned text, so capture
-    # Notify messages and fold them into that result at every exit; else a
-    # subagent that "delivers" via Notify has that content (and its links)
-    # silently dropped before the parent ever sees it.
-    notifications: list[str] = []
-
-    def _finalize(text: str) -> str:
-        """Merge captured Notify messages with the agent's own text,
-        dropping empties and exact dupes (the model may notify AND echo)."""
-        blocks: list[str] = []
-        seen: set[str] = set()
-        for part in [*notifications, text]:
-            part = (part or "").strip()
-            if part and part not in seen:
-                seen.add(part)
-                blocks.append(part)
-        return "\n\n".join(blocks)
-
     # Progress events publish to event_channel when set (e.g. a background
     # subagent's private channel) so they don't bleed into a concurrent
     # /api/chat turn draining the session channel; otherwise to session_id.
@@ -790,18 +794,12 @@ async def _run_agent_loop(
         }
         event_bus.publish(progress_channel, ev)
 
-    def _preview(text: str, limit: int = 200) -> str:
-        s = (text or "").strip()
-        if len(s) <= limit:
-            return s
-        return s[:limit] + "\u2026"
-
     # Full task text (generous cap): the card shows the whole brief for rows
     # that were not pre-announced by team_started — spawned children mainly.
     # Report the RESOLVED model_id (threaded into this loop).
     _emit(
         "started",
-        task=_preview(task, 2000),
+        task=preview(task, 2000),
         model=model_id,
         max_turns=config.max_turns,
         deadline_s=config.deadline_seconds,
@@ -827,7 +825,7 @@ async def _run_agent_loop(
                 agent_id=agent_id,
                 agent_type=config.agent_type,
                 output=f"[Agent Error] On-device model '{model_key}' could not be served: {e}",
-                stop_reason="error",
+                stop_reason="failed",
             )
         _local_turn_marked = True
         adapter = LocalAdapter(
@@ -885,45 +883,30 @@ async def _run_agent_loop(
         ws_latch=latch_workspace(),
     )
 
-    # Drain run_turn: an async generator yielding SSE-format ndjson strings
-    # ("data: {...}\n\n" / "data: [DONE]\n\n" / ": hb\n\n" heartbeat
-    # comments). THIS PARSING IS COUPLED TO runner.py's PINNED SSE FRAME
-    # VOCABULARY (see its own module docstring on golden-fixture pinning) —
-    # a future frame rename/reshape needs a matching update here. Kept
-    # deliberately minimal: text (buffered per round, flushed on the round's
-    # usage frame, so one "text" event per round, not one per streamed
-    # delta), the running usage total, tool call/
-    # result previews for progress events, and Notify payloads folded into
-    # the returned output.
+    # Drain run_turn (server/agents/run_frames.py reads its frames) as a task
+    # of its own, so the watchdog (server/agents/run_clock.py) can cancel it
+    # at the hard end of the run's time while a tool still blocks. The
+    # commands the run starts are owned by it (server/tasks/owner.py): a
+    # cancel or the deadline stops them too.
     turn_start = time.monotonic()
-    rounds_used = 0
-    turn_no = 0
-    final_usage = {
-        "input_tokens": 0,
-        "output_tokens": 0,
-        "cache_read_tokens": 0,
-        "cache_creation_tokens": 0,
-        "cost_usd": 0.0,
-    }
-    round_text_parts: list[str] = []
-    error_text: str | None = None
-    # The final round's message is the report the caller receives; the
-    # earlier rounds are narration that lives in the journal.
-    last_round_text = ""
-    # Set when the engine reports the session's cost cap: the engine gives
-    # the agent one final round to report, then ends the run.
-    cost_capped = False
+    frames = RunFrames(
+        _emit, config=config, extension=extension, elapsed=lambda: time.monotonic() - turn_start
+    )
+    owner = f"agent:{agent_id}"
 
-    def _flush_round_text() -> None:
-        nonlocal last_round_text
-        if not round_text_parts:
-            return
-        round_text = "".join(round_text_parts)
-        round_text_parts.clear()
-        if round_text.strip():
-            all_text_parts.append(round_text)
-            last_round_text = round_text
-            _emit("text", turn=turn_no, text=_preview(round_text, 2000))
+    async def _drain() -> None:
+        async for chunk in run_turn(ctx):
+            frames.feed(chunk)
+
+    def _salvage(reason: str, error: str = "") -> str:
+        return salvage_report(
+            reason,
+            texts=frames.all_text_parts,
+            tools_called=frames.tools_called,
+            turns_used=frames.rounds_used,
+            error=error,
+            agent_id=agent_id,
+        )
 
     _nesting_token = agent_nesting_ctx.set(
         {
@@ -933,128 +916,77 @@ async def _run_agent_loop(
             "event_channel": event_channel,
         }
     )
+    drain = asyncio.ensure_future(run_owned(owner, _drain()))
+    watchdog = asyncio.ensure_future(
+        watch_deadline(
+            drain,
+            started=turn_start,
+            limit_s=config.deadline_seconds,
+            extension=extension,
+            clock=time.monotonic,
+        )
+    )
+    out_of_time = False
     try:
-        async for chunk in run_turn(ctx):
-            for raw_line in chunk.splitlines():
-                if not raw_line.startswith("data: "):
-                    continue  # heartbeat comments (": hb") and blank lines
-                payload = raw_line[len("data: ") :]
-                if payload == "[DONE]":
-                    continue
-                try:
-                    frame = json.loads(payload)
-                except json.JSONDecodeError:
-                    continue
-
-                if "usage" in frame:
-                    # One usage frame per round, with CUMULATIVE totals — take
-                    # the latest as the running total, and flush this round's
-                    # buffered text (all of it already streamed by this point;
-                    # runner.py emits usage right after the round's content).
-                    u = frame["usage"]
-                    final_usage = {
-                        "input_tokens": u.get("total_input", 0),
-                        "output_tokens": u.get("total_output", 0),
-                        "cache_read_tokens": u.get("total_cache_read", 0),
-                        "cache_creation_tokens": u.get("total_cache_creation", 0),
-                        "cost_usd": u.get("estimated_cost_usd", 0.0),
-                    }
-                    rounds_used += 1
-                    turn_no = rounds_used
-                    _flush_round_text()
-                    _emit(
-                        "turn_start",
-                        turn=turn_no + 1,
-                        **budget_readout(
-                            config,
-                            extension,
-                            next_turn=turn_no + 1,
-                            elapsed=time.monotonic() - turn_start,
-                            usage=final_usage,
-                            cost_capped=cost_capped,
-                        ),
-                    )
-                elif "text" in frame and isinstance(frame.get("text"), str):
-                    round_text_parts.append(frame["text"])
-                elif "error" in frame:
-                    error_text = frame["error"]
-                elif "budget_warning" in frame:
-                    cost_capped = True
-                elif "skill_input" in frame:
-                    # The engine resolves a dispatched call before it sends
-                    # the frame (runner.py), so this is the real tool.
-                    tool_name = frame["skill_input"]
-                    tool_input_visible = frame.get("input") or {}
-                    tools_called.append(tool_name)
-                    _visible_input = json.dumps(tool_input_visible)
-                    _emit(
-                        "tool_call",
-                        turn=turn_no,
-                        tool_name=tool_name,
-                        tool_input_preview=_preview(_visible_input, 240),
-                        tool_input_full=_preview(_visible_input, 4000),
-                    )
-                elif "skill_result" in frame:
-                    tool_name = frame["skill_result"]
-                    output_preview = frame.get("output") or ""
-                    _emit(
-                        "tool_result",
-                        turn=turn_no,
-                        tool_name=tool_name,
-                        output_preview=_preview(output_preview, 240),
-                        output_full=_preview(output_preview, 4000),
-                        # The gate decided (tool_executor.tool_outcome).
-                        status="error" if frame.get("is_error") else "ok",
-                    )
-                elif "notify" in frame:
-                    msg = (frame["notify"] or {}).get("message", "")
-                    if msg:
-                        notifications.append(msg)
+        try:
+            await drain
+        except asyncio.CancelledError:
+            this_task = asyncio.current_task()
+            cut_by_clock = watchdog.done() and not watchdog.cancelled() and watchdog.result()
+            if not cut_by_clock or (this_task is not None and this_task.cancelling()):
+                raise
+            out_of_time = True
     except asyncio.CancelledError:
         # The run is being killed (Stop, the parent stream closing, a server
-        # shutdown). The record still gets a report: what the agent said
-        # last and what it ran, assembled here since the model cannot.
-        _flush_round_text()
+        # shutdown). Its commands are stopped, every open call gets an
+        # interrupted result, and the record gets a report assembled from
+        # what the agent said last and what it ran.
+        _stop_owned_work(session_id, owner, wait=False)
+        frames.flush_round_text()
         _close_journal(
             journal,
             "cancelled",
-            salvage_report(
-                "cancelled",
-                texts=all_text_parts,
-                tools_called=tools_called,
-                turns_used=rounds_used,
-                agent_id=agent_id,
-            ),
-            turns_used=rounds_used,
-            usage=final_usage,
-            messages=ctx.messages,
+            _salvage("cancelled"),
+            turns_used=frames.rounds_used,
+            usage=frames.final_usage,
+            messages=pair_interrupted(ctx.messages, "the run was cancelled"),
         )
         raise
     except Exception as e:
-        _flush_round_text()
+        frames.flush_round_text()
         _close_journal(
             journal,
-            "error",
-            salvage_report(
-                "error",
-                texts=all_text_parts,
-                tools_called=tools_called,
-                turns_used=rounds_used,
-                error=str(e),
-                agent_id=agent_id,
-            ),
-            turns_used=rounds_used,
-            usage=final_usage,
-            messages=ctx.messages,
+            "failed",
+            _salvage("failed", str(e)),
+            turns_used=frames.rounds_used,
+            usage=frames.final_usage,
+            messages=pair_interrupted(ctx.messages, "the run failed"),
         )
         raise
     finally:
+        watchdog.cancel()
         agent_nesting_ctx.reset(_nesting_token)
-        _flush_round_text()  # catch trailing text with no following usage frame
+        frames.flush_round_text()  # catch trailing text with no following usage frame
         if _local_turn_marked:
             from server.local import serving as _serving
 
             _serving.end_turn()
+    if out_of_time:
+        # The hard end: the calls that were running get interrupted results
+        # with their own ids, and their commands are stopped before the
+        # record closes.
+        await asyncio.get_running_loop().run_in_executor(
+            _agent_executor, _stop_owned_work, session_id, owner
+        )
+        ctx.messages = pair_interrupted(ctx.messages, "the run reached its time limit")
+    rounds_used = frames.rounds_used
+    final_usage = frames.final_usage
+    tools_called = frames.tools_called
+    all_text_parts = frames.all_text_parts
+    last_round_text = frames.last_round_text
+    error_text = frames.error_text
+    cost_capped = frames.cost_capped
+    _finalize = frames.finalize
 
     elapsed = time.monotonic() - turn_start
     # run_turn's own last-round handling (the max_rounds cap, or a deadline
@@ -1073,7 +1005,9 @@ async def _run_agent_loop(
     )
     # Its own time: waiting on agents it started does not count (ToolScope.waited).
     _own_elapsed = elapsed - float(_ext.get("waited") or 0.0)
-    _time_up = _deadline_total is not None and _own_elapsed >= SOFT_LIMIT_FRACTION * _deadline_total
+    _time_up = out_of_time or (
+        _deadline_total is not None and _own_elapsed >= SOFT_LIMIT_FRACTION * _deadline_total
+    )
     # Repeated refused calls ended the run (ToolScope.refused, round_cap).
     _refused_stop = bool(_ext.get("finish"))
     stopped_early = cost_capped or rounds_used >= _cap or _time_up or _refused_stop
@@ -1122,9 +1056,10 @@ async def _run_agent_loop(
         elif _refused_stop and rounds_used < _cap:
             stop_reason, reason_text = "refused_calls", "stopped after repeated refused calls"
         else:
-            stop_reason, reason_text = "turn_limit", f"reached turn limit ({_cap})"
+            stop_reason, reason_text = "round_limit", f"reached the round limit ({_cap})"
         stop_note = f"[Agent stopped - {reason_text}]"
-        if not body_text.strip():
+        if out_of_time or not body_text.strip():
+            # A run cut while a tool ran never wrote its report.
             body_text = salvage_report(
                 stop_reason,
                 texts=all_text_parts,
@@ -1133,9 +1068,9 @@ async def _run_agent_loop(
                 agent_id=agent_id,
             )
         final_output = f"{stop_note}\n\n{body_text}"
-        # A limit stop is "stopped" (outcome.run_status): its work is partial.
+        # A limit stop is "killed" (outcome.run_status): its work is partial.
         # The stop reason names the limit for the UI and the parent.
-        _emit("stopped", turns_used=rounds_used, status="stopped", stop_reason=stop_reason)
+        _emit("killed", turns_used=rounds_used, status="killed", stop_reason=stop_reason)
         _close_journal(
             journal,
             stop_reason,
@@ -1155,7 +1090,7 @@ async def _run_agent_loop(
             structured_output=structured,
         )
 
-    reason = "error" if failed else "completed"
+    reason = "failed" if failed else "completed"
     status = run_status(reason)
     _emit(status, turn=rounds_used, turns_used=rounds_used, status=status, stop_reason=reason)
     _close_journal(

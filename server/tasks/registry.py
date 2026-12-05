@@ -8,12 +8,16 @@ reconciled on boot.
 The reconcile logic is deliberately kind-aware:
 
 - ``agent``/``workflow`` rows are in-process asyncio work; a restart always
-  kills them, so any 'running' row from another server pid is interrupted.
+  kills them, so any 'pending' or 'running' row from another server pid is
+  recorded as 'killed'.
 - ``shell`` rows own a real child process in its own process group, which
-  survives the server restart. Those are probed: dead pid -> interrupted with
+  survives the server restart. Those are probed: dead pid -> killed with
   the output-file tail; live pid -> RE-ADOPTED (status stays 'running') with a
   liveness watcher that closes the row when the pid vanishes. The exit code is
   unknowable after re-parenting, recorded as NULL with an explanatory note.
+
+A row's status is one of the job states of server/agents/outcome.py:
+pending (it waits for a slot), running, completed, failed, killed.
 """
 
 import json
@@ -26,6 +30,7 @@ import uuid
 from contextlib import contextmanager
 from datetime import UTC, datetime
 
+from server.agents.outcome import END_STATES
 from server.infrastructure.paths import storage_root
 
 log = logging.getLogger("whisper-studio")
@@ -121,8 +126,10 @@ def create_task(
     output_path: str | None = None,
     meta: dict | None = None,
     task_id: str | None = None,
+    pending: bool = False,
 ) -> str:
-    """Register a new running task and return its id."""
+    """Register a new task and return its id. A ``pending`` task waits for
+    a slot; ``mark_running`` moves it on when the work starts."""
     if kind not in ("shell", "agent", "workflow"):
         raise ValueError(f"unknown task kind: {kind!r}")
     tid = task_id or uuid.uuid4().hex[:12]
@@ -132,13 +139,14 @@ def create_task(
         with _get_conn() as conn:
             conn.execute(
                 f"INSERT INTO agent_tasks ({_COLUMNS}) "
-                "VALUES (?, ?, ?, ?, ?, 'running', NULL, NULL, ?, NULL, ?, ?, ?, ?, NULL)",
+                "VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, ?, ?, ?, ?, NULL)",
                 (
                     tid,
                     kind,
                     session_id or "",
                     (title or "").strip()[:200] or kind,
                     command,
+                    "pending" if pending else "running",
                     output_path,
                     json.dumps(meta) if meta else None,
                     os.getpid(),
@@ -201,6 +209,26 @@ def ensure_running_task(
     )
 
 
+def mark_running(task_id: str) -> dict | None:
+    """Move a pending task to running when its work starts. Returns the
+    row, or None when the task was not pending (a cancel came first)."""
+    _ensure_table()
+    try:
+        with _get_conn() as conn:
+            cur = conn.execute(
+                "UPDATE agent_tasks SET status='running', updated_at=? "
+                "WHERE task_id=? AND status='pending'",
+                (_utc_now_iso(), task_id),
+            )
+            if not cur.rowcount:
+                return None
+            row = conn.execute("SELECT * FROM agent_tasks WHERE task_id=?", (task_id,)).fetchone()
+        return _row_to_task(row) if row else None
+    except sqlite3.DatabaseError as e:
+        log.warning("tasks.registry: mark_running failed: %s", e)
+        return None
+
+
 def attach_pid(task_id: str, pid: int) -> None:
     """Record the process-group leader pid of a shell task."""
     _ensure_table()
@@ -223,14 +251,15 @@ def finish_task(
 ) -> dict | None:
     """Close a task lease; returns the finished row (for event emission).
 
-    Finishing is idempotent and only transitions rows still marked 'running',
-    so a stop racing a natural exit records exactly one terminal status.
+    Finishing is idempotent and only transitions rows still marked 'pending'
+    or 'running', so a stop racing a natural exit records exactly one end
+    state (server/agents/outcome.py END_STATES).
 
     Retries transient sqlite lock errors: the waiter threads that call this
     are one-shot, so a busy-timeout here would otherwise strand the row as
     'running' forever.
     """
-    if status not in ("completed", "failed", "stopped", "interrupted"):
+    if status not in END_STATES:
         raise ValueError(f"invalid terminal status: {status!r}")
     now = _utc_now_iso()
     _ensure_table()
@@ -240,7 +269,8 @@ def finish_task(
             with _get_conn() as conn:
                 cur = conn.execute(
                     "UPDATE agent_tasks SET status=?, exit_code=?, result_text=?, "
-                    "updated_at=?, finished_at=? WHERE task_id=? AND status='running'",
+                    "updated_at=?, finished_at=? "
+                    "WHERE task_id=? AND status IN ('pending', 'running')",
                     (status, exit_code, (result_text or "")[:4000], now, now, task_id),
                 )
                 if not cur.rowcount:
@@ -311,15 +341,16 @@ def _prune_finished_locked(conn) -> None:
         .replace("+00:00", "Z")
     )
     conn.execute(
-        "DELETE FROM agent_tasks WHERE status != 'running' AND finished_at < ?",
+        "DELETE FROM agent_tasks WHERE status IN ('completed', 'failed', 'killed') "
+        "AND finished_at < ?",
         (cutoff,),
     )
     conn.execute(
         """
         DELETE FROM agent_tasks
-        WHERE status != 'running'
+        WHERE status IN ('completed', 'failed', 'killed')
           AND task_id NOT IN (
-            SELECT task_id FROM agent_tasks WHERE status != 'running'
+            SELECT task_id FROM agent_tasks WHERE status IN ('completed', 'failed', 'killed')
             ORDER BY finished_at DESC LIMIT ?
           )
         """,
@@ -439,16 +470,18 @@ def _watch_adopted(task_id: str, pid: int) -> None:
 
 
 def reconcile_on_boot() -> dict:
-    """Reconcile 'running' leases owned by a previous server process.
+    """Reconcile 'pending' and 'running' leases owned by a previous server
+    process.
 
-    Returns counts {interrupted, adopted} for the boot log.
+    Returns counts {killed, adopted} for the boot log.
     """
     _ensure_table()
-    interrupted = adopted = 0
+    killed = adopted = 0
     try:
         with _get_conn() as conn:
             rows = conn.execute(
-                "SELECT * FROM agent_tasks WHERE status='running' AND owner_pid != ?",
+                "SELECT * FROM agent_tasks WHERE status IN ('pending', 'running') "
+                "AND owner_pid != ?",
                 (os.getpid(),),
             ).fetchall()
         for row in rows:
@@ -471,14 +504,13 @@ def reconcile_on_boot() -> dict:
             tail = _tail_of_file(task.get("output_path"))
             finish_task(
                 task["task_id"],
-                status="interrupted",
+                status="killed",
                 exit_code=None,
-                result_text=(f"{tail}\n" if tail else "")
-                + "[interrupted] server restarted mid-run",
+                result_text=(f"{tail}\n" if tail else "") + "[killed] the app restarted mid-run",
             )
-            interrupted += 1
+            killed += 1
     except sqlite3.DatabaseError as e:
         log.warning("tasks.registry: reconcile_on_boot failed: %s", e)
-    if interrupted or adopted:
-        log.info("tasks.registry: boot reconcile interrupted=%d adopted=%d", interrupted, adopted)
-    return {"interrupted": interrupted, "adopted": adopted}
+    if killed or adopted:
+        log.info("tasks.registry: boot reconcile killed=%d adopted=%d", killed, adopted)
+    return {"killed": killed, "adopted": adopted}

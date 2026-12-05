@@ -108,13 +108,13 @@ describe('backgroundTaskStore', () => {
     });
     const store = useBackgroundTaskStore.getState();
     store.upsert(hydrated);
-    store.applyEvent('s1', ev({ event_type: 'task_stopped', status: 'stopped' }));
+    store.applyEvent('s1', ev({ event_type: 'task_killed', status: 'killed' }));
     const t = useBackgroundTaskStore.getState().tasks.t1;
     expect(t.command).toBe('sleep 60');
     expect(t.pid).toBe(4242);
     expect(t.output_path).toBe('/tmp/t1.txt');
     expect(t.created_at).toBe('2026-07-18T04:59:00Z');
-    expect(t.status).toBe('stopped');
+    expect(t.status).toBe('killed');
   });
 
   it('hydrate keeps running rows and rows finished within the linger window', async () => {
@@ -133,10 +133,10 @@ describe('backgroundTaskStore', () => {
     expect(Object.keys(useBackgroundTaskStore.getState().tasks)).toEqual(['a']);
   });
 
-  it('stopTask marks the row stopped when the server accepts', async () => {
+  it('stopTask marks the row killed when the server accepts', async () => {
     useBackgroundTaskStore.getState().applyEvent('s1', ev());
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ stopped: true }) }));
     await expect(useBackgroundTaskStore.getState().stopTask('t1')).resolves.toBe(true);
-    expect(useBackgroundTaskStore.getState().tasks.t1.status).toBe('stopped');
+    expect(useBackgroundTaskStore.getState().tasks.t1.status).toBe('killed');
   });
 });

@@ -40,7 +40,7 @@ TERMINAL_STATUSES = frozenset({DONE, "failed", "stopped", "stale"})
 # Workflow status (this module's vocabulary) -> registry status + its event.
 _TASK_TERMINAL = {
     DONE: ("completed", "task_completed"),
-    "stopped": ("stopped", "task_stopped"),
+    "stopped": ("killed", "task_killed"),
 }
 
 

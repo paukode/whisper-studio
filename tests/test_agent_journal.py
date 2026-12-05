@@ -99,15 +99,15 @@ def test_a_workflow_agent_keeps_its_whole_task_and_its_run(monkeypatch):
     assert task.startswith(title) and len(title) <= 200
 
 
-def test_turn_limit_is_named_and_the_final_round_asks_for_a_report(monkeypatch):
+def test_round_limit_is_named_and_the_final_round_asks_for_a_report(monkeypatch):
     _patch_engine(monkeypatch, _tool_then_text("FINDINGS: partial, two files checked."))
     cfg = dataclasses.replace(get_agent_config("general"), max_turns=2, deadline_seconds=None)
     result = asyncio.run(run_agent("search", config=cfg, session_id="s1", model_id_override="m"))
-    assert result.stop_reason == "turn_limit"
-    assert result.output.startswith("[Agent stopped - reached turn limit (2)]")
+    assert result.stop_reason == "round_limit"
+    assert result.output.startswith("[Agent stopped - reached the round limit (2)]")
     assert "FINDINGS: partial" in result.output
     rec = _record(result.agent_id)
-    assert rec["meta"]["stop_reason"] == "turn_limit"
+    assert rec["meta"]["stop_reason"] == "round_limit"
     # The final-round reminder carried the report template into the transcript.
     assert "Write your final report now" in json.dumps(rec["messages"])
 
@@ -167,12 +167,12 @@ def test_cancelled_run_leaves_a_salvage_report(monkeypatch):
 
     asyncio.run(_run())
     rec = _record("salvage-me")
-    assert rec["meta"]["status"] == "stopped" and rec["meta"]["stop_reason"] == "cancelled"
+    assert rec["meta"]["status"] == "killed" and rec["meta"]["stop_reason"] == "cancelled"
     assert "cancelled before it could report" in rec["report"]
     assert mention("Grep") in rec["report"]
     assert f"{mention('Job.output')} salvage-me" in rec["report"]
     row = registry.get_task("salvage-me")
-    assert row is not None and row["status"] == "stopped"
+    assert row is not None and row["status"] == "killed"
     assert "cancelled before it could report" in row["result_text"]
 
 
@@ -234,7 +234,7 @@ def test_finished_agent_resumes_with_its_context(monkeypatch):
 
 def test_resume_without_a_record_fails_plainly():
     result = asyncio.run(run_agent("hello", session_id="s1", resume_agent_id="ghost-agent"))
-    assert result.status == "failed" and result.stop_reason == "error"
+    assert result.status == "failed" and result.stop_reason == "failed"
     assert "nothing to resume" in result.output
 
 
@@ -262,7 +262,7 @@ def test_the_agent_result_carries_the_whole_report_and_the_relay_rule(monkeypatc
             agent_id=kwargs["agent_id"],
             agent_type="general",
             output=long_report,
-            stop_reason="turn_limit",
+            stop_reason="round_limit",
             turns_used=7,
         )
 
@@ -278,7 +278,7 @@ def test_the_agent_result_carries_the_whole_report_and_the_relay_rule(monkeypatc
     )
     assert out["output"] == long_report  # the head and the tail
     assert out["relay"] == journal_mod.RELAY_NOTE
-    assert out["stop_reason"] == "turn_limit" and out["turns_used"] == 7
+    assert out["stop_reason"] == "round_limit" and out["turns_used"] == 7
     assert out["name"] == "research"
 
 
@@ -340,7 +340,7 @@ def test_agent_report_rows_reach_the_model_as_a_user_turn():
                     "agent_id": "abc",
                     "agent_type": "general",
                     "result": "FINDINGS: it is a payments company.",
-                    "status": "stopped",
+                    "status": "killed",
                     "stop_reason": "cancelled",
                     "turns_used": 12,
                 }

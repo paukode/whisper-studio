@@ -145,7 +145,7 @@ def test_esc_stop_flow_end_to_end(tmp_path):
         deadline = time.time() + 3
         while time.time() < deadline and get_task(task_id)["status"] == "running":
             time.sleep(0.05)
-        assert get_task(task_id)["status"] == "stopped"
+        assert get_task(task_id)["status"] == "killed"
 
         # Second stop for the same session: nothing left to kill.
         r = c.post("/api/workspace/shell/tasks/stop", json=stop_body)

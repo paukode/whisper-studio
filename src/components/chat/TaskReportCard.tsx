@@ -29,12 +29,12 @@ export function durationText(ms: number | null | undefined): string {
   return `${seconds}s`;
 }
 
-/** The outcome chip: finished (exit 0), failed with its exit code, or stopped
- *  (the runtime cap). */
+/** The outcome chip: finished (exit 0), failed with its exit code, or killed
+ *  (a stop, or the runtime cap). */
 function outcome(report: TaskReportPayload): { text: string; tone: 'done' | 'err' | 'neutral' } {
   const code = report.exit_code;
   if (report.status === 'completed') return { text: 'finished', tone: 'done' };
-  if (report.status === 'stopped') return { text: 'stopped', tone: 'neutral' };
+  if (report.status === 'killed') return { text: 'killed', tone: 'neutral' };
   return { text: code != null ? `failed · exit ${code}` : 'failed', tone: 'err' };
 }
 

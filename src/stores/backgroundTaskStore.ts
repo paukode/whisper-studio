@@ -10,7 +10,7 @@
  * a selector).
  */
 import { create } from 'zustand';
-import type { BackgroundTaskInfo, TaskEventPayload } from '@/types/backgroundTasks';
+import { isActive, type BackgroundTaskInfo, type TaskEventPayload } from '@/types/backgroundTasks';
 import { readErrorBody } from '@/api/client';
 
 /** How long a finished row stays in the list. */
@@ -36,7 +36,7 @@ interface BackgroundTaskState {
 
 function countRunning(tasks: Record<string, BackgroundTaskInfo>): number {
   let n = 0;
-  for (const id in tasks) if (tasks[id].status === 'running') n += 1;
+  for (const id in tasks) if (isActive(tasks[id].status)) n += 1;
   return n;
 }
 
@@ -60,13 +60,14 @@ export const useBackgroundTaskStore = create<BackgroundTaskState>((set, get) => 
    *  (a resumed agent keeps its id) stays. */
   const scheduleLeave = (task: BackgroundTaskInfo): void => {
     cancelLeave(task.task_id);
-    if (task.status === 'running') return;
+    if (isActive(task.status)) return;
     const delay = Math.max(0, lingerUntil(task) - Date.now());
     leaveTimers.set(
       task.task_id,
       setTimeout(() => {
         leaveTimers.delete(task.task_id);
-        if (get().tasks[task.task_id]?.status !== 'running') get().dismiss(task.task_id);
+        const current = get().tasks[task.task_id];
+        if (!current || !isActive(current.status)) get().dismiss(task.task_id);
       }, delay),
     );
   };
@@ -116,7 +117,7 @@ export const useBackgroundTaskStore = create<BackgroundTaskState>((set, get) => 
         const now = Date.now();
         const tasks: Record<string, BackgroundTaskInfo> = {};
         for (const t of data.tasks) {
-          if (t.status === 'running' || lingerUntil(t) > now) tasks[t.task_id] = t;
+          if (isActive(t.status) || lingerUntil(t) > now) tasks[t.task_id] = t;
         }
         for (const id of leaveTimers.keys()) cancelLeave(id);
         set({ tasks, runningCount: countRunning(tasks) });
@@ -133,9 +134,9 @@ export const useBackgroundTaskStore = create<BackgroundTaskState>((set, get) => 
       if (!r.ok) throw new Error(await readErrorBody(r));
       const data = (await r.json()) as { stopped: boolean };
       if (data.stopped) {
-        // Optimistic: the waiter's task_stopped event confirms shortly.
+        // Optimistic: the waiter's task_killed event confirms shortly.
         const existing = get().tasks[taskId];
-        if (existing) put({ ...existing, status: 'stopped' });
+        if (existing) put({ ...existing, status: 'killed' });
       }
       return data.stopped;
     },

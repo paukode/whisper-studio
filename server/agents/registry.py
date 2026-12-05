@@ -6,6 +6,8 @@ import threading
 import time
 from dataclasses import dataclass, field
 
+from server.agents.outcome import END_STATES
+
 
 @dataclass
 class AgentInfo:
@@ -58,7 +60,7 @@ class AgentRegistry:
             if info:
                 info.status = status
                 info.result = result
-                if status in ("completed", "failed", "stopped"):
+                if status in END_STATES:
                     info.completed_at = time.time()
 
     def get(self, agent_id: str) -> AgentInfo | None:
@@ -80,7 +82,7 @@ class AgentRegistry:
             to_remove = [
                 aid
                 for aid, info in self._agents.items()
-                if info.status in ("completed", "failed", "stopped")
+                if info.status in END_STATES
                 and info.completed_at is not None
                 and info.completed_at < cutoff
             ]

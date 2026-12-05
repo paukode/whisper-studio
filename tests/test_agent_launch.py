@@ -15,8 +15,8 @@ import pytest
 
 from server.security import permissions
 from server.tasks import registry, shell
+from tests.golden_harness import ModelRouter as _Models
 from tests.golden_harness import (
-    FakeBedrockClient,
     msg_end,
     msg_start,
     run_chat_turn,
@@ -25,37 +25,6 @@ from tests.golden_harness import (
 )
 
 BUILT_IN = ("general", "explore", "plan", "verify")
-
-
-class _Models:
-    """One Bedrock client for the chat and its agents. A script is a list of
-    rounds, or a function of the request that returns the round, for a model
-    that reads its tool results before it calls the next tool."""
-
-    def __init__(self, **scripts):
-        self.scripts = {k: list(v) if isinstance(v, list) else v for k, v in scripts.items()}
-        self.requests: dict[str, list[dict]] = {k: [] for k in scripts}
-
-    def invoke_model_with_response_stream(self, modelId, contentType, accept, body):
-        request = json.loads(body)
-        first = json.dumps(request["messages"][0])
-        for marker, script in self.scripts.items():
-            if f"[{marker}]" not in first:
-                continue
-            self.requests[marker].append(request)
-            if callable(script):
-                rounds = [script(request, len(self.requests[marker]))]
-            else:
-                if not script:
-                    raise RuntimeError(f"no scripted round left for [{marker}]")
-                rounds = [script.pop(0)]
-            return FakeBedrockClient(rounds).invoke_model_with_response_stream(
-                modelId, contentType, accept, body
-            )
-        raise RuntimeError(f"a model call no script names: {first[:300]}")
-
-    def invoke_model(self, *a, **kw):  # compaction is not part of these turns
-        raise AssertionError("no summary call expected")
 
 
 def _text(text: str) -> list[dict]:
