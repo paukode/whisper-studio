@@ -26,7 +26,7 @@ BACKGROUND_TASK_TOOLS: list[dict] = [
     {
         "name": "Job.status",
         "description": (
-            "Check on background tasks (shell commands, detached agents, or "
+            "Check on background tasks (shell commands, background agents, or "
             "workflow runs — NOT the todo list). Without task_id: lists this "
             "session's background tasks plus anything running elsewhere. With "
             "task_id: full status for that task. Do not poll: a task event "
@@ -67,7 +67,7 @@ BACKGROUND_TASK_TOOLS: list[dict] = [
     {
         "name": "Job.wait",
         "description": (
-            "Wait until background tasks (shell commands, detached agents, or "
+            "Wait until background tasks (shell commands, background agents, or "
             "workflow runs) finish, then return their status and result. mode "
             "'all' (default) waits for every task_id, 'any' returns when the "
             "first one finishes. Returns early with timed_out true after "
@@ -97,7 +97,7 @@ BACKGROUND_TASK_TOOLS: list[dict] = [
     {
         "name": "Job.stop",
         "description": (
-            "Stop a RUNNING background task (shell command, detached agent, or "
+            "Stop a RUNNING background task (shell command, background agent, or "
             "workflow run, NOT an item of the task list, which Tasks writes). The "
             "task records status 'stopped' and a task event fires in the "
             "session."

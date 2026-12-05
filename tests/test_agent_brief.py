@@ -1,6 +1,6 @@
 """The brief of an agent: a free task plus the parts a caller forgets
-(server/agents/brief.py). The Agent tool and a Team member use the same
-parts, and the server builds the one text the agent reads."""
+(server/agents/brief.py). The chat and an agent that starts a child call
+the same Agent tool, and the server builds the one text the agent reads."""
 
 import asyncio
 import json
@@ -49,15 +49,15 @@ def test_a_brief_with_an_empty_required_part_is_refused(given, names):
         compose(given)
 
 
-def test_the_agent_tools_and_a_team_member_share_the_parts():
-    from server.agent_tools.schemas import SPAWN_AGENT_TOOL, TEAM_CREATE_TOOL
+def test_the_chat_and_an_agent_start_children_with_one_agent_schema():
+    from server.agent_tools.schemas import SPAWN_AGENT_TOOL
     from server.agents.tools import SPAWN_AGENT_TOOL as CHILD_AGENT_TOOL
 
-    member = TEAM_CREATE_TOOL["input_schema"]["properties"]["agents"]["items"]
-    for schema in (SPAWN_AGENT_TOOL["input_schema"], CHILD_AGENT_TOOL["input_schema"], member):
-        assert set(BRIEF_PROPERTIES) <= set(schema["properties"])
-        assert set(BRIEF_REQUIRED) <= set(schema["required"])
-        assert "context" not in schema["properties"]
+    assert CHILD_AGENT_TOOL is SPAWN_AGENT_TOOL
+    schema = SPAWN_AGENT_TOOL["input_schema"]
+    assert set(BRIEF_PROPERTIES) <= set(schema["properties"])
+    assert set(BRIEF_REQUIRED) <= set(schema["required"])
+    assert "context" not in schema["properties"]
     assert "no knowledge of this conversation" in SPAWN_AGENT_TOOL["description"]
 
 
@@ -70,21 +70,6 @@ def test_an_agent_call_with_no_report_starts_no_agent(monkeypatch):
     monkeypatch.setattr("server.agents.runtime.run_agent", never)
     out = asyncio.run(spawn.execute_spawn_agent({"task": "Look around"}, "s1", "m"))
     assert out.startswith("Error:") and "`report`" in out
-
-
-def test_a_team_with_one_thin_member_starts_no_agent(monkeypatch):
-    from server.agent_tools import teams
-
-    async def never(*a, **kw):
-        raise AssertionError("no agent may start")
-
-    monkeypatch.setattr("server.agents.runtime.run_agent", never)
-    members = [
-        {"name": "a", "task": "Read the code", "report": "What it does"},
-        {"name": "b", "task": "Read the tests"},
-    ]
-    out = asyncio.run(teams.execute_team_create({"team_name": "t", "agents": members}, "s1", "m"))
-    assert "Member b" in json.loads(out)["error"]
 
 
 def test_the_final_report_answers_the_brief_first():

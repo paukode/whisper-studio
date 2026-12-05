@@ -18,7 +18,6 @@ import asyncio
 import json
 from unittest.mock import AsyncMock
 
-from server.agent_tools.schemas import SPAWN_AGENT_TOOL, TEAM_CREATE_TOOL
 from server.agents.config import AGENT_TYPES, AgentConfig, get_agent_config, with_run_limits
 from server.agents.runtime import run_agent
 from tests.golden_harness import FakeBedrockClient, msg_end, msg_start, text_block, tool_use_block

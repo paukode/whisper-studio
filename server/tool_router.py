@@ -361,7 +361,7 @@ async def route_tool(
             agent_type="general",
             session_id=session_id,
             model_id_override=model_id,
-            # Same as Agent and Team.create below: the skill's agent runs
+            # Same as Agent below: the skill's agent runs
             # at the turn's effort. Omitting it ran skills at no effort at all.
             effort_label=effort_label,
         )
@@ -475,20 +475,14 @@ async def route_tool(
         return execute_workflow_list(tool_input, session_id), side_effects
 
     # --- Agent tools ---
-    # Agent / SendMessage.agent / receive_messages / complete_coordination
+    # Agent / SendMessage.agent / receive_messages
     # are dispatched from an agent's OWN turn too (server.agents.runtime's
     # unattended inner loop, ported onto this shared executor). Read the
     # ambient nesting context (None outside an agent's own loop, e.g.
     # interactive chat) so a nested call threads the calling agent's real
     # id/depth/team/event-channel through instead of behaving as a fresh,
     # unrelated top-level spawn every time.
-    if tool_name in (
-        "Agent",
-        "SendMessage.agent",
-        "receive_messages",
-        "complete_coordination",
-        "Team.create",
-    ):
+    if tool_name in ("Agent", "SendMessage.agent", "receive_messages"):
         from server.agents.runtime import agent_nesting_ctx
 
         _nesting = agent_nesting_ctx.get()
@@ -534,12 +528,6 @@ async def route_tool(
             return "No pending messages.", side_effects
         return "\n".join(f"[From {m.from_id}]: {m.content}" for m in msgs), side_effects
 
-    if tool_name == "complete_coordination":
-        # Agent-runtime-only tool. It resolves as a normal tool_result
-        # carrying the summary; the coordinator's next round then ends the
-        # turn once it has nothing further to do.
-        return tool_input.get("summary", "Coordination complete."), side_effects
-
     if tool_name == "ListAgents":
         from server.agent_tools import execute_list_agents
 
@@ -556,35 +544,6 @@ async def route_tool(
         from server.agent_tools import execute_send_session_message
 
         output = execute_send_session_message(tool_input, session_id)
-        return output, side_effects
-
-    if tool_name == "Team.create":
-        from server.agent_tools import execute_team_create
-
-        output, team_payload = await execute_team_create(
-            tool_input,
-            model_id,
-            session_id,
-            effort_label=effort_label,
-            parent_agent_id=_nesting["agent_id"] if _nesting else None,
-            depth=_nesting["depth"] if _nesting else 0,
-            event_channel=event_channel,
-        )
-        side_effects.append({"team_results": team_payload})
-        return output, side_effects
-
-    if tool_name == "Team.delete":
-        from server.agent_tools import execute_team_delete
-
-        output = await _submit(loop, executor, lambda ci=tool_input: execute_team_delete(ci))
-        return output, side_effects
-
-    if tool_name == "PromoteAgentType":
-        from server.agent_tools import execute_promote_agent_type
-
-        output = await _submit(
-            loop, executor, lambda ci=tool_input: execute_promote_agent_type(ci, session_id)
-        )
         return output, side_effects
 
     # --- Default: skill/executor fallback ---

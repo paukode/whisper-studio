@@ -126,9 +126,10 @@ export interface ChatMessage {
   toolUse?: ToolUseEvent[];
   skills?: string[];
   traces?: SkillTrace[];
-  /** Live + final per-team progress, keyed by team_id. Populated by
-   *  team_progress SSE events; consumed by the agent rows (AgentRows.tsx)
-   *  rendered alongside the Team.create / Agent tool_use row. */
+  /** Live + final progress of each blocking Agent call's card, keyed by its
+   *  card id (team_id in the frame). Populated by team_progress SSE events;
+   *  consumed by the agent rows (AgentRows.tsx) rendered alongside the Agent
+   *  tool_use row. */
   teamReports?: Record<string, TeamReportData>;
   _thinkingMs?: number;
   _thinkingText?: string;
@@ -381,7 +382,7 @@ export interface TeamProgressEvent {
     name: string;
     task: string;
     agent_type: string;
-    role?: 'team' | 'orchestrator';
+    role?: 'team';
   }>;
   agents_completed?: number;
 }
@@ -446,7 +447,7 @@ export interface TeamAgentReport {
   name: string;
   task: string;
   agent_type: string;
-  role: 'team' | 'orchestrator';
+  role: 'team';
   /** See utils/agentOutcome: a limit stop is 'stopped', its stop_reason names the limit. */
   status: 'pending' | 'running' | 'completed' | 'failed' | 'stopped';
   model?: string | null;
@@ -593,7 +594,6 @@ export interface SSEEventData {
   viz_artifact?: Record<string, unknown>;
   plan_generated?: Record<string, unknown>;
   notify?: Record<string, unknown>;
-  team_results?: Record<string, unknown>;
   /** Live per-agent progress emitted by server/agents/event_bus.py.
    *  Dispatched by useChatStream into the owning message's `teamReports`
    *  map and rendered as agent rows (AgentRows.tsx). */

@@ -12,7 +12,6 @@ from server.agents.config import get_agent_config
 from server.agents.custom_config import (
     build_agent_config,
     load_custom_agent_types,
-    safe_type_name,
 )
 from server.infrastructure.run_limits import round_limit
 from server.workspace.state import (
@@ -179,13 +178,6 @@ def test_no_custom_type_falls_back_to_builtin(tmp_path, monkeypatch):
 
     assert cfg.agent_type == "verify"
     assert cfg.max_turns == round_limit()  # the built-in preset, on Settings
-
-
-def test_safe_type_name_rejects_path_traversal_and_separators():
-    assert safe_type_name("../../etc/passwd") is None
-    assert safe_type_name("a/b") is None
-    assert safe_type_name("") is None
-    assert safe_type_name("good_name-1") == "good_name-1"
 
 
 def test_build_agent_config_defaults_and_tools_whitelist():

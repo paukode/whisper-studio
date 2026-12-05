@@ -222,11 +222,6 @@ MERGED: tuple[Actions | Routed | Steps, ...] = (
     ),
     # Agents and work tracking
     Actions(
-        "Team",
-        "A named team of parallel agents for a task with several independent parts.",
-        ("create", "delete"),
-    ),
-    Actions(
         "SendMessage",
         "Send a message to another agent of this session, or to another chat session.",
         ("agent", "session"),
@@ -234,7 +229,7 @@ MERGED: tuple[Actions | Routed | Steps, ...] = (
     Actions(
         "Job",
         (
-            "Background work: a shell command that kept running, a detached agent, or "
+            "Background work: a shell command that kept running, a background agent, or "
             "a workflow run (not the task list). In a chat a finished job reports back "
             "on its own, so do not poll it."
         ),

@@ -4,8 +4,9 @@ Local mode promises that nothing leaves this Mac. Chat turns refuse a cloud
 model in their own model resolution; the agent paths reach Bedrock without
 going through a chat turn, so they are pinned here:
 
-* A Agent (or workflow agent) override naming a cloud model is refused
-  with the chat turn's reason, and the agent runs on the default model.
+* A workflow agent() override naming a cloud model is refused with the chat
+  turn's reason, and the agent runs on the default model. Agent has no model
+  argument: it runs on the chat's model.
 * run_agent never runs a cloud model in Local mode, whether it came as an
   override or from the configured default, and says why.
 * A headless run (no on-device path at all) is refused before any client
@@ -107,18 +108,18 @@ def test_local_mode_run_agent_refuses_a_cloud_override(user_layer, no_cloud):
     assert "Local mode" in result.output and "was not called" in result.output
 
 
-def test_local_mode_spawn_agent_with_a_cloud_model_never_builds_a_bedrock_client(
+def test_local_mode_agent_on_a_cloud_session_model_never_builds_a_bedrock_client(
     user_layer, no_cloud
 ):
-    """The finding's repro: an on-device turn calls Agent(model='sonnet').
-    With the session model also cloud (a caller that fell back to the config
-    default), neither the override nor the fallback may reach Bedrock."""
+    """An Agent call runs on the session's model. When that model is cloud
+    in Local mode (a caller that fell back to the config default), the run
+    is refused before any Bedrock client exists."""
     from server.agent_tools import spawn
 
     cloud_id = cfg.load_config()["chat_models"][_cloud_key()]
     out = asyncio.run(
         spawn.execute_spawn_agent(
-            {"report": "what you found", "task": "list files", "model": "sonnet"},
+            {"report": "what you found", "task": "list files"},
             session_id="",
             model_id=cloud_id,
         )
@@ -126,12 +127,11 @@ def test_local_mode_spawn_agent_with_a_cloud_model_never_builds_a_bedrock_client
     payload = json.loads(out)
     assert payload["status"] == "failed"
     assert "Local mode" in payload["output"]
-    assert "Local mode" in payload["model_warning"]
 
 
-def test_local_mode_spawn_agent_override_falls_back_to_the_on_device_session_model(
-    user_layer, monkeypatch
-):
+def test_an_agent_call_cannot_move_off_the_on_device_session_model(user_layer, monkeypatch):
+    """Agent has no model argument: a model key a model sends anyway changes
+    nothing, and the agent runs on the chat's on-device model."""
     from server.agent_tools import spawn
     from server.agents.runtime import AgentResult
 
@@ -150,7 +150,7 @@ def test_local_mode_spawn_agent_override_falls_back_to_the_on_device_session_mod
         )
     )
     assert seen["model_id_override"] == LOCAL_ID
-    assert "Local mode" in json.loads(out)["model_warning"]
+    assert "model_warning" not in json.loads(out)
 
 
 # ── headless runs and workflow launches ──────────────────────────────────────

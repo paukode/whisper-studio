@@ -4,7 +4,7 @@ Agents approve their own [WS_APPROVAL] gates, so a read-only agent that can
 start a writing one is not read-only (the SECURITY INVARIANT above WRITE_TOOLS
 in server/agents/config.py). Two layers hold it:
 
-- Agent, Team.create and Skill.run are write tools, so the tool
+- Agent and Skill.run are write tools, so the tool
   executor refuses them from a read-only agent at execution.
 - Whatever a read-only agent still starts or resumes runs read-only
   (server.agents.tool_access.read_only_scope, applied in run_agent), the
@@ -38,21 +38,6 @@ CHILD_TASK = "make the file [child]"
 DELEGATIONS = {
     "Agent": ("Agent", {"report": "what you found", "task": CHILD_TASK, "agent_type": "general"}),
     "Skill.run": ("Skill", {"skill_name": "notes", "input": CHILD_TASK}),
-    "Team.create": (
-        "Team",
-        {
-            "action": "create",
-            "team_name": "makers",
-            "agents": [
-                {
-                    "name": "maker",
-                    "report": "what you found",
-                    "task": CHILD_TASK,
-                    "agent_type": "general",
-                }
-            ],
-        },
-    ),
 }
 CREATE = ("Write", {"path": "made.txt", "content": "x"})
 
@@ -137,9 +122,6 @@ def _delegate(monkeypatch, workspace, parent_type: str, tool: str) -> _Agents:
     session_id = f"s-{uuid.uuid4().hex[:8]}"
     name, args = DELEGATIONS[tool]
     args = dict(args)
-    if tool == "Team.create":
-        # Required model input, distinct from the executor's internal session stamp.
-        args["session_id"] = session_id
     model = _model(monkeypatch, parent=_calls((name, args)), child=_calls(CREATE))
     asyncio.run(
         _run(

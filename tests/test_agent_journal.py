@@ -241,16 +241,16 @@ def test_resume_without_a_record_fails_plainly():
 # ── the parent reads the report, not the last paragraph ─────────────────────
 
 
-def _team_fixture(monkeypatch):
+def _slots(monkeypatch):
     from server.agent_tools import spawn as spawn_mod
 
     monkeypatch.setattr(spawn_mod, "_active_agent_counts", {})
 
 
-def test_team_summary_carries_the_whole_report_and_the_relay_rule(monkeypatch):
-    from server.agent_tools import teams
+def test_the_agent_result_carries_the_whole_report_and_the_relay_rule(monkeypatch):
+    from server.agent_tools import spawn
 
-    _team_fixture(monkeypatch)
+    _slots(monkeypatch)
     long_report = (
         "FINDINGS: the leadership role is at a payments company.\n\n"
         "EVIDENCE: three job posts and a press release.\n\n"
@@ -267,33 +267,29 @@ def test_team_summary_carries_the_whole_report_and_the_relay_rule(monkeypatch):
         )
 
     monkeypatch.setattr("server.agents.runtime.run_agent", _fake_run_agent)
-    out, payload = asyncio.run(
-        teams.execute_team_create(
-            {
-                "team_name": "research",
-                "agents": [{"name": "a", "report": "what you found", "task": "find it"}],
-            },
-            "model-x",
-            "sess1",
+    out = json.loads(
+        asyncio.run(
+            spawn.execute_spawn_agent(
+                {"name": "research", "report": "what you found", "task": "find it"},
+                "sess1",
+                "model-x",
+            )
         )
     )
-    summary = json.loads(out)["summary"]
-    assert "FINDINGS: the leadership role" in summary  # the head, not the tail
-    assert "CONFIDENCE: medium." in summary
-    assert journal_mod.RELAY_NOTE in summary
-    assert "stopped at the turn limit, 7 rounds" in summary
-    assert payload["agents"][0]["stop_reason"] == "turn_limit"
-    assert f"{mention('Job.output')} " + payload["agents"][0]["agent_id"] in summary
+    assert out["output"] == long_report  # the head and the tail
+    assert out["relay"] == journal_mod.RELAY_NOTE
+    assert out["stop_reason"] == "turn_limit" and out["turns_used"] == 7
+    assert out["name"] == "research"
 
 
-def test_cancelled_team_delivers_its_reports_to_the_session(monkeypatch):
-    from server.agent_tools import teams
+def test_a_cancelled_agent_call_delivers_its_report_to_the_session(monkeypatch):
+    from server.agent_tools import spawn
 
-    _team_fixture(monkeypatch)
-    monkeypatch.setattr(teams, "SALVAGE_WAIT_S", 0.2)
+    _slots(monkeypatch)
     delivered: list = []
     monkeypatch.setattr(
-        teams, "emit_agent_report", lambda sid, payload, **kw: delivered.append((sid, payload))
+        "server.tasks.events.emit_agent_report",
+        lambda sid, payload, **kw: delivered.append((sid, payload, kw)),
     )
 
     async def _hanging_run_agent(task, **kwargs):
@@ -303,16 +299,10 @@ def test_cancelled_team_delivers_its_reports_to_the_session(monkeypatch):
 
     async def _run():
         task = asyncio.create_task(
-            teams.execute_team_create(
-                {
-                    "team_name": "research",
-                    "agents": [
-                        {"name": "a", "report": "what you found", "task": "find it"},
-                        {"name": "b", "report": "what you found", "task": "check"},
-                    ],
-                },
-                "model-x",
+            spawn.execute_spawn_agent(
+                {"name": "research", "report": "what you found", "task": "find it"},
                 "sess1",
+                "model-x",
             )
         )
         await asyncio.sleep(0.1)
@@ -322,11 +312,13 @@ def test_cancelled_team_delivers_its_reports_to_the_session(monkeypatch):
 
     asyncio.run(_run())
     assert len(delivered) == 1
-    sid, payload = delivered[0]
+    sid, payload, kw = delivered[0]
     assert sid == "sess1" and payload["team_name"] == "research"
-    assert [a["name"] for a in payload["agents"]] == ["a", "b"]
-    assert all(a["stop_reason"] == "cancelled" for a in payload["agents"])
-    assert "ended before it could read the results" in payload["reason"]
+    assert [a["name"] for a in payload["agents"]] == ["research"]
+    assert payload["agents"][0]["stop_reason"] == "cancelled"
+    assert "ended before it could read the result" in payload["reason"]
+    # The user stopped that turn: the report does not wake the chat.
+    assert kw == {"wake": False}
 
 
 # ── the next turn sees delivered reports ────────────────────────────────────

@@ -66,13 +66,13 @@ def started_read_only() -> bool:
     return read_only_scope.get()
 
 
-# Tools that run other agents and return once they finish: Agent (inline;
-# a detached spawn returns at once), Team.create and Skill.run, and the
+# Tools that run other agents and return once they finish: Agent (blocking;
+# a background one returns at once) and Skill.run, and the
 # blocking waits Job.wait and Workflow.wait (server/tasks/wait.py). Each agent
 # they start or wait on runs on its own round and time limits, so the time the
 # caller spends waiting on them does not use the caller's own time
 # (ToolScope.waited).
-WAITS_ON_AGENTS = frozenset({"Agent", "Team.create", "Skill.run", "Job.wait", "Workflow.wait"})
+WAITS_ON_AGENTS = frozenset({"Agent", "Skill.run", "Job.wait", "Workflow.wait"})
 
 
 @dataclass
@@ -158,7 +158,7 @@ class AgentToolAccess:
         in_catalog = {t["name"] for t in catalog}
         core = core_names(chat=False)
         # A name in both lists keeps the chat's schema when it is core
-        # (Agent, with isolation and detach) and the runtime's otherwise
+        # (Agent) and the runtime's otherwise
         # (SendMessage.agent, ListAgents), as the agent pool always has.
         runtime = [
             t
@@ -173,7 +173,7 @@ class AgentToolAccess:
             return _first_of_each_name(filter_tools_for_agent(stripped, config))
 
         self._catalog = entitled(catalog)
-        # The agent runtime tools (messaging, coordination) are offered every
+        # The agent runtime tools (messaging) are offered every
         # round, never deferred.
         self._runtime = entitled(runtime)
         self.scope.permitted = frozenset(t["name"] for t in [*self._catalog, *self._runtime])

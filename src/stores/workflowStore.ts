@@ -173,7 +173,7 @@ function foldAgentEvent(
       name: displayName,
       task: (ev.task as string) ?? '',
       agent_type: (ev.agent_type as string) ?? 'general',
-      role: ev.agent_type === 'coordinator' ? 'orchestrator' : 'team',
+      role: 'team',
       status: 'pending',
       agent_id: ev.agent_id as string | undefined,
     } satisfies TeamAgentReport);

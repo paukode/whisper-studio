@@ -13,8 +13,8 @@ free part and a fixed part:
 
 ``compose`` builds the one text the agent reads, the same for every model
 (Claude, GPT, on-device), so the shape of a brief does not depend on how well
-a model follows advice. The Agent tool, a member of Team (action create) and
-an agent that starts a child all use these properties.
+a model follows advice. The Agent tool uses these properties, from the chat
+and from an agent that starts a child.
 """
 
 from __future__ import annotations

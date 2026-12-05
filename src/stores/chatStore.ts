@@ -1,6 +1,6 @@
 import { createStore } from 'zustand/vanilla';
 import type { ChatMessage, ApprovalCategory, ToolUseEvent, PreviewKind, RiskHint, TeamProgressEvent, TeamReportData, TurnModelSettings } from '@/types/chat';
-import { foldTeamProgressIntoMap, foldTeamResultsInto } from '@/hooks/chatStream/teamProgress';
+import { foldTeamProgressIntoMap } from '@/hooks/chatStream/teamProgress';
 import { activeMs, beginWait, endAllWaits, endWait, waitKindOfTool, type WaitSpan, type WaitKind } from '@/hooks/chatStream/waitClock';
 
 /** One wait reason per tool row. An untagged frame's row carries the tool
@@ -108,7 +108,7 @@ export interface ChatState {
   thinkingOpen: boolean;
   /** Tool traces shown in real-time during streaming */
   currentStreamToolUse: ToolUseEvent[];
-  /** Turn-local team reports, folded live from team_progress / team_results
+  /** Turn-local agent cards, folded live from team_progress
    *  SSE events WHILE the assistant message does not exist yet. Rendered by
    *  StreamingMessage; taken (and cleared) at commit time so the report ends
    *  up on the final assistant message and persists with chat_history. */
@@ -199,8 +199,6 @@ export interface ChatState {
   updateStreamToolUse: (key: string, updates: Partial<ToolUseEvent>) => void;
   /** Fold one live team_progress event into the turn-local report. */
   foldTeamEvent: (ev: TeamProgressEvent) => void;
-  /** Fold the final team_results payload into the turn-local report. */
-  foldTeamResults: (payload: unknown) => void;
   /** Return the turn-local reports (undefined when empty) and clear them.
    *  Called exactly once per commit site so the report lands on the message
    *  being committed and never leaks into a later turn. */
@@ -425,12 +423,6 @@ export const createChatStore = () => createStore<ChatState>()((set, get) => ({
       const folded = foldTeamProgressIntoMap(state.liveTeamReports, ev);
       return folded ? { liveTeamReports: folded } : state;
     });
-  },
-
-  foldTeamResults: (payload: unknown) => {
-    set((state) => ({
-      liveTeamReports: foldTeamResultsInto(state.liveTeamReports, payload),
-    }));
   },
 
   takeTeamReports: () => {

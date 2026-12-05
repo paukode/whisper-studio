@@ -46,6 +46,7 @@ def start_detached_agent(
     effort_label: str | None = None,
     read_only: bool = False,
     isolation: str = "none",
+    agent_name: str | None = None,
 ) -> str:
     """Launch an agent in the background; returns its registry task_id.
 
@@ -55,7 +56,7 @@ def start_detached_agent(
         "agent",
         session_id=session_id,
         title=task,
-        meta={"agent_type": agent_type, "model": model_id or ""},
+        meta={"agent_type": agent_type, "model": model_id or "", "agent_name": agent_name or ""},
     )
     out_path = shell.output_path_for(task_id)
     with registry._get_conn() as conn:
@@ -77,6 +78,7 @@ def start_detached_agent(
                 isolation,
                 # The registry row and the on-disk journal share the agent's id.
                 agent_id=task_id,
+                agent_name=agent_name,
             ),
         ),
         name=f"detached-agent-{task_id}",
@@ -99,6 +101,7 @@ async def _run_detached(
     *,
     agent_id: str | None = None,
     resume_agent_id: str | None = None,
+    agent_name: str | None = None,
 ) -> None:
     from server.agents.event_bus import event_bus
     from server.agents.runtime import run_agent
@@ -114,9 +117,9 @@ async def _run_detached(
         config = None
         if read_only:
             # No human is present to approve writes and agents auto-approve the
-            # [WS_APPROVAL] gate, so detached runs get the read-only tool filter.
+            # [WS_APPROVAL] gate, so background runs get the read-only tool filter.
             # Resolve through get_agent_config (NOT the raw AGENT_TYPES table) so
-            # a custom or ephemeral type resolves here exactly as run_agent would.
+            # a custom type resolves here exactly as run_agent would.
             import dataclasses
 
             from server.agents.config import get_agent_config
@@ -134,6 +137,7 @@ async def _run_detached(
                 isolation=isolation,
                 agent_id=agent_id,
                 resume_agent_id=resume_agent_id,
+                agent_name=agent_name,
             )
         result_text = (result.output or "").strip()
         status = result.status
@@ -330,17 +334,17 @@ def _event_line(ev: dict) -> str:
 
 
 def cancel_task(task_id: str) -> bool:
-    """Stop a running agent: a detached or resumed run through its
-    coroutine; an agent spawned inside a chat turn through the team that owns
-    it (server/agent_tools/teams.py), the same cancel the chat's Stop sends."""
+    """Stop a running agent: a background or resumed run through its
+    coroutine; a blocking agent of a chat turn through its card's live run
+    (server/agent_tools/spawn.py), the same cancel the chat's Stop sends."""
     aio_task = _running.get(task_id)
     if aio_task is not None and not aio_task.done():
         aio_task.cancel()
         return True
     task = registry.get_task(task_id)
-    team_id = str(((task or {}).get("meta") or {}).get("team_id") or "")
-    if not team_id:
+    card_id = str(((task or {}).get("meta") or {}).get("team_id") or "")
+    if not card_id:
         return False
-    from server.agent_tools.teams import stop_team
+    from server.agent_tools.spawn import stop_live_run
 
-    return stop_team(team_id)
+    return stop_live_run(card_id)

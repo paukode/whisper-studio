@@ -191,7 +191,7 @@ export const StreamingMessage: React.FC<StreamingMessageProps> = ({ content, isS
            *  snap into one row the moment the stream commits to chatStore. */}
           {groupForActivity(groupAgentTools(streamToolUse), { minRun: ACTIVITY_MIN_RUN }).map((entry, idx) => {
             if (Array.isArray(entry)) {
-              // A Team.create or Agent group with live reports renders
+              // An Agent group with live cards renders
               // the agent rows in place of the generic AgentCard, exactly
               // like the committed view does: one set of rows per report,
               // never both for the same group.
@@ -219,16 +219,14 @@ export const StreamingMessage: React.FC<StreamingMessageProps> = ({ content, isS
         </div>
       )}
 
-      {/* Live team reports with no Team.create trace to anchor to (events
+      {/* Live agent cards with no Agent trace to anchor to (events
        *  can beat the tool trace over the wire) still render: a running
-       *  team must never be invisible. */}
+       *  agent must never be invisible. */}
       {Object.keys(liveTeamReports).length > 0 && (
         <div className="skill-traces">
           {Object.values(liveTeamReports)
             .filter((r) => findMatchingTeamReports(
-              streamToolUse.filter(
-                (t) => t.toolName === 'Team.create' || t.toolName === 'Agent',
-              ),
+              streamToolUse.filter((t) => t.toolName === 'Agent'),
               { [r.team_id]: r },
             ).length === 0)
             .map((r) => (

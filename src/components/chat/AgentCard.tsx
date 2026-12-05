@@ -32,8 +32,6 @@ const AGENT_GROUP_TOOLS = new Set<string>([
   'Agent',
   'SendMessage.agent',
   'ListAgents',
-  'Team.create',
-  'Team.delete',
 ]);
 
 function isAgentGroupTool(name: string): boolean {
@@ -227,16 +225,13 @@ function statusGlyph(status: ToolUseEvent['status']) {
 }
 
 /** Pull the human-readable subject from a group's most informative tool:
- *  the first Team.create.team_name or Agent.task, else the literal
- *  "Agent activity". */
+ *  the first Agent's name or task, else the literal "Agent activity". */
 function deriveAgentTitle(tools: ToolUseEvent[]): string {
   for (const t of tools) {
     const input = (t.input ?? {}) as Record<string, unknown>;
-    if (t.toolName === 'Team.create') {
-      const name = (input.team_name as string | undefined) ?? '';
-      if (name.trim()) return name.trim();
-    }
     if (t.toolName === 'Agent') {
+      const name = (input.name as string | undefined) ?? '';
+      if (name.trim()) return name.trim();
       const task = (input.task as string | undefined) ?? '';
       if (task.trim()) {
         // Trim long tasks so the header stays one line.
@@ -259,10 +254,6 @@ function summariseStepInput(tool: ToolUseEvent): string | null {
     const target = (input.to_agent_id as string | undefined) ?? (input.broadcast ? 'all agents' : '?');
     const content = ((input.content as string | undefined) ?? '').split('\n')[0];
     return content ? `to ${target}: ${content.slice(0, 80)}` : `to ${target}`;
-  }
-  if (tool.toolName === 'Team.create') {
-    const agents = (input.agents as Array<{ name?: string }> | undefined) ?? [];
-    return `${agents.length} agents`;
   }
   return null;
 }

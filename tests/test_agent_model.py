@@ -1,11 +1,10 @@
-"""Agent ``model`` override.
+"""The model an agent runs on.
 
-The param used to exist only as an informational hint inside agent_definition
-that never selected anything. It now resolves through the same
-validated-never-silent path as a workflow agent() override
-(server/agents/model_resolve.py): a known cloud key switches the child's
-model, an unknown or on-device key falls back to the session model with a
-warning in the tool result, and the ledger prices the model that actually ran.
+An Agent call has no model argument: every agent runs on the chat's model.
+A workflow agent() can still name a model key, resolved through the
+validated-never-silent path (server/agents/model_resolve.py): a known cloud
+key switches the child's model, an unknown or on-device key falls back to the
+session model with a warning, and the ledger prices the model that ran.
 """
 
 import asyncio
@@ -86,7 +85,7 @@ def test_resolver_tool_capable_local_key_is_honoured(monkeypatch):
     assert warning == ""
 
 
-# ── Agent threads the resolution through ───────────────────────────────
+# ── an Agent call runs on the chat's model ──────────────────────────────────
 
 
 def _spawn(monkeypatch, tool_input, models=None):
@@ -107,22 +106,17 @@ def _spawn(monkeypatch, tool_input, models=None):
     return seen, json.loads(out)
 
 
-def test_spawn_override_reaches_run_agent_and_result(monkeypatch):
-    seen, payload = _spawn(monkeypatch, {"report": "what you found", "task": "t", "model": "haiku"})
-    assert seen["model_id_override"] == "global.anthropic.claude-haiku-4-5"
-    assert payload["model_key"] == "haiku"
+def test_an_agent_call_runs_on_the_chat_model(monkeypatch):
+    seen, payload = _spawn(monkeypatch, {"report": "what you found", "task": "t"})
+    assert seen["model_id_override"] == "session-model-id"
+    assert "model_key" not in payload
     assert "model_warning" not in payload
 
 
-def test_spawn_unknown_override_falls_back_and_warns_in_result(monkeypatch):
-    seen, payload = _spawn(monkeypatch, {"report": "what you found", "task": "t", "model": "nope"})
-    assert seen["model_id_override"] == "session-model-id"
-    assert payload["model_key"] is None
-    assert "unknown model" in payload["model_warning"]
-
-
-def test_spawn_without_override_keeps_session_model_and_quiet_result(monkeypatch):
-    seen, payload = _spawn(monkeypatch, {"report": "what you found", "task": "t"})
+def test_a_model_key_in_an_agent_call_changes_nothing(monkeypatch):
+    """The schema has no model property; a key a model sends anyway is not
+    read, so the agent still runs on the chat's model."""
+    seen, payload = _spawn(monkeypatch, {"report": "what you found", "task": "t", "model": "haiku"})
     assert seen["model_id_override"] == "session-model-id"
     assert "model_key" not in payload
     assert "model_warning" not in payload

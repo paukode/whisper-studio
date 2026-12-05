@@ -39,7 +39,7 @@ export const TeamProgressEventSchema = z.object({
     name: z.string(),
     task: z.string(),
     agent_type: z.string(),
-    role: z.enum(['team', 'orchestrator']).optional(),
+    role: z.enum(['team']).optional(),
   })).optional(),
   agents_completed: z.number().optional(),
 }).passthrough();
@@ -222,7 +222,6 @@ export const SSEEventDataSchema = z.object({
     tool_use_id: z.string().optional(),
   }).optional(),
   notify: z.record(z.string(), z.unknown()).optional(),
-  team_results: z.record(z.string(), z.unknown()).optional(),
   team_progress: TeamProgressEventSchema.optional(),
   /** Cron card emitted by server/cron_scheduler.py when a cron is
    *  created/deleted (via tool) or when it fires in the background.

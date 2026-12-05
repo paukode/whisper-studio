@@ -17,7 +17,7 @@ is not a constraint. For substantive, multi-part, or long-horizon work, do not
 grind sequentially in one context. Write a **workflow script** and run it with
 `Workflow (action run)`. It runs detached and you get a run_id back. Do not poll it: end
 the turn or do other work, and the run's completion wakes you. To block until
-it ends, call `Workflow (action wait)` (or `Job (action wait)` for detached agents). Never
+it ends, call `Workflow (action wait)` (or `Job (action wait)` for background agents). Never
 sleep-poll with `Sleep` and `Workflow (action status)`. For trivial or conversational
 turns, just answer directly.
 

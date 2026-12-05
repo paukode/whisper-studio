@@ -1,6 +1,7 @@
-"""Inline Agent wraps its agent in a one-member team so the UI renders
-the rich per-agent tool log (team_started/team_completed + team_id passed to
-run_agent), instead of the detail-less AgentCard summary.
+"""A blocking Agent call gets a card of its own, so the UI renders the rich
+per-agent tool log (the pinned team_started/team_completed frames, and the
+card id passed to run_agent as team_id), instead of the detail-less
+AgentCard summary.
 """
 
 import asyncio
@@ -18,7 +19,7 @@ class _Bus:
         self.events.append((channel, ev))
 
 
-def test_spawn_agent_emits_team_scaffold(monkeypatch):
+def test_spawn_agent_emits_its_card(monkeypatch):
     bus = _Bus()
     monkeypatch.setattr("server.agents.event_bus.event_bus", bus)
     captured = {}
@@ -49,11 +50,11 @@ def test_spawn_agent_emits_team_scaffold(monkeypatch):
         )
     )
 
-    # run_agent received a team_id + agent_name so its per-agent events fold.
+    # run_agent received the card id + agent_name so its per-agent events fold.
     assert captured["team_id"]
     assert captured["agent_name"] == "Catalog the docs"
-    # The tool result carries team_id (anchor for the report).
-    assert out["team_id"] == captured["team_id"]
+    # The tool result carries the card id (the chat view anchors the row on it).
+    assert out["card_id"] == captured["team_id"]
 
     phases = [(ch, ev.get("phase"), ev.get("team_id")) for ch, ev in bus.events]
     assert ("sess1", "team_started", captured["team_id"]) in phases
@@ -74,13 +75,13 @@ def test_spawn_label_truncates_and_takes_first_line():
     assert out.endswith("…") and len(out) <= 60
 
 
-def test_spawn_agent_registers_stoppable_team(monkeypatch):
-    # While the agent runs, _teams[team_id] must hold the cancellable task so
-    # Stop (cancel_task, then stop_team) works. After completion the task
-    # handle is removed.
+def test_spawn_agent_registers_a_stoppable_run(monkeypatch):
+    # While the agent runs, _live_runs[card_id] must hold the cancellable task
+    # so Stop (cancel_task, then stop_live_run) works. After completion the
+    # run is removed.
     import asyncio
 
-    from server.agent_tools.teams import _teams
+    from server.agent_tools.spawn import _live_runs
 
     bus = _Bus()
     monkeypatch.setattr("server.agents.event_bus.event_bus", bus)
@@ -88,7 +89,7 @@ def test_spawn_agent_registers_stoppable_team(monkeypatch):
 
     async def _fake_run_agent(task, **kwargs):
         tid = kwargs["team_id"]
-        seen["registered_while_running"] = "task" in _teams.get(tid, {})
+        seen["registered_while_running"] = "task" in _live_runs.get(tid, {})
         return SimpleNamespace(
             agent_id="a1",
             agent_type="general",
@@ -109,10 +110,10 @@ def test_spawn_agent_registers_stoppable_team(monkeypatch):
         )
     )
     assert seen["registered_while_running"] is True
-    assert "task" not in _teams.get(out["team_id"], {})
+    assert out["card_id"] not in _live_runs
 
 
-def test_spawn_agent_team_completed_fires_on_exception(monkeypatch):
+def test_spawn_agent_card_end_fires_on_exception(monkeypatch):
     # run_agent raising must still publish team_completed, or the card is
     # persisted stuck at "running" forever.
     import asyncio
@@ -137,8 +138,8 @@ def test_spawn_agent_team_completed_fires_on_exception(monkeypatch):
 
 def test_spawn_agent_preflight_failure_publishes_failed_row(monkeypatch):
     # Pre-flight failures (retention gate, no cloud model) return failed with
-    # NO per-agent events — the scaffold must publish a synthetic failed event
-    # so the row doesn't sit pending forever under a completed team.
+    # NO per-agent events: the card must get a synthetic failed event so the
+    # row doesn't sit pending forever under a completed card.
     import asyncio
 
     bus = _Bus()
@@ -164,16 +165,18 @@ def test_spawn_agent_preflight_failure_publishes_failed_row(monkeypatch):
     assert failed and "retention" in failed[0]["error"].lower()
 
 
-def test_spawn_agent_detach_does_not_scaffold(monkeypatch):
-    # Detached runs stream to their own private channel (task-events) and show
-    # in the header's task list, not as a team report — no team scaffold here.
+def test_a_background_agent_gets_no_card(monkeypatch):
+    # Background runs stream to their own private channel (task-events) and
+    # show in the header's task list, not as a card in the chat.
     bus = _Bus()
     monkeypatch.setattr("server.agents.event_bus.event_bus", bus)
     monkeypatch.setattr("server.tasks.agents.start_detached_agent", lambda task, **k: "task-xyz")
     out = json.loads(
         asyncio.run(
             agent_tools.execute_spawn_agent(
-                {"report": "what you found", "task": "bg work", "detach": True}, "sess1", "model-x"
+                {"report": "what you found", "task": "bg work", "background": True},
+                "sess1",
+                "model-x",
             )
         )
     )

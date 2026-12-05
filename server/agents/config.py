@@ -53,10 +53,6 @@ WRITE_TOOLS = frozenset(
         "Cron.delete",
         "NotebookEdit",
         "Remember",
-        # Writes a persistent .whisper/agents/<name>.md custom agent-type file
-        # (server/agent_tools/promote.py) — dispatched directly in
-        # server/tool_router.py like Config.set, so the registry never sees it.
-        "PromoteAgentType",
         "Notify",
         # Writes skill folders under ~/.whisper/skills (server/agent_tools/
         # skill_manager.py); dispatched directly in tool_router.py.
@@ -78,14 +74,11 @@ WRITE_TOOLS = frozenset(
         # executors.py::execute_open_folder): a read_only agent must not
         # be able to redirect the workspace out from under later tools.
         "OpenFolder",
-        # Delegation. Each starts another agent, and Agent, Team.create
-        # and Skill.run can start a general one with the full write set,
-        # auto-approved, so a read-only agent that delegates is not read-only.
-        # Claude Code keeps its agent tool away from Explore and Plan for the
-        # same reason.
+        # Delegation. Agent and Skill.run can start a general agent with the
+        # full write set, auto-approved, so a read-only agent that delegates
+        # is not read-only. Claude Code keeps its agent tool away from
+        # Explore and Plan for the same reason.
         "Agent",
-        "Team.create",
-        "Team.delete",
         "Skill.run",
         # Handler-backed tools that change state outside the workspace: a
         # scheduled job (Cron.run starts one with its own tools), an artifact
@@ -99,21 +92,10 @@ WRITE_TOOLS = frozenset(
     }
 )
 
-# Tools available to coordinators only
-COORDINATOR_TOOLS = frozenset(
-    {
-        "Agent",
-        "SendMessage.agent",
-        "ListAgents",
-        "complete_coordination",
-    }
-)
-
-
 # Shared working method appended to every user-facing agent type's system
 # prompt. Two goals: structured step-by-step work, and an explicit
 # self-assessment BEFORE the final answer (the self-check surfaces in the
-# team card's live log as a text event, so the user sees it happen).
+# agent row's live log as a text event, so the user sees it happen).
 AGENT_METHOD = (
     "\n\nMethod: first restate the task in one line and list the steps you "
     "will take. Then work step by step, using tools to gather evidence for "
@@ -130,7 +112,8 @@ class AgentConfig:
     """Configuration for an agent type.
 
     Attributes:
-        agent_type: Type identifier (general, explore, plan, verify, coordinator).
+        agent_type: Type identifier (general, explore, plan, verify, or a
+            custom type's file name).
         max_turns: Model rounds before the run is stopped. None takes the round
             limit from Settings (server/infrastructure/run_limits.py), which is
             what every type does.
@@ -142,7 +125,7 @@ class AgentConfig:
         read_only: If True, write tools are excluded from the tool pool.
         allowed_tools: If set, ONLY these tools are available (whitelist).
         system_prompt: Override system prompt. None = default subagent prompt.
-        model: Informational only (custom/ephemeral types — see
+        model: Informational only (a custom type's file may name one, see
             server/agents/custom_config.py). Every built-in AGENT_TYPES entry
             leaves this None. NOT consulted by model resolution: the model is
             always the session-selected one (run_agent's model_id_override or
@@ -215,43 +198,24 @@ AGENT_TYPES: dict[str, AgentConfig] = {
         )
         + AGENT_METHOD,
     ),
-    "coordinator": AgentConfig(
-        agent_type="coordinator",
-        max_tokens=16384,
-        allowed_tools=COORDINATOR_TOOLS,
-        description="Starts other agents for each part of a task and combines their results",
-        system_prompt=(
-            "You are a coordinator agent. You orchestrate other agents to complete "
-            "complex tasks. You do NOT touch files directly, instead spawn specialized "
-            "agents for each piece of work, monitor their progress via messages, and "
-            "synthesize results. Available tools: Agent, SendMessage (action agent), ListAgents, "
-            "complete_coordination. Use Agent to create workers, SendMessage (action agent) to "
-            "communicate, and complete_coordination when all work is done. "
-            "Do not use em dashes or en dashes; prefer commas, parentheses, a colon, or a short spaced hyphen."
-        )
-        + AGENT_METHOD,
-    ),
 }
 
 
 def _resolve_base_config(agent_type: str) -> AgentConfig:
     """Resolve the preset for a type name, before its limits are filled in.
 
-    Checks, in order: an ephemeral type registered this process
-    (server/agents/custom_config.py:register_ephemeral_type), a persistent
-    custom type file under .whisper/agents/, then the built-in AGENT_TYPES
-    table. A name none of them knows raises UnknownAgentType: the run fails
-    instead of starting as another type with other tools.
+    Types come only from files: a custom type file (~/.whisper/agents, then
+    the project's .whisper/agents, server/agents/custom_config.py), then the
+    built-in AGENT_TYPES table. A name none of them knows raises
+    UnknownAgentType: the run fails instead of starting as another type with
+    other tools.
 
     Lazily imports custom_config (rather than importing it at module level)
     to avoid a circular import: custom_config.py imports AgentConfig and
     _is_write_tool from this module at its own top level.
     """
-    from server.agents.custom_config import get_ephemeral_type, load_custom_agent_types
+    from server.agents.custom_config import load_custom_agent_types
 
-    ephemeral = get_ephemeral_type(agent_type)
-    if ephemeral is not None:
-        return ephemeral
     custom = load_custom_agent_types()
     if agent_type in custom:
         return custom[agent_type]
@@ -273,15 +237,14 @@ def spawnable_agent_types(workspace_path: str | None = None) -> list[dict]:
 
 
 class UnknownAgentType(ValueError):
-    """No ephemeral, custom or built-in agent type has this name."""
+    """No custom or built-in agent type has this name."""
 
 
 def get_agent_config(agent_type: str) -> AgentConfig:
     """Resolve an agent type's config with its round and time limits.
 
-    Custom types (.whisper/agents/*.md) and ephemeral inline Agent
-    definitions are checked BEFORE the built-in AGENT_TYPES table (see
-    _resolve_base_config), so a custom file or an inline definition can use
+    Custom types (.whisper/agents/*.md) are checked BEFORE the built-in
+    AGENT_TYPES table (see _resolve_base_config), so a custom file can use
     any type name, including one that shadows a built-in preset name.
     """
     return with_run_limits(_resolve_base_config(agent_type))
@@ -292,7 +255,7 @@ def with_run_limits(config: AgentConfig) -> AgentConfig:
 
     Every type runs on the one round limit and time limit in Settings > Costs
     > Budget (server/infrastructure/run_limits.py). The time limit covers the run's own work: waiting on
-    agents it starts does not count, so a coordinator needs no larger one. An
+    agents it starts does not count, so an agent that delegates needs no larger one. An
     explicit value on a config built in code (a test, a caller's own
     AgentConfig) is kept.
     """
@@ -352,10 +315,9 @@ def filter_tools_for_agent(all_tools: list[dict], config: AgentConfig) -> list[d
     whose own allowed_tools whitelist names a write tool could use the
     whitelist path to bypass its own read_only flag. No built-in AGENT_TYPES
     entry currently combines read_only=True with a non-empty allowed_tools,
-    so this changes no existing behavior — but a custom or ephemeral type
-    (server/agents/custom_config.py) is file- or LLM-authored input, not a
-    trusted hardcoded preset, and must not get a laxer check than a
-    dynamically-typo'd built-in would.
+    so this changes no existing behavior, but a custom type
+    (server/agents/custom_config.py) is file-authored input, not a trusted
+    hardcoded preset, and must not get a laxer check than a built-in would.
     """
     tools = list(all_tools)
 

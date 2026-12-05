@@ -236,10 +236,10 @@ def test_output_route_tails_the_task_file(tmp_path, client):
 # ── Stop reaches every kind's own runner ─────────────────────────────────────
 
 
-def test_stop_reaches_a_spawned_agent_through_its_team(client, monkeypatch):
-    from server.agent_tools import teams
+def test_stop_reaches_a_blocking_agent_through_its_card(client, monkeypatch):
+    from server.agent_tools import spawn
 
-    tid = registry.create_task("agent", session_id="s1", title="probe", meta={"team_id": "team9"})
+    tid = registry.create_task("agent", session_id="s1", title="probe", meta={"team_id": "card9"})
 
     class _Task:
         cancelled = False
@@ -251,11 +251,11 @@ def test_stop_reaches_a_spawned_agent_through_its_team(client, monkeypatch):
             self.cancelled = True
 
     task = _Task()
-    monkeypatch.setattr(teams, "_teams", {"team9": {"task": task}})
+    monkeypatch.setattr(spawn, "_live_runs", {"card9": {"task": task}})
     r = client.post(f"/api/background-tasks/{tid}/stop")
     assert r.json() == {"stopped": True, "status": "stopping"}
     assert task.cancelled is True
-    assert teams._teams["team9"]["stop_requested"] is True
+    assert spawn._live_runs["card9"]["stop_requested"] is True
 
 
 def test_stop_of_an_agent_nobody_runs_is_refused(client):

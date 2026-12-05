@@ -19,7 +19,7 @@ Two differences from ``_run_agent_loop``, both deliberate:
     via progressive tool disclosure (``assemble_partitioned_pool``, built
     ONCE here rather than reassembled per round), no ``filter_tools_for_agent``
     narrowing and no ``get_agent_runtime_tools`` (Agent/SendMessage.agent/
-    complete_coordination): those are agent-hierarchy concepts a standalone
+    receive_messages): those are agent-hierarchy concepts a standalone
     headless run has no use for.
   - On-device (``local:...``) models are refused outright rather than wired
     up: the structured-output distillation (``distill_run_output``) goes

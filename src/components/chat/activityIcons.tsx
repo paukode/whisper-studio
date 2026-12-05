@@ -136,10 +136,6 @@ export const TOOL_ICON: Record<string, React.ReactNode> = {
   // Agents, teams, messaging
   Agent: ICON.users,
   ListAgents: ICON.users,
-  'Team.create': ICON.users,
-  'Team.delete': ICON.x,
-  PromoteAgentType: ICON.users,
-  complete_coordination: ICON.checkSquare,
   'SendMessage.agent': ICON.message,
   'SendMessage.session': ICON.message,
   receive_messages: ICON.message,

@@ -60,53 +60,6 @@ def _budget_already_over(monkeypatch):
 # ── #1: pre-flight budget check ──────────────────────────────────────────────
 
 
-def test_team_create_refuses_members_when_budget_already_exceeded(monkeypatch):
-    monkeypatch.setattr("server.agents.event_bus.event_bus", _Bus())
-    monkeypatch.setattr(spawn_mod, "_active_agent_counts", {})
-    _budget_already_over(monkeypatch)
-
-    async def _fail_if_called(task, **kwargs):
-        raise AssertionError("run_agent must not be called once the budget is already exceeded")
-
-    monkeypatch.setattr("server.agents.runtime.run_agent", _fail_if_called)
-
-    out_json, _payload = asyncio.run(
-        agent_tools.execute_team_create(
-            {"team_name": "t", "agents": [{"name": "a", "report": "what you found", "task": "x"}]},
-            "model-x",
-            "sess1",
-        )
-    )
-    import json
-
-    out = json.loads(out_json)
-    assert "Budget exceeded" in out["summary"]
-    # Refused before ever reserving a concurrency slot.
-    assert spawn_mod._active_agent_counts.get("sess1", 0) == 0
-
-
-def test_team_create_dispatches_normally_when_within_budget(monkeypatch):
-    monkeypatch.setattr("server.agents.event_bus.event_bus", _Bus())
-    monkeypatch.setattr(spawn_mod, "_active_agent_counts", {})
-    _no_budget_cap(monkeypatch)
-    calls = []
-
-    async def _fake_run_agent(task, **kwargs):
-        calls.append(task)
-        return _fake_result()
-
-    monkeypatch.setattr("server.agents.runtime.run_agent", _fake_run_agent)
-
-    asyncio.run(
-        agent_tools.execute_team_create(
-            {"team_name": "t", "agents": [{"name": "a", "report": "what you found", "task": "x"}]},
-            "model-x",
-            "sess1",
-        )
-    )
-    assert calls == ["x\n\n## Report back\nwhat you found"]
-
-
 def test_spawn_agent_refuses_when_budget_already_exceeded(monkeypatch):
     monkeypatch.setattr("server.agents.event_bus.event_bus", _Bus())
     monkeypatch.setattr(spawn_mod, "_active_agent_counts", {})
@@ -152,41 +105,6 @@ def test_nested_spawn_agent_refuses_when_budget_already_exceeded(monkeypatch):
 
 
 # ── #2: durable output persistence ──────────────────────────────────────────
-
-
-def test_team_member_result_lands_in_the_task_registry(monkeypatch):
-    monkeypatch.setattr("server.agents.event_bus.event_bus", _Bus())
-    monkeypatch.setattr(spawn_mod, "_active_agent_counts", {})
-    _no_budget_cap(monkeypatch)
-
-    async def _fake_run_agent(task, **kwargs):
-        return _fake_result(agent_id="registry-agent-1", output="the actual findings")
-
-    monkeypatch.setattr("server.agents.runtime.run_agent", _fake_run_agent)
-
-    asyncio.run(
-        agent_tools.execute_team_create(
-            {
-                "team_name": "t",
-                "agents": [{"name": "a", "report": "what you found", "task": "investigate x"}],
-            },
-            "model-x",
-            "sess1",
-        )
-    )
-
-    task = registry.get_task("registry-agent-1")
-    assert task is not None
-    assert task["status"] == "completed"
-    assert task["result_text"] == "the actual findings"
-    assert task["session_id"] == "sess1"
-
-    # And Job.output actually finds it: this is the whole point: no more
-    # spawning an agent to re-ask a finished sibling for its own answer.
-    from server.tasks.tools import _exec_task_output
-
-    out = _exec_task_output({"task_id": "registry-agent-1", "__session_id__": "sess1"}, "", [])
-    assert "the actual findings" in out
 
 
 def test_spawn_agent_result_lands_in_the_task_registry(monkeypatch):

@@ -407,11 +407,11 @@ def test_hints_teach_waiting_not_polling():
     assert mention("Job.wait") in SLEEP_TOOL["description"]
 
 
-def test_detached_spawn_hint_says_completion_wakes_you(monkeypatch):
+def test_background_spawn_hint_says_completion_wakes_you(monkeypatch):
     from server.agent_tools import spawn
 
     monkeypatch.setattr("server.tasks.agents.start_detached_agent", lambda *a, **k: "t-1")
-    out = json.loads(spawn._start_detached_from_tool("task", "general", "", "s1", "m", None))
+    out = json.loads(spawn._start_background("task", "general", "s1", "m", None, "none", "task"))
     from server.tool_surface import mention
 
     assert mention("Job.wait") in out["hint"] and "Poll" not in out["hint"]
@@ -492,7 +492,7 @@ def test_spawn_agent_default_model_is_the_chat_model(monkeypatch, session_model)
     monkeypatch.setattr("server.tasks.agents.start_detached_agent", fake_start)
     asyncio.run(
         spawn.execute_spawn_agent(
-            {"report": "what you found", "task": "look", "detach": True},
+            {"report": "what you found", "task": "look", "background": True},
             "s1",
             model_id=session_model,
         )

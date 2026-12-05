@@ -17,7 +17,7 @@ def isolated(tmp_path, monkeypatch):
     yield
 
 
-def test_spawn_agent_detach_returns_task_id_immediately(monkeypatch):
+def test_a_background_agent_returns_its_task_id_at_once(monkeypatch):
     from server import agent_tools
 
     started = {}
@@ -33,7 +33,8 @@ def test_spawn_agent_detach_returns_task_id_immediately(monkeypatch):
                 {
                     "report": "what you found",
                     "task": "count the stars",
-                    "detach": True,
+                    "background": True,
+                    "name": "stargazer",
                     "known": "be brief",
                 },
                 "sess-d",
@@ -43,19 +44,20 @@ def test_spawn_agent_detach_returns_task_id_immediately(monkeypatch):
         )
     )
     assert out["task_id"] == "task123abc"
-    assert out["detached"] is True
+    assert out["background"] is True
+    assert out["name"] == "stargazer" and started["agent_name"] == "stargazer"
     # The hint teaches waiting (completion wakes the chat), never polling.
     from server.tool_surface import mention
 
     assert mention("Job.wait") in out["hint"]
-    # safety default: detached agents run read-only, with effort inherited
+    # safety default: background agents run read-only, with effort inherited
     assert started["read_only"] is True
     assert started["effort_label"] == "high"
     assert started["session_id"] == "sess-d"
     assert "be brief" in started["task"]
 
 
-def test_spawn_agent_detach_cap(monkeypatch):
+def test_background_agents_have_a_cap_per_session(monkeypatch):
     from server import agent_tools
 
     for i in range(agent_tools.spawn.DETACHED_PER_SESSION_CAP):
@@ -63,7 +65,9 @@ def test_spawn_agent_detach_cap(monkeypatch):
     out = json.loads(
         asyncio.run(
             agent_tools.execute_spawn_agent(
-                {"report": "what you found", "task": "one more", "detach": True}, "sess-cap", None
+                {"report": "what you found", "task": "one more", "background": True},
+                "sess-cap",
+                None,
             )
         )
     )

@@ -830,15 +830,6 @@ export async function readSSEStream(
             store().foldTeamEvent(parsed.team_progress as TeamProgressEvent);
           }
 
-          // ── team_results ──
-          // The final structured payload from execute_team_create. Fold it
-          // into the same turn-local report; it reaches the conversation on
-          // the committed assistant message alongside the Team.create trace,
-          // where the agent rows render it.
-          if (parsed.team_results) {
-            store().foldTeamResults(parsed.team_results);
-          }
-
           // ── cron_event (live cron card) ──
           // Emitted by server/cron_scheduler.py when a cron is created,
           // deleted, or fires in the background. We append a fresh

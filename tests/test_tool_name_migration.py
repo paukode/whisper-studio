@@ -13,13 +13,15 @@ m027 = importlib.import_module("server.migrations.027_one_tool_namespace")
 
 # Tools the app had when migration 027 was written and has no more: git and
 # gh run through Bash now (the CI watch went with them), Tasks is one
-# whole-list call, and memory is plain files. A stored call of one stays in
-# the transcript.
-_REMOVED_SINCE = ("Git.", "GitHub.", "CI.", "Tasks.", "Memory.")
+# whole-list call, memory is plain files, and Agent is the one way to start
+# agents (no teams, no saved inline types). A stored call of one stays in the
+# transcript.
+_REMOVED_SINCE = ("Git.", "GitHub.", "CI.", "Tasks.", "Memory.", "Team.")
+_REMOVED_TOOLS = ("PromoteAgentType",)
 
 
 def _still_a_tool(tool_id: str) -> bool:
-    return not tool_id.startswith(_REMOVED_SINCE)
+    return not tool_id.startswith(_REMOVED_SINCE) and tool_id not in _REMOVED_TOOLS
 
 
 def test_every_new_name_is_a_tool_of_the_app():

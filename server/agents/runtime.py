@@ -51,14 +51,14 @@ log = logging.getLogger("whisper-studio")
 # its own (server/infrastructure/own_thread.py), so 16 answers in flight no
 # longer hold every worker while the agents' tools wait.
 _agent_executor = ThreadPoolExecutor(max_workers=AGENT_CALL_CONCURRENCY)
-# Ambient nesting context for a Agent/SendMessage.agent/receive_messages/
-# complete_coordination tool call dispatched from INSIDE this unattended
+# Ambient nesting context for an Agent/SendMessage.agent/receive_messages
+# tool call dispatched from INSIDE this unattended
 # loop, as opposed to interactive chat. server.tool_router.route_tool reads
 # this so a nested call threads the CALLING agent's real id/depth/team/event-
 # channel through (server/agent_tools/spawn.py) instead of behaving like a
 # fresh, disconnected top-level spawn every time — that would both lose the
 # MAX_DEPTH recursion guard (every route_tool call defaults to depth=0) and
-# stop nested progress from nesting under the parent's own team card.
+# stop nested progress from nesting under the parent's own card.
 # None outside an agent's own loop. Set via .set()/.reset() bracketing the
 # run_turn() drain in _run_agent_loop: contextvars copy the AMBIENT context
 # at asyncio.create_task() time, so this propagates into the task run_turn
@@ -540,7 +540,7 @@ async def run_agent(
                 log.warning("agent %s teardown: worktree tidy failed: %r", agent_id, e)
         message_bus.delete_mailbox(agent_id)
         budget_extensions.unregister(agent_id)
-        # Prune stale completed agents once the top-level (coordinator) run
+        # Prune stale completed agents once the top-level run
         # finishes consuming results. register()/update_status() are the only
         # things that ever touched the in-memory _agents dict, so without a
         # caller for cleanup_completed() it grew unbounded for the server's
@@ -752,9 +752,6 @@ async def _run_agent_loop(
     # subagent that "delivers" via Notify has that content (and its links)
     # silently dropped before the parent ever sees it.
     notifications: list[str] = []
-    # complete_coordination is a normal tool call (server/tool_router.py):
-    # capture its summary so it becomes the coordinator's output.
-    coordination_summary: str | None = None
 
     def _finalize(text: str) -> str:
         """Merge captured Notify messages with the agent's own text,
@@ -896,8 +893,8 @@ async def _run_agent_loop(
     # deliberately minimal: text (buffered per round, flushed on the round's
     # usage frame, so one "text" event per round, not one per streamed
     # delta), the running usage total, tool call/
-    # result previews for progress events, and Notify/complete_coordination
-    # payloads folded into the returned output.
+    # result previews for progress events, and Notify payloads folded into
+    # the returned output.
     turn_start = time.monotonic()
     rounds_used = 0
     turn_no = 0
@@ -989,10 +986,6 @@ async def _run_agent_loop(
                     tool_name = frame["skill_input"]
                     tool_input_visible = frame.get("input") or {}
                     tools_called.append(tool_name)
-                    if tool_name == "complete_coordination":
-                        coordination_summary = (
-                            tool_input_visible.get("summary") or "Coordination complete."
-                        )
                     _visible_input = json.dumps(tool_input_visible)
                     _emit(
                         "tool_call",
@@ -1089,7 +1082,7 @@ async def _run_agent_loop(
     # The report is the final round's message (the agent's last word is its
     # return value); a terse last message keeps the tail of the earlier notes
     # so a finding stated two rounds back is not lost either way.
-    report_text = coordination_summary if coordination_summary is not None else last_round_text
+    report_text = last_round_text
     if len(report_text.strip()) < 300 and len(all_text_parts) > 1:
         earlier = "\n\n".join(all_text_parts[:-1] if last_round_text else all_text_parts)
         if len(earlier) > 2500:
