@@ -71,7 +71,7 @@ class DevServerProcess:
             raise DevServerSpawnError(f"cwd does not exist: {cwd}")
 
         try:
-            argv, profile_path = wrap_pty_shell(command, cwd)
+            argv, profile_path = wrap_pty_shell(command)
         except SandboxUnavailableError as e:
             raise DevServerSpawnError(str(e)) from e
         try:

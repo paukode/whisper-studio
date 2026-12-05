@@ -44,3 +44,20 @@ def test_caller_env_is_applied_last(monkeypatch, tmp_path):
     env = _child_env(tmp_path, env={"PORT": "5173"})
 
     assert env["PORT"] == "5173"
+
+
+def test_dev_server_never_gets_credential_reads(monkeypatch, tmp_path):
+    # The spawn once passed its cwd as wrap_pty_shell's secret_reads flag,
+    # which opened the credential stores to a dev server in a read-only scope.
+    from server import sandbox
+
+    seen = []
+    real = sandbox.wrap_pty_shell
+
+    def record(shell_cmd, secret_reads=False):
+        seen.append(secret_reads)
+        return real(shell_cmd, secret_reads)
+
+    monkeypatch.setattr(sandbox, "wrap_pty_shell", record)
+    _child_env(tmp_path)
+    assert seen == [False]
