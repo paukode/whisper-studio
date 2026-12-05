@@ -443,6 +443,44 @@ def _normalize_quotes(text: str) -> str:
     return text
 
 
+class EditMismatch(ValueError):
+    """An Edit's old_string does not fit the text: the message is for the model."""
+
+
+def apply_edit(
+    text: str, path: str, old_string: str, new_string: str, replace_all: bool
+) -> tuple[str, int, bool]:
+    """``text`` with ``old_string`` replaced by ``new_string``: the new text,
+    how many places changed, and whether the match needed quote
+    normalization. Raises EditMismatch when the old text is missing, or
+    found more than once without ``replace_all``. The Edit handler uses it on
+    the file it read, and the approved write uses it again on the file as it
+    is when the write runs."""
+    count = text.count(old_string)
+    used_normalization = False
+    if count == 0:
+        count = _normalize_quotes(text).count(_normalize_quotes(old_string))
+        if count == 0:
+            raise EditMismatch(
+                f"Error: old_string not found in {path}. "
+                "Ensure the text matches exactly, including whitespace and indentation."
+            )
+        used_normalization = True
+    if not replace_all and count > 1:
+        raise EditMismatch(
+            f"Error: old_string found {count} times in {path}. "
+            "Provide more surrounding context to make the match unique, "
+            "or set replace_all=true to replace all occurrences."
+        )
+    if used_normalization:
+        new_text = _replace_with_normalization(text, old_string, new_string, replace_all)
+    elif replace_all:
+        new_text = text.replace(old_string, new_string)
+    else:
+        new_text = text.replace(old_string, new_string, 1)
+    return new_text, (count if replace_all else 1), used_normalization
+
+
 @register_executor("Edit", read_only=False, concurrent_safe=False)
 def _exec_edit_file(tool_input, transcript, current_attachments):
     """Edit a file by exact string replacement with quote normalization."""
@@ -474,40 +512,12 @@ def _exec_edit_file(tool_input, transcript, current_attachments):
     except Exception as e:
         return f"Error reading file: {e}"
 
-    # Try exact match first
-    count = original.count(old_string)
-
-    # If no exact match, try with quote normalization
-    used_normalization = False
-    if count == 0:
-        normalized_original = _normalize_quotes(original)
-        normalized_old = _normalize_quotes(old_string)
-        count = normalized_original.count(normalized_old)
-        if count > 0:
-            used_normalization = True
-        else:
-            return (
-                f"Error: old_string not found in {path}. "
-                "Ensure the text matches exactly, including whitespace and indentation."
-            )
-
-    if not replace_all and count > 1:
-        return (
-            f"Error: old_string found {count} times in {path}. "
-            "Provide more surrounding context to make the match unique, "
-            "or set replace_all=true to replace all occurrences."
+    try:
+        new_content, count, used_normalization = apply_edit(
+            original, path, old_string, new_string, replace_all
         )
-
-    # Compute the new content
-    if used_normalization:
-        # When using normalization, we need to find and replace using
-        # the normalized version but apply changes to the original
-        new_content = _replace_with_normalization(original, old_string, new_string, replace_all)
-    else:
-        if replace_all:
-            new_content = original.replace(old_string, new_string)
-        else:
-            new_content = original.replace(old_string, new_string, 1)
+    except EditMismatch as e:
+        return str(e)
 
     new_content = _normalize_lf(new_content)
 
@@ -521,7 +531,13 @@ def _exec_edit_file(tool_input, transcript, current_attachments):
         # after it is what it knew before (file_state.record_write).
         "edit": True,
         # How many places changed: the result says so in place of a diff.
-        "replacements": count if replace_all else 1,
+        "replacements": count,
+        # The edit itself, so the write can apply it again to the file as it
+        # is when it runs: another edit of this file in the same reply, or a
+        # card answered later, may have changed it (approval/executors.py).
+        "old_string": old_string,
+        "new_string": new_string,
+        "replace_all": bool(replace_all),
     }
     # Flag a fuzzy match so the approval banner can tell the user the edit
     # only matched after quote normalization, the model's old_string did not

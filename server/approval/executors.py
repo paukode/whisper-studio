@@ -41,6 +41,57 @@ def _changeable(full: str, ws: str, payload: dict) -> bool:
     return workspace.ws_path_changeable(full, ws, payload.get("session_id"), bypass_now())
 
 
+def _read_as_handlers_do(full: str) -> str | None:
+    """The file as the write handlers read it (text mode, bad bytes
+    replaced), or None when it cannot be read."""
+    try:
+        with open(full, errors="replace") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def _fresh_content(
+    payload: dict, full: str, path: str, content: str
+) -> tuple[str, dict] | ApprovalOutcome:
+    """The content to write and the payload to report from, checked against
+    the file as it is right now.
+
+    ``original`` is the text the handler built ``content`` from. When the
+    file still holds it, nothing changes. When it changed, an Edit is
+    applied again to the current text (two Edits of one file in one reply
+    both land); a write that cannot be applied again, or an edit whose old
+    text is gone, is refused as a conflict so the model reads the file
+    again. A payload with no ``original`` (a write prepared without one)
+    is written as it is."""
+    from server import workspace
+    from server.workspace.executors import EditMismatch, apply_edit
+
+    prepared = payload.get("original")
+    if not isinstance(prepared, str):
+        return content, payload
+    current = _read_as_handlers_do(full) if os.path.isfile(full) else None
+    if current == prepared:
+        return content, payload
+    conflict = (
+        f"Error: {path} changed after this write was prepared, so it was not written. "
+        "Read the file again and redo the change on its current text."
+    )
+    if current is None or not payload.get("edit") or not payload.get("old_string"):
+        return ApprovalOutcome(ok=False, error=conflict)
+    try:
+        redone, count, _ = apply_edit(
+            current,
+            path,
+            payload["old_string"],
+            payload.get("new_string", ""),
+            bool(payload.get("replace_all")),
+        )
+    except EditMismatch as e:
+        return ApprovalOutcome(ok=False, error=f"{conflict} ({str(e).removeprefix('Error: ')})")
+    return workspace._normalize_lf(redone), {**payload, "replacements": count}
+
+
 async def _do_write(payload: dict) -> ApprovalOutcome:
     from server import workspace
 
@@ -69,6 +120,15 @@ async def _do_write(payload: dict) -> ApprovalOutcome:
                     "secret value."
                 ),
             )
+    # The write was prepared from the file as the handler read it. Another
+    # write in the same reply, a card answered later or an outside program
+    # may have changed it since: an edit is applied again to the file as it
+    # is now, and a whole-file write is refused, never written over the
+    # change (_fresh_content).
+    fresh = _fresh_content(payload, full, path, content)
+    if isinstance(fresh, ApprovalOutcome):
+        return fresh
+    content, payload = fresh
     # The file before the write: the undo copy (its exact bytes), and the
     # old side of the diff stats and the stored edit below. Empty for a
     # created file; None for a file that exists but could not be read, whose

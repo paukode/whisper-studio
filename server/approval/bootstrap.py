@@ -69,12 +69,22 @@ def register_defaults() -> None:
                 # matched_via_normalization is set only by Edit's fuzzy
                 # quote match; Write.replace never emits it, so build_payload
                 # simply omits it there.
+                # edit, replacements and the edit's own strings ride along
+                # so the write reports an edit as one and can apply it again
+                # to a file that changed since the handler read it
+                # (approval/executors.py _do_write). build_payload keeps only
+                # the fields a call has, so a whole-file write carries none.
                 payload_fields=[
                     "path",
                     "content",
                     "original",
                     "matched_via_normalization",
                     "session_id",
+                    "edit",
+                    "replacements",
+                    "old_string",
+                    "new_string",
+                    "replace_all",
                 ],
             ),
         )
