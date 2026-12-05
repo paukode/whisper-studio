@@ -169,7 +169,9 @@ def _index_row(conn, session: Session) -> None:
 
 def store_session(session: Session) -> None:
     """Write ``session`` to its file, then to the index. The file is written
-    first: it is the session, and the index can be built from it again."""
+    first: it is the session, and the index can be built from it again. A
+    chat row with no ``id`` gets one here, whoever wrote the row."""
+    session_store.stamp_ids(session.chat_history)
     session_store.save(session)
     with _get_conn() as conn:
         _index_row(conn, session)
@@ -247,6 +249,7 @@ def session_to_dict(session: Session) -> dict:
         "chatHistory": session.chat_history,
         "speakerNames": session.speaker_names,
         "workspacePath": session.workspace_path,
+        "historyRev": session.history_rev,
     }
 
 
@@ -539,6 +542,24 @@ def update_session(session_id: str, change) -> Session | None:
         return session
 
 
+def _carry_row_ids(rows: list, stored_rows: list) -> None:
+    """Give a saved row with no id the id of the stored row at the same
+    place, when that row has the same role and time: it is the same row. The
+    client stamps every row it adds, so this only keeps a row's id stable
+    when a save carries a copy from before it had one (store_session would
+    stamp a new id on each save), and lets an unchanged save write nothing."""
+    for row, old in zip(rows, stored_rows, strict=False):
+        if (
+            isinstance(row, dict)
+            and isinstance(old, dict)
+            and not row.get("id")
+            and old.get("id")
+            and row.get("role") == old.get("role")
+            and row.get("timestamp") == old.get("timestamp")
+        ):
+            row["id"] = old["id"]
+
+
 def _upsert_session(
     session_id: str,
     *,
@@ -550,7 +571,8 @@ def _upsert_session(
     segments: list,
     chat_history_frontend: list,
     speaker_names: dict,
-) -> None:
+    history_rev: int = 0,
+) -> bool:
     """Store a client save, merging backend-owned UI-only chat_history rows
     (e.g. cron_event entries appended by the cron daemon) into the
     frontend's submitted chat history so they survive the save.
@@ -564,23 +586,38 @@ def _upsert_session(
     timer, on switch, eviction and unload), so storing it unconditionally
     moved an untouched old session into Today just for being opened. A save
     that changes nothing writes nothing.
+
+    ``history_rev`` is the version count of the chat history the client
+    held when it sent the save. A lower count than the stored one means the
+    save left before a versions operation (an edit, a delete, a switch;
+    server/infrastructure/session_versions.py) changed the history: its chat
+    history is stale and is not written, or it would bring back the rows the
+    operation took out. The other fields are still written. Returns True for
+    such a stale save: the client then loads the history again.
     """
     with session_store.locked(session_id):
         stored = load_session(session_id)
         merged_history = chat_history_frontend
-        if stored is not None:
+        stale = stored is not None and history_rev < stored.history_rev
+        if stale:
+            merged_history = stored.chat_history
+        elif stored is not None:
+            _carry_row_ids(chat_history_frontend, stored.chat_history)
             backend_owned = _ui_only_rows(stored.chat_history)
             if backend_owned:
                 # Append all backend-owned rows that aren't already in
                 # the frontend payload (frontend will start including
-                # them once it re-hydrates).
-                seen_ts = {
-                    m.get("timestamp")
-                    for m in chat_history_frontend
-                    if m.get("role") not in PROMPT_ROLES and m.get("timestamp")
-                }
+                # them once it re-hydrates). A row is the same row when it
+                # has the same id, or the same timestamp.
+                client_rows = [
+                    m for m in chat_history_frontend if m.get("role") not in PROMPT_ROLES
+                ]
+                seen_ts = {m.get("timestamp") for m in client_rows if m.get("timestamp")}
+                seen_ids = {m.get("id") for m in client_rows if m.get("id")}
                 merged_history = list(chat_history_frontend) + [
-                    m for m in backend_owned if m.get("timestamp") not in seen_ts
+                    m
+                    for m in backend_owned
+                    if m.get("timestamp") not in seen_ts and m.get("id") not in seen_ids
                 ]
         merged_history = _enforce_backend_row_caps(merged_history)
         written = {
@@ -594,13 +631,14 @@ def _upsert_session(
         if stored is None:
             session = new_session(session_id, now=created_at)
         elif all(getattr(stored, name) == value for name, value in written.items()):
-            return
+            return stale
         else:
             session = stored
         for name, value in written.items():
             setattr(session, name, value)
         session.updated_at = updated_at
         store_session(session)
+        return stale
 
 
 def _delete_session_sync(session_id: str) -> None:
@@ -639,13 +677,29 @@ def _delete_session_sync(session_id: str) -> None:
         conn.execute("DELETE FROM grounding WHERE session_id = ?", (session_id,))
 
     # The texts the assistant's writes kept for the diff dialog
-    # (server/workspace/edits.py) are part of the session too.
+    # (server/workspace/edits.py) are part of the session too: those of the
+    # active path and those of the versions kept in the session's versions
+    # file (server/infrastructure/session_versions.py), which goes with the
+    # session's folder below, as do its rewind copies.
+    # A versions file that cannot be read costs only the stored versions'
+    # records (left to the age prune), never those of the active path.
     try:
         from server.workspace.edits import forget_session_edits
 
-        forget_session_edits(stored.chat_history if stored else [])
+        forget_session_edits(list(stored.chat_history) if stored else [])
     except Exception:
         log.warning("session delete: edit records cleanup failed for %s", session_id, exc_info=True)
+    try:
+        from server.infrastructure.session_versions import read_sidecar, stored_rows
+        from server.workspace.edits import forget_session_edits
+
+        forget_session_edits(stored_rows(read_sidecar(session_id)))
+    except Exception:
+        log.warning(
+            "session delete: stored versions' edit records cleanup failed for %s",
+            session_id,
+            exc_info=True,
+        )
 
     # The session's file and its own folder go: its scratch files, the
     # journals of its agents, the tool results kept for the export and for
@@ -692,6 +746,9 @@ def _delete_session_sync(session_id: str) -> None:
 # on ``router`` via decorator side-effects. Imported here (after router and the
 # data-access helpers it depends on are defined) so ``from
 # server.infrastructure.sessions import router`` yields a fully-wired router.
-from server.infrastructure import sessions_routes  # noqa: E402,F401
+from server.infrastructure import (  # noqa: E402,F401
+    session_versions_routes,
+    sessions_routes,
+)
 
 _ensure_db()

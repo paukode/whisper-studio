@@ -55,6 +55,24 @@ async def init_task_service() -> None:
     _server_loop = asyncio.get_running_loop()
 
 
+# Session id -> the task ids a cut of the chat's versions stopped
+# (server/infrastructure/session_versions_routes.py stop_work). Their reports
+# would land in the version the cut makes active, so they are not added.
+_cut_tasks: dict[str, set[str]] = {}
+
+
+def mark_cut(session_id: str, task_ids) -> None:
+    """The reports of ``task_ids`` are not added to the session's chat."""
+    if session_id and task_ids:
+        _cut_tasks.setdefault(session_id, set()).update(task_ids)
+
+
+def is_cut(session_id: str, task_ids) -> bool:
+    """Whether a cut of the session stopped one of ``task_ids``."""
+    cut = _cut_tasks.get(session_id)
+    return bool(cut) and any(t in cut for t in task_ids if t)
+
+
 def emit_session_event(session_id: str, *, role: str, payload_key: str, payload: dict) -> None:
     """Persist ``{role, content:"", timestamp, <payload_key>: payload}`` into
     the session's chat_history and publish ``{type: role, <payload_key>:
@@ -73,7 +91,14 @@ def emit_session_event(session_id: str, *, role: str, payload_key: str, payload:
     # with the client's clock instead, every message was kept twice and came
     # back to the model as a new user turn after later ones.
     payload = {**payload, "timestamp": timestamp}
+    # The row's id is given here, before the live publish, so the client's
+    # copy of the row (built from the frame, which carries it as
+    # ``row_id``) and the stored row have the same one.
+    from server.infrastructure.session_store import new_row_id
+
+    row_id = new_row_id()
     persisted_row = {
+        "id": row_id,
         "role": role,
         "content": "",
         "timestamp": timestamp,
@@ -116,7 +141,7 @@ def emit_session_event(session_id: str, *, role: str, payload_key: str, payload:
     try:
         from server.agents.event_bus import event_bus
 
-        event_bus.publish(session_id, {"type": role, payload_key: payload})
+        event_bus.publish(session_id, {"type": role, payload_key: payload, "row_id": row_id})
     except Exception as exc:
         log.warning("session event (%s): failed to publish to event_bus: %s", role, exc)
 
@@ -180,6 +205,12 @@ def emit_agent_report(session_id: str, payload: dict, *, wake: bool = True) -> N
     turn was stopped, and the user who stopped it gets no answer they did not
     ask for. Their next message reads the row."""
     if not session_id or not isinstance(payload, dict):
+        return
+    ids = [payload.get("team_id")] + [
+        a.get("agent_id") for a in payload.get("agents") or [] if isinstance(a, dict)
+    ]
+    if is_cut(session_id, ids):
+        log.info("agent report of %s dropped: a cut of the chat stopped it", payload.get("team_id"))
         return
     payload = {**payload, "timestamp": payload.get("timestamp") or _utc_now_iso()}
     emit_session_event(session_id, role="agent_report", payload_key="agentReport", payload=payload)

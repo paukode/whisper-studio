@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -49,6 +50,10 @@ class Session:
     pinned: bool = False
     archived: bool = False
     speaker_names: dict = field(default_factory=dict)
+    # Goes up by one with every change of the chat's versions
+    # (server/infrastructure/session_versions.py). A client save that carries
+    # a lower number was sent before that change: its chat history is stale.
+    history_rev: int = 0
     segments: list = field(default_factory=list)
     chat_history: list = field(default_factory=list)
 
@@ -66,6 +71,7 @@ class Session:
             "pinned": self.pinned,
             "archived": self.archived,
             "speakerNames": self.speaker_names,
+            "historyRev": self.history_rev,
         }
 
 
@@ -96,6 +102,8 @@ def _from_meta(meta: dict, fallback_id: str) -> Session:
         value = meta.get(key)
         return value if isinstance(value, dict) else {}
 
+    rev = meta.get("historyRev")
+
     return Session(
         id=text("id", fallback_id) or fallback_id,
         title=text("title", "Untitled Session"),
@@ -107,6 +115,7 @@ def _from_meta(meta: dict, fallback_id: str) -> Session:
         pinned=bool(meta.get("pinned")),
         archived=bool(meta.get("archived")),
         speaker_names=table("speakerNames"),
+        history_rev=rev if isinstance(rev, int) and not isinstance(rev, bool) else 0,
     )
 
 
@@ -166,10 +175,34 @@ def _lines(session: Session) -> Iterator[str]:
         yield json.dumps({"type": MESSAGE, "message": message}, ensure_ascii=False)
 
 
+def new_row_id() -> str:
+    """A new id for one chat row."""
+    return uuid.uuid4().hex
+
+
+def stamp_ids(rows: list) -> int:
+    """Give every chat row that has no ``id`` a new one, in place. Returns
+    how many rows got one. The id names the row for its whole life: the
+    versions of a chat (server/infrastructure/session_versions.py) are keyed
+    by it."""
+    stamped = 0
+    for row in rows:
+        if isinstance(row, dict) and not (isinstance(row.get("id"), str) and row["id"]):
+            row["id"] = new_row_id()
+            stamped += 1
+    return stamped
+
+
 def save(session: Session) -> str:
     """Write the session to its file and return the path. A session that is
     not on disk yet gets its home now (session_paths.home_of)."""
     path = session_paths.session_file(session.id)
+    write_file(session, path)
+    return path
+
+
+def write_file(session: Session, path: str) -> None:
+    """Write ``session`` to the file at ``path``, atomically."""
     tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
     try:
         with open(tmp, "w", encoding="utf-8") as f:
@@ -180,7 +213,6 @@ def save(session: Session) -> str:
     finally:
         if os.path.exists(tmp):
             os.remove(tmp)
-    return path
 
 
 def delete(session_id: str) -> None:

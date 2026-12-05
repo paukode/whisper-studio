@@ -45,7 +45,10 @@ async def compact_session(session_id: str, request: Request):
                 409, "This conversation is too short to compact: a summary would not be smaller."
             ) from None
         raise HTTPException(502, str(exc)) from None
+    from server.infrastructure.session_store import new_row_id
+
     row = {
+        "id": new_row_id(),
         "role": "compact_summary",
         "content": summary,
         "timestamp": datetime.now(UTC).isoformat(),

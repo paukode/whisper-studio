@@ -87,6 +87,11 @@ WRITE_TOOLS = frozenset(
         "Team.create",
         "Team.delete",
         "Skill.run",
+        # A workflow run starts agents with their own tools; save and delete
+        # change a workflow script on disk.
+        "Workflow.run",
+        "Workflow.save",
+        "Workflow.delete",
         # Handler-backed tools that change state outside the workspace: a
         # scheduled job (Cron.run starts one with its own tools), an artifact
         # or a plan (saved, and opened in the parent chat), or another session.
