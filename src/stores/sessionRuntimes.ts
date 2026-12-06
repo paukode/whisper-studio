@@ -286,7 +286,7 @@ interface SessionEventFrame {
    *  it was stored in. */
   compact_summary?: { row?: ChatMessage; history_rev?: number | null };
   task_report?: TaskReportPayload;
-  task_wake?: { task_ids: string[] };
+  task_wake?: { task_ids: string[]; read_task_ids?: string[] };
   terminal_show?: { terminal_id: string; cwd: string; opened: boolean };
   team_progress?: TeamProgressEvent;
   agent_approval?: AgentApprovalWire;
@@ -458,9 +458,14 @@ export function openEventChannel(): void {
     }
     if (parsed?.task_wake) {
       // No turn was running to read those results: start one here, now or
-      // as soon as this session is free (./backgroundWake).
+      // as soon as this session is free (./backgroundWake). A result the
+      // running turn has read since needs no turn.
       const ids = parsed.task_wake.task_ids ?? [];
-      void import('@/hooks/chatStream/backgroundWake').then((m) => m.requestWake(sid, ids));
+      const read = parsed.task_wake.read_task_ids ?? [];
+      void import('@/hooks/chatStream/backgroundWake').then((m) => {
+        if (read.length) m.dropWakes(sid, read);
+        if (ids.length) m.requestWake(sid, ids);
+      });
       return;
     }
     if (parsed?.cron_event) {

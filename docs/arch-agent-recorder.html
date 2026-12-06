@@ -247,6 +247,16 @@
         (<code class="path">src/hooks/chatStream/backgroundWake.ts</code>). This turn streams into
         the chat, uses tools, obeys the permission mode, and shows approval cards. It waits while
         the session is busy and while eight sessions are active.</p></li>
+      <li><h4>The chat has the result</h4><p>A result gets no turn when the chat already has it. A
+        chat turn has a result when it reads the result with its own <code>Job</code> or
+        <code>Workflow</code> call (status, output, or wait), when it takes the result from the
+        mid-turn inbox, or when the report row is in its history. The server then marks the task
+        as delivered (<code class="path">server/tasks/delivery.py</code>) and names it in
+        <code>read_task_ids</code> on a <code>task_wake</code> frame. The window removes the wake
+        that it holds for that task. The chat route refuses a wake request when all its results
+        are delivered: it answers 409 with <code>nothing_to_report</code>, and it makes no model
+        call and no row. The background updates of the next turn do not include a delivered task
+        or an agent of a workflow run.</p></li>
     </ol>
     <p>Only a command that a chat turn started reports back. A command of an agent or a cron job
       does not report back. A command that you run does not report back, and work that a command

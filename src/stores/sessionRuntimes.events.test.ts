@@ -158,6 +158,25 @@ describe('background commands and the terminal on the event channel', () => {
     }
   });
 
+  it('drops the wake of a result the running turn has read, and asks for no wake', async () => {
+    const requestWake = vi.fn();
+    const dropWakes = vi.fn();
+    vi.doMock('@/hooks/chatStream/backgroundWake', () => ({ requestWake, dropWakes, flushPendingWakes: vi.fn() }));
+    try {
+      const { runtimes } = await load();
+      runtimes.openEventChannel();
+      runtimes.getChatStore('sess-r');
+      FakeEventSource.instances[0].emit({
+        session_id: 'sess-r',
+        task_wake: { task_ids: [], read_task_ids: ['t1'] },
+      });
+      await vi.waitFor(() => expect(dropWakes).toHaveBeenCalledWith('sess-r', ['t1']));
+      expect(requestWake).not.toHaveBeenCalled();
+    } finally {
+      vi.doUnmock('@/hooks/chatStream/backgroundWake');
+    }
+  });
+
   it('asks the UI to show the terminal a command runs in, with no session runtime', async () => {
     const { runtimes } = await load();
     const { useUIStore } = await import('./uiStore');

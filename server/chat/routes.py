@@ -943,6 +943,17 @@ async def chat_endpoint(request: Request):
         return JSONResponse(
             {"queued_into_running_turn": False, "error": "session_busy"}, status_code=409
         )
+    from server.tasks import delivery
+
+    if runtime_wake and not delivery.wake_has_news(session_id, body.get("runtime_wake")):
+        # The chat has every result this wake names (a turn read them with
+        # a call of its own, from its inbox or in its history): a turn for
+        # them would answer a second time. No turn, no model call, no row.
+        log.info("Session %s: wake refused, the chat has every result it names", session_id)
+        return JSONResponse(
+            {"queued_into_running_turn": False, "error": delivery.NOTHING_TO_REPORT},
+            status_code=409,
+        )
     if is_new_turn and _slot_live:
         from server.chat.engine.midturn_inbox import push as _push_midturn
 
@@ -1537,6 +1548,12 @@ async def chat_endpoint(request: Request):
 
             if not is_local_model(model_key):
                 inject_turn_state(messages, _turn_state)
+            if not (skipped_cards and superseded_pause):
+                # The model reads every report row of the history this turn
+                # runs on, so no wake turn and no background update reports
+                # them again. A turn that resumes a paused one runs on the
+                # paused messages, not on the history.
+                delivery.read_in_history(session_id, chat_history)
             try:
                 from server.agents.completion_inject import inject_completions
 

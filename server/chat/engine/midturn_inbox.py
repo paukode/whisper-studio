@@ -81,9 +81,17 @@ def push(session_id: str, text: str, kind: str = USER, payload: dict | None = No
 
 
 def drain(session_id: str) -> list[Entry]:
-    """Return and clear every entry queued for this session, in order."""
+    """Return and clear every entry queued for this session, in order. The
+    running chat turn is the one reader (server/chat/engine/runner.py), so
+    the reports it takes here are delivered (server/tasks/delivery.py)."""
     with _lock:
-        return _inboxes.pop(session_id, [])
+        entries = _inboxes.pop(session_id, [])
+    reports = [e.payload for e in entries if e.kind != USER and e.payload]
+    if reports:
+        from server.tasks import delivery
+
+        delivery.read_from_inbox(session_id, reports)
+    return entries
 
 
 def has_pending(session_id: str) -> bool:

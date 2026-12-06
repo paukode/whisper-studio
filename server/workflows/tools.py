@@ -430,11 +430,23 @@ def execute_workflow_status(tool_input, session_id) -> str:
         run = manager.get_run(run_id)
         if not run:
             return f"No workflow run '{run_id}'."
+        _chat_read(tool_input, session_id, [run])
         return json.dumps(_status_view(run), indent=2)
     runs = manager.list_runs(session_id, limit=15)
     if not runs:
         return "No workflow runs for this session yet."
     return json.dumps({"runs": [_brief(r) for r in runs]}, indent=2)
+
+
+def _chat_read(tool_input: dict, session_id: str, runs: list[dict]) -> None:
+    """The chat's own turn read these runs: it has the result of each one
+    that ended, so no wake turn reports it again (server/tasks/delivery.py)."""
+    from server.tasks import delivery
+
+    if not delivery.by_chat_turn(tool_input):
+        return
+    ended = [r["run_id"] for r in runs if r.get("status") in manager.TERMINAL_STATUSES]
+    delivery.mark_read(session_id, delivery.workflow_task_ids(session_id, ended))
 
 
 def _brief(run: dict) -> dict:
@@ -489,7 +501,7 @@ def _wait_view(run_id: str) -> dict:
     return view
 
 
-async def execute_workflow_wait(tool_input, session_id) -> str:  # noqa: ARG001
+async def execute_workflow_wait(tool_input, session_id) -> str:
     from server.tasks.wait import (
         bounded_timeout,
         user_message_waiting,
@@ -508,6 +520,7 @@ async def execute_workflow_wait(tool_input, session_id) -> str:  # noqa: ARG001
         timeout=bounded_timeout(wait_seconds(tool_input.get("timeout_seconds")), True),
         interrupted=user_message_waiting(),
     )
+    _chat_read(tool_input, session_id, result["items"])
     return json.dumps(result, indent=2, default=str)
 
 

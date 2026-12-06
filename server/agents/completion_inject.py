@@ -32,7 +32,9 @@ def _terminal_paragraph(text: str, limit: int = SUMMARY_CHARS) -> str:
 
 
 def pending_completions(session_id: str) -> list[dict]:
-    """Terminal, undelivered detached-agent/workflow tasks for a session."""
+    """Terminal, undelivered detached-agent/workflow tasks for a session. An
+    agent of a workflow run is left out: its result went to the run's
+    script, and the run reports for it."""
     if not session_id:
         return []
     try:
@@ -48,7 +50,8 @@ def pending_completions(session_id: str) -> list[dict]:
             continue
         if t.get("status") not in END_STATES:
             continue
-        if (t.get("meta") or {}).get("delivered"):
+        meta = t.get("meta") or {}
+        if meta.get("delivered") or meta.get("workflow_run_id"):
             continue
         out.append(t)
     return out[:MAX_INJECTED]
