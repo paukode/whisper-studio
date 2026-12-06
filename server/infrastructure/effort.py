@@ -229,6 +229,17 @@ def resolve_effort(meta: dict | None, key: str, requested: str | None) -> str | 
     return clamp_effort(normalize_effort(requested), effort_levels_for(meta, key))
 
 
+def cap_effort(level: str | None, cap: str) -> str:
+    """``level``, or ``cap`` when ``level`` is above it or not given. An agent
+    type with a cap (explore) thinks at most at that level, whatever the
+    chat's level. The model's own ladder still applies after this
+    (resolve_effort)."""
+    if level is None:
+        return cap
+    level = normalize_effort(level)
+    return cap if EFFORT_ORDER.index(level) > EFFORT_ORDER.index(cap) else level
+
+
 def default_effort_for(meta: dict | None, key: str) -> str:
     """The default effort label for a model (DEFAULT_EFFORT, clamped to what
     the model supports). Falls back to DEFAULT_EFFORT for effort-less models.

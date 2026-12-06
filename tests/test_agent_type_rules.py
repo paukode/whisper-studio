@@ -86,7 +86,7 @@ def _script(monkeypatch, *rounds) -> FakeBedrockClient:
     return fake
 
 
-def _run(agent_type: str, workspace=None):
+def _run(agent_type: str, workspace=None, effort_label: str | None = None):
     return asyncio.run(
         run_agent(
             "Check that the change works",
@@ -94,6 +94,7 @@ def _run(agent_type: str, workspace=None):
             model_id_override="test-model",
             session_id=f"s-{uuid.uuid4().hex[:8]}",
             workspace_path=str(workspace) if workspace else None,
+            effort_label=effort_label,
         )
     )
 
@@ -356,3 +357,30 @@ def test_an_agent_in_a_worktree_reads_the_instructions_of_its_project(monkeypatc
     assert project_root(str(worktree)) == str(workspace)
     assert project_root(str(workspace)) == str(workspace)
     assert os.listdir(session_paths.projects_root()) == [session_paths.project_name(str(workspace))]
+
+
+# ── explore thinks at most at medium ────────────────────────────────────────
+
+
+@pytest.mark.parametrize("chat_level", ["max", "low", None])
+@pytest.mark.parametrize("agent_type", sorted(AGENT_TYPES))
+def test_a_type_with_a_cap_thinks_at_most_at_it_and_the_others_at_the_chats_level(
+    monkeypatch, workspace, agent_type, chat_level
+):
+    """The effort on the wire is the chat's level, lowered to the type's cap
+    (explore: medium), and the cap when the chat gives none."""
+    from server.infrastructure.effort import EFFORT_ORDER
+
+    cap = AGENT_TYPES[agent_type].max_effort
+    fake = _script(monkeypatch, _valid_report(agent_type))
+    _run(agent_type, workspace, effort_label=chat_level)
+
+    if cap is None:
+        expected = chat_level
+    elif chat_level is None:
+        expected = cap
+    else:
+        expected = min(chat_level, cap, key=EFFORT_ORDER.index)
+    sent = fake.requests[0].get("output_config")
+    assert sent == ({"effort": expected} if expected else None), (agent_type, chat_level)
+    assert AGENT_TYPES["explore"].max_effort == "medium"

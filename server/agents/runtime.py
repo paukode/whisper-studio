@@ -780,8 +780,10 @@ async def _run_agent_loop(
     # tier list deliberately omits because the GPT picker does not offer it.
     # Clamping against that list would read the omission as "unsupported" and
     # demote an extra-effort parent's GPT child from xhigh to high.
-    from server.infrastructure.effort import default_effort_for, resolve_effort
+    from server.infrastructure.effort import cap_effort, default_effort_for, resolve_effort
 
+    if config.max_effort:  # a type that thinks at most at a set level (explore)
+        effort_label = cap_effort(effort_label, config.max_effort)
     if _is_local_agent:
         # An on-device agent thinks at the parent's level, clamped to its own
         # thinking levels, or at its default (max) when the parent gave none.

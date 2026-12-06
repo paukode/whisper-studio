@@ -161,6 +161,7 @@ class AgentConfig:
     read_only: bool = False
     can_edit: bool = True
     report_rule: str | None = None
+    max_effort: str | None = None
     allowed_tools: frozenset[str] | None = None
     system_prompt: str | None = None
     model: str | None = None
@@ -182,7 +183,8 @@ AGENT_TYPES: dict[str, AgentConfig] = {
         agent_type="explore",
         max_tokens=8192,
         read_only=True,
-        description="Read-only search: finds code and explains how it works",
+        max_effort="medium",
+        description="Read-only research: finds code, docs and web pages, and explains them",
         system_prompt=type_prompts.EXPLORE,
     ),
     "plan": AgentConfig(
