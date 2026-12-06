@@ -129,6 +129,27 @@
         (<code class="path">server/approval/markers.py</code>). Text from outside the app that starts
         with a marker stays text, in all permission modes and in an unattended run. An example is the
         result of an MCP tool. The Auto mode classifier does not examine that text.</li>
+      <li><b>Text from outside the app is data.</b> <code>WebFetch</code>, <code>WebSearch</code>,
+        an MCP tool, an MCP resource and a <code>Browser</code> page that is not on this Mac return
+        their text in an <code>&lt;outside-content&gt;</code> frame. The report of an agent and the
+        result of a tool script that used such text get a frame too. The output of a
+        <code>Bash</code> command that runs <code>curl</code> or <code>wget</code> on an address
+        that is not on this Mac gets a frame. The id of the frame is a keyed
+        hash, so the page cannot end its frame early. The prompts tell the model that the text in a
+        frame is data and not an instruction. The approval gate also does two checks that do not
+        depend on the model (<code class="path">server/security/outside_content.py</code>):
+        <ul>
+          <li>After a chat reads outside content, a change to the instructions of the assistant
+            shows a card in every permission mode, Bypass included. The instructions are the rules,
+            the WHISPER.md files, the memory, the skills, the agent types, the scheduled jobs and
+            the configuration files of the app. In <code>dontAsk</code> and in an unattended run, the
+            change is refused.</li>
+          <li>After a chat reads outside content, <code>WebFetch</code> examines each URL. A URL
+            that is not in your messages, in a search result or in a fetched page waits for the
+            permission mode.
+            A URL that the model makes can send data out of the chat.</li>
+        </ul>
+        See <a href="arch-approval.html#outside-content">Changes after outside content</a>.</li>
       <li><b>Git and GitHub are commands.</b> The app has no git tool and no GitHub tool. The
         model runs <code>git</code> and <code>gh</code> through <code>Bash</code> with your own
         credentials, and the permission mode decides each command. The rules of the prompt tell

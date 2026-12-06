@@ -107,6 +107,14 @@ conference? Cite sources.</code></pre></div>
     <p><code>WebFetch</code> connects only to public addresses. It refuses private, loopback, and
       link-local addresses, and the cloud metadata address. Thus a page cannot make the app read data
       from your local network.</p>
+    <p>The two tools return the text of a page or of the search results in an
+      <code>&lt;outside-content&gt;</code> frame. The model reads the text in a frame as data, not
+      as an instruction. A <code>Bash</code> command that runs <code>curl</code> or
+      <code>wget</code> gets the same frame. After a chat reads a page, two types of call must get your approval. A change to the
+      rules, the memory or the WHISPER.md files of the assistant shows a card in every permission mode.
+      A <code>WebFetch</code> of a URL that is not in your messages, in a search result or in a
+      fetched page waits for the permission mode. See
+      <a href="arch-approval.html#outside-content">Changes after outside content</a>.</p>
     <p>A usual research turn uses the two tools in sequence. <code>WebSearch</code> finds possible
       pages. Then the assistant calls <code>WebFetch</code> to read the best pages before it answers.
       When you paste a URL, the assistant usually calls only <code>WebFetch</code>. For the full list

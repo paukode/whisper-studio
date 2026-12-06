@@ -81,7 +81,7 @@
           <td><code>bypassPermissions</code></td>
           <td>Bypass</td>
           <td>Auto-allow</td>
-          <td>Every action runs with no card, inside the workspace and outside it (the user's decision of 2026-11-02). Only the MCP-approve floor and a read of the content of a credential store ask.</td>
+          <td>Every action runs with no card, inside the workspace and outside it (the user's decision of 2026-11-02). Only the MCP-approve floor, a read of the content of a credential store, and a change to the instructions of the assistant after the chat read outside content ask (see <a href="#outside-content">Changes after outside content</a>).</td>
         </tr>
         <tr>
           <td><code>dontAsk</code></td>
@@ -101,8 +101,9 @@
     <div class="callout callout--warn">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg></span>
       <div class="callout__body"><p><b>Two of these modes are irreversible by design.</b>
-        <code>bypassPermissions</code> runs every action with no prompt (only an MCP-approve tool
-        and a read of the content of a credential store still ask), and <code>dontAsk</code>
+        <code>bypassPermissions</code> runs every action with no prompt (only an MCP-approve tool,
+        a read of the content of a credential store, and a change to the instructions of the
+        assistant after outside content still ask), and <code>dontAsk</code>
         silently drops almost every gated action. Both are deliberate opt-ins for trusted or hands-off sessions.
         Do not use them as the default for exploratory work. A command has no OS sandbox in any
         mode, so in <code>bypassPermissions</code> only the command rules and these floors
@@ -142,6 +143,49 @@
       is the one place that settles the <code>secret_access</code> of a command. See
       <a href="arch-sandbox.html#secret-reads">Reads of a credential store</a> for the full
       rules.</p>
+
+    <h3 id="outside-content">Changes after outside content</h3>
+    <p>Text from outside the app can contain instructions for the model. <code>WebFetch</code>,
+      <code>WebSearch</code>, an MCP tool, an MCP resource and a <code>Browser</code> page that is
+      not on this Mac put their text in an <code>&lt;outside-content&gt;</code> frame. The report of
+      an agent and the result of a tool script that used such text get a frame too. The output of
+      a <code>Bash</code> command that runs <code>curl</code> or <code>wget</code> on an address
+      that is not on this Mac gets a frame.
+      <code class="path">server/security/outside_content.py</code> records, for each chat, the
+      sources that the chat read and the URLs that it knows. The agents and the tool scripts of a
+      chat add to the record of that chat. At the start of each turn, the runner reads the history
+      again, so the record stays after a restart.</p>
+    <p>After a chat reads outside content, a change to the instructions of the assistant obeys
+      this table. These calls change the instructions:</p>
+    <ul>
+      <li>A <code>Remember</code> rule.</li>
+      <li>A write, an edit or a delete in a rules folder, a WHISPER.md file, a memory folder or the
+        skills folder.</li>
+      <li>A change to the configuration and grant files of the app.</li>
+      <li><code>Cron</code> (create and update) and <code>Config</code> (set).</li>
+      <li>A command that names one of these paths.</li>
+    </ul>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Mode</th><th>A change to the instructions after outside content</th></tr></thead>
+      <tbody>
+        <tr><td><code>dontAsk</code></td><td>Refused.</td></tr>
+        <tr><td>Every other mode, <code>bypassPermissions</code> included</td><td>A person approves each change on a card. The classifier does not decide it, and a "Yes, all" answer does not include it. The card summary starts with "THIS CHAT READ TEXT FROM OUTSIDE THE APP".</td></tr>
+        <tr><td>A background agent that a chat started</td><td>The mode of that chat decides, as in the rows above. The card shows in that chat.</td></tr>
+        <tr><td>Other unattended runs (a foreground agent, cron jobs, headless runs)</td><td>Refused, because no person can answer the card.</td></tr>
+      </tbody>
+    </table></div>
+    <p>After a chat reads outside content, <code>WebFetch</code> also examines the URL. A URL that
+      is in your messages, in a search result or in a link of a fetched page runs. Another URL
+      shows a card of the category <code>web</code>, which obeys the permission mode:
+      <code>bypassPermissions</code> fetches it with no card, <code>auto</code> lets the classifier
+      decide, and the other modes ask. <code>dontAsk</code> and an unattended run refuse it. A URL
+      that the model makes can send data out of the chat, for example in a query string.</p>
+    <p>Limits: the output of other programs that read the network does not get a frame, for
+      example a script. The output of a command that moves to the background does not get a frame.
+      A file that a command saved does not get a frame when another call reads it. The command
+      check reads the text of the command, so a script that makes a path while it runs is not
+      seen. After a restart, history that compaction changed to a
+      summary does not mark the chat.</p>
 
     <h3 id="plan-mode">What plan mode hard-blocks</h3>
     <p>Plan mode is stricter than "ask" for the most consequential tools: it refuses them
