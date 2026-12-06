@@ -117,6 +117,36 @@ describe('buildHistoryPayload', () => {
     expect('toolUseId' in (rows[1].userQuestions as Array<Record<string, unknown>>)[0]).toBe(false);
   });
 
+  it('ships no message for an assistant row that has no text and no question card', () => {
+    const rows = buildHistoryPayload(
+      [
+        msg({ content: 'fix the build' }),
+        msg({ role: 'assistant', content: '' }),
+        msg({ role: 'assistant', content: '  \n' }),
+        msg({ role: 'assistant', content: 'Fixed.' }),
+        msg({ content: 'just sent' }),
+      ],
+      false,
+    );
+    expect(rows).toEqual([
+      { role: 'user', content: 'fix the build' },
+      { role: 'assistant', content: 'Fixed.' },
+    ]);
+  });
+
+  it('does not count empty assistant rows in the 40 rows that travel', () => {
+    const turn = (i: number): ChatMessage[] => [
+      msg({ content: `q${i}` }),
+      msg({ role: 'assistant', content: '' }),
+      msg({ role: 'assistant', content: `a${i}` }),
+    ];
+    const all = [...Array.from({ length: 30 }, (_, i) => turn(i)).flat(), msg({ content: 'just sent' })];
+    const rows = buildHistoryPayload(all, false);
+    expect(rows).toHaveLength(40);
+    expect(rows.every((r) => String(r.content).trim() !== '')).toBe(true);
+    expect(rows[0].content).toBe('q10');
+  });
+
   it('caps to the last 40 rows', () => {
     const many = Array.from({ length: 50 }, (_, i) => msg({ content: `m${i}` }));
     const rows = buildHistoryPayload(many, true);

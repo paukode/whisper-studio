@@ -384,6 +384,13 @@ def _question_cards_prompt_view(msg: dict) -> dict:
     return {**msg, "content": "\n\n".join(p for p in (text, *lines) if p)}
 
 
+def _is_empty_reply(msg: dict) -> bool:
+    """An assistant row with no text: what the chat keeps of a round that
+    made only tool calls."""
+    content = msg.get("content")
+    return msg.get("role") == "assistant" and isinstance(content, str) and not content.strip()
+
+
 def visible_chat_history(history: list[dict]) -> list[dict]:
     """Drop non-prompt roles before building a Bedrock request.
 
@@ -393,6 +400,9 @@ def visible_chat_history(history: list[dict]) -> list[dict]:
     PROMPT_ROLES) but IS meant to reach the model, so it's translated into a
     user turn rather than dropped. An assistant row with question cards gets
     the questions and their answers as text (_question_cards_prompt_view).
+    An assistant row with no text and no question card is a row of tool
+    calls only: the model gets no empty message for it (the client leaves it
+    out of its request too, src/hooks/chatStream/history.ts).
     """
     if not history:
         return history
@@ -408,7 +418,10 @@ def visible_chat_history(history: list[dict]) -> list[dict]:
         if role == "compact_summary":
             out.append({"role": "user", "content": m.get("content", "")})
         elif role in PROMPT_ROLES:
-            out.append(_question_cards_prompt_view(m) if m.get("userQuestions") else m)
+            if m.get("userQuestions"):
+                out.append(_question_cards_prompt_view(m))
+            elif not _is_empty_reply(m):
+                out.append(m)
         elif role == "session_message":
             out.append(_session_message_prompt_view(m))
         elif role == "agent_report":

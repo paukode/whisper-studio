@@ -56,6 +56,24 @@ def test_the_prose_before_the_card_comes_first_and_each_question_follows():
     assert 'answered: "Blue"' in content and 'answered: "Large"' in content
 
 
+def test_an_assistant_row_with_no_text_and_no_card_is_no_message():
+    """A round that made only tool calls leaves an assistant row with no
+    text. The model gets no empty message for it."""
+    rows = [
+        {"role": "user", "content": "Fix the build."},
+        {"role": "assistant", "content": ""},
+        {"role": "assistant", "content": " \n"},
+        {"role": "assistant", "content": "Fixed."},
+        {"role": "user", "content": ""},
+    ]
+    assert [(m["role"], m["content"]) for m in _prompt(rows)] == [
+        ("user", "Fix the build."),
+        ("assistant", "Fixed."),
+        # A user row is the user's own: it stays as it is.
+        ("user", ""),
+    ]
+
+
 def test_a_row_without_cards_is_unchanged():
     row = {"role": "assistant", "content": "Plain reply."}
     assert _prompt([row])[0] is row
