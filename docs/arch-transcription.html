@@ -52,7 +52,10 @@
       <code class="path">NativeAudioCapture.swift</code>). A source install runs in a browser and gets
       the same capture through the capture helper that <code>setup.sh</code> builds from that code
       (<code class="path">macapp/helper/</code>, relayed by
-      <code class="path">server/capture_helper.py</code>). When no native mic is available the page
+      <code class="path">server/capture_helper.py</code>). The helper is built for macOS 14.4. On an
+      older macOS the server reports no helper and starts none. The helper writes a
+      <code>ready</code> line when it runs, and the page gives native capture only after that
+      line. When no native mic is available the page
       uses the browser's microphone. The page converts and mixes the audio
       (<code class="path">src/services/recordingController.ts</code>) and sends one mono stream to
       <code>/ws</code>.</p>
@@ -74,6 +77,11 @@
         target changes mid-recording), <code>set_speakers</code> (the participant count, sent at each connection and when it changes), and
         <code>stop</code>.</li>
     </ul>
+    <p>While the socket is down, the page keeps the captured audio in a queue, and the reconnect
+      sends the queue. If you stop the recording while the socket is down, the page connects again
+      for a maximum of 5 seconds, sends the queue and then sends <code>stop</code>. If the server
+      does not answer in that time, a warning shows the number of seconds of audio that the
+      transcript does not contain.</p>
 
     <h2 id="backend-selection">Choosing a backend at connect</h2>
     <p>The ASR backend is resolved <b>once</b>, at connect time, so a mid-recording Settings change can
@@ -282,6 +290,9 @@
       a label. The client merges consecutive same-speaker chunks into one segment and keeps differing
       ones apart. A cut with no clean silence between the voices carries <code>overlap</code>, and
       the transcript marks it rather than implying the timing is exact.</p>
+    <p>A split does not change text that you corrected. If you edit a sentence before its split
+      arrives, the transcript keeps your text in one piece. The sentence takes only the speaker
+      label of the first turn.</p>
     <p>Word timestamps are required, and a backend that cannot report them simply never splits: a wrong
       text cut is worse than a single label. Whisper and Parakeet both report them.</p>
 

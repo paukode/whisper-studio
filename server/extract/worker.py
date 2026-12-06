@@ -5,6 +5,8 @@
 Reads the file at SRC, converts it with convert_document, and writes the text
 to OUT (atomically, so a killed run leaves no half file). Run by
 server/extract/child.py, which kills the process when the upload is cancelled.
+That parent sets TMPDIR to a folder it removes, so a temporary file this
+process makes needs no cleanup of its own to be disposed.
 """
 
 import os

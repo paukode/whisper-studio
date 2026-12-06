@@ -24,8 +24,7 @@ from . import (
     embedder,
     extractor,
     paths,
-    relations,
-    relstore,
+    relpass,
     salience,
     store,
     wssettings,
@@ -84,9 +83,33 @@ _HEADING_DOC_EXTS = {".md", ".mdx", ".rst"} | RICH_DOC_EXTENSIONS
 _DATA_URI_RE = re.compile(r"data:[\w.+-]+/[\w.+-]+;base64,[A-Za-z0-9+/=]+")
 
 
-def _iter_files(ws_root: str):
-    """Yield (abs_path, rel_path) for every indexable file under ws_root."""
-    for dirpath, dirnames, filenames in os.walk(ws_root):
+class SourceUnreadable(RuntimeError):
+    """The folder of an index cannot be listed (a volume that is not mounted,
+    a folder that was removed, no permission). The build stops before it
+    changes the index: a walk that cannot read proves nothing is gone."""
+
+
+def _iter_files(ws_root: str, unreadable: list[str]):
+    """Yield (abs_path, rel_path) for every indexable file under ws_root.
+
+    A subfolder that cannot be listed goes into ``unreadable`` (its relative
+    path) and the walk goes on. When the folder itself cannot be listed, or
+    an error does not say where it happened, the walk raises
+    :class:`SourceUnreadable`."""
+    if not os.path.isdir(ws_root):
+        raise SourceUnreadable(f"The folder is not there: {ws_root}. Its index is unchanged.")
+
+    def _failed(err: OSError) -> None:
+        where = os.path.abspath(err.filename) if isinstance(err.filename, str) else ""
+        if not where or where == ws_root:
+            raise SourceUnreadable(
+                f"The folder cannot be read: {ws_root} ({err.strerror or err}). "
+                "Its index is unchanged."
+            ) from err
+        log.warning("Index: cannot list %s (%s); its indexed files are kept", where, err.strerror)
+        unreadable.append(os.path.relpath(where, ws_root))
+
+    for dirpath, dirnames, filenames in os.walk(ws_root, onerror=_failed):
         dirnames[:] = [d for d in dirnames if d not in _IGNORE_DIRS and not d.startswith(".")]
         for name in filenames:
             ext = os.path.splitext(name)[1].lower()
@@ -335,6 +358,10 @@ def _run_claimed_build(ws_path: str, ws_root: str, progress) -> dict:
 
 
 def _build_claimed(ws_path: str, ws_root: str, progress) -> dict:
+    # Walk first: a folder that cannot be read fails the build here, before
+    # any write to its index (and before an index is made for it).
+    unreadable: list[str] = []
+    candidates = list(_iter_files(ws_root, unreadable))
     manifest = store.get_manifest(ws_path)
     # Record the workspace path up front so even an interrupted build is
     # discoverable by list_indexed_workspaces / the scheduler / migration.
@@ -344,18 +371,22 @@ def _build_claimed(ws_path: str, ws_root: str, progress) -> dict:
     # Cleared when the build was claimed (build_state.claim), not here: a
     # cancel that landed since then must stop this build.
     cancel = build_state.cancel_event(ws_root)
-    candidates = list(_iter_files(ws_root))
     total = len(candidates)
     seen: set[str] = set()
+    removed: list[str] = []
     changed = 0
+    backfilled = 0
     cancelled = False
     # Read this workspace's typed-relations setting once per build (enabled +
     # which engine: cloud Haiku or an on-device model). Local mode skips the Haiku
     # passes here, once, for every pass below.
     _ws_settings = wssettings.settings_for_build(ws_path)
     _tr = _ws_settings["typed_relations"]
-    typed_rel = _tr["enabled"]
-    typed_engine = _tr["engine"]
+    # The engine that maps relationships in this build, "" when none does:
+    # mapping is off, or Local mode skips the Haiku pass.
+    rel_engine = _tr["engine"] if _tr["enabled"] else ""
+    if rel_engine == wssettings.SKIP_ENGINE:
+        rel_engine = ""
     _desc = _ws_settings["entity_descriptions"]
     # Contextual chunk headers prepended before embedding (point: metadata in the
     # embedding). A change to the mode (e.g. off -> filename) must re-embed even
@@ -372,33 +403,35 @@ def _build_claimed(ws_path: str, ws_root: str, progress) -> dict:
     _prev_meta = store.get_meta(ws_path)
     _prev_cc = _prev_meta.get("context_mode") or "off"
     force_ctx_reembed = _prev_cc != cc_mode
-    # Files a Local-mode build indexed with a per-file LLM pass skipped (no
-    # AI-written chunk header, no typed relations): the index stamps record
-    # the folder's choice, so the cheap gate alone would never redo them.
-    # They are redone by the first build that runs the pass again.
+    # Files a Local-mode build indexed with the AI-written chunk header
+    # skipped: the index stamps record the folder's choice, so the cheap gate
+    # alone would never redo them. The header is part of the embedding, so
+    # they are indexed again by the first build that runs the pass. (A skipped
+    # relationship pass needs no list: each file records its own engine.)
     _stored = wssettings.get_settings(ws_path)
-    _skipped = {
-        p for p in wssettings.LLM_PASSES if _stored[p]["engine"] != _ws_settings[p]["engine"]
-    }
-    ctx_pass_skipped = cc_mode == "llm" and "chunk_context" in _skipped
-    rel_pass_skipped = typed_rel and "typed_relations" in _skipped
-    owed = {p: set(v) for p, v in (_prev_meta.get("local_skipped") or {}).items()}
+    ctx_pass_skipped = (
+        cc_mode == "llm"
+        and _stored["chunk_context"]["engine"] != _ws_settings["chunk_context"]["engine"]
+    )
+    owed: set[str] = set((_prev_meta.get("local_skipped") or {}).get("chunk_context", []))
     redo: set[str] = set()
     if cc_mode == "llm" and cc_engine != wssettings.SKIP_ENGINE:
-        redo |= owed.get("chunk_context", set())
-    if typed_rel and typed_engine != wssettings.SKIP_ENGINE:
-        redo |= owed.get("typed_relations", set())
+        redo = set(owed)
 
     def _note_passes(rel: str, *, indexed: bool) -> None:
-        """Record which skipped passes ``rel`` still owes after this build."""
-        for p, skipped in (
-            ("chunk_context", ctx_pass_skipped),
-            ("typed_relations", rel_pass_skipped),
-        ):
-            if indexed and skipped:
-                owed.setdefault(p, set()).add(rel)
-            else:
-                owed.get(p, set()).discard(rel)
+        """Record whether ``rel`` still owes its chunk header after this build."""
+        if indexed and ctx_pass_skipped:
+            owed.add(rel)
+        else:
+            owed.discard(rel)
+
+    def _backfill_relations(rel: str, prev: dict) -> int:
+        """Map an unchanged file that no relationship engine has mapped, from
+        the text the index holds. 1 when the pass ran."""
+        if not rel_engine or prev["relations"]:
+            return 0
+        relpass.backfill(ws_path, rel, rel_engine)
+        return 1
 
     try:
         for i, (ap, rel) in enumerate(candidates):
@@ -418,10 +451,12 @@ def _build_claimed(ws_path: str, ws_root: str, progress) -> dict:
             # and for a file that still owes a pass Local mode skipped.
             reindex = force_ctx_reembed or rel in redo
             if not reindex and prev and prev["size"] == st.st_size and prev["mtime"] == st.st_mtime:
+                backfilled += _backfill_relations(rel, prev)
                 continue
             h = _file_hash(ap)
             if not reindex and prev and prev["hash"] == h:
                 store.touch_file(ws_path, rel, st.st_size, st.st_mtime)
+                backfilled += _backfill_relations(rel, prev)
                 continue
             ext = os.path.splitext(rel)[1].lower()
             # Auto-pick the entity label set from the file type: source code gets
@@ -435,6 +470,8 @@ def _build_claimed(ws_path: str, ws_root: str, progress) -> dict:
                 # skips this file next run instead of re-extracting/re-OCR'ing
                 # it on every daily refresh forever.
                 store.replace_file(ws_path, rel, fmeta, [])
+                if rel_engine:  # no text, so nothing to map later
+                    store.mark_relations(ws_path, rel, rel_engine)
                 _note_passes(rel, indexed=False)
                 continue
             ctxs = _chunk_contexts(ws_root, rel, text, chunks, cc_mode, cc_engine)
@@ -471,34 +508,9 @@ def _build_claimed(ws_path: str, ws_root: str, progress) -> dict:
                     }
                 )
             store.replace_file(ws_path, rel, fmeta, records)
-            if typed_rel:
+            if rel_engine:
                 names = [e["name"] for rec in records for e in rec.get("entities", [])]
-                # The relation engine is chosen independently of the entity model:
-                # "gliner2" extracts relations natively (one local model pass, no
-                # LLM); "haiku"/"local" use the LLM engine. So a workspace can pair
-                # GLiNER2 entities with an LLM's richer relations, or go fully local.
-                if typed_engine == "gliner2":
-                    rels = extractor.extract_relations_gliner2(text, names, labels=entity_labels)
-                else:
-                    rels = relations.extract_relations(text, names, typed_engine)
-                # Node-id-keyed store (survives entity merges, assistant-queryable
-                # via GraphQuery). Attach a verbatim evidence line so
-                # each fact cites the exact lines via the #wsfile &L anchor.
-                facts = []
-                for s, t, ty, sc in rels:
-                    sl, el, ev = relstore.evidence_line(text, s, t)
-                    facts.append(
-                        {
-                            "source": s,
-                            "target": t,
-                            "predicate": ty,
-                            "strength": sc,
-                            "evidence": ev,
-                            "start_line": sl,
-                            "end_line": el,
-                        }
-                    )
-                relstore.set_file_relations_v2(ws_path, rel, facts)
+                relpass.map_file(ws_path, rel, text, names, rel_engine)
             _note_passes(rel, indexed=True)
             changed += 1
 
@@ -506,7 +518,11 @@ def _build_claimed(ws_path: str, ws_root: str, progress) -> dict:
         # deletion pass (it would wrongly drop unvisited files) and the
         # completion stamp (the index is partial). Whatever was indexed stays.
         if not cancelled:
-            for gone in set(manifest) - seen:
+            # A file under a subfolder the walk could not list was not seen
+            # because it was not looked at: it stays in the index.
+            kept = tuple(d + os.sep for d in unreadable)
+            removed = [p for p in set(manifest) - seen if not p.startswith(kept)]
+            for gone in removed:
                 store.delete_file(ws_path, gone)
                 _note_passes(gone, indexed=False)
             # Collapse case/spacing/punctuation variants of the same entity into
@@ -539,7 +555,7 @@ def _build_claimed(ws_path: str, ws_root: str, progress) -> dict:
                 context_mode=cc_mode,
             )
         # Kept on a cancel too: the files it did index are what they owe.
-        store.set_meta(ws_path, local_skipped={p: sorted(v) for p, v in owed.items() if v})
+        store.set_meta(ws_path, local_skipped={"chunk_context": sorted(owed)} if owed else {})
     finally:
         # Free the heavy models — an index run shouldn't hold RAM afterward.
         embedder.unload()
@@ -550,7 +566,9 @@ def _build_claimed(ws_path: str, ws_root: str, progress) -> dict:
 
     s = store.stats(ws_path)
     s["changed_files"] = changed
-    s["removed_files"] = 0 if cancelled else len(set(manifest) - seen)
+    s["relations_backfilled"] = backfilled
+    s["removed_files"] = len(removed)
+    s["unreadable_dirs"] = sorted(unreadable)
     s["cancelled"] = cancelled
     log.info(
         "Index build for %s: %d files, %d chunks (%d changed)%s",

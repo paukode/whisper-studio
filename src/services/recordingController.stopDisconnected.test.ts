@@ -1,0 +1,275 @@
+/**
+ * Stop while the recording socket is down.
+ *
+ * Capture keeps queueing audio while the socket reconnects. A Stop in that
+ * window must not drop the queue in silence: the controller reconnects for a
+ * bounded time, sends the queued audio and then `stop`, and when the server
+ * stays away it tells the user how much audio the transcript is missing.
+ * These tests drive the real controller through a native-only recording
+ * against a socket the test opens, fails and answers by hand.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('@/services/recordingModels', () => ({
+  ensureRecordingModels: vi.fn(async () => 'ready'),
+}));
+
+import { recordingController, STOP_RECONNECT_DEADLINE_MS } from './recordingController';
+import { __resetNativeAudioForTests } from './nativeAudioSource';
+import { useRecordingStore } from '@/stores/recordingStore';
+import { useSessionStore } from '@/stores/sessionStore';
+import { getTranscriptionStore } from '@/stores/sessionRuntimes';
+import { useUIStore } from '@/stores/uiStore';
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const native = () => window.__whisperNativeAudio!;
+
+/** Base64-encode Int16 samples little-endian, like the Swift shell does. */
+function encodeInt16(samples: number[]): string {
+  const bytes: number[] = [];
+  for (const s of samples) {
+    const v = s < 0 ? s + 0x10000 : s;
+    bytes.push(v & 0xff, (v >> 8) & 0xff);
+  }
+  return btoa(String.fromCharCode(...bytes));
+}
+
+/** A socket that does nothing by itself: the test opens it, fails it and
+ *  plays the server's answers. */
+class ManualSocket {
+  static readonly CONNECTING = 0;
+  static readonly OPEN = 1;
+  static readonly CLOSING = 2;
+  static readonly CLOSED = 3;
+
+  readyState = ManualSocket.CONNECTING;
+  onopen: ((event: Event) => void) | null = null;
+  onclose: ((event: CloseEvent) => void) | null = null;
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onerror: ((event: Event) => void) | null = null;
+  out: (string | ArrayBuffer)[] = [];
+
+  constructor(public url: string) {
+    sockets.push(this);
+  }
+
+  send(data: string | ArrayBuffer): void {
+    if (this.readyState !== ManualSocket.OPEN) throw new Error('socket is not open');
+    this.out.push(data);
+  }
+
+  close(): void {
+    if (this.readyState === ManualSocket.CLOSED) return;
+    this.readyState = ManualSocket.CLOSED;
+    this.onclose?.(new CloseEvent('close'));
+  }
+
+  open(): void {
+    this.readyState = ManualSocket.OPEN;
+    this.onopen?.(new Event('open'));
+  }
+
+  /** The connection attempt fails: error, then close, like a browser. */
+  fail(): void {
+    this.onerror?.(new Event('error'));
+    this.close();
+  }
+
+  receive(data: object): void {
+    this.onmessage?.(new MessageEvent('message', { data: JSON.stringify(data) }));
+  }
+
+  types(): string[] {
+    return this.out.map((m) =>
+      typeof m === 'string' ? String((JSON.parse(m) as { type?: unknown }).type) : 'pcm',
+    );
+  }
+
+  samplesSent(): number {
+    return this.out
+      .filter((m): m is ArrayBuffer => typeof m !== 'string')
+      .reduce((sum, m) => sum + m.byteLength / 2, 0);
+  }
+}
+
+let sockets: ManualSocket[] = [];
+let RealWS: typeof WebSocket;
+const lastSocket = () => sockets[sockets.length - 1];
+const warnings = () =>
+  vi
+    .mocked(useUIStore.getState().addToast)
+    .mock.calls.map(([t]) => t)
+    .filter((t) => t.type === 'warning')
+    .map((t) => t.message);
+
+/** 0.1 s of audio per call (1600 samples at 16 kHz). */
+function feed(frames: number): void {
+  const chunk = encodeInt16(new Array<number>(1600).fill(0x1000));
+  for (let i = 0; i < frames; i++) native().onAudio(chunk, 1600);
+}
+
+async function startTake(sessionId: string): Promise<ManualSocket> {
+  await recordingController.start(sessionId);
+  const sock = lastSocket();
+  sock.open();
+  return sock;
+}
+
+beforeEach(() => {
+  sockets = [];
+  __resetNativeAudioForTests();
+  window.__WHISPER_NATIVE_AUDIO = { available: true };
+  window.webkit = {
+    messageHandlers: {
+      nativeAudio: {
+        postMessage: (msg: unknown) => {
+          const cmd = (msg as { cmd?: string }).cmd;
+          if (cmd === 'start') queueMicrotask(() => native().onStarted());
+          if (cmd === 'stop') queueMicrotask(() => native().onStopped());
+        },
+      },
+    },
+  };
+  RealWS = globalThis.WebSocket;
+  globalThis.WebSocket = ManualSocket as unknown as typeof WebSocket;
+  useSessionStore.setState({ saveSession: vi.fn(), debouncedSave: vi.fn() });
+  useUIStore.setState({ addToast: vi.fn(() => 'toast') });
+  useRecordingStore.setState({
+    isRecording: false,
+    isConnected: false,
+    recordingSessionId: null,
+    nativeSource: { pid: -1, name: 'System audio' },
+    micEnabled: false,
+    activeSourceLabel: null,
+  });
+});
+
+afterEach(async () => {
+  vi.useRealTimers();
+  if (useRecordingStore.getState().recordingSessionId) {
+    recordingController.stop();
+    for (const sock of sockets) sock.close();
+    await sleep(5);
+  }
+  globalThis.WebSocket = RealWS;
+  __resetNativeAudioForTests();
+  delete window.__WHISPER_NATIVE_AUDIO;
+  delete (window as { webkit?: unknown }).webkit;
+  vi.clearAllMocks();
+});
+
+describe('recordingController: stop while the socket is down', () => {
+  it('reconnects, sends the queued audio and then stop, with no loss warning', async () => {
+    const sid = 'stop-during-drop';
+    const first = await startTake(sid);
+    first.close(); // the connection drops mid-take
+    feed(7); // 0.7 s of speech is captured while it is down
+    expect(getTranscriptionStore(sid).getState().interimText).toBe('');
+
+    recordingController.stop();
+    // The take keeps its slot while the reconnect carries the audio.
+    expect(useRecordingStore.getState().recordingSessionId).toBe(sid);
+    const second = lastSocket();
+    expect(second).not.toBe(first);
+    expect(second.url).toBe(first.url); // the same take, not a new recording
+
+    second.open();
+    expect(second.samplesSent()).toBe(7 * 1600);
+    const types = second.types();
+    expect(types.indexOf('pcm')).toBeGreaterThan(-1);
+    expect(types.indexOf('stop')).toBeGreaterThan(types.lastIndexOf('pcm'));
+
+    second.receive({ type: 'transcript', text: 'Seven tenths.', speaker: 'Speaker 1', chunk_id: 0 });
+    second.receive({ type: 'session_ended' });
+    second.close();
+
+    expect(useRecordingStore.getState().recordingSessionId).toBeNull();
+    expect(getTranscriptionStore(sid).getState().segments.map((s) => s.text)).toEqual(['Seven tenths.']);
+    expect(warnings()).toEqual([]);
+    expect(useSessionStore.getState().saveSession).toHaveBeenCalledWith(sid);
+  });
+
+  it('a stop while a reconnect is already under way uses that connection', async () => {
+    const sid = 'stop-while-connecting';
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const first = await startTake(sid);
+    first.close();
+    feed(3);
+    vi.advanceTimersByTime(3000); // the watchdog opens the reconnect
+    const second = lastSocket();
+    expect(second).not.toBe(first);
+    feed(2);
+
+    recordingController.stop();
+    expect(lastSocket()).toBe(second);
+    second.open();
+    expect(second.samplesSent()).toBe(5 * 1600);
+    expect(second.types().pop()).toBe('stop');
+    second.receive({ type: 'session_ended' });
+    second.close();
+    expect(warnings()).toEqual([]);
+  });
+
+  it('warns about the unsent audio when the server cannot be reached', async () => {
+    const sid = 'stop-server-gone';
+    const first = await startTake(sid);
+    first.close();
+    feed(25); // 2.5 s, and no live draft on screen
+    expect(getTranscriptionStore(sid).getState().interimText).toBe('');
+
+    recordingController.stop();
+    lastSocket().fail();
+
+    expect(useRecordingStore.getState().recordingSessionId).toBeNull();
+    const told = warnings();
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain('2.5 seconds');
+    expect(useSessionStore.getState().saveSession).toHaveBeenCalledWith(sid);
+  });
+
+  it('a reconnect that never opens ends at its deadline with the same warning', async () => {
+    const sid = 'stop-reconnect-hangs';
+    const first = await startTake(sid);
+    first.close();
+    feed(10);
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    recordingController.stop();
+    vi.advanceTimersByTime(STOP_RECONNECT_DEADLINE_MS - 1);
+    expect(useRecordingStore.getState().recordingSessionId).toBe(sid);
+    vi.advanceTimersByTime(1);
+
+    expect(useRecordingStore.getState().recordingSessionId).toBeNull();
+    expect(warnings().some((m) => m.includes('1 second'))).toBe(true);
+    // The abandoned connection opens late: it must carry nothing.
+    const late = lastSocket();
+    expect(late.readyState).toBe(ManualSocket.CLOSED);
+  });
+
+  it('the next take does not send audio the stopped take left unsent', async () => {
+    const first = await startTake('unsent-then-next');
+    first.close();
+    feed(4);
+    recordingController.stop();
+    lastSocket().fail();
+
+    const next = await startTake('unsent-then-next');
+    feed(1);
+    expect(next.samplesSent()).toBe(0); // 0.1 s is under one chunk, nothing older rides along
+    recordingController.stop();
+    expect(next.samplesSent()).toBe(1600);
+    next.receive({ type: 'session_ended' });
+    next.close();
+  });
+
+  it('a stop with nothing queued does not reconnect', async () => {
+    const sid = 'stop-nothing-queued';
+    const first = await startTake(sid);
+    first.close();
+
+    recordingController.stop();
+    expect(lastSocket()).toBe(first);
+    expect(useRecordingStore.getState().recordingSessionId).toBeNull();
+    expect(warnings()).toEqual([]);
+  });
+});

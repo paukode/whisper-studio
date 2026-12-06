@@ -3,6 +3,8 @@ reaches the helper program through one WebSocket, the same JSON lines both
 ways. A stand-in helper (a shell script) replaces the Swift program."""
 
 import json
+import re
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
@@ -22,6 +24,8 @@ def _stand_in(tmp_path, body: str) -> str:
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.delenv("WHISPER_HOME", raising=False)
+    # A macOS the helper runs on, whatever machine runs the tests.
+    monkeypatch.setattr(capture_helper, "macos_version", lambda: capture_helper.HELPER_MIN_MACOS)
     app = FastAPI()
     app.include_router(capture_helper.router)
     return TestClient(app, headers={"origin": "http://127.0.0.1:41430"})
@@ -124,3 +128,69 @@ def test_a_handshake_with_no_origin_is_refused(client, tmp_path, monkeypatch, or
         with client.websocket_connect("/ws/capture-helper", headers=headers) as ws:
             ws.receive_text()
     assert refused.value.code == 1008
+
+
+# The helper is built for a newer macOS than the app's own floor.
+
+MAJOR, MINOR = capture_helper.HELPER_MIN_MACOS
+
+
+def test_the_minimum_macos_is_the_one_the_helper_is_built_for():
+    script = Path(__file__).resolve().parents[1] / "macapp" / "helper" / "build_helper.sh"
+    target = re.search(r"-target arm64-apple-macos(\d+)\.(\d+)", script.read_text())
+
+    assert (int(target[1]), int(target[2])) == capture_helper.HELPER_MIN_MACOS
+    assert MINOR > 0  # the cases below need a version under it on the same major
+
+
+@pytest.mark.parametrize(
+    ("macos", "available"),
+    [
+        ((MAJOR, MINOR - 1), False),
+        ((MAJOR, MINOR), True),
+        ((MAJOR, MINOR + 1), True),
+        ((MAJOR - 1, MINOR + 5), False),
+        ((MAJOR + 1, 0), True),
+    ],
+)
+def test_status_follows_the_helpers_minimum_macos(client, tmp_path, monkeypatch, macos, available):
+    monkeypatch.setattr(capture_helper, "helper_path", lambda: _stand_in(tmp_path, "exit 0"))
+    monkeypatch.setattr(capture_helper, "macos_version", lambda: macos)
+
+    assert client.get("/api/capture-helper/status").json() == {"available": available}
+
+
+def test_the_relay_never_starts_a_helper_this_macos_cannot_run(client, tmp_path, monkeypatch):
+    """A page that asks anyway gets the reason, and no helper process (so no
+    device) is opened."""
+    started = tmp_path / "started"
+    helper = _stand_in(tmp_path, f"touch {started}\ncat >/dev/null")
+    monkeypatch.setattr(capture_helper, "helper_path", lambda: helper)
+    monkeypatch.setattr(capture_helper, "macos_version", lambda: (MAJOR, MINOR - 1))
+
+    with client.websocket_connect("/ws/capture-helper") as ws:
+        first = ws.receive_json()
+        second = ws.receive_json()
+        with pytest.raises(WebSocketDisconnect):
+            ws.receive_json()
+
+    assert (first["channel"], second["channel"]) == ("audio", "mic")
+    assert first["event"] == "onError" and first["args"] == second["args"]
+    assert f"macOS {MAJOR}.{MINOR}" in first["args"][0]
+    assert "setup.sh" not in first["args"][0]  # a new setup run does not help
+    assert not started.exists()
+
+
+def test_the_helper_and_the_page_agree_on_the_ready_line():
+    """The page offers native capture only after the helper's ready line, so
+    a rename on one side alone would turn native capture off without a word."""
+    root = Path(__file__).resolve().parents[1]
+    swift = (root / "macapp" / "helper" / "main.swift").read_text()
+    page = (root / "src" / "services" / "captureHelperBridge.ts").read_text()
+
+    sent = re.search(r'^send\("(\w+)", "(\w+)", \[\]\)$', swift, re.M)
+    assert sent, "the helper no longer writes a line when it starts"
+    channel, event = sent.groups()
+    assert f"message.channel === '{channel}' && message.event === '{event}'" in page
+    # It is the first line: written before the helper reads a command.
+    assert swift.index(sent[0]) < swift.index("readLine()")

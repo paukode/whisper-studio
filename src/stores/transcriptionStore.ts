@@ -39,7 +39,8 @@ export interface TranscriptionState {
   applySpeakerUpdates: (updates: { chunk_id: number; speaker: string }[]) => void;
   /** A sentence already on screen held a speaker handover: replace its
    *  chunk with one chunk per turn (the first keeps the chunk's id), then
-   *  label each turn, splitting the segment where the speaker changes. */
+   *  label each turn, splitting the segment where the speaker changes. A
+   *  chunk whose text a manual edit replaced keeps the corrected text. */
   splitChunk: (chunkId: number, parts: { chunk_id: number; text: string; speaker: string }[]) => void;
   editSegmentText: (segmentId: string, newText: string) => void;
   renameSpeaker: (originalKey: string, newName: string) => void;
@@ -269,6 +270,14 @@ export const createTranscriptionStore = () => createStore<TranscriptionState>()(
   splitChunk: (chunkId, parts) => {
     const turns = parts.filter((p) => p.text.length > 0);
     if (turns.length === 0) return;
+    // A manual edit replaced this chunk's text, and the turns hold the
+    // sentence as the recognizer first heard it: the corrected text stays.
+    // The chunk only takes the label of the turn that opens it, as a plain
+    // speaker correction would give it.
+    if (get().supersededChunks.includes(chunkId)) {
+      get().applySpeakerUpdates([{ chunk_id: chunkId, speaker: turns[0].speaker }]);
+      return;
+    }
     set((state) => ({
       segments: state.segments.map((seg) => {
         const at = seg.chunks?.findIndex((c) => c.id === chunkId) ?? -1;

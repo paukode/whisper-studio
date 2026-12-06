@@ -15,8 +15,15 @@
  *    `window.__whisperNativeMic[event](...args)`.
  *
  * Does nothing inside the Mac app (its window already has the bridges) and
- * nothing when the server reports no helper (packaged app, or a checkout
- * where setup.sh has not built it).
+ * nothing when the server reports no helper (packaged app, a checkout where
+ * setup.sh has not built it, or a macOS older than the helper needs).
+ *
+ * A helper file and an open relay are not capture yet: the helper program
+ * can still fail to start. The helper says that it runs with its first line,
+ * `{channel: "helper", event: "ready"}`, and only that line installs the
+ * globals. Until then, and when the helper stops first, the page has no
+ * native capture and records with the browser microphone, which needs none
+ * of this.
  */
 
 type Channel = 'audio' | 'mic';
@@ -50,6 +57,16 @@ export function dispatchHelperMessage(raw: string): void {
   callback(...(Array.isArray(message.args) ? message.args : []));
 }
 
+/** True for the line the helper program writes first, when it runs. */
+function isHelperReady(raw: string): boolean {
+  try {
+    const message = JSON.parse(raw) as { channel?: unknown; event?: unknown };
+    return message.channel === 'helper' && message.event === 'ready';
+  } catch {
+    return false;
+  }
+}
+
 export async function installCaptureHelperBridge(): Promise<void> {
   if (window.webkit?.messageHandlers?.nativeAudio) return;
   const response = await fetch('/api/capture-helper/status');
@@ -59,14 +76,6 @@ export async function installCaptureHelperBridge(): Promise<void> {
 
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   const socket = new WebSocket(`${protocol}//${window.location.host}/ws/capture-helper`);
-  socket.onmessage = (event: MessageEvent) => dispatchHelperMessage(String(event.data));
-  socket.onclose = () => {
-    // Without the helper the bridges must not look available: the next
-    // recording then uses the browser mic, and the source menu hides
-    // "This Mac" again.
-    window.__WHISPER_NATIVE_AUDIO = { available: false };
-    window.__WHISPER_NATIVE_MIC = { available: false };
-  };
 
   const send = (channel: Channel) => (message: unknown) => {
     if (socket.readyState !== WebSocket.OPEN) {
@@ -75,22 +84,43 @@ export async function installCaptureHelperBridge(): Promise<void> {
     socket.send(JSON.stringify({ ...(message as object), channel }));
   };
 
+  const installBridges = () => {
+    const w = window as unknown as {
+      webkit?: { messageHandlers?: Record<string, { postMessage: (m: unknown) => void }> };
+    };
+    w.webkit = {
+      ...w.webkit,
+      messageHandlers: {
+        ...w.webkit?.messageHandlers,
+        nativeAudio: { postMessage: send('audio') },
+        nativeMic: { postMessage: send('mic') },
+      },
+    };
+    window.__WHISPER_NATIVE_AUDIO = { available: true };
+    window.__WHISPER_NATIVE_MIC = { available: true };
+  };
+
+  // Ends when the helper says it runs (bridges installed) or stops first.
   await new Promise<void>((resolve, reject) => {
-    socket.onopen = () => resolve();
+    let ready = false;
+    socket.onmessage = (event: MessageEvent) => {
+      const raw = String(event.data);
+      if (!ready && isHelperReady(raw)) {
+        ready = true;
+        installBridges();
+        resolve();
+        return;
+      }
+      dispatchHelperMessage(raw);
+    };
+    socket.onclose = () => {
+      // Without the helper the bridges must not look available: the next
+      // recording then uses the browser mic, and the source menu hides
+      // "This Mac" again.
+      window.__WHISPER_NATIVE_AUDIO = { available: false };
+      window.__WHISPER_NATIVE_MIC = { available: false };
+      resolve();
+    };
     socket.onerror = () => reject(new Error('The capture helper connection failed.'));
   });
-
-  const w = window as unknown as {
-    webkit?: { messageHandlers?: Record<string, { postMessage: (m: unknown) => void }> };
-  };
-  w.webkit = {
-    ...w.webkit,
-    messageHandlers: {
-      ...w.webkit?.messageHandlers,
-      nativeAudio: { postMessage: send('audio') },
-      nativeMic: { postMessage: send('mic') },
-    },
-  };
-  window.__WHISPER_NATIVE_AUDIO = { available: true };
-  window.__WHISPER_NATIVE_MIC = { available: true };
 }

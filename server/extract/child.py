@@ -6,6 +6,12 @@ line PDF converted, every turn took 5 to 6 s to start instead of 0.01 s. A
 thread also cannot be stopped, so a cancelled upload went on converting for
 the whole 8 minutes. A child process gives the server its own interpreter
 back and dies with the upload.
+
+The parent owns every temporary path of a conversion. It makes one folder,
+puts the staged document and the result in it, and makes it the child's
+temporary folder (TMPDIR), so each file the converters make (their own copy
+of the document, page pictures for OCR) is in that folder too. A killed
+child cannot clean up after itself. The parent removes the folder.
 """
 
 from __future__ import annotations
@@ -46,6 +52,7 @@ async def convert_in_child(
             proc = await asyncio.create_subprocess_exec(
                 *_worker_cmd(src, ext, filename, out),
                 cwd=repo_root(),
+                env={**os.environ, "TMPDIR": tmp},
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.DEVNULL,
             )

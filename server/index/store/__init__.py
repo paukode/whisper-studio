@@ -2,7 +2,8 @@
 connection factory and one in-process cache:
 
     base      _connect, caches, schema, write-gen, sqlite-vec search
-    files     get_manifest / replace_file / touch_file / delete_file
+    files     get_manifest / replace_file / touch_file / delete_file /
+              mark_relations / indexed_document
     entities  description context + node dedup (lexical + semantic)
     meta      set/get meta, stats, remove_index, list_indexed_workspaces
     search    vector search (cached), GraphRAG hop, chunk fetch, FTS keyword
@@ -36,6 +37,8 @@ from .entities import (  # noqa: F401
 from .files import (  # noqa: F401
     delete_file,
     get_manifest,
+    indexed_document,
+    mark_relations,
     replace_file,
     touch_file,
 )

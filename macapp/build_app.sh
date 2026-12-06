@@ -434,14 +434,18 @@ cp "$REPO_ROOT/rules/global/rules.md" "$RES_DIR/backend/rules/global/"
 # (server/main.py::_seed_bundled_models), so transcription needs no download.
 # Cached in build-app/downloads like every other stage; fetched with the
 # bundled interpreter, whose pinned huggingface_hub stage b installed.
+# A cached folder is reused only when it has every file the model loads
+# (server/infrastructure/speech_snapshots.py, the check the app's loaders
+# use): a download that stopped early leaves the YAML and no weights. A copy
+# that is still incomplete after the download stops the build here.
 substep "bundled speech models (language ID + speaker encoder)"
 BUNDLED_MODELS_CACHE="$BUILD_DIR/downloads/bundled-models"
 mkdir -p "$BUNDLED_MODELS_CACHE"
-"$PY_BIN" - "$BUNDLED_MODELS_CACHE" <<'PYEOF'
+PYTHONPATH="$REPO_ROOT" "$PY_BIN" - "$BUNDLED_MODELS_CACHE" <<'PYEOF'
 import os
 import sys
 
-from huggingface_hub import snapshot_download
+from server.infrastructure.speech_snapshots import IncompleteSnapshot, ensure_snapshot, missing_files
 
 cache = sys.argv[1]
 for repo, dirname in (
@@ -449,9 +453,12 @@ for repo, dirname in (
     ("speechbrain/spkrec-ecapa-voxceleb", "spkrec-ecapa-voxceleb"),
 ):
     dest = os.path.join(cache, dirname)
-    if not os.path.exists(os.path.join(dest, "hyperparams.yaml")):
+    if missing_files(dest):
         print(f"    downloading {repo} ...")
-        snapshot_download(repo_id=repo, local_dir=dest)
+    try:
+        ensure_snapshot(repo, dest)
+    except IncompleteSnapshot as e:
+        sys.exit(f"    {e}")
 print("    bundled speech models cached")
 PYEOF
 mkdir -p "$RES_DIR/backend/models-bundled"
