@@ -36,6 +36,11 @@ Lifecycle, driven by the slot owner:
   get a wake turn, and a user message is announced as unanswered;
 - a turn that is stopped or disconnected clears it, as does /reset.
 
+The inbox also keeps which reports and results the turn read (``reports_read``,
+by the time of their chat rows), from the fresh turn's start through its
+continuations. The summary of a long turn uses it: a row the turn did not read
+stays after the summary (server/chat/turn_end_compaction.py).
+
 A turn that ends before its round loop runs (a failed or cancelled local
 model load, a setup error, a refusal) takes the same last look
 (``close_and_announce``) right before its [DONE].
@@ -61,6 +66,8 @@ _lock = threading.Lock()
 _inboxes: dict[str, list[Entry]] = {}
 # Sessions whose running turn has taken its last look at the inbox.
 _closed: set[str] = set()
+# Session id -> the row times of the reports and results its turn read.
+_read: dict[str, set[str]] = {}
 
 
 def push(session_id: str, text: str, kind: str = USER, payload: dict | None = None) -> bool:
@@ -83,15 +90,28 @@ def push(session_id: str, text: str, kind: str = USER, payload: dict | None = No
 def drain(session_id: str) -> list[Entry]:
     """Return and clear every entry queued for this session, in order. The
     running chat turn is the one reader (server/chat/engine/runner.py), so
-    the reports it takes here are delivered (server/tasks/delivery.py)."""
+    the reports and results it takes here are delivered
+    (server/tasks/delivery.py) and their times are noted (reports_read)."""
     with _lock:
         entries = _inboxes.pop(session_id, [])
+        for entry in entries:
+            stamp = entry.payload.get("timestamp") if entry.payload else None
+            if entry.kind != USER and isinstance(stamp, str) and stamp:
+                _read.setdefault(session_id, set()).add(stamp)
     reports = [e.payload for e in entries if e.kind != USER and e.payload]
     if reports:
         from server.tasks import delivery
 
         delivery.read_from_inbox(session_id, reports)
     return entries
+
+
+def reports_read(session_id: str) -> frozenset[str]:
+    """The times of the agent_report and task_report rows this session's
+    turn read from its inbox (a row has the time of its payload,
+    server/tasks/events.py emit_session_event)."""
+    with _lock:
+        return frozenset(_read.get(session_id, ()))
 
 
 def has_pending(session_id: str) -> bool:
@@ -131,9 +151,11 @@ def reopen(session_id: str) -> None:
 
 
 def clear(session_id: str) -> None:
-    """Drop every queued entry and reopen: a fresh turn, a Stop, or /reset."""
+    """Drop every queued entry and what the turn read, and reopen: a fresh
+    turn, a Stop, or /reset."""
     with _lock:
         _inboxes.pop(session_id, None)
+        _read.pop(session_id, None)
         _closed.discard(session_id)
 
 

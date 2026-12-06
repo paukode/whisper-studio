@@ -236,7 +236,9 @@ projects/
       <code class="path">compactions/&lt;session_id&gt;.jsonl</code> under the data root. The log has
       a start record and an end record. The end record gives the outcome (<code>summary</code>, <code>unchanged</code>, <code>summary-failed</code> or <code>error</code>)
       and, for a failure, the reason. You can read the log through
-      <code>GET /api/sessions/{id}/compactions</code>. See
+      <code>GET /api/sessions/{id}/compactions</code>.
+      <code>GET /api/sessions/{id}/summaries</code> returns the stored <code>compact_summary</code>
+      rows and the <code>history_rev</code> of the session. See
       <a href="arch-chat-pipeline.html">Chat &amp; tool orchestration</a> for the compaction path.</p>
 
     <h2 id="companion-tables">The companion tables</h2>
@@ -409,10 +411,15 @@ projects/
         <h4>A save that merges backend rows</h4>
         <p>Before it writes, <code>_upsert_session()</code> reads the stored session from its
           file. It gets the backend-owned UI-only rows from the stored <code>chat_history</code>.
-          Then it appends each row (by id or timestamp) that the frontend payload does not include. Thus a cron
+          Then it appends each row (by id, or by role and timestamp) that the frontend payload does not include. Thus a cron
           card that was written between the last hydrate and this save stays in the session. A
           <code>compact_summary</code> row goes to its position, not to the end: before the first
-          row after its time that is not an assistant row (<code>place_compact_summary</code>).</p>
+          row that the summary does not hold (<code>place_compact_summary</code>).</p>
+        <p>A save with the stored <code>historyRev</code> does not remove a stored user row or
+          assistant row. Only a versions operation removes a row, and each versions operation
+          increments <code>history_rev</code>. If the payload does not include such a row, a
+          different window of the session wrote it. <code>_upsert_session()</code> then puts the
+          row back at its position and answers <code>stale: true</code>.</p>
         <p>It writes only the client's own fields: the title and its flags, <code>segments</code>,
           <code>chat_history</code>, and <code>speaker_names</code>. The other fields are the
           server's (the recorded <code>workspace_path</code>, the sidebar flags), and a save
@@ -498,7 +505,8 @@ projects/
       it undid, restored or skipped. It also sends a <code>versions_changed</code> event on the
       session events channel. Another window of the session then loads the chat history again.
       A save with a lower <code>historyRev</code> answers <code>{"ok": true, "stale": true}</code>,
-      and the client then loads the chat history again too.</p>
+      and the client then loads the chat history again too. A save that does not include a stored
+      user row or assistant row of the same <code>historyRev</code> gets the same answer.</p>
     <p><code>POST .../versions/preview</code> with <code>{op, row_id, to_head?}</code> changes
       nothing. It returns the writes that the operation undoes and restores, and the list of
       changes that it cannot undo or restore. The frontend shows a dialog only when that list is

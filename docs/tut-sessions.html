@@ -209,7 +209,9 @@
         again.</p>
         <p>When a turn ends above 250,000 prompt tokens, the app also writes a summary to the chat,
         in the background. The chat shows it as a "Compacted in the background" row. The next
-        message starts from that summary. Open the row to read the summary.</p></div>
+        message starts from that summary. Open the row to read the summary. If the summary
+        model is a cloud model and the cost is at a cost cap, the app does not write this
+        summary.</p></div>
     </div>
 
     <h2 id="key-files">Where it all lives</h2>

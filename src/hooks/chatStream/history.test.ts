@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildHistoryPayload } from './history';
+import { compactSummaryIndex } from '@/utils/compactSummaryPlace';
 import type { AgentReportPayload, ChatMessage } from '@/types/chat';
 
 const msg = (over: Partial<ChatMessage>): ChatMessage => ({
@@ -117,6 +118,36 @@ describe('buildHistoryPayload', () => {
     expect('toolUseId' in (rows[1].userQuestions as Array<Record<string, unknown>>)[0]).toBe(false);
   });
 
+  it('ships no message for an assistant row that has no text and no question card', () => {
+    const rows = buildHistoryPayload(
+      [
+        msg({ content: 'fix the build' }),
+        msg({ role: 'assistant', content: '' }),
+        msg({ role: 'assistant', content: '  \n' }),
+        msg({ role: 'assistant', content: 'Fixed.' }),
+        msg({ content: 'just sent' }),
+      ],
+      false,
+    );
+    expect(rows).toEqual([
+      { role: 'user', content: 'fix the build' },
+      { role: 'assistant', content: 'Fixed.' },
+    ]);
+  });
+
+  it('does not count empty assistant rows in the 40 rows that travel', () => {
+    const turn = (i: number): ChatMessage[] => [
+      msg({ content: `q${i}` }),
+      msg({ role: 'assistant', content: '' }),
+      msg({ role: 'assistant', content: `a${i}` }),
+    ];
+    const all = [...Array.from({ length: 30 }, (_, i) => turn(i)).flat(), msg({ content: 'just sent' })];
+    const rows = buildHistoryPayload(all, false);
+    expect(rows).toHaveLength(40);
+    expect(rows.every((r) => String(r.content).trim() !== '')).toBe(true);
+    expect(rows[0].content).toBe('q10');
+  });
+
   it('caps to the last 40 rows', () => {
     const many = Array.from({ length: 50 }, (_, i) => msg({ content: `m${i}` }));
     const rows = buildHistoryPayload(many, true);
@@ -151,5 +182,38 @@ describe('buildHistoryPayload', () => {
 
     const everything = buildHistoryPayload(all, false, true);
     expect(everything).toHaveLength(51); // the summary and every row after it
+  });
+
+  it('ships a message the summarized turn did not read one time, after the summary', () => {
+    const at = (seconds: number) => new Date(Date.UTC(2026, 11, 6, 10, 0, seconds)).toISOString();
+    const late = msg({
+      id: 'late',
+      role: 'session_message',
+      content: 'the port is 8123',
+      timestamp: at(5),
+      sessionMessage: { from_session_id: 'sess-other', from_title: 'Other chat', content: 'the port is 8123', timestamp: at(5) },
+    });
+    const chat = [
+      msg({ id: 'u1', content: 'build it', timestamp: at(0) }),
+      late,
+      msg({ id: 'a1', role: 'assistant', content: 'built', timestamp: at(10) }),
+    ];
+    // The summary of that turn: the turn's last call started at 8 s, and the
+    // turn did not get the message from its inbox.
+    const summary = msg({
+      id: 'sum',
+      role: 'compact_summary',
+      content: 'Short.',
+      timestamp: at(40),
+      compactSummary: {
+        note: '', messages: 2, before_chars: 400_000, after_chars: 2_000, background: true,
+        through: at(8), unread: ['late'],
+      },
+    });
+    const index = compactSummaryIndex(chat, summary);
+    const placed = [...chat.slice(0, index), summary, ...chat.slice(index)];
+    const rows = buildHistoryPayload([...placed, msg({ id: 'u2', content: 'next', timestamp: at(50) })], false);
+    expect(rows.map((r) => r.role)).toEqual(['compact_summary', 'session_message', 'assistant']);
+    expect(rows.filter((r) => r.content === 'the port is 8123')).toHaveLength(1);
   });
 });

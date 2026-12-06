@@ -355,7 +355,9 @@
       run <code>/compact</code> while a reply streams.</p>
     <p>The app also writes a summary when a turn ends above 250,000 prompt tokens. It does this in
       the background, after the reply. The chat shows that row as "Compacted in the background".
-      The row has the same effect as the row of <code>/compact</code>, but it has no note.</p>
+      The row has the same effect as the row of <code>/compact</code>, but it has no note. If
+      the summary model is a cloud model and the cost is at a cost cap, the app does not write
+      this summary.</p>
 
     <h3 id="init">/init</h3>
     <p><code>/init</code> tells the assistant to study the connected project and write its

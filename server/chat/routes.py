@@ -977,6 +977,11 @@ async def chat_endpoint(request: Request):
         )
     stream_token: float = _now
     stream_slot.claim(session_id, stream_token, fresh=is_new_turn)
+    # The turn has its history from here on: note which revision of the chat
+    # it is, for the summary a long turn leaves (turn_end_compaction.py).
+    from server.chat import turn_end_compaction
+
+    turn_end_compaction.bind_source(session_id, body.get("history_rev"), new_turn=is_new_turn)
     superseded_pause = None
     if is_new_turn:
         # A new turn ends the turn a card paused. With skipped_cards it

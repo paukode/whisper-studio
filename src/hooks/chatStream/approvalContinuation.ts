@@ -135,6 +135,7 @@ export async function sendApprovalContinuation(
     // the card sat on screen). Sending nothing is what made that path answer
     // from an empty conversation.
     history: buildHistoryPayload(store().messages, true),
+    history_rev: store().historyRev,
     approved_tool_result: {
       tool_use_id: approval.toolUseId,
       content,

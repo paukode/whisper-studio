@@ -310,6 +310,10 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
     question,
     transcript,
     history: cappedHistory,
+    // The revision of the chat this history is a part of: the summary a
+    // long turn leaves is stored only in that revision
+    // (server/chat/turn_end_compaction.py).
+    history_rev: store().historyRev,
     attachment_ids: opts?.attachmentIds ?? [],
     attachment_names: opts?.attachmentNames ?? [],
     ...settingsForTurn,

@@ -45,8 +45,14 @@ function questionsPayload(m: ChatMessage): { userQuestions: Array<Record<string,
   };
 }
 
-/** History rows shipped to /api/chat (the last 40 user and assistant rows,
- *  plus the backend rows among them). Per-message attachment ids ride along
+/** An assistant row with no text and no question card: a row of tool calls
+ *  only. The model gets no message for it (an empty assistant message says
+ *  nothing and costs a turn of the history window). */
+const isEmptyReply = (m: ChatMessage) =>
+  m.role === 'assistant' && !m.content.trim() && !questionsPayload(m);
+
+/** History rows shipped to /api/chat (the last 40 user and assistant rows
+ *  that say something, plus the backend rows among them). Per-message attachment ids ride along
  *  so the backend can re-inject each file's content at its original position
  *  (attachments are session state, not turn state). Names only feed the "no
  *  longer available" marker for unresolvable ids.
@@ -65,7 +71,7 @@ export function buildHistoryPayload(
 ): Array<Record<string, unknown>> {
   let rows = allMessages
     .slice(0, isContinuation ? allMessages.length : -1)
-    .filter(m => isConversation(m) || MODEL_ROWS.has(m.role));
+    .filter(m => (isConversation(m) || MODEL_ROWS.has(m.role)) && !isEmptyReply(m));
   const lastSummary = rows.map((m) => m.role).lastIndexOf('compact_summary');
   if (lastSummary > 0) rows = rows.slice(lastSummary);
   let start = 0;

@@ -183,7 +183,10 @@ def _summed_usage(usages: list) -> dict | None:
 
 
 def _local_usage(spent: list, payload: dict, received: int) -> Usage:
-    """Full prompt minus KV reuse, or explicitly estimated payload counts."""
+    """Full prompt minus KV reuse, or explicitly estimated payload counts.
+    The counts add every attempt of the round. The context size is the
+    prompt of the last attempt alone (Usage.context_tokens): two attempts of
+    one prompt do not make the context twice as large."""
     usage = _summed_usage(spent) or {}
     prompt = int(usage.get("prompt_tokens") or 0)
     completion = int(usage.get("completion_tokens") or 0)
@@ -191,8 +194,12 @@ def _local_usage(spent: list, payload: dict, received: int) -> Usage:
     cached = int(details.get("cached_tokens") or 0) if isinstance(details, dict) else 0
     cached = min(cached, prompt)
     if prompt or completion:
+        attempts = [u for u in spent if isinstance(u, dict)]
         return Usage(
-            input_tokens=prompt - cached, output_tokens=completion, cache_read_tokens=cached
+            input_tokens=prompt - cached,
+            output_tokens=completion,
+            cache_read_tokens=cached,
+            context_tokens=int(attempts[-1].get("prompt_tokens") or 0),
         )
     from server.costs.capture import estimated_counts, json_chars
 

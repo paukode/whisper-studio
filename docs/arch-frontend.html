@@ -442,6 +442,16 @@
       so they survive a reload and are translated for the model's
       context on the next turn. See <a href="arch-agent-recorder.html">the agent flight
       recorder</a>.</p>
+    <p>The server stores each of these rows, and each <code>compact_summary</code> row, before it
+      sends the frame. A window that has no change of its own stays saved after it adds such a
+      row (<code>applyStoredRows</code> in <code class="path">src/stores/sessionStore.ts</code>),
+      and it sends no save. Thus an idle window does not send a chat history that does not include
+      the turn of a different window.</p>
+    <p>A frame that the server sends while the channel is closed does not arrive. Each time the
+      channel opens, each loaded chat reads <code>GET /api/sessions/{id}/summaries</code>
+      (<code>reconcileSummaries</code>). If the stored <code>history_rev</code> is higher, the
+      window loads the chat history again. If it is equal, the window adds each summary row that
+      it does not hold, by id, and sends no save.</p>
     <p>An approval is not a dead end, and there are two entry points onto the same resume channel. A full
       <a href="arch-approval.html">approval card</a>'s accept/deny buttons go through
       <code class="path">src/hooks/chatStream/approvalLeg.ts</code>, which runs the approved action and

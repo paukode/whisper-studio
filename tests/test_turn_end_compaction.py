@@ -79,8 +79,10 @@ def _fresh(monkeypatch):
     # The session locks are asyncio locks: each test runs its own loop.
     monkeypatch.setattr(S, "_session_locks", {})
     turn_end_compaction._running.clear()
+    turn_end_compaction._sources.clear()
     yield
     turn_end_compaction._running.clear()
+    turn_end_compaction._sources.clear()
 
 
 @pytest.fixture
@@ -108,11 +110,17 @@ def fake_summary(monkeypatch, *, fail=False, during=None) -> list:
     return calls
 
 
+def start(session_id, context, prompt_tokens, since):
+    """The end of a turn whose history came from revision 0 of the chat."""
+    turn_end_compaction.bind_source(session_id, 0)
+    return turn_end_compaction.start(session_id, context, "opus", prompt_tokens, since)
+
+
 def run_start(session_id, context, prompt_tokens, since):
-    """turn_end_compaction.start in a loop, awaiting the summary it starts."""
+    """The end of a turn in a loop, awaiting the summary it starts."""
 
     async def go():
-        task = turn_end_compaction.start(session_id, context, "opus", prompt_tokens, since)
+        task = start(session_id, context, prompt_tokens, since)
         if task is not None:
             await task
         return task
@@ -159,7 +167,6 @@ def test_a_turn_over_the_limit_leaves_a_background_summary_row(monkeypatch, publ
     assert [r["role"] for r in stored] == ["user", "assistant", "compact_summary"]
     row = stored[-1]
     assert row["content"] == SUMMARY
-    assert row["timestamp"] == since
     assert isinstance(row["id"], str) and row["id"]
     assert row["compactSummary"] == {
         "note": "",
@@ -168,6 +175,10 @@ def test_a_turn_over_the_limit_leaves_a_background_summary_row(monkeypatch, publ
         "after_chars": 2_000,
         "background": True,
         "before_tokens": 312_000,
+        # What the summary holds: the history up to the turn's last model
+        # call, with no row of the turn's time left unread.
+        "through": since,
+        "unread": [],
     }
     # The chat is told, with the same row (the same id) and the revision of
     # the chat it was stored in.
@@ -200,7 +211,7 @@ def test_a_summary_that_raises_is_logged_and_never_raised_to_the_turn(monkeypatc
     monkeypatch.setattr(turn_end_compaction, "_summarize", broken)
 
     async def go():
-        task = turn_end_compaction.start("s-broken", CONTEXT, "opus", 312_000, server_time(8))
+        task = start("s-broken", CONTEXT, 312_000, server_time(8))
         await asyncio.gather(task, return_exceptions=True)
         await asyncio.sleep(0)  # the done callback runs
 
@@ -254,9 +265,9 @@ def test_a_newer_turn_end_summary_stops_the_older_one(monkeypatch):
     _blocking_summaries(monkeypatch)
 
     async def go():
-        older = turn_end_compaction.start("s1", CONTEXT, "opus", 312_000, server_time(8))
+        older = start("s1", CONTEXT, 312_000, server_time(8))
         await asyncio.sleep(0)
-        newer = turn_end_compaction.start("s1", CONTEXT, "opus", 330_000, server_time(20))
+        newer = start("s1", CONTEXT, 330_000, server_time(20))
         await asyncio.sleep(0)
         assert older.cancelled()
         assert not newer.done()
@@ -271,7 +282,7 @@ def test_cancel_stops_the_running_summary(monkeypatch):
     _blocking_summaries(monkeypatch)
 
     async def go():
-        task = turn_end_compaction.start("s1", CONTEXT, "opus", 312_000, server_time(8))
+        task = start("s1", CONTEXT, 312_000, server_time(8))
         await asyncio.sleep(0)
         assert turn_end_compaction.cancel("s1") is True
         await asyncio.gather(task, return_exceptions=True)
@@ -420,13 +431,16 @@ class _Answer:
 
     provider = "test"
 
-    def __init__(self, prompt_tokens: int, *, tool_call: bool = False):
+    def __init__(self, prompt_tokens: int, *, tool_call: bool = False, last_attempt: int = 0):
         self.prompt_tokens = prompt_tokens
         self.tool_call = tool_call
+        # The prompt of the round's last request, when the round sent more
+        # than one and ``prompt_tokens`` is their sum (a local retry).
+        self.last_attempt = last_attempt
 
     async def stream_round(self, messages, tools, core_count, round_num, is_last_round):
         yield TextDelta(text="done")
-        usage = Usage(input_tokens=self.prompt_tokens)
+        usage = Usage(input_tokens=self.prompt_tokens, context_tokens=self.last_attempt)
         if self.tool_call:
             content = [
                 {"type": "text", "text": "done"},
@@ -500,6 +514,28 @@ def test_a_chat_turn_hands_its_whole_context_and_last_prompt_size_on(starts):
         {"role": "assistant", "content": [{"type": "text", "text": "done"}]},
     ]
     assert before <= datetime.fromisoformat(since) <= after
+
+
+def test_a_round_that_asked_twice_hands_on_the_size_of_its_last_request(monkeypatch, starts):
+    """A local round that asks again after an empty answer is billed for both
+    requests. Neither one was over the limit: the sum must not start a
+    summary, and the context readout shows one request."""
+    import json
+
+    rows: list[dict] = []
+    monkeypatch.setattr("server.costs.tracker.record_turn", lambda **kw: rows.append(kw))
+    out = _turn("turn-retried", _Answer(260_000, last_attempt=131_000))
+    assert [args[3] for args in starts] == [131_000]
+    assert 131_000 <= turn_end_compaction.TURN_END_TOKENS < 260_000
+    usage = [
+        json.loads(line[len("data: ") :])["usage"]
+        for line in out.split("\n\n")
+        if line.startswith('data: {"usage"')
+    ][-1]
+    assert usage["context_used"] == 131_000
+    # What was billed is the sum, in the frame and in the cost row.
+    assert usage["total_prompt"] == 260_000
+    assert [r["input_tokens"] for r in rows] == [260_000]
 
 
 def test_a_turn_at_the_round_cap_hands_its_context_on(monkeypatch, starts):

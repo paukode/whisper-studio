@@ -44,8 +44,10 @@ describe('sendChatTurn for a wake', () => {
       return emptySSEResponse();
     });
     const chat = getChatStore('woken');
-    chat.getState().addMessage({ role: 'user', content: 'build it', timestamp: 't0' });
+    chat.getState().setHistory([{ role: 'user', content: 'build it', timestamp: 't0' }], {}, 3);
     chat.getState().addMessage({ role: 'assistant', content: 'It runs in the background.', timestamp: 't1' });
+    // A row of tool calls only: the model gets no empty message for it.
+    chat.getState().addMessage({ role: 'assistant', content: '', timestamp: 't1b' });
     chat.getState().addMessage({ role: 'task_report', content: '', timestamp: 't2', taskReport: REPORT });
 
     await sendChatTurn('', { sessionId: 'woken', hideUserMessage: true, runtimeWake: { task_ids: ['t1'] } });
@@ -55,6 +57,13 @@ describe('sendChatTurn for a wake', () => {
     expect(body.runtime_wake).toEqual({ task_ids: ['t1'] });
     const history = body.history as Array<Record<string, unknown>>;
     expect(history[history.length - 1]).toMatchObject({ role: 'task_report', taskReport: REPORT });
+    expect(history.map((m) => [m.role, m.content])).toEqual([
+      ['user', 'build it'],
+      ['assistant', 'It runs in the background.'],
+      ['task_report', ''],
+    ]);
+    // The revision of the chat that history is a part of.
+    expect(body.history_rev).toBe(3);
     expect(chat.getState().messages.filter((m) => m.role === 'user')).toHaveLength(1);
     expect(getChatStore('on-screen').getState().messages).toEqual([]);
   });

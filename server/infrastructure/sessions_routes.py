@@ -279,6 +279,21 @@ async def get_session(session_id: str):
     return data
 
 
+@router.get("/api/sessions/{session_id}/summaries")
+async def get_session_summaries(session_id: str):
+    """The stored compact_summary rows of a session and its history_rev.
+
+    The event channel does not send a missed event again. A chat that is
+    open when the channel connects again reads this, and adds each row it
+    does not hold when its own history_rev is the same (the summary a long
+    turn left while the channel was down, server/chat/turn_end_compaction.py).
+    The answer never holds the other rows of the session."""
+    data = await asyncio.to_thread(_s.compact_summaries, session_id)
+    if data is None:
+        return JSONResponse(status_code=404, content={"error": "not found"})
+    return data
+
+
 @router.get("/api/sessions/{session_id}/grounding/{grounding_id}")
 async def get_answer_grounding(session_id: str, grounding_id: str):
     """The passages behind one grounded answer ("Answer sources"): the
@@ -299,7 +314,7 @@ async def _save_session_body(session_id: str, body: dict) -> bool:
     follow the same rules (see _upsert_session for when updated_at moves).
     A workspacePath in the body is ignored: the server records the folder
     itself when a chat turn ends (record_session_workspace). True when the
-    save's chat history was stale and was not written."""
+    stored chat history is not the one the save sent (_upsert_session)."""
     title = body.get("title", "Untitled Session")
     custom_title = bool(body.get("customTitle"))
     generated_title = bool(body.get("generatedTitle"))
@@ -337,8 +352,9 @@ async def _save_session_body(session_id: str, body: dict) -> bool:
 
 @router.put("/api/sessions/{session_id}")
 async def save_session(session_id: str, request: Request):
-    # ``stale``: a versions operation changed the chat history after the
-    # client's copy, so the save kept the stored one; the client loads it.
+    # ``stale``: the stored chat history is not the one this save sent. A
+    # versions operation changed it after the client's copy, or the save did
+    # not hold rows that another window wrote. The client loads it.
     stale = await _save_session_body(session_id, await request.json())
     return {"ok": True, "stale": stale}
 

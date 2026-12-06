@@ -42,6 +42,68 @@ def test_extract_anchors_finds_paths_prs_shas_urls_and_error_lines():
     assert any(a.startswith("ValueError") for a in anchors)
 
 
+def test_a_path_with_a_space_in_a_name_is_listed_whole(tmp_path):
+    app = tmp_path / "Text Reader.app" / "Contents"
+    app.mkdir(parents=True)
+    notes = tmp_path / "My Notes"
+    notes.mkdir()
+    (notes / "plan v2.md").write_text("x")
+    msgs = [
+        _tool_result(f"The app is at {tmp_path}/Text Reader.app and it runs."),
+        {"role": "assistant", "content": f"I read {notes}/plan v2.md, then {app}/Info.plist."},
+    ]
+    anchors = extract_anchors(msgs)
+    assert f"{tmp_path}/Text Reader.app" in anchors
+    assert f"{notes}/plan v2.md" in anchors
+    # A file that is not there yet, in a folder that is: the path as written.
+    assert f"{app}/Info.plist" in anchors
+    # No anchor stops in the middle of a name.
+    assert f"{tmp_path}/Text" not in anchors
+    assert f"{tmp_path}/My" not in anchors
+
+
+def test_the_start_of_a_name_with_spaces_that_is_not_on_disk_is_not_a_path():
+    msgs = [
+        {
+            "role": "assistant",
+            "content": "Copied /Volumes/Build Disk/out/app.dmg and /srv/tools/Report Maker.app "
+            "to the host. The log is /srv/logs/build.log there.",
+        }
+    ]
+    anchors = extract_anchors(msgs)
+    assert "/Volumes/Build" not in anchors
+    assert "/srv/tools/Report" not in anchors
+    # A whole path of another computer stays.
+    assert "/srv/logs/build.log" in anchors
+
+
+def test_a_path_is_read_from_its_first_character():
+    msgs = [
+        {
+            "role": "user",
+            "content": "Run .../scripts/NAME.py or ./scripts/run.py, see \u2026/skills/x/SKILL.md, "
+            "and keep ~/notes/plan.md.",
+        }
+    ]
+    anchors = extract_anchors(msgs)
+    assert "~/notes/plan.md" in anchors
+    # The middle of a placeholder or of a relative path is not a path.
+    assert not [a for a in anchors if a.startswith("/")]
+
+
+def test_hashes_in_command_output_are_not_listed():
+    log = "\n".join(f"{i:02d}a9e5f{i:02d} Change number {i}" for i in range(30))
+    msgs = [
+        {"role": "assistant", "content": "The fix is in commit 5aadb60. I list the log."},
+        _tool_result(log + "\nsee /repo/src/app.py and PR #12"),
+    ]
+    anchors = extract_anchors(msgs)
+    assert "5aadb60" in anchors
+    assert not [a for a in anchors if "a9e5f" in a]
+    # The output still gives its paths and numbers.
+    assert "/repo/src/app.py" in anchors and "#12" in anchors
+
+
 def test_extract_anchors_dedupes_and_respects_caps():
     msgs = [{"role": "user", "content": " ".join(f"/tmp/file{i}/a.py" for i in range(100))}] * 3
     anchors = extract_anchors(msgs, max_items=10)
