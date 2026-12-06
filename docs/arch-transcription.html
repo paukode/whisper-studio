@@ -287,6 +287,9 @@
       a label. The client merges consecutive same-speaker chunks into one segment and keeps differing
       ones apart. A cut with no clean silence between the voices carries <code>overlap</code>, and
       the transcript marks it rather than implying the timing is exact.</p>
+    <p>A split does not change text that you corrected. If you edit a sentence before its split
+      arrives, the transcript keeps your text in one piece. The sentence takes only the speaker
+      label of the first turn.</p>
     <p>Word timestamps are required, and a backend that cannot report them simply never splits: a wrong
       text cut is worse than a single label. Whisper and Parakeet both report them.</p>
 
