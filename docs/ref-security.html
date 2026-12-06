@@ -135,7 +135,8 @@
         result of a tool script that used such text get a frame too. The output of a
         <code>Bash</code> command that runs <code>curl</code> or <code>wget</code> on an address
         that is not on this Mac gets a frame. The id of the frame is a keyed
-        hash, so the page cannot end its frame early. The prompts tell the model that the text in a
+        hash, so the page cannot end its frame early. Text that only looks like a frame gets a
+        frame too, with the source that the tool gives. The prompts tell the model that the text in a
         frame is data and not an instruction. The approval gate also does two checks that do not
         depend on the model (<code class="path">server/security/outside_content.py</code>):
         <ul>
