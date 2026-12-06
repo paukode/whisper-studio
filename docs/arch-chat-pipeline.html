@@ -42,6 +42,9 @@
       for example <code>{"write": "allow"}</code>). The response is an SSE stream, not a single JSON
       body: tokens and tool activity arrive as they happen. An approval continuation re-enters the
       same endpoint with an <code>approved_tool_result</code> instead of a fresh question.</p>
+    <p>The body also has <code>history_rev</code>, the version count of the chat history that the
+      window holds. The summary after a long turn uses this value (see
+      <a href="#compaction-persistence">Compaction &amp; persistence</a>).</p>
 
     <h2 id="busy-slot">The busy slot and mid-turn messages</h2>
     <p>A session may have only one turn in flight. The endpoint claims that slot
@@ -470,17 +473,28 @@
       size of its last model call. If that size is more than <code>TURN_END_TOKENS</code> (250,000
       tokens), one summary of the whole context of the turn starts. The context is the history at
       the start of the turn, the tool calls and results, and the answer. The limit is the same for
-      all models. The context meter of the composer shows the same prompt size.</p>
+      all models. The context meter of the composer shows the same prompt size. An on-device
+      model can send more than one request in a round. The size is then the prompt of the last
+      request, not the sum.</p>
     <p>A turn that stops for an approval card or a question card does not start a summary. The turn
       does not wait for the summary, and the session is free for the next message. A context that
       is too large for the summary model goes to the summary with a marker in the position of each
       tool result.</p>
     <p>The summary becomes a <code>compact_summary</code> row with <code>"background": true</code>,
-      the same type of row that <code>/compact</code> writes. The time of the row is the start of
-      the last model call. The row goes before the first row after that time that is not an
-      assistant row. If there is no such row, the row goes at the end. Because of this rule, a
-      message or a report that came after the turn stays after the summary. The client uses the
+      the same type of row that <code>/compact</code> writes. The row has two values that give
+      its limit. <code>through</code> is the start of the last model call. <code>unread</code> is
+      the list of the ids of the rows that the turn did not read.</p>
+    <p>A message from another session, a report, or a result can come while the turn runs. The
+      server stores such a row immediately. The turn reads the row only when it gets the row from
+      its mid-turn inbox. A row that the turn did not get is in <code>unread</code>.</p>
+    <p>The row goes before the first row that the summary does not hold. That is a row in
+      <code>unread</code>, or a row after <code>through</code> that is not an assistant row. If
+      there is no such row, the row goes at the end. Thus a message or a report that the turn did
+      not read stays after the summary, and the next prompt holds it one time. The client uses the
       same rule (<code class="path">src/utils/compactSummaryPlace.ts</code>).</p>
+    <p>The time of the row is the time when the server stores it. The server keeps this time
+      between the times of the row before it and the row after it. Thus the times of the stored
+      rows agree with their sequence.</p>
     <p>The server stores the row in the session and sends it on the session event channel (a
       <code>compact_summary</code> frame). The chat shows the row as "Compacted in the background",
       with the prompt size of the turn. The next turn starts from this row, as after
@@ -489,9 +503,15 @@
     <p>A newer summary of the same session stops an older summary that is not complete. An edit, a
       delete, a switch, or a Clear of the chat also stops the summary. The server does not store a
       summary that becomes complete after one of these operations. The store compares the
-      <code>history_rev</code> of the session with its value at the start of the summary. A failed
+      <code>history_rev</code> of the session with the <code>history_rev</code> of the request of
+      the turn. Thus an operation while the turn runs also prevents the summary. A turn whose
+      request has no <code>history_rev</code> gets no summary. A failed
       summary changes nothing. The backend log and the compaction record (trigger
       <code>turn-end</code>) give the reason.</p>
+    <p>A summary from a cloud model has a cost. Immediately before the summary call, the server
+      examines the session cap and the daily cap (<code>check_budget</code>). If the cost is at a cap,
+      the summary does not start, and the compaction record gives the message of the cap. A
+      summary from an on-device model has no cost, and the caps do not stop it.</p>
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg></span>
       <div class="callout__body"><p><b>A summary paraphrases; two things must not be paraphrased.</b>
@@ -503,7 +523,9 @@
         turns later. Synthetic user rows the loop itself wrote (reminders, gate feedback, mid-turn
         wrappers) are excluded. Alongside them goes an <b>anchor index</b>: file paths, PR and issue
         numbers, commit SHAs, URLs, and error strings extracted mechanically, exactly as they
-        appeared. A recovery pointer says the rest is not lost: the full history is still on disk and
+        appeared. A path that has a space in a name is in the index as a whole path when it is on
+        the disk. A path that starts with a placeholder (<code>...</code>) is not in the index.
+        Commit SHAs come from the messages only, not from the output of commands. A recovery pointer says the rest is not lost: the full history is still on disk and
         <code>SessionSearch</code> can pull any message back verbatim.</p></div>
     </div>
     <p>When the turn ends, the SPA saves the session with <code>PUT /api/sessions/{id}</code> after
@@ -539,7 +561,7 @@
       <dt><code class="path">server/chat/loop_guard.py</code></dt><dd>Repeated-call, repeated-failure, and cycle detection, plus the per-turn tool caps.</dd>
       <dt><code class="path">server/prompts/__init__.py</code></dt><dd><code>PromptLayer</code> and the static/dynamic split that keeps the cached prefix stable.</dd>
       <dt><code class="path">server/chat/compaction.py</code></dt><dd>History compaction: it writes one summary, and it clears old tool results only after a pause of 60 minutes. It fails closed only after a rejected prompt. <code>compaction_anchors.py</code> supplies the verbatim user messages and the anchor index.</dd>
-      <dt><code class="path">server/chat/turn_end_compaction.py</code></dt><dd>The summary after a chat turn that ends above 250,000 prompt tokens. It runs in the background and stores a <code>compact_summary</code> row at its position in the session. A cut or a Clear of the chat stops it.</dd>
+      <dt><code class="path">server/chat/turn_end_compaction.py</code></dt><dd>The summary after a chat turn that ends above 250,000 prompt tokens. It runs in the background and stores a <code>compact_summary</code> row at its position in the session. A cut or a Clear of the chat stops it. A summary from a cloud model does not start when the cost is at a cost cap.</dd>
       <dt><code class="path">server/tool_router.py</code></dt><dd>Pure tool dispatch.</dd>
       <dt><code class="path">server/tool_executor.py</code></dt><dd>Batching, permissions, hooks, result shaping.</dd>
       <dt><code class="path">server/tool_approvals.py</code></dt><dd>The approval gate: inline runs, session rules, and the approval card.</dd>
