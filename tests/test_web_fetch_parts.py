@@ -117,6 +117,92 @@ def test_a_fragment_starts_the_text_at_its_element(serve):
     assert full[start:].startswith("Paragraph 500 ")
 
 
+def _read_to_the_end(url: str) -> tuple[int, str]:
+    """Fetch ``url``, then each next part by the offset the result names.
+    Returns where the first part starts in the page text, and all the text."""
+    first = _fetch(url)
+    start = int(re.search(r"Text: characters (\d+) to", first).group(1))
+    parts, result = [_body(first)], first
+    while (named := re.search(r"The next part starts at offset (\d+)", result)) is not None:
+        result = _fetch(url, offset=int(named.group(1)))
+        parts.append(_body(result))
+    assert "This is the end of the page." in result
+    return start, "".join(parts)
+
+
+def _inline_page(paragraphs: int, marked: int) -> str:
+    """A long page with an id inside the sentence of one paragraph."""
+
+    def _p(i: int) -> str:
+        middle = '<span id="mid">the marked words</span>' if i == marked else "plain words"
+        return f"<p>Paragraph {i} has {middle} and then " + "y" * 80 + ".</p>"
+
+    return "<html><body>" + "".join(_p(i) for i in range(paragraphs)) + "</body></html>"
+
+
+def test_the_parts_from_a_fragment_inside_a_sentence_join_to_the_exact_rest_of_the_page(serve):
+    html = _inline_page(900, marked=200)
+    serve(html)
+    full = _text_of(html)
+
+    start, read = _read_to_the_end("https://docs.example/long#mid")
+
+    assert len(full) - start > 2 * PAGE_CHARS
+    assert read.startswith("the marked words and then ")
+    # The offsets of every part are positions in one text: the text of the
+    # page as an offset read gives it. No character is lost or added.
+    assert read == full[start:]
+    assert _fetch("https://docs.example/long#mid", offset=start).endswith(
+        full[start : start + PAGE_CHARS]
+    )
+
+
+@pytest.mark.parametrize(
+    ("html", "anchor", "starts"),
+    [
+        (
+            "<p>Intro words.   </p>\n\n<div><div><h2 id='s'>Setup</h2></div></div><p>Run it.</p>",
+            "s",
+            "## Setup",
+        ),
+        ("<ul><li>one</li><li id='s'>two</li></ul>", "s", "- two"),
+        ("<p>See <a href='https://e.x/'>the docs <b id='s'>now</b></a> please.</p>", "s", "now"),
+        ("<p>A line.   <br><em id='s'>   Next</em> line.</p>", "s", "Next line."),
+        ("<h1 id='s'>Top</h1><p>Body.</p>", "s", "# Top"),
+        ("<p>Body.</p><p id='s'></p>", "s", ""),
+    ],
+)
+def test_the_fragment_position_is_a_position_in_the_plain_text(html, anchor, starts):
+    plain = _text_of(html)
+    parser = _HTMLToText(anchor=anchor)
+    parser.feed(html)
+    # Looking for the element changes no character of the text.
+    assert parser.get_text() == plain
+    assert plain[parser.anchor_at :].startswith(starts)
+    assert plain[parser.anchor_at :] == plain[parser.anchor_at :].lstrip()
+
+
+def test_a_contents_link_gives_the_fragment_that_reads_its_section(serve):
+    # What the Explore agent is told to do: take the #fragment of a section
+    # from a link in the contents of the page, and fetch the URL with it.
+    html = (
+        "<html><body><ul>"
+        '<li><a href="#install">Install</a></li><li><a href="#usage">Use the tool</a></li>'
+        "</ul>"
+        + '<h2 id="install">Install</h2>'
+        + "".join(f"<p>Install step {i}.</p>" for i in range(40))
+        + '<h2 id="usage">Use the tool</h2><p>Run northwind-export.</p>'
+        + "</body></html>"
+    )
+    serve(html)
+
+    contents = _fetch("https://docs.example/guide")
+    fragment = re.search(r"\[Use the tool\]\((#[^)]+)\)", contents).group(1)
+    section = _fetch("https://docs.example/guide" + fragment)
+
+    assert _body(section).startswith("## Use the tool\n\nRun northwind-export.")
+
+
 def test_an_offset_wins_over_the_fragment(serve):
     html = _page(800)
     serve(html)
@@ -178,4 +264,4 @@ def test_the_parser_finds_an_a_name_anchor_and_keeps_the_text_the_same():
     parser.feed(html)
     text = parser.get_text()
     assert text[parser.anchor_at :].startswith("## Setup")
-    assert text.split() == plain.split()
+    assert text == plain

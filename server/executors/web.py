@@ -1,4 +1,5 @@
 import logging
+import re
 import urllib.request
 from html.parser import HTMLParser
 
@@ -17,23 +18,43 @@ PAGE_CHARS = 30_000
 # The most HTML read from one response. A longer page is cut there, and the
 # result says so.
 MAX_HTML_BYTES = 2_000_000
-# Marks, while the text is built, the element that the URL's #fragment names.
-_ANCHOR = "\ue000"
+
+
+def _cut_runs(pattern: str, keep: str, text: str, at: int | None) -> tuple[str, int | None]:
+    """``text`` with each run that ``pattern`` matches cut to ``keep``, which
+    is how the run starts, and where the position ``at`` of ``text`` is in the
+    result. A position in the cut part of a run moves to the end of what the
+    run keeps."""
+    moved = at
+
+    def _kept(run: re.Match) -> str:
+        nonlocal moved
+        if at is not None and run.start() < at:
+            moved -= max(0, min(run.end(), at) - run.start() - len(keep))
+        return keep
+
+    return re.sub(pattern, _kept, text), moved
 
 
 class _HTMLToText(HTMLParser):
     """Converts fetched HTML into readable markdown-ish text: headings become
     #-prefixed lines, list items get bullets, and <a href> becomes
-    [text](href). Anchor-only and javascript: links are left as plain text.
+    [text](href). A link to a section of the same page keeps its destination
+    ([text](#id)): that id is the #fragment to fetch the section with. A
+    javascript: link and a bare # are left as plain text.
 
     With ``anchor`` (the URL's #fragment), the first element whose id (or an
     <a> whose name) is that value is found: after get_text, ``anchor_at`` is
-    the position in the text where that element starts, else None."""
+    the position in the text where that element starts, else None. The text
+    is the same with and without ``anchor``, so that position and the offset
+    of each part of the page are positions in one text."""
 
     def __init__(self, anchor: str | None = None):
         super().__init__()
         self._anchor = anchor
         self.anchor_at: int | None = None
+        # How many parts the text had when the anchor's element opened.
+        self._anchor_part: int | None = None
         self._parts = []
         # Depths, not flags: a nested end tag (</code> inside <pre>) must not
         # end the outer element early.
@@ -68,7 +89,7 @@ class _HTMLToText(HTMLParser):
             val == self._anchor and (name == "id" or (tag == "a" and name == "name"))
             for name, val in attrs
         ):
-            self._parts.append(_ANCHOR)
+            self._anchor_part = len(self._parts)
             self._anchor = None
         if tag in self._skip_tags:
             self._skip += 1
@@ -84,7 +105,7 @@ class _HTMLToText(HTMLParser):
             self._parts.append("- ")
         if tag == "a":
             href = next((val for name, val in attrs if name == "href"), None)
-            if href and not href.startswith(("#", "javascript:")):
+            if href and href != "#" and not href.startswith("javascript:"):
                 self._parts.append("[")
                 self._link_hrefs.append(href)
         if tag == "img":
@@ -139,20 +160,23 @@ class _HTMLToText(HTMLParser):
         return words
 
     def get_text(self):
-        import re
-
         # Pages that never close an <a> would otherwise leave a dangling "[".
         while self._link_hrefs:
             self._parts.append(f"]({self._link_hrefs.pop()})")
-        text = re.sub(r" +\n", "\n", "".join(self._parts))
-        text = re.sub(r"\n{3,}", "\n\n", text).strip()
-        at = text.find(_ANCHOR)
-        if at < 0:
-            return text
-        # The named element starts a new paragraph, so its position is exact.
-        before, after = text[:at].rstrip(), text[at + 1 :].lstrip()
-        self.anchor_at = len(before) + 2 if before else 0
-        return f"{before}\n\n{after}" if before else after
+        # The anchor is a position, never a character of the text: each step
+        # below moves it with the characters the step takes out before it.
+        at = None
+        if self._anchor_part is not None:
+            at = sum(len(part) for part in self._parts[: self._anchor_part])
+        text, at = _cut_runs(r" +(?=\n)", "", "".join(self._parts), at)
+        text, at = _cut_runs(r"\n{3,}", "\n\n", text, at)
+        lead = len(text) - len(text.lstrip())
+        text = text.strip()
+        if at is not None:
+            # The element starts at its first character that is not white space.
+            first = re.compile(r"\S").search(text, min(max(at - lead, 0), len(text)))
+            self.anchor_at = first.start() if first else len(text)
+        return text
 
 
 def _is_safe_public_url(url: str) -> tuple[bool, str]:
@@ -376,8 +400,6 @@ def fetch_page(url: str, offset: int | None, session_id: str) -> str:
             parser = _HTMLToText(anchor=anchor if anchor and offset is None else None)
             parser.feed(html)
             text = parser.get_text()
-
-            import re
 
             title = ""
             m = re.search(r"<title[^>]*>(.*?)</title>", html, re.IGNORECASE | re.DOTALL)

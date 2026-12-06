@@ -1,6 +1,8 @@
 """The HTML-to-text converter behind WebFetch promises readable markdown:
-<a href> must come out as a balanced [text](href) link, never a stray "[",
-and anchor-only or javascript: hrefs must stay plain text."""
+<a href> must come out as a balanced [text](href) link, never a stray "[".
+A link to a section of the same page keeps its destination, which is the
+fragment to fetch that section with. A javascript: href and a bare "#" go
+nowhere, so they stay plain text."""
 
 from server.executors.web import _HTMLToText
 
@@ -25,12 +27,17 @@ def test_multiple_links_stay_balanced():
     assert out.count("[") == out.count("]")
 
 
-def test_anchor_and_javascript_hrefs_are_plain_text():
-    out = convert('<a href="#section">jump</a> <a href="javascript:void(0)">click</a>')
-    assert "jump" in out
-    assert "click" in out
-    assert "[" not in out
-    assert "(" not in out
+def test_a_same_page_link_keeps_its_destination():
+    out = convert(
+        '<ul><li><a href="#install">Install</a></li><li><a href="#usage">Use</a></li></ul>'
+    )
+    assert "[Install](#install)" in out
+    assert "[Use](#usage)" in out
+
+
+def test_javascript_and_bare_hash_hrefs_are_plain_text():
+    out = convert('<a href="#">top</a> <a href="javascript:void(0)">click</a>')
+    assert out == "top click"
 
 
 def test_link_without_href_is_plain_text():
@@ -68,7 +75,7 @@ def test_words_around_an_inline_element_keep_their_space():
     out = convert(
         "<p>The <code>chars</code> argument. See <a href='#x'>removesuffix()</a> for one.</p>"
     )
-    assert out == "The chars argument. See removesuffix() for one."
+    assert out == "The chars argument. See [removesuffix()](#x) for one."
 
 
 def test_whitespace_between_two_inline_elements_is_one_space():
