@@ -49,9 +49,12 @@ def start_detached_agent(
     isolation: str = "none",
     agent_name: str | None = None,
     fork=None,
+    asks_in_chat: bool = False,
 ) -> str:
     """Launch an agent in the background; returns its registry task_id.
     ``fork`` (server/agents/fork.py) starts it with the caller's conversation.
+    ``asks_in_chat``: a person in the session's chat decides its gated calls
+    (server/approval/agent_asks.py).
 
     The row is 'pending' until a slot of DETACHED_CONCURRENCY frees; the run's
     journal then moves it to 'running' (server/agents/journal.py).
@@ -94,6 +97,7 @@ def start_detached_agent(
                 agent_id=task_id,
                 agent_name=agent_name,
                 fork=fork,
+                asks_in_chat=asks_in_chat,
             ),
         ),
         name=f"detached-agent-{task_id}",
@@ -119,6 +123,7 @@ async def _run_detached(
     agent_name: str | None = None,
     fork=None,
     follow_up_queued: bool = False,
+    asks_in_chat: bool = False,
 ) -> None:
     from server.agents.event_bus import event_bus
     from server.agents.runtime import run_agent
@@ -161,6 +166,7 @@ async def _run_detached(
                 depth=1,
                 fork=fork,
                 follow_up_queued=follow_up_queued,
+                asks_in_chat=asks_in_chat,
             )
         result_text = (result.output or "").strip()
         status = result.status
@@ -251,8 +257,9 @@ def resume_agent(agent_id: str, follow_up: str, *, session_id: str = "") -> str:
     reads it from there.
 
     The run keeps the agent's id, its on-disk record, its type, its read-only
-    scope and its isolation (an isolated agent gets its kept worktree back,
-    or a new one): a read-only agent stays read-only. It gets a new run id
+    scope, its isolation (an isolated agent gets its kept worktree back,
+    or a new one) and where it asks: a read-only agent stays read-only, and
+    an agent that asked in the chat asks there again. It gets a new run id
     and a new budget. The run is detached (the caller's turn does not wait)
     and its reply lands in the session as an agent report. Raises ValueError
     when there is no stored record. Must be called from the server event
@@ -269,6 +276,10 @@ def resume_agent(agent_id: str, follow_up: str, *, session_id: str = "") -> str:
     model_id = str(meta.get("model") or "") or None
     read_only = bool(meta.get("read_only"))
     isolation = str(meta.get("isolation") or "none")
+    # A resume runs in the background: one the chat starts asks in the chat.
+    from server.approval.agent_asks import started_from_chat
+
+    asks_in_chat = bool(meta.get("asks_in_chat")) or started_from_chat.get()
     registry.ensure_running_task(
         agent_id,
         kind="agent",
@@ -292,7 +303,10 @@ def resume_agent(agent_id: str, follow_up: str, *, session_id: str = "") -> str:
                 isolation,
                 agent_id=agent_id,
                 resume_agent_id=agent_id,
+                # Its name, so a card it shows names it as the first run did.
+                agent_name=str(meta.get("agent_name") or "") or None,
                 follow_up_queued=True,
+                asks_in_chat=asks_in_chat,
             ),
         ),
         name=f"resume-agent-{agent_id}",

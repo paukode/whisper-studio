@@ -15,6 +15,7 @@ import { ICON } from './activityIcons';
 import { ChatInput } from './ChatInput';
 import { GoalBanner } from './GoalBanner';
 import { ApprovalBanner } from './ApprovalBanner';
+import { AgentApprovalBanner } from './AgentApprovalBanner';
 import { AutoModeBreakerBanner } from './AutoModeBreakerBanner';
 import { CodeChecksBanner } from './CodeChecksBanner';
 import { formatMessageTimestamp, formatSegmentTimestamp } from '@/utils/formatTimestamp';
@@ -391,6 +392,10 @@ export const ChatPanel: React.FC = () => {
         {/* Approval card, shown when a tool needs permission */}
         <ErrorBoundary label="ApprovalBanner">
           <ApprovalBanner />
+        </ErrorBoundary>
+        {/* A background agent's card: the agent waits, no turn is paused */}
+        <ErrorBoundary label="AgentApprovalBanner">
+          <AgentApprovalBanner />
         </ErrorBoundary>
 
         {/* Offer to run the code checks on the files the last turn changed */}

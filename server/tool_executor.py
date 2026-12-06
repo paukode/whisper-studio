@@ -768,6 +768,7 @@ async def process_tool_results(
     cost_session_id: str = "",
     unattended: bool = False,
     workspace_latch=None,
+    ask_person=None,
 ) -> tuple[list[dict], list[str], bool, bool]:
     """Post-process completed tool states into Bedrock messages and SSE events.
 
@@ -789,6 +790,10 @@ async def process_tool_results(
             error tool_result. has_pending_approval/has_user_question stay
             False in this mode by construction: there is nothing to resume,
             since no continuation turn from a human is coming.
+
+        ask_person: For a background agent a chat started, where a person
+            decides its gated calls (server/approval/agent_asks.py); None
+            for every other turn.
 
         workspace_latch: The turn's server.workspace.state.WorkspaceLatch, the
             same one execute_tool_batch ran the batch under. Everything here
@@ -818,6 +823,7 @@ async def process_tool_results(
             session_id=session_id,
             cost_session_id=cost_session_id,
             unattended=unattended,
+            ask_person=ask_person,
         )
     finally:
         reset_turn_latch(latch_token)
@@ -834,6 +840,7 @@ async def _process_tool_results(
     session_id: str,
     cost_session_id: str,
     unattended: bool,
+    ask_person=None,
 ) -> tuple[list[dict], list[str], bool, bool]:
     """process_tool_results' body, run under the turn's workspace latch."""
     from server.chat import result_store
@@ -936,6 +943,7 @@ async def _process_tool_results(
                 session_id=session_id,
                 cost_session_id=cost_session_id,
                 unattended=unattended,
+                ask_person=ask_person,
             )
             if step.kind == APPROVAL_PAUSE:
                 has_pending_approval = True

@@ -34,6 +34,7 @@ from server.infrastructure import session_paths
 from server.security import permissions
 from server.tasks import registry, shell
 from tests.golden_harness import (
+    AgentCardPerson,
     ModelRouter,
     run_chat_turn,
     text_round,
@@ -157,7 +158,7 @@ def test_a_message_reaches_a_running_agents_next_round_and_its_report_says_when(
     )
 
 
-def test_a_resumed_read_only_agent_still_cannot_write_and_the_follow_up_appears_once(
+def test_a_resumed_agent_still_asks_in_the_chat_and_the_follow_up_appears_once(
     monkeypatch, project
 ):
     seen: dict = {}
@@ -177,7 +178,10 @@ def test_a_resumed_read_only_agent_still_cannot_write_and_the_follow_up_appears_
         if n == 2:
             return text_round("READER: the status is draft.")
         if n == 3:
-            # The resumed run, asked to write.
+            # The resumed run, asked to write: a new run reads the file again
+            # before it writes it.
+            return tool_round(("reread", "Read", {"path": "notes.md"}))
+        if n == 4:
             body = "# Northwind export notes\nStatus: reviewed\n"
             return tool_round(("write", "Write", {"path": "notes.md", "content": body}))
         return text_round(f"READER AGAIN: {tool_results(request)[0][:300]}")
@@ -187,7 +191,7 @@ def test_a_resumed_read_only_agent_still_cannot_write_and_the_follow_up_appears_
     _turn(monkeypatch, models, session_id, "Check the Northwind notes [chat]")
     agent_id = seen["agent_id"]
     first_run = journal_mod.load(agent_id, session_id)["meta"]
-    assert first_run["read_only"] is True
+    assert first_run["read_only"] is False and first_run["asks_in_chat"] is True
 
     def second_turn(request: dict, n: int) -> list[dict]:
         if n == 1:
@@ -200,18 +204,26 @@ def test_a_resumed_read_only_agent_still_cannot_write_and_the_follow_up_appears_
 
     later = ModelRouter(chat=second_turn, reader=reader)
     later.requests["reader"] = models.requests["reader"]
-    _turn(monkeypatch, later, session_id, "Ask the reader to update it [chat]")
+    with AgentCardPerson(session_id, approve=False) as person:
+        _turn(monkeypatch, later, session_id, "Ask the reader to update it [chat]")
 
     assert seen["reply"]["status"] == "queued" and seen["reply"]["resumed"] is True
     resumed = models.requests["reader"][2]
     assert json.dumps(resumed["messages"]).count(follow_up) == 1
     # The resumed agent sees its own report before the follow-up.
     assert "READER: the status is draft." in json.dumps(resumed["messages"])
-    refused = tool_results(models.requests["reader"][3])[0]
-    assert refused.startswith("[Refused]"), refused
+    # The resumed run asks in the chat, as the first run would have.
+    [card] = person.cards
+    assert (card["tool_use_id"], card["agent_id"], card["agent_name"]) == (
+        "write",
+        agent_id,
+        "reader",
+    )
+    denied = tool_results(models.requests["reader"][4])[0]
+    assert denied.startswith("[Denied] The user denied this Write call"), denied
     assert (project / "notes.md").read_text() == "# Northwind export notes\nStatus: draft\n"
     meta = journal_mod.load(agent_id, session_id)["meta"]
-    assert meta["read_only"] is True and meta["runs"] == 2
+    assert meta["asks_in_chat"] is True and meta["runs"] == 2
     assert len(set(meta["run_ids"])) == 2 and meta["run_id"] == meta["run_ids"][-1]
 
 

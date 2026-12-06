@@ -157,7 +157,7 @@ async def run_hooks(
             if control is not None:
                 if _apply_control(control, outcome, allow_rewrite=allow_rewrite):
                     return outcome
-            elif event in ("PostToolUse", "SessionStart", "UserPromptSubmit"):
+            elif event in ("PostToolUse", "SessionStart", "UserPromptSubmit", "SubagentStart"):
                 outcome.contexts.append(stripped)
     return outcome
 

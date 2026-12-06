@@ -16,6 +16,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
+from server.agents import agent_hooks
 from server.agents import extensions as budget_extensions
 from server.agents.config import (
     MAX_AGENT_DEPTH,
@@ -46,6 +47,7 @@ from server.agents.runtime_support import (  # noqa: F401 - re-exported for call
     distill_run_output,
     no_agent_model_reason,
 )
+from server.approval.agent_asks import Asker
 from server.chat.engine.runner import SOFT_LIMIT_FRACTION
 from server.skill_invoke import preload_text
 from server.tasks.handoff import stop_owned_work
@@ -145,6 +147,7 @@ async def run_agent(
     workflow_run_id: str | None = None,
     fork: ForkSource | None = None,
     follow_up_queued: bool = False,
+    asks_in_chat: bool = False,
 ) -> AgentResult:
     """Run an agent with full tool execution loop.
 
@@ -162,6 +165,8 @@ async def run_agent(
         fork: The caller's request (server/agents/fork.py): the agent starts
             with the caller's system prompt, tools and messages instead of a
             fresh conversation, as a general agent of the type "fork".
+        asks_in_chat: A background agent the chat started: a person in the
+            chat decides its gated calls (server/approval/agent_asks.py).
         follow_up_queued: For a resume, the follow-up (``task``) is already in
             the agent's inbox: SendMessage queued it with its id.
         workspace_path: Pin this agent's workspace to an explicit root instead
@@ -345,6 +350,7 @@ async def run_agent(
         run_id=run_id,
         read_only=config.read_only,
         isolation=isolation,
+        asks_in_chat=asks_in_chat,
     )
     # Live budget grant (Extend on the card): rounds/seconds added to the cap
     # and deadline, read by the runner at every round start.
@@ -453,6 +459,7 @@ async def run_agent(
             extension=_extension,
             fork=fork,
             follow_up_queued=follow_up_queued,
+            asks_in_chat=asks_in_chat,
         )
         result.run_id = run_id
         if _wt_session is not None:
@@ -635,6 +642,7 @@ async def _run_agent_loop(
     cost_source: str = "agent",
     fork: ForkSource | None = None,
     follow_up_queued: bool = False,
+    asks_in_chat: bool = False,
 ) -> AgentResult:
     """Internal agent loop — the shared chat/engine turn loop
     (server.chat.engine.runner.run_turn) instead of a hand-rolled round loop.
@@ -695,6 +703,13 @@ async def _run_agent_loop(
     # each round (server/agents/inbox.py).
     inbox = AgentInbox(agent_id, record=journal.event if journal is not None else None)
     user_content = f"{context}\n\n" if context else ""
+    # The SubagentStart and SubagentStop hooks (server/agents/agent_hooks.py)
+    # of every run but the app's own memory upkeep.
+    who = {"agent_id": agent_id, "agent_type": config.agent_type, "task": task}
+    who.update(session_id=session_id, workspace=ws_path, model_id=model_id)
+    hooked = cost_source != "memory"
+    if hooked and not resume_messages:
+        user_content += await agent_hooks.start_context(**who)
     if resume_messages:
         # A stopped agent continued with its context intact: its stored
         # messages, an interrupted result for each call left open, then the
@@ -928,6 +943,10 @@ async def _run_agent_loop(
         # whichever limit forces the final round.
         on_round=(journal.checkpoint if journal is not None else None),
         agent_inbox=inbox.read,
+        finish_check=agent_hooks.stop_check(**who) if hooked else None,
+        ask_person=Asker(session_id, agent_id, agent_name or config.agent_type)
+        if asks_in_chat
+        else None,
         final_round_hint=REPORT_TEMPLATE,
         budget_extension=extension,
         # The spawning turn's latch (latch_workspace inherits it): an unpinned

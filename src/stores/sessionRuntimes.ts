@@ -23,6 +23,8 @@ import { createTranscriptionStore, type TranscriptionState } from './transcripti
 import { useSessionStore } from './sessionStore';
 import { useRecordingStore } from './recordingStore';
 import { useCronUnreadStore } from './cronUnreadStore';
+import { agentApprovalFromWire, useAgentApprovalStore } from './agentApprovalStore';
+import type { AgentApprovalWire } from '@/api/approval';
 import type {
   ChatMessage,
   CronEventPayload,
@@ -136,7 +138,11 @@ export function useSessionActivity(sessionId: string): SessionActivity {
     (entry ?? draft).chat,
     (s) => (s.currentApproval !== null ? 'approval' : s.isStreaming ? 'streaming' : null),
   );
+  // A background agent of this chat waits on a card: shown whether or not
+  // the chat is open here.
+  const agentAsks = useAgentApprovalStore((s) => s.cards.some((c) => c.sessionId === sessionId));
   if (recording) return 'recording';
+  if (agentAsks) return 'approval';
   if (!live) return null;
   return chatActivity as SessionActivity;
 }
@@ -275,6 +281,8 @@ interface SessionEventFrame {
   task_wake?: { task_ids: string[] };
   terminal_show?: { terminal_id: string; cwd: string; opened: boolean };
   team_progress?: TeamProgressEvent;
+  agent_approval?: AgentApprovalWire;
+  agent_approval_closed?: { card_id: string; agent_id: string; reason: 'answered' | 'stopped' };
 }
 
 /** Open the app's event channel if it is not open. AppShell opens it at
@@ -291,6 +299,7 @@ export function openEventChannel(): void {
     void import('./backgroundTaskStore').then(({ useBackgroundTaskStore }) =>
       useBackgroundTaskStore.getState().hydrate(),
     );
+    void useAgentApprovalStore.getState().hydrate();
   };
   es.onmessage = (event) => {
     if (!event.data) return;
@@ -323,6 +332,16 @@ export function openEventChannel(): void {
           useUIStore.getState().showTerminal(terminal_id, cwd ?? ''),
         );
       }
+      return;
+    }
+    if (parsed?.agent_approval) {
+      // A background agent's card (stores/agentApprovalStore). App-wide: a
+      // card for a chat that is not open shows when it opens.
+      useAgentApprovalStore.getState().add(agentApprovalFromWire(parsed.agent_approval));
+      return;
+    }
+    if (parsed?.agent_approval_closed) {
+      useAgentApprovalStore.getState().remove(parsed.agent_approval_closed.card_id);
       return;
     }
     if (parsed?.task_event) {

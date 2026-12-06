@@ -16,6 +16,8 @@ lookups, live tool-catalog size) while pinning frame ORDER and SHAPE.
 
 import json
 import os
+import threading
+import time
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -359,3 +361,46 @@ def assert_golden(name: str, lines: list[str]):
         f"SSE frames diverged from golden fixture {name}.json. If the change "
         f"is intentional, re-record with GOLDEN_RECORD=1."
     )
+
+
+class AgentCardPerson:
+    """The person in a chat who answers its background agents' cards
+    (server/approval/agent_asks.py), over HTTP as the chat's card does: a
+    thread reads GET /api/approval/agent-cards and answers each new card
+    with POST /api/approval/agent-answer."""
+
+    def __init__(self, session_id: str, approve: bool):
+        from server.approval.router import router as approval_router
+
+        app = FastAPI()
+        app.include_router(approval_router)
+        self.client = TestClient(app)
+        self.session_id = session_id
+        self.approve = approve
+        self.cards: list[dict] = []
+        self.replies: list[dict] = []
+        self.done = threading.Event()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+
+    def _run(self) -> None:
+        while not self.done.is_set():
+            got = self.client.get(
+                "/api/approval/agent-cards", params={"session_id": self.session_id}
+            ).json()
+            for card in got["cards"]:
+                if any(c["card_id"] == card["card_id"] for c in self.cards):
+                    continue
+                self.cards.append(card)
+                body = {"card_id": card["card_id"], "approved": self.approve}
+                self.replies.append(
+                    self.client.post("/api/approval/agent-answer", json=body).json()
+                )
+            time.sleep(0.02)
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.done.set()
+        self.thread.join(timeout=5)

@@ -91,6 +91,15 @@ def _send_back(messages: list, reply, feedback: str) -> None:
     messages.append({"role": "user", "content": f"[completion gate] {feedback}"})
 
 
+def _reply_text(content) -> str:
+    """The text of a reply's content blocks."""
+    if isinstance(content, str):
+        return content
+    return "".join(
+        b.get("text", "") for b in content or () if isinstance(b, dict) and b.get("type") == "text"
+    )
+
+
 @dataclass
 class _MessageWatch:
     """Set when _until_user_message stopped its round."""
@@ -803,6 +812,23 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                     last_round_not_checked,
                     run_gate_with_progress,
                 )
+
+                # An agent run's SubagentStop hooks (server/agents/
+                # agent_hooks.py): a reason sends the run back, bounded like
+                # the gate below and by the run's own limits.
+                if (
+                    ctx.finish_check is not None
+                    and not _mid_pending
+                    and not is_last_round
+                    and stop_blocks_used < _goal_cap
+                ):
+                    _reason = await ctx.finish_check(
+                        _reply_text(result_content), stop_blocks_used > 0
+                    )
+                    if _reason:
+                        stop_blocks_used += 1
+                        _send_back(messages, result_content, _reason)
+                        continue
 
                 if (
                     not _mid_pending

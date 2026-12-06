@@ -78,6 +78,16 @@ class TurnContext:
     # start with the round number, it returns the texts of the messages sent
     # to the agent since the last round, which the round adds as reminders.
     agent_inbox: Callable[[int], list[str]] | None = None
+    # For a background agent a chat started: where a person decides its
+    # gated calls, by the chat's permission mode (server/approval/
+    # agent_asks.py Asker). None: an unattended run approves its own.
+    ask_person: Any = None
+    # A check at the point the turn would end, for an agent run
+    # (server/agents/agent_hooks.py, the SubagentStop hooks): called with the
+    # final reply and whether a check already sent the run back, it returns
+    # the reason the run must go on, or None. Bounded like the completion
+    # gate (goal_max_consecutive_blocks) and by the run's own limits.
+    finish_check: Callable[[str, bool], Any] | None = None
     # The skill the user asked for with /name in this turn (the route's
     # force_skill). A skill only the user runs is refused to every other call
     # (server/skill_invoke.py).

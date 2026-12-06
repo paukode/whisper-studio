@@ -1,4 +1,4 @@
-import { post } from './client';
+import { get, post } from './client';
 
 /**
  * What actually happened when an approved action ran.
@@ -59,4 +59,40 @@ export interface ApprovalStats {
  */
 export function executeApproval(cardId: string): Promise<ApprovalOutcome> {
   return post<ApprovalOutcome>('/api/approval/execute', { card_id: cardId });
+}
+
+/** A background agent's approval card as the server sends it
+ *  (server/approval/agent_asks.py): the fields of a chat's approval_request,
+ *  plus the chat it asks in and the agent that waits on it. */
+export interface AgentApprovalWire {
+  card_id: string;
+  tool_use_id: string;
+  action: string;
+  tool?: string;
+  category: string;
+  preview: 'diff' | 'command' | 'text';
+  summary: string;
+  payload: Record<string, unknown>;
+  risk_hint?: 'low' | 'medium' | 'high' | null;
+  explanation?: string | Record<string, unknown> | null;
+  always_asks?: boolean;
+  session_id: string;
+  agent_id: string;
+  agent_name: string;
+}
+
+/** The agent cards still waiting, for a window that opened after they went
+ *  out. */
+export function fetchAgentApprovals(): Promise<{ cards: AgentApprovalWire[] }> {
+  return get<{ cards: AgentApprovalWire[] }>('/api/approval/agent-cards');
+}
+
+/** Answer a background agent's card. The agent runs the action on Yes and
+ *  gets a denial on No; `error` says why the answer could not be delivered
+ *  (the agent stopped, or the card was already answered). */
+export function answerAgentApproval(
+  cardId: string,
+  approved: boolean,
+): Promise<{ ok: boolean; error?: string | null }> {
+  return post('/api/approval/agent-answer', { card_id: cardId, approved });
 }

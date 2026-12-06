@@ -138,6 +138,13 @@ def _session_event_frame(ev: dict) -> dict | None:
         # App-wide: the assistant runs a command in a visible terminal
         # (server/executors/terminal.py), so the panel opens on it.
         return {"terminal_show": ev.get("terminalShow") or {}}
+    if kind == "agent_approval":
+        # A background agent's approval card (server/approval/agent_asks.py):
+        # the agent waits until the person in this chat answers it.
+        return {"agent_approval": ev.get("agentApproval") or {}}
+    if kind == "agent_approval_closed":
+        # The card was answered or its run ended: every window drops it.
+        return {"agent_approval_closed": ev.get("agentApprovalClosed") or {}}
     if kind == "task_event":
         # Background-task lifecycle (the unified registry), the only live
         # feed of the header's task list: a row starts, finishes or stops here

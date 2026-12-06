@@ -143,6 +143,10 @@ async def run_tool_round(
     from server.skill_invoke import SkillTurn, skill_turn
 
     _batch_context.run(skill_turn.set, SkillTurn(scope_id=scope_id, user_skill=ctx.user_skill))
+    # A background agent started here asks in this chat (agent_asks.py).
+    from server.approval.agent_asks import started_from_chat
+
+    _batch_context.run(started_from_chat.set, ctx.midturn_inbox)
     # The request this round sent, for an Agent call with fork true.
     from server.agents.fork import ForkSource, fork_source
 
@@ -221,6 +225,7 @@ async def run_tool_round(
                     unattended=ctx.unattended,
                     # Pre-approved actions run in there, under the batch's latch.
                     workspace_latch=ctx.ws_latch,
+                    ask_person=ctx.ask_person,
                 ),
             )
             async for _frame in _relay(_gate_task):

@@ -262,11 +262,16 @@ def _start_background(
                 )
             }
         )
-    # SAFETY DEFAULT: no human approves a background run's writes and agents
-    # auto-approve the [WS_APPROVAL] gate, so a background agent runs under
-    # the read-only tool filter UNLESS it writes into its own worktree (blast
-    # radius = the worktree, reviewable before it is applied).
-    read_only = isolation != "worktree"
+    # Started from the chat a person sends: the agent asks in that chat
+    # through approval cards, by the chat's permission mode
+    # (server/approval/agent_asks.py). Started from a run nobody attends
+    # (a scheduled or headless run): it approves its own gated calls, so it
+    # runs under the read-only tool filter UNLESS it writes into its own
+    # worktree (blast radius = the worktree, reviewable before it is applied).
+    from server.approval.agent_asks import started_from_chat
+
+    asks_in_chat = started_from_chat.get()
+    read_only = isolation != "worktree" and not asks_in_chat
     task_id = start_detached_agent(
         task,
         agent_type=agent_type,
@@ -277,6 +282,7 @@ def _start_background(
         isolation=isolation,
         agent_name=name,
         fork=fork,
+        asks_in_chat=asks_in_chat,
     )
     return json.dumps(
         {
@@ -291,6 +297,9 @@ def _start_background(
                     "the worktree is removed). "
                     if isolation == "worktree"
                     else "Running in the background (read-only). "
+                    if read_only
+                    else "Running in the background. Its gated calls ask the user "
+                    "through approval cards in this chat. "
                 )
                 + "Do not poll it. End the turn or do other work: its "
                 "completion wakes you with the report. To block until it "

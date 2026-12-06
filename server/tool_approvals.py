@@ -218,6 +218,7 @@ async def gate_approval(
     unattended: bool,
     card_for: CardFor | None = None,
     raise_card: bool = True,
+    ask_person=None,
 ) -> ApprovalStep:
     """Decide what happens to ``state``, whose output is the ``[WS_APPROVAL]``
     sentinel ``tool_output``. Frames it emits (ws_auto_applied,
@@ -229,7 +230,12 @@ async def gate_approval(
 
     An action made of steps (ApprovalSpec.gate) hands each step back here.
     For a step, ``card_for`` names the card to raise in place of the step's
-    own, and ``raise_card=False`` returns ASK where a card would go out."""
+    own, and ``raise_card=False`` returns ASK where a card would go out.
+
+    ``ask_person`` (server/approval/agent_asks.py Asker) is set for a
+    background agent a chat started: the run is unattended, but a person in
+    that chat decides its gated calls by the chat's permission mode, and the
+    call waits on the card instead of pausing a turn."""
     from server.approval import registry as approval_registry
 
     ws_data = tool_output[len(APPROVAL) :]
@@ -264,6 +270,7 @@ async def gate_approval(
                 session_id=session_id,
                 cost_session_id=cost_session_id,
                 unattended=unattended,
+                ask_person=ask_person,
             ),
             unattended=unattended,
         )
@@ -280,10 +287,18 @@ async def gate_approval(
     # one place a command's secret_access is settled. The request asks a
     # person every time, in every mode with a person (bypassPermissions
     # included); Don't ask refuses it, and so does a run with no person to ask.
+    # A background agent a chat started asks a person in that chat, by the
+    # mode the chat has now (agent_asks.py); every other unattended run has
+    # no person.
+    if ask_person is not None:
+        from server.security.permissions import get_mode
+
+        mode, session_approvals = get_mode(), {}
+    no_person = unattended and ask_person is None
     secret = _settle_secret_access(spec, ws_parsed, mode)
     if secret == "deny":
         return ApprovalStep(OUTPUT, secret_reads.REFUSED_DONT_ASK)
-    if secret == "ask" and unattended:
+    if secret == "ask" and no_person:
         return ApprovalStep(OUTPUT, secret_reads.REFUSED_UNATTENDED)
     # The first run of a skill's own script (server/skills.py): a person
     # decides it in every mode but bypassPermissions, and the card's Yes
@@ -294,9 +309,9 @@ async def gate_approval(
     new_skill = None if mode == MODE_BYPASS else untrusted_skill_of(action, ws_parsed)
     if new_skill and mode == MODE_DONT_ASK:
         return ApprovalStep(OUTPUT, skill_refusal(new_skill, "the permission mode is Don't ask"))
-    if new_skill and unattended:
+    if new_skill and no_person:
         return ApprovalStep(OUTPUT, skill_refusal(new_skill, "this run has no person to ask"))
-    if unattended:
+    if no_person:
         # A write to the app's own grant or config files follows the permission
         # mode (the app-config table), so a person decides it. An unattended
         # run has none, so it is refused rather than auto-approved.
@@ -422,6 +437,8 @@ async def gate_approval(
 
     if not raise_card:
         return ApprovalStep(ASK)
+    if ask_person is not None:
+        return await _ask_in_chat(ask_person, state, spec, ws_parsed, secret, new_skill)
 
     # Fetch risk explanation (3s timeout inside explain_permission)
     explanation = None
@@ -498,3 +515,49 @@ async def gate_approval(
     # frontend sends a new /api/chat turn carrying the real
     # tool_result so the LLM resumes with truthful state.
     return ApprovalStep(PAUSE)
+
+
+async def _ask_in_chat(asker, state, spec, ws_parsed: dict, secret, new_skill) -> ApprovalStep:
+    """A background agent's card in its chat (server/approval/agent_asks.py):
+    the call waits for the answer. Yes runs the action as a card's Yes does
+    and trusts a new skill; No denies the call."""
+    from server import skills
+    from server.approval import agent_asks
+
+    action = ws_parsed.get("action", "")
+    payload = spec.build_payload(ws_parsed)
+    summary = spec.render_summary(ws_parsed)
+    if secret == "ask" and spec.category != secret_reads.SECRET_READ_CATEGORY:
+        summary = f"READS THE KEYCHAIN AND CREDENTIAL STORES: {summary}"
+    if new_skill:
+        summary = (
+            f"FIRST SCRIPT OF THE SKILL {new_skill}. Yes also lets this skill run "
+            f"its own scripts without asking again: {summary}"
+        )
+    card_id = cards.issue(
+        session_id=asker.session_id, action=action, payload=payload, tool_use_id=state.tool_id
+    )
+    request = {
+        "card_id": card_id,
+        "tool_use_id": state.tool_id,
+        "action": action,
+        "tool": tool_name_for_model(action),
+        "category": spec.category,
+        "preview": spec.preview,
+        "summary": summary,
+        "payload": payload,
+        "risk_hint": spec.risk_hint,
+        "explanation": None,
+        # The agent run does not read the chat's "Yes, all" memory.
+        "always_asks": True,
+    }
+    if not await agent_asks.ask(asker, card_id, request):
+        return ApprovalStep(REPLY, agent_asks.denied_text(request["tool"], summary))
+    late_refusal = turn_workspace_refusal(spec, ws_parsed)
+    if late_refusal:
+        return ApprovalStep(OUTPUT, late_refusal)
+    if new_skill:
+        skills.trust(new_skill)
+    # A person approved it: not stamped as an agent's own approval.
+    outcome = await _run_inline(state, ws_parsed)
+    return ApprovalStep(OUTPUT, inline_result_text(action, outcome), outcome.model_note or "")

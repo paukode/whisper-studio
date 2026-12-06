@@ -300,6 +300,7 @@ class AgentJournal:
         run_id: str = "",
         read_only: bool = False,
         isolation: str = "none",
+        asks_in_chat: bool = False,
     ) -> AgentJournal | None:
         """Create (or reopen) the record and its registry row. Returns None
         when the disk is not writable; callers treat that as "no journal".
@@ -341,6 +342,8 @@ class AgentJournal:
             # (server/tasks/agents.py resume_agent).
             "read_only": bool(read_only),
             "isolation": isolation or "none",
+            # A background agent a chat started asks in it (agent_asks.py).
+            "asks_in_chat": bool(asks_in_chat),
             "status": "running",
             "stop_reason": "",
             "runs": runs,

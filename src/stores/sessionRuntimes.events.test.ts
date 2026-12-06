@@ -154,3 +154,51 @@ describe('background commands and the terminal on the event channel', () => {
     );
   });
 });
+
+describe('background agent cards on the event channel', () => {
+  const card = (cardId: string, sessionId: string) => ({
+    card_id: cardId, tool_use_id: `tu-${cardId}`, action: 'ws_edit_file', tool: 'Edit', category: 'write',
+    preview: 'text', summary: 'Edit notes.md', payload: { path: 'notes.md' }, always_asks: true,
+    session_id: sessionId, agent_id: 'a1', agent_name: 'notes-writer',
+  });
+
+  it('adds a card for a chat with no runtime, marks that chat, and drops the card when it closes', async () => {
+    const { runtimes } = await load();
+    const { useAgentApprovalStore } = await import('./agentApprovalStore');
+    const { renderHook } = await import('@testing-library/react');
+    runtimes.openEventChannel();
+    const es = FakeEventSource.instances[0];
+    const activity = renderHook(() => runtimes.useSessionActivity('never-opened'));
+    expect(activity.result.current).toBeNull();
+
+    es.emit({ session_id: 'never-opened', agent_approval: card('c1', 'never-opened') });
+    expect(useAgentApprovalStore.getState().cards.map((c) => [c.cardId, c.sessionId, c.agentName]))
+      .toEqual([['c1', 'never-opened', 'notes-writer']]);
+    activity.rerender();
+    expect(activity.result.current).toBe('approval');
+
+    es.emit({ session_id: 'never-opened', agent_approval_closed: { card_id: 'c1', agent_id: 'a1', reason: 'stopped' } });
+    expect(useAgentApprovalStore.getState().cards).toEqual([]);
+    activity.rerender();
+    expect(activity.result.current).toBeNull();
+  });
+
+  it('reloads the waiting cards on every open, so a card sent while it was down still shows', async () => {
+    const { runtimes } = await load();
+    const { useAgentApprovalStore } = await import('./agentApprovalStore');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
+      String(input).endsWith('/api/approval/agent-cards')
+        ? new Response(JSON.stringify({ cards: [card('c9', 'sess-a')] }), {
+          status: 200, headers: { 'Content-Type': 'application/json' },
+        })
+        : new Response('{}', { status: 200 }),
+    );
+    try {
+      runtimes.openEventChannel();
+      FakeEventSource.instances[0].open();
+      await vi.waitFor(() => expect(useAgentApprovalStore.getState().cards.map((c) => c.cardId)).toEqual(['c9']));
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+});
