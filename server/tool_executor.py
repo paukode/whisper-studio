@@ -35,6 +35,7 @@ from server.hooks import run_hooks
 from server.preview.start_policy import never_prompts
 from server.security import outside_content
 from server.security.permissions import BYPASS_KEY, MODE_BYPASS
+from server.skills import ModelPrompt
 from server.tool_approvals import PAUSE as APPROVAL_PAUSE
 from server.tool_approvals import REPLY as APPROVAL_REPLY
 from server.tool_approvals import gate_approval
@@ -296,6 +297,9 @@ class ToolState:
     # The diff stats of a write this gate ran inline (ApprovalOutcome.stats),
     # for the same meta; None for every other call.
     stats: dict | None = None
+    # The kind of the result, read once when route_tool returns: True for a
+    # model prompt (server.skills.ModelPrompt), which the size cap never cuts.
+    model_prompt: bool = False
 
     @property
     def tool_id(self) -> str:
@@ -643,6 +647,7 @@ async def execute_tool_batch(
             # Text from outside the app (an MCP server's reply, a file, a
             # saved tool result) that starts with an app marker stays text: only
             # an AppRequest the app made is a request (server/approval/markers.py).
+            state.model_prompt = isinstance(output, ModelPrompt)
             output = as_plain_text(_explain_lost_workspace(output))
             if outside_content.runs_nested(tool_name) and not isinstance(output, AppRequest):
                 output = outside_content.frame_nested(output, tool_name, session_id, _reads)
@@ -994,9 +999,7 @@ async def _process_tool_results(
                 if p.get("type") == "image"
             ]
             full_text = "\n\n".join(texts)
-            sent_text = result_store.cap_result(
-                store_session, state.tool_id, state.tool_name, full_text
-            )
+            sent_text = result_store.cap_call(store_session, state, full_text)
             if sent_text == full_text:
                 # In step order: each picture after the text of its step.
                 blocks = [
@@ -1043,14 +1046,12 @@ async def _process_tool_results(
 
         # The size of the result is decided here, once: over its cap it is
         # saved to a file and the model receives the size, the path and a
-        # preview (server/chat/result_store.py, which also exempts a result
-        # that is a model prompt and the file read tool).
+        # preview (server/chat/result_store.py, which also exempts the file
+        # read tool, and a model prompt by the kind of the result).
         if not isinstance(tool_output, str):
             tool_output = str(tool_output)
         full_output = tool_output
-        tool_output = result_store.cap_result(
-            store_session, state.tool_id, state.tool_name, tool_output
-        )
+        tool_output = result_store.cap_call(store_session, state, tool_output)
 
         # Emit result preview as SSE; the outcome is read from the full
         # output, before the cap, and the meta sees both texts.
@@ -1104,9 +1105,7 @@ async def _process_tool_results(
                 # overwrites the approved tool's id, so a "[Not executed]"
                 # placeholder here would never be corrected and would prompt a
                 # duplicate call.)
-                content = result_store.cap_result(
-                    store_session, state.tool_id, state.tool_name, out
-                )
+                content = result_store.cap_call(store_session, state, out)
                 preview = _preview(state, content, store_session)
                 frames[state.tool_id] = (len(sse_events), state, out)
                 sse_events.append(_result_frame(state, out, preview, sent=content))
@@ -1167,7 +1166,8 @@ async def _process_tool_results(
     # The results of the round together: over the round cap the largest are
     # saved too, and their rows say so.
     names = {s.tool_id: s.tool_name for s in states}
-    for tool_id in result_store.cap_round(store_session, tool_results, names):
+    prompts = {s.tool_id for s in states if result_store.is_prompt(s)}
+    for tool_id in result_store.cap_round(store_session, tool_results, names, keep=prompts):
         if tool_id not in frames:
             continue
         index, state, full_output = frames[tool_id]

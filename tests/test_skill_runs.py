@@ -20,6 +20,11 @@ model got, a frame the client got, or a file on disk.
   the model can still run it.
 - An agent file that names a skill gets the skill's text in its first
   message.
+- A skill that declares a transcript field gets the meeting text in scope,
+  inline and in an agent alike.
+- The size limit of a skill's result follows what the result is, not how
+  the skill was called: instructions are never cut to a preview, and a long
+  report of a forked skill is saved to a file.
 """
 
 from __future__ import annotations
@@ -31,6 +36,7 @@ import pytest
 
 from server import skills
 from server.agents import journal as journal_mod
+from server.chat import result_store
 from server.security import permissions
 from server.tasks import registry, shell
 from tests.golden_harness import (
@@ -69,6 +75,33 @@ SKILL_FILES = {
     ),
 }
 
+# Flat skill files: they declare a transcript field, as a meeting skill does.
+_DECISIONS_HEAD = (
+    "description: List the decisions of a meeting.\n"
+    "input_schema:\n"
+    "  transcript:\n"
+    "    type: string\n"
+    "    description: The meeting text\n"
+)
+_DECISIONS_BODY = (
+    "List each decision of the meeting [decider]. LAST STEP: end with the count of decisions."
+)
+FLAT_SKILL_FILES = {
+    "meeting-decisions": ("name: meeting_decisions\n" + _DECISIONS_HEAD, _DECISIONS_BODY),
+    "meeting-decisions-agent": (
+        "name: meeting_decisions_agent\n" + _DECISIONS_HEAD + "context: fork\nagent: explore\n",
+        _DECISIONS_BODY,
+    ),
+}
+
+
+def _meeting(lines: int) -> str:
+    """An invented meeting text of ``lines`` lines and one decision."""
+    talk = "\n".join(
+        f"Mara: status line {i} of the Northwind exporter review." for i in range(lines)
+    )
+    return talk + "\nJonas: DECISION, the exporter ships on Friday."
+
 
 @pytest.fixture
 def project(tmp_path, monkeypatch):
@@ -95,6 +128,8 @@ def project(tmp_path, monkeypatch):
     for name, (head, body) in SKILL_FILES.items():
         (skills_dir / name).mkdir(parents=True)
         (skills_dir / name / "SKILL.md").write_text(f"---\n{head}---\n\n{body}\n")
+    for name, (head, body) in FLAT_SKILL_FILES.items():
+        (skills_dir / f"{name}.md").write_text(f"---\n{head}---\n\n{body}\n")
     agents_dir = tmp_path / "agents"
     agents_dir.mkdir()
     (agents_dir / "editor.md").write_text(
@@ -331,3 +366,97 @@ def test_a_chained_command_is_not_covered_by_a_skills_command_grant(monkeypatch,
     assert card["tool_use_id"] == "chain"
     assert not (project / "release.done").exists()
     assert not (project / "leak").exists()
+
+
+def _text(message: dict) -> str:
+    content = message["content"]
+    if isinstance(content, str):
+        return content
+    return "".join(b.get("text", "") for b in content if isinstance(b, dict))
+
+
+def _request_part(text: str) -> str:
+    """The request a skill's text opens with, up to its instructions."""
+    start = text.index("USER REQUEST:")
+    return text[start : text.index("SKILL INSTRUCTIONS:", start)]
+
+
+def test_a_forked_skill_gets_the_meeting_text_as_the_inline_skill_does(monkeypatch, project):
+    meeting = _meeting(30)
+    seen: dict = {}
+
+    def chat(request: dict, n: int) -> list[dict]:
+        if n == 1:
+            return tool_round(_skill("inline", "meeting_decisions", "list the decisions"))
+        if n == 2:
+            seen["inline"] = tool_results(request)[0]
+            return tool_round(_skill("forked", "meeting_decisions_agent", "list the decisions"))
+        return text_round("One decision.")
+
+    models = ModelRouter(chat=chat, decider=[text_round("DECISIONS: it ships on Friday.")])
+
+    run_chat_turn(
+        monkeypatch,
+        models,
+        {"question": "What did we decide? [chat]", "session_id": _session(), "transcript": meeting},
+    )
+
+    inline = _request_part(seen["inline"])
+    assert meeting in inline and "list the decisions" in inline
+    # The agent's first request holds the same request as the inline result.
+    brief = _text(models.requests["decider"][0]["messages"][0])
+    assert _request_part(brief) == inline
+
+
+def test_a_long_inline_skill_keeps_its_instructions_however_it_is_called(monkeypatch, project):
+    meeting = _meeting(4000)
+    assert len(meeting) > result_store.ROUND_CAP
+    seen: dict = {}
+
+    def chat(request: dict, n: int) -> list[dict]:
+        if n == 1:
+            # With Skill, and by its own name, in one round.
+            return tool_round(
+                _skill("generic", "meeting_decisions", "list the decisions"),
+                ("named", "meeting_decisions", {}),
+            )
+        seen["generic"], seen["named"] = tool_results(request)
+        return text_round("One decision.")
+
+    run_chat_turn(
+        monkeypatch,
+        ModelRouter(chat=chat),
+        {"question": "What did we decide? [chat]", "session_id": _session(), "transcript": meeting},
+    )
+
+    for form in ("generic", "named"):
+        assert meeting in seen[form], form
+        assert seen[form].endswith("LAST STEP: end with the count of decisions."), form
+
+
+def test_a_long_report_of_a_forked_skill_is_saved_however_it_is_called(monkeypatch, project):
+    report = "FINDING: " + "the exporter writes one row for each order. " * 3000
+    assert len(report) > 2 * result_store.DEFAULT_CAP
+    seen: dict = {}
+
+    def chat(request: dict, n: int) -> list[dict]:
+        if n == 1:
+            return tool_round(_skill("generic", "meeting_decisions_agent", "list them"))
+        if n == 2:
+            seen["generic"] = tool_results(request)[0]
+            return tool_round(("named", "meeting_decisions_agent", {}))
+        seen["named"] = tool_results(request)[0]
+        return text_round("Read the saved report.")
+
+    models = ModelRouter(chat=chat, decider=[text_round(report), text_round(report)])
+
+    run_chat_turn(
+        monkeypatch,
+        models,
+        {"question": "What did we decide? [chat]", "session_id": _session()},
+    )
+
+    assert len(models.requests["decider"]) == 2
+    for form in ("generic", "named"):
+        assert result_store.SAVED_PREFIX in seen[form], form
+        assert len(seen[form]) < result_store.DEFAULT_CAP, form

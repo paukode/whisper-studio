@@ -400,7 +400,7 @@ def test_a_continuations_cap_is_the_real_tools_cap(monkeypatch):
         {"role": "assistant", "content": [_via("Bash", {"command": "ls"}, id="c1")]},
         {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "c1", "content": "x"}]},
     ]
-    result_store.cap_answers("s", messages)
+    result_store.cap_answers("s", messages, {"c1"})
     assert asked == ["Bash"]
 
 
