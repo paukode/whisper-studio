@@ -447,7 +447,9 @@
     </ol>
     <p>A window that opens after a card went out reads the cards that wait with
       <code>GET /api/approval/agent-cards</code>. The client does this at each connection of the
-      event channel. A resumed agent asks in the chat again when its first run asked there, or when
+      event channel. The client records the frames that arrive before the answer and applies them
+      to the list of the answer. Thus, a slow answer does not remove a newer card, and a closed
+      card does not come back. A resumed agent asks in the chat again when its first run asked there, or when
       the chat resumes it.</p>
 
     <h2 id="approval-specs">Approval specs</h2>
