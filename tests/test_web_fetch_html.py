@@ -59,3 +59,32 @@ def test_svg_text_stays_out_after_a_nested_end_tag():
 def test_code_inside_pre_keeps_the_block_whitespace():
     out = convert("<pre><code>a = 1</code>\n    indented\n</pre>")
     assert "\n    indented" in out
+
+
+def test_words_around_an_inline_element_keep_their_space():
+    """Field case: the Python docs page read "Thecharsargument" and
+    "Seeremovesuffix()for", because the space at the edge of each text run
+    was dropped."""
+    out = convert(
+        "<p>The <code>chars</code> argument. See <a href='#x'>removesuffix()</a> for one.</p>"
+    )
+    assert out == "The chars argument. See removesuffix() for one."
+
+
+def test_whitespace_between_two_inline_elements_is_one_space():
+    assert convert("<p><code>a</code> <em>b</em>\n   <b>c</b></p>") == "a b c"
+
+
+def test_no_space_starts_a_line_a_heading_a_bullet_or_ends_a_link():
+    out = convert(
+        '<h2> Title </h2><ul><li> one </li></ul><p> See <a href="https://e.x/"> it </a></p>'
+    )
+    assert "## Title" in out
+    assert "- one" in out
+    assert out.endswith("See [it](https://e.x/)")
+    assert not any(line.startswith(" ") for line in out.splitlines())
+    assert "  " not in out
+
+
+def test_a_space_at_the_end_of_link_text_goes_after_the_link():
+    assert convert('<p><a href="https://e.x/">docs </a>here</p>') == "[docs](https://e.x/) here"

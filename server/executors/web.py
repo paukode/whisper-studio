@@ -9,14 +9,29 @@ from server.infrastructure.config import get as config_value
 
 log = logging.getLogger("whisper-studio")
 
+# WebFetch returns a page's text in parts of this many characters. A longer
+# page says where its next part starts, and the offset argument reads it.
+PAGE_CHARS = 30_000
+# The most HTML read from one response. A longer page is cut there, and the
+# result says so.
+MAX_HTML_BYTES = 2_000_000
+# Marks, while the text is built, the element that the URL's #fragment names.
+_ANCHOR = "\ue000"
+
 
 class _HTMLToText(HTMLParser):
     """Converts fetched HTML into readable markdown-ish text: headings become
     #-prefixed lines, list items get bullets, and <a href> becomes
-    [text](href). Anchor-only and javascript: links are left as plain text."""
+    [text](href). Anchor-only and javascript: links are left as plain text.
 
-    def __init__(self):
+    With ``anchor`` (the URL's #fragment), the first element whose id (or an
+    <a> whose name) is that value is found: after get_text, ``anchor_at`` is
+    the position in the text where that element starts, else None."""
+
+    def __init__(self, anchor: str | None = None):
         super().__init__()
+        self._anchor = anchor
+        self.anchor_at: int | None = None
         self._parts = []
         # Depths, not flags: a nested end tag (</code> inside <pre>) must not
         # end the outer element early.
@@ -47,6 +62,12 @@ class _HTMLToText(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         tag = tag.lower()
+        if self._anchor is not None and any(
+            val == self._anchor and (name == "id" or (tag == "a" and name == "name"))
+            for name, val in attrs
+        ):
+            self._parts.append(_ANCHOR)
+            self._anchor = None
         if tag in self._skip_tags:
             self._skip += 1
         if tag == "pre" or tag == "code":
@@ -84,7 +105,11 @@ class _HTMLToText(HTMLParser):
         if tag in self._block_tags:
             self._parts.append("\n")
         if tag == "a" and self._link_hrefs:
-            self._parts.append(f"]({self._link_hrefs.pop()})")
+            # A space at the end of the link text goes after the link.
+            space = bool(self._parts) and self._parts[-1].endswith(" ")
+            if space:
+                self._parts[-1] = self._parts[-1].rstrip(" ")
+            self._parts.append(f"]({self._link_hrefs.pop()})" + (" " if space else ""))
 
     def handle_data(self, data):
         if self._skip:
@@ -93,9 +118,23 @@ class _HTMLToText(HTMLParser):
             self._parts.append(self._current_heading)
             self._current_heading = None
         if not self._in_pre:
-            data = " ".join(data.split())
+            data = self._collapse(data)
         if data:
             self._parts.append(data)
+
+    def _collapse(self, data: str) -> str:
+        """``data`` with each run of whitespace made one space. A space at an
+        edge stays, so that the words around an inline element (``<code>``,
+        ``<a>``, ``<em>``) do not join, unless the text before already ends
+        with a space, a new line, or the opening ``[`` of a link."""
+        words = " ".join(data.split())
+        if data[:1].isspace():
+            last = self._parts[-1] if self._parts else ""
+            if last and not last[-1].isspace() and last != "[":
+                words = " " + words
+        if words.strip() and data[-1:].isspace():
+            words += " "
+        return words
 
     def get_text(self):
         import re
@@ -103,9 +142,15 @@ class _HTMLToText(HTMLParser):
         # Pages that never close an <a> would otherwise leave a dangling "[".
         while self._link_hrefs:
             self._parts.append(f"]({self._link_hrefs.pop()})")
-        text = "".join(self._parts)
-        text = re.sub(r"\n{3,}", "\n\n", text)
-        return text.strip()
+        text = re.sub(r" +\n", "\n", "".join(self._parts))
+        text = re.sub(r"\n{3,}", "\n\n", text).strip()
+        at = text.find(_ANCHOR)
+        if at < 0:
+            return text
+        # The named element starts a new paragraph, so its position is exact.
+        before, after = text[:at].rstrip(), text[at + 1 :].lstrip()
+        self.anchor_at = len(before) + 2 if before else 0
+        return f"{before}\n\n{after}" if before else after
 
 
 def _is_safe_public_url(url: str) -> tuple[bool, str]:
@@ -220,15 +265,55 @@ def exec_web_search(tool_input, transcript, current_attachments):
     )
 
 
+def _page_part(text: str, offset: int | None, anchor: str, anchor_at: int | None) -> str:
+    """The part of a page's text that one WebFetch call returns, after a line
+    that says where it is in the page and where the next part starts. A short
+    page read from the top comes whole, with no such line."""
+    from server.tool_surface import mention
+
+    start = offset if offset is not None else (anchor_at or 0)
+    notes = []
+    if anchor and offset is None:
+        notes.append(
+            f"The text starts at the element with the id '{anchor}'."
+            if anchor_at is not None
+            else f"No element on the page has the id '{anchor}', so the text starts at the top."
+        )
+    if start >= len(text) > 0:
+        notes.append(f"Offset {start} is past the end of the page text ({len(text)} characters).")
+        return "\n".join(notes)
+    part = text[start : start + PAGE_CHARS]
+    end = start + len(part)
+    if start > 0 or end < len(text):
+        notes.append(
+            f"Text: characters {start} to {end} of {len(text)}. "
+            + (
+                f"The next part starts at offset {end}: call {mention('WebFetch')} again with "
+                "that offset."
+                if end < len(text)
+                else "This is the end of the page."
+            )
+        )
+    return "\n".join([*notes, "", part]) if notes else part
+
+
 @register_executor("WebFetch", read_only=True, concurrent_safe=True)
 def exec_web_fetch(tool_input, transcript, current_attachments):
     import urllib.error
+    from urllib.parse import unquote, urlsplit
 
     url = tool_input.get("url", "").strip()
     if not url:
         return "[error] No URL provided"
     if not url.startswith(("http://", "https://")):
         url = "https://" + url
+    offset = tool_input.get("offset")
+    if offset is not None and (
+        isinstance(offset, bool) or not isinstance(offset, int) or offset < 0
+    ):
+        return "[error] offset must be a whole number of 0 or more"
+    # Not sent to the server (urllib drops it): it names where the text starts.
+    anchor = unquote(urlsplit(url).fragment)
 
     ok, reason = _is_safe_public_url(url)
     if not ok:
@@ -251,7 +336,9 @@ def exec_web_fetch(tool_input, transcript, current_attachments):
         with opener.open(req, timeout=15) as resp:
             status = resp.status
             content_type = resp.headers.get("Content-Type", "")
-            raw = resp.read(512_000)
+            raw = resp.read(MAX_HTML_BYTES + 1)
+            html_cut = len(raw) > MAX_HTML_BYTES
+            raw = raw[:MAX_HTML_BYTES]
 
             charset = "utf-8"
             if "charset=" in content_type:
@@ -261,7 +348,7 @@ def exec_web_fetch(tool_input, transcript, current_attachments):
             except (UnicodeDecodeError, LookupError):
                 html = raw.decode("utf-8", errors="replace")
 
-            parser = _HTMLToText()
+            parser = _HTMLToText(anchor=anchor if anchor and offset is None else None)
             parser.feed(html)
             text = parser.get_text()
 
@@ -272,13 +359,15 @@ def exec_web_fetch(tool_input, transcript, current_attachments):
             if m:
                 title = m.group(1).strip()
 
-            if len(text) > 30_000:
-                text = text[:30_000] + "\n\n[... truncated — page too long]"
-
             header = f"[Fetched {url}]\nStatus: {status} OK"
             if title:
                 header += f"\nTitle: {title}"
-            return header + "\n\n" + text
+            if html_cut:
+                header += (
+                    f"\nThe page is longer than {MAX_HTML_BYTES // 1_000_000} MB: its text "
+                    "stops there."
+                )
+            return header + "\n\n" + _page_part(text, offset, anchor, parser.anchor_at)
 
     except _BlockedRedirect as e:
         log.warning("WebFetch blocked redirect to %s: %s", e.url, e.reason)

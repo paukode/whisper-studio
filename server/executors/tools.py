@@ -339,7 +339,10 @@ WEB_FETCH_TOOL = {
     "description": (
         "Fetches a single public web page over HTTP(S) and returns its text as a "
         "header (URL, HTTP status, title) plus the content converted from HTML to "
-        "plain text with heading and list markers, truncated at 30,000 characters. Use "
+        "plain text with heading and list markers, 30,000 characters at a time. A "
+        "longer page says where its next part starts: call again with that offset. A "
+        "URL with a #fragment starts at the element with that id, so a link to one "
+        "section of a long page returns that section. Use "
         "when the user provides a URL or a specific known page must be read. Use "
         "WebSearch first when the page must be found. Limits are a 15 second timeout "
         "and no JavaScript rendering, so script-heavy pages may return little text; "
@@ -354,6 +357,14 @@ WEB_FETCH_TOOL = {
             "url": {
                 "type": "string",
                 "description": "The full URL to fetch. https:// is assumed if no scheme is given.",
+            },
+            "offset": {
+                "type": "integer",
+                "description": (
+                    "Where the returned part starts, as a character position in the page "
+                    "text. Give the offset that a longer page names to read its next part. "
+                    "Default: the element that the URL's #fragment names, else 0."
+                ),
             },
         },
         "required": ["url"],
