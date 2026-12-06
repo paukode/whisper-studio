@@ -20,7 +20,7 @@ import logging
 import os
 import sqlite3
 
-VERSION = 31
+VERSION = 32
 DESCRIPTION = "Rewrite stored jobs and agent records in the one job vocabulary"
 
 log = logging.getLogger("whisper-studio")
@@ -76,7 +76,7 @@ def _rewrite_lines(path: str, fix) -> None:
         with open(path, encoding="utf-8") as f:
             lines = f.read().splitlines()
     except OSError as e:
-        log.warning("migration 031: %s not read: %s", path, e)
+        log.warning("migration 032: %s not read: %s", path, e)
         return
     out, changed = [], False
     for line in lines:
@@ -94,7 +94,7 @@ def _rewrite_lines(path: str, fix) -> None:
         try:
             _write(path, "\n".join(out) + "\n")
         except OSError as e:
-            log.warning("migration 031: %s not written: %s", path, e)
+            log.warning("migration 032: %s not written: %s", path, e)
 
 
 def _rewrite_meta(path: str) -> None:
@@ -102,13 +102,13 @@ def _rewrite_meta(path: str) -> None:
         with open(path, encoding="utf-8") as f:
             meta = json.load(f)
     except (OSError, ValueError) as e:
-        log.warning("migration 031: %s not read: %s", path, e)
+        log.warning("migration 032: %s not read: %s", path, e)
         return
     if isinstance(meta, dict) and _record(meta):
         try:
             _write(path, json.dumps(meta, ensure_ascii=False))
         except OSError as e:
-            log.warning("migration 031: %s not written: %s", path, e)
+            log.warning("migration 032: %s not written: %s", path, e)
 
 
 def migrate(conn: sqlite3.Connection) -> None:

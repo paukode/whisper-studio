@@ -1,9 +1,9 @@
-"""Migration 031 rewrites stored jobs and agent records in the job vocabulary.
+"""Migration 032 rewrites stored jobs and agent records in the job vocabulary.
 
 A real sessions.db, a real agent journal and a real session file in tmp
 storage, written the way the app wrote them before: task rows 'stopped' and
 'interrupted', a journal with a 'turn_limit' reason, and a saved agent report
-with an 'error' reason. The database is at version 30, as an app updated to
+with an 'error' reason. The database is at version 31, as an app updated to
 this release has it, and the migration runs through the app's own runner.
 """
 
@@ -48,7 +48,7 @@ def _old_rows(db) -> None:
     )
     conn.executemany(
         "INSERT INTO schema_version (version, description) VALUES (?, 'applied')",
-        [(v,) for v in range(1, 31)],
+        [(v,) for v in range(1, 32)],
     )
     conn.commit()
     conn.close()

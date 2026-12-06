@@ -328,6 +328,7 @@ projects/
         <tr><td>027</td><td><code class="path">027_one_tool_namespace.py</code></td><td>Rewrites the stored tool names to the one tool namespace.</td></tr>
         <tr><td>028</td><td><code class="path">028_sessions_to_project_folders.py</code></td><td>Moves the sessions, their folders and memory to files in project folders. See <a href="#storage-migration">The move to project folders</a>.</td></tr>
         <tr><td>031</td><td><code class="path">031_stamp_chat_row_ids.py</code></td><td>Gives an id to each stored chat row that has no id, in each session file of each home. A row that has an id keeps it. Message versions use these ids.</td></tr>
+        <tr><td>032</td><td><code class="path">032_job_vocabulary.py</code></td><td>Changes the stored jobs and agent records to the one job vocabulary. A task row with the status <code>stopped</code> or <code>interrupted</code> gets the status <code>killed</code>. The agent journals and the saved agent reports get the new stop reasons.</td></tr>
       </tbody>
     </table></div>
     <p>Two of these carry an instructive pattern. Migrations 014, 015 and 016 each widen a table whose
