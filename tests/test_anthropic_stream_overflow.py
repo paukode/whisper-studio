@@ -187,4 +187,6 @@ def test_headless_native_stream_overflow_stops_without_distillation(monkeypatch)
     app = FastAPI()
     app.include_router(router)
     saved = TestClient(app).get(f"/api/sessions/{sid}").json()["chatHistory"]
+    # The stored row also carries the id every stored row gets.
+    assert saved[0].pop("id")
     assert saved == [{"role": "user", "content": "Preserve this prompt", "timestamp": timestamp}]

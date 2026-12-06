@@ -1,80 +1,114 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render } from '@testing-library/react';
 import type { SessionTask } from '@/stores/taskStore';
+import type { ToolUseEvent } from '@/types/chat';
 
-// Mutable snapshot the store mocks read from, so each test can set its own
-// task state before rendering. Both TaskCard and TasksPanel read the SAME
-// object here — that is the point: one source, so they can never disagree.
+// Mutable snapshot the store mocks read from, so each test sets its own
+// state before it renders.
 const shared = vi.hoisted(() => ({
-  currentSessionId: 'sess-1' as string | null,
   tasksBySession: {} as Record<string, { id: string; subject: string; status: string }[]>,
+  isStreaming: false,
+  currentStreamToolUse: [] as unknown[],
 }));
 
 vi.mock('@/stores/sessionStore', () => ({
-  useSessionStore: (sel: (s: unknown) => unknown) => sel({ currentSessionId: shared.currentSessionId }),
+  useSessionStore: (sel: (s: unknown) => unknown) => sel({ currentSessionId: 'sess-1' }),
+}));
+
+vi.mock('@/stores/sessionRuntimes', () => ({
+  useActiveChatStore: (sel: (s: unknown) => unknown) =>
+    sel({ isStreaming: shared.isStreaming, currentStreamToolUse: shared.currentStreamToolUse }),
 }));
 
 vi.mock('@/stores/taskStore', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/stores/taskStore')>();
   return {
-    ...actual, // keep the real taskProgress / normalizeTasks
+    ...actual, // keep the real taskProgress
     useTaskStore: (sel: (s: unknown) => unknown) => sel({ tasksBySession: shared.tasksBySession }),
   };
 });
 
-vi.mock('@/stores/dockStore', () => ({
-  useDockStore: (sel: (s: unknown) => unknown) => sel({ openPanel: vi.fn() }),
-}));
+import { LiveTaskCard, TaskCard } from './TaskCard';
 
-import { TaskCard } from './TaskCard';
-import { TasksPanel } from '@/components/tasks/TasksPanel';
-
-const t = (id: string, status: string): SessionTask => ({ id, subject: id.toUpperCase(), status });
-
-beforeEach(() => {
-  shared.currentSessionId = 'sess-1';
-  shared.tasksBySession = {};
+const t = (id: string, subject: string, status: string): SessionTask => ({ id, subject, status });
+const PLAN = [t('1', 'Read the config', 'completed'), t('2', 'Write the card', 'in_progress'), t('3', 'Run the tests', 'pending')];
+const DONE = PLAN.map((x) => ({ ...x, status: 'completed' }));
+const call = (items: Array<[string, string]>, result: string | undefined = 'Task list saved.'): ToolUseEvent => ({
+  toolId: `tasks-${items.length}-${result ?? 'running'}`,
+  toolName: 'Tasks',
+  input: { items: items.map(([content, status]) => ({ content, status })) },
+  result,
+  status: result === undefined ? 'running' : 'complete',
 });
 
-describe('TaskCard / TasksPanel — chip and panel agree, no stuck "in progress"', () => {
-  it('current chip reads the store and agrees with the panel at 4/4 "all done"', () => {
-    shared.tasksBySession = {
-      'sess-1': [t('t1', 'completed'), t('t2', 'completed'), t('t3', 'completed'), t('t4', 'completed')],
-    };
+const subjects = (el: HTMLElement) => [...el.querySelectorAll('.task-card-item')].map((li) => li.textContent);
+const statuses = (el: HTMLElement) => [...el.querySelectorAll('.task-card-item')].map((li) => li.className.replace('task-card-item status-', ''));
 
-    // Live chip: no `tasks` prop, so it reads the store (the current row).
-    const chip = render(<TaskCard />);
-    expect(chip.container.textContent).toContain('4/4');
-    expect(chip.container.textContent).toContain('all done');
-    expect(chip.container.textContent).not.toContain('in progress');
+beforeEach(() => {
+  shared.tasksBySession = {};
+  shared.isStreaming = false;
+  shared.currentStreamToolUse = [];
+});
 
-    // The Tasks panel reads the same store.
-    const panel = render(<TasksPanel />);
-    expect(panel.container.textContent).toContain('4 of 4');
+describe('TaskCard', () => {
+  it('lists every task with its status, and opens no pane', () => {
+    const { container } = render(<TaskCard tasks={PLAN} />);
+    expect(subjects(container)).toEqual(['Read the config', 'Write the card', 'Run the tests']);
+    expect(statuses(container)).toEqual(['completed', 'in_progress', 'pending']);
+    expect(container.querySelector('.task-card-count')?.textContent).toBe('1/3');
+    expect(container.querySelector('button')).toBeNull();
   });
 
-  it('a historical checkpoint keeps its 1/4 count but never shows "in progress"', () => {
-    // A frozen point-in-time snapshot where task 2 was running.
-    const snapshot = [t('t1', 'completed'), t('t2', 'in_progress'), t('t3', 'pending'), t('t4', 'pending')];
-    const { container } = render(<TaskCard tasks={snapshot} historical />);
-    expect(container.textContent).toContain('1/4');
-    expect(container.textContent).not.toContain('in progress');
-  });
-
-  it('the live row (not historical) DOES surface a running task', () => {
-    const snapshot = [t('t1', 'completed'), t('t2', 'in_progress'), t('t3', 'pending'), t('t4', 'pending')];
-    const { container } = render(<TaskCard tasks={snapshot} historical={false} />);
-    expect(container.textContent).toContain('1/4');
-    expect(container.textContent).toContain('in progress');
-  });
-
-  it('once the session is complete, even the live store-backed row is "all done"', () => {
-    shared.tasksBySession = {
-      'sess-1': [t('t1', 'completed'), t('t2', 'completed'), t('t3', 'completed'), t('t4', 'completed')],
-    };
-    // historical omitted -> live; store all complete -> resolves to done.
-    const { container } = render(<TaskCard />);
+  it('stays on screen with every task done', () => {
+    const { container } = render(<TaskCard tasks={DONE} />);
+    expect(container.querySelector('.task-card.done')).not.toBeNull();
     expect(container.textContent).toContain('all done');
-    expect(container.textContent).not.toContain('in progress');
+    expect(subjects(container)).toHaveLength(3);
+  });
+
+  it('spins the task in progress only while the turn runs', () => {
+    const pinned = render(<TaskCard tasks={PLAN} />);
+    expect(pinned.container.querySelector('.task-card-icon.spin')).toBeNull();
+    expect(pinned.container.textContent).not.toContain('in progress');
+
+    const live = render(<TaskCard tasks={PLAN} live running />);
+    expect(live.container.querySelectorAll('.task-card-icon.spin')).toHaveLength(1);
+    expect(live.container.querySelector('.task-card-status')?.textContent).toBe('in progress');
+  });
+});
+
+describe('LiveTaskCard', () => {
+  it('shows nothing when the open section wrote no list', () => {
+    shared.tasksBySession = { 'sess-1': PLAN };
+    const { container } = render(<LiveTaskCard committed={null} />);
+    expect(container.querySelector('.task-card')).toBeNull();
+  });
+
+  it('reads the session store once the section wrote a list', () => {
+    shared.tasksBySession = { 'sess-1': DONE };
+    const { container } = render(<LiveTaskCard committed={PLAN} />);
+    expect(statuses(container)).toEqual(['completed', 'completed', 'completed']);
+    expect(container.textContent).toContain('all done');
+  });
+
+  it('keeps the written list when the store is empty (the model cleared it)', () => {
+    shared.tasksBySession = { 'sess-1': [] };
+    const { container } = render(<LiveTaskCard committed={DONE} />);
+    expect(subjects(container)).toHaveLength(3);
+    expect(container.textContent).toContain('all done');
+  });
+
+  it('shows a list that is still streaming, and spins while the turn runs', () => {
+    shared.isStreaming = true;
+    shared.currentStreamToolUse = [call([['Read the config', 'in_progress'], ['Write the card', 'pending']], undefined)];
+    const { container } = render(<LiveTaskCard committed={null} />);
+    expect(subjects(container)).toEqual(['Read the config', 'Write the card']);
+    expect(container.querySelectorAll('.task-card-icon.spin')).toHaveLength(1);
+  });
+
+  it('ignores stream calls once the turn ended', () => {
+    shared.currentStreamToolUse = [call([['Old', 'pending']])];
+    const { container } = render(<LiveTaskCard committed={null} />);
+    expect(container.querySelector('.task-card')).toBeNull();
   });
 });

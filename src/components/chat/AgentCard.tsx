@@ -109,17 +109,6 @@ function takesScreenshot(tool: ToolUseEvent): boolean {
  */
 export type ActivityEntry = { kind: 'activity'; tools: ToolUseEvent[] };
 
-/** Task-management tool calls collapse into a TaskCard: the inline,
- *  live-updating task list rendered in the conversation (the floating
- *  Tasks panel was retired in its favour). */
-const TASK_CARD_TOOLS: ReadonlySet<string> = new Set(['Tasks']);
-
-export type TasksEntry = { kind: 'tasks'; tools: ToolUseEvent[] };
-
-export function isTasksEntry(e: unknown): e is TasksEntry {
-  return typeof e === 'object' && e !== null && !Array.isArray(e) && (e as { kind?: string }).kind === 'tasks';
-}
-
 /** Discriminating type guard so callers can narrow a
  *  ``GroupedTool | ActivityEntry`` union to one branch. */
 export function isActivityEntry(e: unknown): e is ActivityEntry {
@@ -135,26 +124,13 @@ export const ACTIVITY_MIN_RUN = 1;
 export function groupForActivity(
   entries: GroupedTool[],
   opts: { minRun?: number } = {},
-): Array<GroupedTool | ActivityEntry | TasksEntry> {
+): Array<GroupedTool | ActivityEntry> {
   const minRun = opts.minRun ?? 2;
-  const out: Array<GroupedTool | ActivityEntry | TasksEntry> = [];
+  const out: Array<GroupedTool | ActivityEntry> = [];
   let pending: ToolUseEvent[] = [];
   // The round of the last call in `pending` that names one; undefined while
   // none does.
   let pendingRound: number | undefined;
-  // Task_* calls collapse into ONE tasks entry that updates in place: it is
-  // created at the first task call and holds `taskRun` by reference, so later
-  // task calls fold into the same card. This kills the per-file-write
-  // fragmentation that duplicated the list and left an early card's task
-  // spinning forever (its completion landed in a separate, later card).
-  //
-  // An order-significant interruption (an agent group, or an exempt
-  // interactive card: AskUser / Artifact.create / …) is a phase
-  // boundary: we reset `taskRun` to null there so any task calls AFTER it start
-  // a fresh card at their correct later position, rather than folding back up
-  // above the interrupting card. Plain activity (reads/writes/greps) is NOT a
-  // boundary, so the common case still consolidates into one card.
-  let taskRun: ToolUseEvent[] | null = null;
 
   const flushPending = () => {
     if (pending.length === 0) return;
@@ -172,35 +148,20 @@ export function groupForActivity(
   for (const entry of entries) {
     if (Array.isArray(entry)) {
       // Agent group: pass through; flush any pending activity run first.
-      // It's a phase boundary, so later task calls start a fresh card below it.
       flushPending();
-      taskRun = null;
       out.push(entry);
       continue;
     }
     // entry is a single ToolUseEvent at this point.
-    if (TASK_CARD_TOOLS.has(entry.toolName)) {
-      flushPending();
-      if (taskRun === null) {
-        // First task call fixes the card's position; the array is mutated in
-        // place as later task calls arrive.
-        taskRun = [];
-        out.push({ kind: 'tasks', tools: taskRun });
-      }
-      taskRun.push(entry);
-      continue;
-    }
     if (ACTIVITY_EXEMPT_TOOLS.has(entry.toolName) || takesScreenshot(entry)) {
-      // Exempt interactive card (question / artifact / picker): a phase
-      // boundary too, so trailing task calls don't bury it.
+      // Exempt interactive card (question / artifact / picker): a row of
+      // its own.
       flushPending();
-      taskRun = null;
       out.push(entry);
       continue;
     }
     // A new model round closes the bundle of the round before it, or a
-    // bundle of cards only (pendingRound still undefined). Plain activity,
-    // so the task card is not reset here.
+    // bundle of cards only (pendingRound still undefined).
     if (typeof entry.round === 'number') {
       if (entry.round !== pendingRound) flushPending();
       pendingRound = entry.round;

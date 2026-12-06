@@ -82,6 +82,10 @@ export interface MessageUsage {
 }
 
 export interface ChatMessage {
+  /** The row's stable id. The chat store stamps one on every row that enters
+   *  it without one (chatStore withRowIds), and the server stamps the rows it
+   *  writes. Message versions key their forks by it. */
+  id?: string;
   role:
     | 'user'
     | 'assistant'

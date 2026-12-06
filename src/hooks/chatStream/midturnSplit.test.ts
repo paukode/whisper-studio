@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { readSSEStream } from './sseStream';
 import { dropRuntime, getChatStore, useRuntimeIndex } from '@/stores/sessionRuntimes';
 import { turnEntries } from '@/components/chat/turnEntries';
+import { newRowId } from '@/stores/chatStore';
 import type { ChatMessage, TurnModelSettings } from '@/types/chat';
 
 const SETTINGS: TurnModelSettings = {
@@ -30,7 +31,9 @@ function sseResponse(frames: unknown[]): Response {
   return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
 }
 
+/** A held note as useChatStream makes one: with its row id. */
 const note = (content: string): ChatMessage => ({
+  id: newRowId(),
   role: 'user',
   content,
   timestamp: new Date().toISOString(),

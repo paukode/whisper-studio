@@ -10,16 +10,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { TurnBubble } from './TurnBubble';
 import { getActiveChatStore } from '@/stores/sessionRuntimes';
+import { useSessionStore } from '@/stores/sessionStore';
 import { useUIStore } from '@/stores/uiStore';
 import { stubExecCommand } from '@/test/clipboardCopy';
-import type { SessionTask } from '@/stores/taskStore';
 import type { ChatMessage, ToolUseEvent } from '@/types/chat';
 import { resendUserMessage } from '@/hooks/chatStream/resend';
 
 // Patched where pausedAnswer reads it: a card's answer resumes through sendChatTurn.
 const sendChatTurn = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => true));
 vi.mock('@/hooks/useChatStream', () => ({ sendChatTurn }));
-vi.mock('@/hooks/chatStream/resend', () => ({ resendUserMessage: vi.fn() }));
+vi.mock('@/hooks/chatStream/resend', () => ({ resendUserMessage: vi.fn(async () => true) }));
+const deleteLastReply = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => true));
+vi.mock('@/hooks/chatStream/versions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/chatStream/versions')>()),
+  deleteLastReply,
+}));
 const resumedWith = () => sendChatTurn.mock.calls.map((c) => c[1]);
 
 const read = (path: string, id: string): ToolUseEvent => ({
@@ -32,30 +37,34 @@ const read = (path: string, id: string): ToolUseEvent => ({
 
 const at = (s: number) => `2026-10-18T14:32:${String(s).padStart(2, '0')}.000Z`;
 
-const question: ChatMessage = { role: 'user', content: 'Make the row say what it read.', timestamp: at(0) };
+const question: ChatMessage = { id: 'u1', role: 'user', content: 'Make the row say what it read.', timestamp: at(0) };
 const opening: ChatMessage = {
+  id: 'a1',
   role: 'assistant',
   content: "I'll start with the reducer.",
   timestamp: at(1),
 };
 const reads: ChatMessage = {
+  id: 'a2',
   role: 'assistant',
   content: 'The reducer commits prose on its own. Saved report.html.',
   timestamp: at(2),
   toolUse: [read('/repo/src/sseStream.ts', 'tu_1'), read('/repo/src/ActivityRow.tsx', 'tu_2')],
 };
 const card: ChatMessage = {
+  id: 'a3',
   role: 'assistant',
   content: '',
   timestamp: at(3),
   toolUse: [{ toolId: 'goal_eval', toolName: 'goal_eval', input: { verdict: 'achieved' }, status: 'complete' }],
 };
 const recap: ChatMessage = {
+  id: 'a4',
   role: 'assistant',
   content: 'Done: pushed main.',
   timestamp: at(4),
 };
-const next: ChatMessage = { role: 'user', content: 'Thanks.', timestamp: at(5) };
+const next: ChatMessage = { id: 'u2', role: 'user', content: 'Thanks.', timestamp: at(5) };
 
 const turn = [opening, reads, card, recap];
 const indices = [1, 2, 3, 4];
@@ -121,14 +130,44 @@ describe('TurnBubble', () => {
     ]);
   });
 
-  it('deletes every row of the turn and nothing else', () => {
-    render(<TurnBubble rows={turn} indices={indices} />);
-    fireEvent.click(screen.getByTitle('Delete'));
-    expect(getActiveChatStore().getState().messages).toEqual([question, next]);
+  it('offers Regenerate and Delete on the last turn only, and Copy on every turn', () => {
+    const { rerender } = render(<TurnBubble rows={turn} indices={indices} />);
+    expect(screen.getByTitle('Copy')).toBeTruthy();
+    expect(screen.queryByTitle('Regenerate')).toBeNull();
+    expect(screen.queryByTitle('Delete')).toBeNull();
+
+    // The memoized bubble draws the actions when it becomes the last turn.
+    rerender(<TurnBubble rows={turn} indices={indices} isLastTurn />);
+    expect(screen.getByTitle('Regenerate')).toBeTruthy();
+    expect(screen.getByTitle('Delete')).toBeTruthy();
   });
 
-  it('regenerates from the user message the turn answers', () => {
-    render(<TurnBubble rows={turn} indices={indices} />);
+  it('Regenerate and Delete wait while an operation of the session runs', () => {
+    const { rerender } = render(<TurnBubble rows={turn} indices={indices} isLastTurn versionsBusy />);
+    expect((screen.getByTitle('Regenerate') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTitle('Delete') as HTMLButtonElement).disabled).toBe(true);
+    // The memoized bubble draws them again when the operation ends.
+    rerender(<TurnBubble rows={turn} indices={indices} isLastTurn />);
+    expect((screen.getByTitle('Delete') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('Delete on the last turn removes the reply through the versions operation', () => {
+    useSessionStore.setState({ currentSessionId: 'sess-turn-delete' });
+    try {
+      getActiveChatStore().getState().setMessages([question, ...turn]);
+      render(<TurnBubble rows={turn} indices={indices} isLastTurn />);
+      fireEvent.click(screen.getByTitle('Delete'));
+      expect(deleteLastReply).toHaveBeenCalledWith('sess-turn-delete');
+      // The server answers with the history it stored: nothing is cut here.
+      expect(getActiveChatStore().getState().messages).toEqual([question, ...turn]);
+    } finally {
+      useSessionStore.setState({ currentSessionId: null });
+    }
+  });
+
+  it('Regenerate on the last turn sends the last user message again', () => {
+    getActiveChatStore().getState().setMessages([question, ...turn]);
+    render(<TurnBubble rows={turn} indices={indices} isLastTurn />);
     fireEvent.click(screen.getByTitle('Regenerate'));
     // The question's own index: the history is cut at it and the send adds
     // it again.
@@ -150,8 +189,7 @@ describe('TurnBubble', () => {
     expect(bubble.querySelector('.msg-actions')).toBeNull();
   });
 
-  it('gives each row its own task checkpoint', () => {
-    const tasks = (status: string): SessionTask[] => [{ id: '1', subject: 'Write the fold', status }];
+  it('draws no Tasks call inside the bubble: the Tasks card after the section shows the list', () => {
     const created: ChatMessage = {
       role: 'assistant', content: 'Planning.', timestamp: at(1),
       toolUse: [{ toolId: 'tu_c', toolName: 'Tasks', input: { items: [{ content: 'Write the fold', status: 'pending' }] }, status: 'complete' }],
@@ -160,25 +198,16 @@ describe('TurnBubble', () => {
       role: 'assistant', content: 'Done with it.', timestamp: at(2),
       toolUse: [{ toolId: 'tu_u', toolName: 'Tasks', input: { items: [{ content: 'Write the fold', status: 'completed' }] }, status: 'complete' }],
     };
-    const { container } = render(
-      <TurnBubble
-        rows={[created, updated]}
-        indices={[1, 2]}
-        taskCheckpoints={new Map([[1, tasks('pending')], [2, tasks('completed')]])}
-        liveCheckpointIdx={2}
-      />,
-    );
-    const counts = [...container.querySelectorAll('.task-row-count')].map((c) => c.textContent);
-    expect(counts).toEqual(['0/1', '1/1']);
-    // Each Tasks row sits in its own row's place: the second after "Planning.".
-    const taskRows = container.querySelectorAll('.task-row');
-    const planning = container.querySelector('.markdown-content')!;
-    expect(planning.compareDocumentPosition(taskRows[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(taskRows[0].compareDocumentPosition(planning) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const { container } = render(<TurnBubble rows={[created, updated]} indices={[1, 2]} />);
+    expect(container.querySelector('.task-card')).toBeNull();
+    // A row whose only calls are Tasks calls leaves no empty trace list.
+    expect(container.querySelectorAll('.skill-traces')).toHaveLength(0);
+    expect([...container.querySelectorAll('.markdown-content')].map((p) => p.textContent?.trim())).toEqual(['Planning.', 'Done with it.']);
   });
 
   it('answers a question card on its own row, with its own tool_use_id', () => {
     const asked: ChatMessage = {
+      id: 'a-asked',
       role: 'assistant',
       content: 'Which database should the planner use?',
       timestamp: at(2),
@@ -254,8 +283,7 @@ describe('TurnBubble', () => {
     expect(text(groups[2], 'tail')).toBe('Stopped by you');
   });
 
-  it('reads a group label and a Tasks checkpoint from the row that holds the call', () => {
-    const tasks: SessionTask[] = [{ id: '1', subject: 'Write the fold', status: 'in_progress' }];
+  it('reads a group label from the row that holds the call, past a Tasks-only row', () => {
     const looked: ChatMessage = {
       role: 'assistant', content: '', timestamp: at(2),
       toolUse: [read('/repo/src/reducer.ts', 'tu_r')],
@@ -264,12 +292,10 @@ describe('TurnBubble', () => {
       role: 'assistant', content: '', timestamp: at(3),
       toolUse: [{ toolId: 'tu_c', toolName: 'Tasks', input: { items: [{ content: 'Write the fold', status: 'pending' }] }, status: 'complete' }],
     };
-    const { container } = render(
-      <TurnBubble rows={[looked, planned]} indices={[1, 2]} taskCheckpoints={new Map([[2, tasks]])} liveCheckpointIdx={2} />,
-    );
+    const { container } = render(<TurnBubble rows={[looked, planned]} indices={[1, 2]} />);
     expect(container.querySelectorAll('.skill-traces')).toHaveLength(1);
     expect(container.querySelector('.activity-label')?.textContent).toBe('Read reducer.ts');
-    expect([...container.querySelectorAll('.task-row-count')].map((c) => c.textContent)).toEqual(['0/1']);
+    expect(container.querySelector('.task-card')).toBeNull();
   });
 
   it('resumes a workspace prompt card with its own tool_use_id, on the row the store holds', async () => {
@@ -281,7 +307,7 @@ describe('TurnBubble', () => {
       }),
     ) as unknown as typeof fetch;
     const paused: ChatMessage = {
-      role: 'assistant', content: '', timestamp: at(2),
+      id: 'a-paused', role: 'assistant', content: '', timestamp: at(2),
       toolUse: [{
         toolId: 'tu_ws', toolName: 'ws_workspace_prompt', status: 'complete',
         input: { suggested: '/Users/me/Projects/site', recent: [], tool_name: 'Edit' },

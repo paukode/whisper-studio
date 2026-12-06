@@ -161,18 +161,21 @@ async def _do_write(payload: dict) -> ApprovalOutcome:
     else:
         done = f"Wrote {path} ({len(content)} bytes)."
     output = f"{done} To reference this file for the user, copy this link verbatim: {link}"
-    # An assistant write, create or edit of a Python or JS/TS file lands here
-    # on every approval path (inline, the card's Yes, an unattended agent);
-    # one saved to an absolute path lands in _do_save_to_path, which runs the
-    # same step. The project's own tools fix and format it now, bounded and
-    # off the event loop, and what they did goes to the model only
-    # (server/code_tools/after_write.py). A file in the scratch folder is
-    # outside the workspace, so ruff only checks it.
-    model_note = None
-    from server.code_tools import after_write
-
-    if after_write.handles(path):
-        model_note = await asyncio.to_thread(after_write.after_write, ws, full) or None
+    # The undo and redo copies of this one write, in the session's rewind
+    # store (server/workspace/rewind.py), and the project's own fix and
+    # format of a Python or JS/TS file (server/code_tools/after_write.py),
+    # which an assistant write, create or edit lands here for on every
+    # approval path (inline, the card's Yes, an unattended agent); one saved
+    # to an absolute path lands in _do_save_to_path, which runs the same
+    # step. A file in the scratch folder is outside the workspace, so ruff
+    # only checks it. What the formatter did goes to the model only.
+    #
+    # Both run off the event loop, as one step that a cancel of this call (a
+    # stopped turn) does not cut in two: the file is already written, so its
+    # entry must be recorded, and then match the file the formatter leaves.
+    model_note = await asyncio.shield(
+        asyncio.to_thread(_record_and_format, payload, ws, full, path, before, created, original)
+    )
     # After a write or a create the session knows the whole file, so its next
     # write of it needs no re-read. Recorded after the formatter, which the app ran itself: the
     # note above shows the model what it changed.
@@ -180,17 +183,6 @@ async def _do_write(payload: dict) -> ApprovalOutcome:
         from server import file_state
 
         file_state.record_write(payload["session_id"], full, whole=not payload.get("edit"))
-    # The undo copy of this one write, keyed by its tool_use id, with the
-    # file as the write and ruff left it (server/workspace/write_undo.py).
-    # A write with no id (a direct call) or an unreadable old file keeps none.
-    tool_use_id = payload.get("__tool_use_id__")
-    if tool_use_id and original is not None:
-        from server.workspace.write_undo import record_write
-
-        try:
-            record_write(tool_use_id, full, path, payload.get("session_id"), before)
-        except OSError as e:
-            log.warning("write %s: no undo copy kept, the file could not be read back: %s", path, e)
     # The stats are computed once, here, after ruff: against the file as it
     # is on disk now, so a fix or a reformat counts. They ride on the
     # outcome to the inline path's skill_result meta and the card's JSON.
@@ -206,6 +198,51 @@ async def _do_write(payload: dict) -> ApprovalOutcome:
         log.warning("write stats for %s failed: %s", path, e)
         stats = None
     return ApprovalOutcome(ok=True, output=output, stats=stats, model_note=model_note)
+
+
+def _record_and_format(
+    payload: dict,
+    ws: str,
+    full: str,
+    path: str,
+    before: bytes | None,
+    created: bool,
+    original: str | None,
+) -> str | None:
+    """Record the rewind entry of a write right after it, run the formatter,
+    then take the file as the formatter left it into the entry. Returns the
+    formatter's note for the model, or None. A write with no session or no
+    tool_use id (a direct call) records nothing. An old file that could not
+    be read gets an entry with no copies, so it shows as a change that
+    cannot be undone."""
+    from server.code_tools import after_write
+    from server.workspace import rewind
+
+    entry = None
+    tool_use_id = payload.get("__tool_use_id__")
+    if tool_use_id:
+        try:
+            entry = rewind.record_write(
+                payload.get("session_id"),
+                str(tool_use_id),
+                full,
+                path,
+                before,
+                created=created,
+                reason=None if original is not None else rewind.NOT_READ,
+            )
+        except OSError as e:
+            log.warning("write %s: no undo copy kept: %s", path, e)
+    try:
+        return (after_write.after_write(ws, full) or None) if after_write.handles(path) else None
+    finally:
+        if entry is not None:
+            try:
+                rewind.update_after(payload["session_id"], entry)
+            except OSError as e:
+                log.warning(
+                    "write %s: the undo copy does not match the formatted file: %s", path, e
+                )
 
 
 def _write_stats(

@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useRef } from 'react';
 import type { ChatMessage as ChatMessageType } from '@/types/chat';
+import type { ForkInfo } from '@/types/versions';
 import { MarkdownRenderer } from '@/components/markdown/MarkdownRenderer';
 import { UserMessageText } from './UserMessageText';
 import { ComposerEditor } from './composer/ComposerEditor';
@@ -9,8 +10,9 @@ import { AgentReportCard } from './AgentReportCard';
 import { CompactSummaryCard } from './CompactSummaryCard';
 import { CronEventCard } from '@/components/chat/CronEventCard';
 import { SessionMessageCard } from '@/components/chat/SessionMessageCard';
-import { getActiveChatStore } from '@/stores/sessionRuntimes';
+import { useSessionStore } from '@/stores/sessionStore';
 import { resendUserMessage } from '@/hooks/chatStream/resend';
+import { deleteLastMessage, switchVersion } from '@/hooks/chatStream/versions';
 import { formatMessageTimestamp } from '@/utils/formatTimestamp';
 
 /** The edit box's editable element: the box style and its name. */
@@ -24,7 +26,51 @@ const EDIT_ATTRIBUTES = {
 export interface ChatMessageProps {
   message: ChatMessageType;
   index: number;
+  /** This is the last user message of the transcript: only it offers Edit,
+   *  Regenerate and Delete. */
+  isLastUser?: boolean;
+  /** The versions of this message, when it is a version head (the store's
+   *  forks index). The switcher shows when there is more than one. */
+  fork?: ForkInfo;
+  /** A versions operation runs in this session: the switcher, Edit,
+   *  Regenerate and Delete wait. */
+  versionsBusy?: boolean;
 }
+
+const ICON_PROPS = {
+  width: 12, height: 12, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round',
+} as const;
+
+/** `<  2/3  >`: the versions of one user message. */
+const VersionSwitcher: React.FC<{ fork: ForkInfo; busy: boolean; onSwitch: (toHead: string) => void }> = ({ fork, busy, onSwitch }) => {
+  const prev = fork.siblings[fork.pos - 2];
+  const next = fork.siblings[fork.pos];
+  return (
+    <div className="msg-version-switch" role="group" aria-label="Message versions">
+      <button
+        type="button"
+        className="msg-action-btn"
+        aria-label="Previous version"
+        title="Previous version"
+        disabled={busy || !prev}
+        onClick={() => prev && onSwitch(prev)}
+      >
+        <svg {...ICON_PROPS}><polyline points="15 18 9 12 15 6"/></svg>
+      </button>
+      <span className="msg-version-label">{fork.pos}/{fork.count}</span>
+      <button
+        type="button"
+        className="msg-action-btn"
+        aria-label="Next version"
+        title="Next version"
+        disabled={busy || !next}
+        onClick={() => next && onSwitch(next)}
+      >
+        <svg {...ICON_PROPS}><polyline points="9 18 15 12 9 6"/></svg>
+      </button>
+    </div>
+  );
+};
 
 /**
  * Renders every row that is not part of an assistant turn: the user bubble
@@ -36,7 +82,7 @@ export interface ChatMessageProps {
  *     div.chat-msg.user
  *       (content)
  */
-const ChatMessageView: React.FC<ChatMessageProps> = ({ message, index }) => {
+const ChatMessageView: React.FC<ChatMessageProps> = ({ message, index, isLastUser = false, fork, versionsBusy = false }) => {
   const [isEditing, setIsEditing] = useState(false);
   const [editText, setEditText] = useState('');
   // Whether the user changed the text: an unchanged edit box never resends,
@@ -59,19 +105,34 @@ const ChatMessageView: React.FC<ChatMessageProps> = ({ message, index }) => {
     const trimmed = editText.trim();
     setIsEditing(false);
     if (!trimmed || !editedRef.current || trimmed === message.content) return;
-    resendUserMessage(index, trimmed);
+    // A message that was not sent again (Cancel in the dialog, a failed
+    // step) opens its edit box again with the text the user wrote.
+    void resendUserMessage(index, trimmed).then((sent) => {
+      if (sent) return;
+      setEditText(trimmed);
+      setIsEditing(true);
+    });
   }, [editText, message.content, index]);
 
   const handleEditCancel = useCallback(() => {
     setIsEditing(false);
   }, []);
 
-  const handleRegenerate = useCallback(() => resendUserMessage(index), [index]);
+  const handleRegenerate = useCallback(() => void resendUserMessage(index), [index]);
 
-  // A user message deletes from here: the turn it started goes with it.
+  // The last user message deletes from here: the reply to it goes with it,
+  // and the file changes they made are undone (hooks/chatStream/versions).
   const handleDelete = useCallback(() => {
-    getActiveChatStore().getState().deleteMessagesFrom(index);
-  }, [index]);
+    const sessionId = useSessionStore.getState().currentSessionId;
+    if (sessionId && message.id) void deleteLastMessage(sessionId, message.id);
+  }, [message.id]);
+
+  const handleSwitch = useCallback((toHead: string) => {
+    const sessionId = useSessionStore.getState().currentSessionId;
+    if (sessionId && message.id) void switchVersion(sessionId, message.id, toHead);
+  }, [message.id]);
+
+  const hasVersions = !!fork && fork.count > 1;
 
   // cron_event rows render as a standalone card: none of the user bubble's
   // chrome (edit, regenerate, copy, attachments) applies. Hooks above are
@@ -227,28 +288,33 @@ const ChatMessageView: React.FC<ChatMessageProps> = ({ message, index }) => {
           </span>
         )}
 
-        <div className="msg-actions">
+        <div className={`msg-actions${hasVersions ? ' has-versions' : ''}`}>
+          {hasVersions && fork && <VersionSwitcher fork={fork} busy={versionsBusy} onSwitch={handleSwitch} />}
           <button className="msg-action-btn" onClick={() => void navigator.clipboard.writeText(message.content)} title="Copy">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <svg {...ICON_PROPS}>
               <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
             </svg>
           </button>
-          <button className="msg-action-btn" onClick={handleEdit} title="Edit">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-              <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
-              <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
-            </svg>
-          </button>
-          <button className="msg-action-btn" onClick={handleRegenerate} title="Regenerate">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-              <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
-            </svg>
-          </button>
-          <button className="msg-action-btn" onClick={handleDelete} title="Delete">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-              <polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
-            </svg>
-          </button>
+          {isLastUser && (
+            <>
+              <button className="msg-action-btn" onClick={handleEdit} title="Edit" disabled={versionsBusy}>
+                <svg {...ICON_PROPS}>
+                  <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+                  <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+                </svg>
+              </button>
+              <button className="msg-action-btn" onClick={handleRegenerate} title="Regenerate" disabled={versionsBusy}>
+                <svg {...ICON_PROPS}>
+                  <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+                </svg>
+              </button>
+              <button className="msg-action-btn" onClick={handleDelete} title="Delete" disabled={versionsBusy}>
+                <svg {...ICON_PROPS}>
+                  <polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                </svg>
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>
@@ -258,5 +324,7 @@ const ChatMessageView: React.FC<ChatMessageProps> = ({ message, index }) => {
 /** Memoized: the panel re-renders for its own state (the new-messages pill,
  *  a turn starting or ending), and a long session must not re-render every
  *  message each time. Messages are immutable store objects, so identity is
- *  the right comparison. */
+ *  the right comparison; isLastUser, fork and versionsBusy are props, so the
+ *  row re-renders when it stops or starts being the last user message or
+ *  its versions change. */
 export const ChatMessage = React.memo(ChatMessageView);

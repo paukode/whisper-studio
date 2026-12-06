@@ -70,7 +70,11 @@ vi.mock('./TurnBubble', () => ({ TurnBubble: () => null }));
 vi.mock('./StreamingMessage', () => ({ StreamingMessage: () => null }));
 vi.mock('./ChatInput', () => ({ ChatInput: () => null }));
 vi.mock('./ApprovalBanner', () => ({ ApprovalBanner: () => null }));
-vi.mock('./TaskCard', () => ({ resolveTaskCheckpoints: () => ({ checkpoints: new Map(), liveIdx: -1 }) }));
+vi.mock('./TaskCard', () => ({
+  placeTaskCards: () => ({ pinned: new Map(), open: null }),
+  TaskCard: () => null,
+  LiveTaskCard: () => null,
+}));
 
 import { ChatPanel } from './ChatPanel';
 

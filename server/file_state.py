@@ -227,3 +227,13 @@ def copy_scope(session_id: str, source: str | None, target: str) -> None:
     for (who, path), entry in list(_read_state.items()):
         if who == owner:
             _read_state[(into, path)] = {**entry, "ranges": set(entry["ranges"])}
+
+
+def forget(session_id: str, abs_path: str):
+    """Forget what the session knew of one file, in the chat and in each of
+    its agents: the app put back an older copy of it
+    (server/workspace/rewind.py), so the next whole-file write asks for a
+    read and the next read returns the content."""
+    path = os.path.realpath(abs_path)
+    for k in [k for k in _read_state if k[1] == path and agent_scope.of_session(k[0], session_id)]:
+        del _read_state[k]

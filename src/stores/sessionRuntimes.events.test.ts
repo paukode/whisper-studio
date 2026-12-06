@@ -130,10 +130,11 @@ describe('background commands and the terminal on the event channel', () => {
       runtimes.openEventChannel();
       const chat = runtimes.getChatStore('sess-w');
       const report = { task_id: 't1', command: 'make', status: 'completed', timestamp: '2026-10-28T17:00:00Z' };
-      FakeEventSource.instances[0].emit({ session_id: 'sess-w', task_report: report });
+      FakeEventSource.instances[0].emit({ session_id: 'sess-w', row_id: 'row-stored', task_report: report });
       FakeEventSource.instances[0].emit({ session_id: 'sess-w', task_wake: { task_ids: ['t1'] } });
       expect(chat.getState().messages).toEqual([
-        { role: 'task_report', content: '', timestamp: report.timestamp, taskReport: report },
+        // The row takes the id the server stored it under.
+        { id: 'row-stored', role: 'task_report', content: '', timestamp: report.timestamp, taskReport: report },
       ]);
       await vi.waitFor(() => expect(requestWake).toHaveBeenCalledWith('sess-w', ['t1']));
     } finally {
@@ -152,6 +153,26 @@ describe('background commands and the terminal on the event channel', () => {
     await vi.waitFor(() =>
       expect(useUIStore.getState().terminalShow).toMatchObject({ terminalId: 'p1', cwd: '/w' }),
     );
+  });
+
+  it('loads the chat history again when another window changed its versions', async () => {
+    const reloadHistory = vi.fn().mockResolvedValue(undefined);
+    vi.doMock('./sessionStore', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('./sessionStore')>()),
+      reloadHistory,
+    }));
+    try {
+      const { runtimes } = await load();
+      runtimes.openEventChannel();
+      runtimes.getChatStore('sess-v').getState().setHistory([], {}, 3);
+      // This window has that version already (it ran the operation).
+      FakeEventSource.instances[0].emit({ session_id: 'sess-v', versions_changed: { history_rev: 3 } });
+      FakeEventSource.instances[0].emit({ session_id: 'sess-v', versions_changed: { history_rev: 4 } });
+      await vi.waitFor(() => expect(reloadHistory).toHaveBeenCalledWith('sess-v'));
+      expect(reloadHistory).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.doUnmock('./sessionStore');
+    }
   });
 });
 

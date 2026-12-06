@@ -217,5 +217,11 @@ describe('the new-messages pill', () => {
     const pill = container.querySelector('.chat-unseen-pill');
     expect(pill?.textContent).toBe('2 new');
     expect(pill?.getAttribute('aria-label')).toBe('Jump to 2 new messages');
+
+    // A version switch replaces the rows: the old count no longer applies.
+    await act(async () => {
+      chat.getState().setHistory(chat.getState().messages.slice(0, 2), {}, 1);
+    });
+    expect(container.querySelector('.chat-unseen-pill')).toBeNull();
   });
 });

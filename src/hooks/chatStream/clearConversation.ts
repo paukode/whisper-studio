@@ -6,9 +6,9 @@
  * screen whose turn is gone. A card left behind kept its buttons: it showed
  * on the empty session, and a click on it later resumed a turn nobody saw.
  */
-import { resetChatSession } from '@/api/sessions';
+import { clearVersions, resetChatSession } from '@/api/sessions';
 import { getChatStore } from '@/stores/sessionRuntimes';
-import { useSessionStore } from '@/stores/sessionStore';
+import { noteServerHolds, useSessionStore } from '@/stores/sessionStore';
 import { useUIStore } from '@/stores/uiStore';
 import { toError } from '@/utils/toError';
 import { killSessionStream } from './streamControl';
@@ -33,13 +33,30 @@ export async function resetSession(sessionId: string): Promise<boolean> {
 
 /**
  * Empty the session's conversation: stop a running turn (and the commands it
- * started), end every card it waits on, and empty the transcript, which then
- * saves.
+ * started), end every card it waits on, and empty the transcript. The server
+ * empties it too, with every kept version of its messages
+ * (server/infrastructure/session_versions_routes.py clear), so no old version
+ * comes back as a version of the next first message. The files stay as they
+ * are. Resolves to whether the chat was cleared.
  */
-export async function clearConversation(sessionId: string): Promise<void> {
+export async function clearConversation(sessionId: string): Promise<boolean> {
   killSessionStream(sessionId);
-  getChatStore(sessionId).getState().clearMessages();
+  let cleared: Awaited<ReturnType<typeof clearVersions>>;
+  try {
+    cleared = await clearVersions(sessionId);
+  } catch (err) {
+    useUIStore.getState().addToast({
+      type: 'error',
+      message: `Could not clear the chat: ${toError(err).message}`,
+      duration: 6000,
+    });
+    return false;
+  }
+  const chat = getChatStore(sessionId).getState();
+  chat.clearMessages();
+  chat.setHistory(cleared.chat_history, cleared.forks, cleared.history_rev);
   useSessionStore.getState().clearChat(sessionId);
+  noteServerHolds(sessionId);
   if (!(await resetSession(sessionId))) {
     useUIStore.getState().addToast({
       type: 'error',
@@ -47,4 +64,5 @@ export async function clearConversation(sessionId: string): Promise<void> {
       duration: 6000,
     });
   }
+  return true;
 }

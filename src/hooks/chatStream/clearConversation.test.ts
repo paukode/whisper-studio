@@ -1,9 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/api/sessions', () => ({ resetChatSession: vi.fn().mockResolvedValue({ reset: true }) }));
+vi.mock('@/api/sessions', () => ({
+  resetChatSession: vi.fn().mockResolvedValue({ reset: true }),
+  clearVersions: vi.fn(),
+}));
 vi.mock('./streamControl', () => ({ killSessionStream: vi.fn() }));
 
-import { resetChatSession } from '@/api/sessions';
+import { clearVersions, resetChatSession } from '@/api/sessions';
 import { getChatStore } from '@/stores/sessionRuntimes';
 import type { PendingApproval } from '@/stores/chatStore';
 import { useUIStore } from '@/stores/uiStore';
@@ -25,6 +28,12 @@ function card(toolUseId: string): PendingApproval {
 
 beforeEach(() => {
   vi.mocked(resetChatSession).mockReset().mockResolvedValue({ reset: true });
+  vi.mocked(clearVersions).mockReset().mockResolvedValue({
+    chat_history: [],
+    forks: {},
+    history_rev: 4,
+    report: { undone: [], redone: [], skipped: [] },
+  });
   vi.mocked(killSessionStream).mockClear();
   chat().clearMessages();
   chat().dropApprovals();
@@ -44,6 +53,26 @@ describe('clearConversation', () => {
     expect(chat().currentApproval).toBeNull();
     expect(chat().approvalQueue).toEqual([]);
     expect(resetChatSession).toHaveBeenCalledWith(SID);
+  });
+
+  it('empties the chat on the server too, with every kept version, and takes its version count', async () => {
+    chat().setHistory(chat().messages, { u1: { pos: 2, count: 2, siblings: ['u0', 'u1'] } }, 3);
+
+    await clearConversation(SID);
+
+    expect(clearVersions).toHaveBeenCalledWith(SID);
+    expect(chat().forks).toEqual({});
+    expect(chat().historyRev).toBe(4);
+  });
+
+  it('keeps the chat and says so when the server cannot clear it', async () => {
+    vi.mocked(clearVersions).mockRejectedValue(new Error('offline'));
+    const addToast = vi.spyOn(useUIStore.getState(), 'addToast');
+
+    await clearConversation(SID);
+
+    expect(chat().messages).toHaveLength(1);
+    expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
   });
 
   it('says so when the server does not confirm, and the cards still go', async () => {

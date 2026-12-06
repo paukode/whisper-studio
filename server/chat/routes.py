@@ -292,28 +292,11 @@ async def reset_chat_session(session_id: str):
     """Escape hatch for a wedged session: clear the in-flight-stream slot and
     any paused-approval state so the session accepts new turns again without
     restarting the whole app. Safe any time; a no-op when nothing is stuck.
-    In-process state only, so it never touches durable chat history."""
-    from server.chat.engine import midturn_inbox
+    In-process state only, so it never touches durable chat history
+    (server/chat/session_reset.py)."""
+    from server.chat.session_reset import reset_turn_state
 
-    cleared_stream = stream_slot.drop(session_id)
-    cleared_paused = paused_sessions.pop(session_id, None) is not None
-    # A card of the wedged turn must not run after the reset.
-    cleared_cards = approval_cards.forget_session(session_id)
-    # Text queued for the wedged turn must not surface in the next one.
-    midturn_inbox.clear(session_id)
-    log.info(
-        "Session %s reset (cleared_stream=%s, cleared_paused=%s, cleared_cards=%d)",
-        session_id,
-        cleared_stream,
-        cleared_paused,
-        cleared_cards,
-    )
-    return {
-        "reset": True,
-        "cleared_stream": cleared_stream,
-        "cleared_paused": cleared_paused,
-        "cleared_cards": cleared_cards,
-    }
+    return {"reset": True, **reset_turn_state(session_id)}
 
 
 @router.get("/api/models")

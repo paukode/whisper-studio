@@ -138,7 +138,9 @@ describe('VizCard resizing', () => {
 });
 
 describe('a turn saves picture sizes on the row that holds them', () => {
+  let rowSeq = 0;
   const assistant = (over: Partial<ChatMessageType>): ChatMessageType => ({
+    id: `row-${++rowSeq}`,
     role: 'assistant',
     content: 'Here it is.',
     timestamp: '2026-09-25T10:00:00.000Z',

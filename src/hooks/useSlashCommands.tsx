@@ -434,8 +434,11 @@ export function useSlashCommands(opts: UseSlashCommandsOptions): UseSlashCommand
         return true;
       }
       case 'clear': {
-        if (sessionId) void clearConversation(sessionId);
-        addToast({ type: 'info', message: 'Chat cleared', duration: 2000, persist: false });
+        if (sessionId) {
+          void clearConversation(sessionId).then((cleared) => {
+            if (cleared) addToast({ type: 'info', message: 'Chat cleared', duration: 2000, persist: false });
+          });
+        }
         return true;
       }
       case 'settings': {

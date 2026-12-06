@@ -6,6 +6,7 @@ Everything is under the data root (server/infrastructure/paths.py):
     sessions/                      sessions with no workspace
       <session-id>.jsonl
       <session-id>/                scratch/ subagents/ tool-results/ requests/
+                                   rewind/ versions.json versions.pending.json
     projects/
       <folder name>-<8 characters>/
         project.json               the full workspace path
@@ -14,6 +15,11 @@ Everything is under the data root (server/infrastructure/paths.py):
         memory/                    MEMORY.md and one file per fact
         <session-id>.jsonl
         <session-id>/              scratch/ subagents/ tool-results/ requests/
+                                   rewind/ versions.json versions.pending.json
+
+``rewind/`` holds the undo and redo copies of the assistant's file writes
+(server/workspace/rewind.py) and ``versions.json`` the versions of the chat
+that are not in the active path (server/infrastructure/session_versions.py).
 
 A project folder is named after the workspace folder plus 8 characters from a
 hash of its full path, so two workspaces with the same folder name do not
@@ -59,6 +65,11 @@ SCRATCH = "scratch"
 SUBAGENTS = "subagents"
 TOOL_RESULTS = "tool-results"
 REQUESTS = "requests"
+REWIND = "rewind"
+VERSIONS_FILE = "versions.json"
+# The operation of the chat's versions that has not finished yet
+# (server/infrastructure/session_versions.py commit and recover).
+VERSIONS_JOURNAL = "versions.pending.json"
 
 _SAFE = re.compile(r"[^A-Za-z0-9._-]+")
 
@@ -241,6 +252,20 @@ def tool_results_dir(session_id: str | None) -> str:
 
 def requests_dir(session_id: str | None) -> str:
     return _sub(session_id, REQUESTS)
+
+
+def rewind_dir(session_id: str | None) -> str:
+    return _sub(session_id, REWIND)
+
+
+def versions_file(session_id: str | None, name: str = VERSIONS_FILE) -> str | None:
+    """The path of the versions file (or, with ``name``, the versions
+    journal) of a session that is on disk, or None. Makes nothing: a session
+    with no file has no other versions."""
+    home = find_home(session_id)
+    if not home:
+        return None
+    return os.path.join(home, safe_id(session_id), name)
 
 
 def existing(session_id: str | None, folder: str) -> str | None:

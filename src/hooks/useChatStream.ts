@@ -21,6 +21,7 @@ import {
   getTranscriptionStore,
 } from '@/stores/sessionRuntimes';
 import { useSessionStore } from '@/stores/sessionStore';
+import { newRowId } from '@/stores/chatStore';
 import { refreshSessionUsage } from '@/stores/sessionUsage';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useUIStore } from '@/stores/uiStore';
@@ -61,6 +62,9 @@ export interface SendOptions {
   attachmentNames?: string[];
   /** The session the turn belongs to. Default: the one active at call time. */
   sessionId?: string;
+  /** The id of the user row this send adds: an edit's new version head
+   *  (./chatStream/versions). Default: a new id. */
+  rowId?: string;
   /** A turn the app starts on its own because background commands this
    *  session started have finished (./backgroundWake): the server words the
    *  request, nothing is asked of the user, and the composer keeps focus. */
@@ -244,6 +248,7 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
   if (!opts?.hideUserMessage && !isContinuation) {
     const displayQuestion = buildDisplayQuestion(question, opts);
     const userMsg: ChatMessage = {
+      ...(opts?.rowId ? { id: opts.rowId } : {}),
       role: 'user',
       content: displayQuestion,
       timestamp: new Date().toISOString(),
@@ -622,7 +627,7 @@ export function useChatStream(): UseChatStreamReturn {
     // this request arrives. A stream that already ended has no one to place
     // it; the message joins the transcript once delivery is confirmed.
     const chat = getChatStore(activeSessionId).getState();
-    const note: ChatMessage = { role: 'user', content: question, timestamp: new Date().toISOString() };
+    const note: ChatMessage = { id: newRowId(), role: 'user', content: question, timestamp: new Date().toISOString() };
     const held = chat.isStreaming;
     if (held) chat.queueMidTurnNote(note);
 

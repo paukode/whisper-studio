@@ -86,13 +86,22 @@ async def search_sessions(q: str = "", limit: int = 50):
 
 
 def _load_session(session_id: str) -> dict | None:
-    session = load_session(session_id)
-    if session is None:
-        return None
     from server.goals.store import get_goal
+    from server.infrastructure import session_store
+    from server.infrastructure.session_versions import fork_index, read_sidecar, recover
     from server.tasks_tracker import get_session_tasks
 
+    with session_store.locked(session_id):
+        session = load_session(session_id)
+        if session is None:
+            return None
+        # A versions operation that stopped part way is finished (or
+        # dropped) before the client sees the session.
+        recover(session_id, session.history_rev)
+        sidecar = read_sidecar(session_id)
     data = session_to_dict(session)
+    # The version switchers of the active path.
+    data["forks"] = fork_index(session.chat_history, sidecar)
     goal = get_goal(session_id)
     data["goal"] = goal["goal"]
     data["goalState"] = goal["state"]
@@ -130,6 +139,11 @@ def _session_event_frame(ev: dict) -> dict | None:
         # A background command the chat started finished
         # (server/tasks/wake.py): the row the model reads, shown live.
         return {"task_report": ev.get("taskReport") or {}}
+    if kind == "versions_changed":
+        # A versions operation (server/infrastructure/session_versions_routes.py)
+        # changed the chat history: another window of the session loads it
+        # again.
+        return {"versions_changed": ev.get("versionsChanged") or {}}
     if kind == "task_wake":
         # Live only: asks the window that has the session open to start a
         # turn for the finished commands it names.
@@ -223,6 +237,11 @@ async def all_session_events(request: Request):
                 if frame is None:
                     continue
                 frame["session_id"] = session_id
+                # The id of the chat row the event stored
+                # (server/tasks/events.py emit_session_event): the client's
+                # copy of the row takes the same one.
+                if ev.get("row_id"):
+                    frame["row_id"] = ev["row_id"]
                 yield f"data: {ndjson_dumps(frame)}\n\n"
         finally:
             event_bus.unsubscribe_all(queue)
@@ -263,11 +282,12 @@ async def get_answer_grounding(session_id: str, grounding_id: str):
     return {"id": grounding_id, "sources": sources}
 
 
-async def _save_session_body(session_id: str, body: dict) -> None:
+async def _save_session_body(session_id: str, body: dict) -> bool:
     """Write one client save, the PUT and the unload beacon alike, so both
     follow the same rules (see _upsert_session for when updated_at moves).
     A workspacePath in the body is ignored: the server records the folder
-    itself when a chat turn ends (record_session_workspace)."""
+    itself when a chat turn ends (record_session_workspace). True when the
+    save's chat history was stale and was not written."""
     title = body.get("title", "Untitled Session")
     custom_title = bool(body.get("customTitle"))
     generated_title = bool(body.get("generatedTitle"))
@@ -279,9 +299,14 @@ async def _save_session_body(session_id: str, body: dict) -> None:
     segments = body.get("segments") or []
     chat_history_frontend = body.get("chatHistory") or []
     speaker_names = body.get("speakerNames") or {}
+    # The version count of the chat history the client holds (see
+    # _upsert_session): a save without one counts as the first version.
+    history_rev = body.get("historyRev")
+    if not isinstance(history_rev, int) or isinstance(history_rev, bool):
+        history_rev = 0
 
     async with _lock_for(session_id):
-        await asyncio.get_event_loop().run_in_executor(
+        return await asyncio.get_event_loop().run_in_executor(
             None,
             lambda: _upsert_session(
                 session_id,
@@ -293,14 +318,17 @@ async def _save_session_body(session_id: str, body: dict) -> None:
                 segments=segments,
                 chat_history_frontend=chat_history_frontend,
                 speaker_names=speaker_names,
+                history_rev=history_rev,
             ),
         )
 
 
 @router.put("/api/sessions/{session_id}")
 async def save_session(session_id: str, request: Request):
-    await _save_session_body(session_id, await request.json())
-    return {"ok": True}
+    # ``stale``: a versions operation changed the chat history after the
+    # client's copy, so the save kept the stored one; the client loads it.
+    stale = await _save_session_body(session_id, await request.json())
+    return {"ok": True, "stale": stale}
 
 
 @router.patch("/api/sessions/{session_id}/title")
@@ -420,6 +448,11 @@ async def branch_session(session_id: str):
     branch.chat_history = source.chat_history
     branch.speaker_names = source.speaker_names
     await asyncio.to_thread(store_session, branch)
+    # Both sessions now hold the rows of the same calls: their edit records
+    # (the diff dialog) are not removed with the rows of one of them.
+    from server.workspace.edits import share
+
+    await asyncio.to_thread(share, branch.chat_history)
     return {"new_session_id": branch.id, "name": new_title}
 
 

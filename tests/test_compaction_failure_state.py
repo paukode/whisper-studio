@@ -34,7 +34,11 @@ def test_compaction_failure_never_replaces_saved_session_history(monkeypatch):
     )
     assert response.status_code == 200
     stored_before = client.get(f"/api/sessions/{session_id}").json()
-    assert stored_before["chatHistory"] == history
+    # Every stored row gets an id; the rows are otherwise as saved.
+    assert all(row["id"] for row in stored_before["chatHistory"])
+    assert [
+        {k: v for k, v in row.items() if k != "id"} for row in stored_before["chatHistory"]
+    ] == history
 
     async def fail(*args, **kwargs):
         raise compaction.CompactionError()

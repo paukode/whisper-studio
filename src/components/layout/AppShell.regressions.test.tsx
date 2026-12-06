@@ -1,7 +1,7 @@
 /**
  * Opening or closing the right dock must not remount the panels subtree.
  *
- * Reported live: clicking a task card, or closing the Tasks pane with its X,
+ * Reported live: opening a dock pane from the chat, or closing it with its X,
  * threw the conversation back to the top. Cause was structural, not a scroll
  * handler — AppShell rendered EITHER
  *
@@ -63,13 +63,13 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ connected: false }) }));
 });
 
-const openTasks = () =>
+const openPane = () =>
   act(() => {
-    useDockStore.getState().openPanel({ id: 'tasks', kind: 'tasks', title: 'Tasks' });
+    useDockStore.getState().openPanel({ id: 'docs', kind: 'docs', title: 'Documentation' });
   });
-const closeTasks = () =>
+const closePane = () =>
   act(() => {
-    useDockStore.getState().closePanel('tasks');
+    useDockStore.getState().closePanel('docs');
   });
 
 describe('AppShell — right dock open/close', () => {
@@ -77,11 +77,11 @@ describe('AppShell — right dock open/close', () => {
     const { getByTestId } = render(<AppShell />);
     const original = getByTestId('chat-panel');
 
-    openTasks();
+    openPane();
     expect(getByTestId('right-dock')).toBeTruthy(); // the dock really did open
     expect(getByTestId('chat-panel')).toBe(original);
 
-    closeTasks();
+    closePane();
     expect(useDockStore.getState().open).toBe(false);
     expect(getByTestId('chat-panel')).toBe(original);
   });
@@ -90,8 +90,8 @@ describe('AppShell — right dock open/close', () => {
     const { getByTestId } = render(<AppShell />);
     const original = getByTestId('chat-panel');
     for (let i = 0; i < 3; i++) {
-      openTasks();
-      closeTasks();
+      openPane();
+      closePane();
     }
     expect(getByTestId('chat-panel')).toBe(original);
   });
