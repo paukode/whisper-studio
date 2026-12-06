@@ -116,7 +116,11 @@
     <p>Migration 033 converts the stored values of older versions one time. A saved
       <code>effort_level</code> of <code>"ultracode"</code> becomes <code>"max"</code>, and the
       switch becomes on. See <a href="arch-persistence.html#migrations">Persistence</a>.</p>
-    <p>The migration does not change a stored workflow preview card. The launch route
+    <p>The migration does not change a stored workflow preview card. A card from an older version
+      can hold the effort label <code>"ultracode"</code>. When you approve such a card, the app
+      sends the label <code>"max"</code>, and the run starts at that level. The stored card keeps
+      its label, because the label is a part of the key that identifies a launched card. Thus a
+      card that launched before the update does not show Approve again. The launch route
       (<code>POST /api/workflows/runs</code>) does not accept an effort label that it does not know.
       The response has the status 400 and a message that gives the cause.</p>
 

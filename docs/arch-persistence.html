@@ -329,8 +329,9 @@ projects/
         <tr><td>027</td><td><code class="path">027_one_tool_namespace.py</code></td><td>Rewrites the stored tool names to the one tool namespace.</td></tr>
         <tr><td>028</td><td><code class="path">028_sessions_to_project_folders.py</code></td><td>Moves the sessions, their folders and memory to files in project folders. See <a href="#storage-migration">The move to project folders</a>.</td></tr>
         <tr><td>031</td><td><code class="path">031_stamp_chat_row_ids.py</code></td><td>Gives an id to each stored chat row that has no id, in each session file of each home. A row that has an id keeps it. Message versions use these ids.</td></tr>
-        <tr><td>032</td><td><code class="path">032_job_vocabulary.py</code></td><td>Changes the stored jobs and agent records to the one job vocabulary. A task row with the status <code>stopped</code> or <code>interrupted</code> gets the status <code>killed</code>. The agent journals and the saved agent reports get the new stop reasons.</td></tr>
+        <tr><td>032</td><td><code class="path">032_job_vocabulary.py</code></td><td>Changes the stored jobs and agent records to the one job vocabulary. A task row with the status <code>stopped</code> or <code>interrupted</code> gets the status <code>killed</code>. The agent journals and the saved agent reports get the new stop reasons. A file that the migration cannot read stays as it is, and the migration continues.</td></tr>
         <tr><td>033</td><td><code class="path">033_split_ultracode_switch.py</code></td><td>Converts the stored values of the versions in which <code>ultracode</code> was a thinking level. A saved <code>effort_level</code> of <code>"ultracode"</code> becomes <code>"max"</code>, and the Ultracode switch becomes on. The migration changes <code class="path">config.user.json</code>, the <code>effort_label</code> of the workflow run rows, and the stored turn settings of each session file and each versions file. Each other stored turn settings object gets <code>ultracode: false</code>. A second run changes nothing. This migration is the one exception to the rule that startup does not write <code class="path">config.user.json</code>.</td></tr>
+        <tr><td>034</td><td><code class="path">034_repair_stored_history.py</code></td><td>Repairs stored history after migrations 031 and 032. It gives an id to each stored chat row that has no id. An install that ran a development build has such rows, because that build used the number 031 for a different migration. It also gives the new stop reasons to the agent reports in each versions file and in the journal of a versions operation that did not finish. A row that has an id keeps it. A file that the migration cannot read stays as it is. A second run changes nothing.</td></tr>
       </tbody>
     </table></div>
     <p>Two of these carry an instructive pattern. Migrations 014, 015 and 016 each widen a table whose
@@ -605,6 +606,13 @@ projects/
       source session are not part of the portable file and do not travel with it. The backend-owned
       rows inside <code>chat_history</code> do travel, since they are just entries in that array, so a
       re-imported session still renders its cron cards and agent reports.</p>
+    <p>An imported message keeps its recorded turn settings, thus the answer to an imported card
+      runs on the model and the thinking level of that turn. An export from a version in which
+      <code>ultracode</code> was a thinking level gets the conversion of migration 033: the level
+      <code>"ultracode"</code> becomes <code>"max"</code> with <code>ultracode: true</code>, and
+      turn settings with no <code>ultracode</code> value get <code>ultracode: false</code>. The
+      import removes turn settings that the app cannot send again, and the answer then uses the
+      settings of the composer.</p>
     <p>Both routes also take a Claude Code transcript, recognised by content:
       <code>_parse_session_export()</code> reads up to the first line that tells the formats apart
       (an <code>export_meta</code> line means an export; a <code>sessionId</code>, or a message with

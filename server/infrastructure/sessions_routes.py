@@ -651,9 +651,13 @@ def _parse_session_export(raw: str) -> tuple[str, list, list, dict]:
             segments.append({k: v for k, v in obj.items() if k != "type"})
         elif kind == "message":
             row = {k: v for k, v in obj.items() if k != "type"}
-            if not _turn_settings_usable(row.get("turnSettings")):
-                # A paused turn then continues on the composer's settings.
-                row.pop("turnSettings", None)
+            if row.get("turnSettings") is not None:
+                settings = _imported_turn_settings(row["turnSettings"])
+                if settings is None:
+                    # A paused turn then continues on the composer's settings.
+                    del row["turnSettings"]
+                else:
+                    row["turnSettings"] = settings
             chat_history.append(row)
     if not saw_meta:
         raise ValueError(
@@ -662,19 +666,29 @@ def _parse_session_export(raw: str) -> tuple[str, list, list, dict]:
     return title, segments, chat_history, speaker_names
 
 
-def _turn_settings_usable(settings) -> bool:
-    """Whether the turn settings of an imported row can be sent again as they
-    are: a thinking level the app knows and the Ultracode switch as a boolean.
-    An export from another version of the app can hold neither."""
+def _imported_turn_settings(settings) -> dict | None:
+    """The turn settings of an imported row as the app can send them again: a
+    thinking level the app knows and the Ultracode switch as a boolean. None
+    when the row holds neither.
+
+    An export from before the switch is converted the way migration 033
+    converts a stored row (an imported file never passes that migration): the
+    old level "ultracode" becomes "max" with the switch on, and a level with
+    no switch value gets the switch off. Each other key, the model of the
+    turn among them, keeps its value."""
     from server.infrastructure.effort import known_effort_label
 
-    if settings is None:
-        return True
-    return (
-        isinstance(settings, dict)
-        and known_effort_label(settings.get("effort_level")) is not None
-        and isinstance(settings.get("ultracode"), bool)
-    )
+    if not isinstance(settings, dict):
+        return None
+    out = dict(settings)
+    if out.get("effort_level") == "ultracode":
+        out["effort_level"] = "max"
+        out["ultracode"] = True
+    elif "ultracode" not in out:
+        out["ultracode"] = False
+    if known_effort_label(out.get("effort_level")) is None:
+        return None
+    return out if isinstance(out["ultracode"], bool) else None
 
 
 @router.post("/api/sessions/import-transcript")

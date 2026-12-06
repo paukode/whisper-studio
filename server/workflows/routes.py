@@ -113,7 +113,8 @@ async def launch_run(request: Request):
     # auto-approved one. Omitted ⇒ start_run resolves the configured default.
     # A label the app does not know is refused: start_run would run it at the
     # default level without a word. A preview card stored before Ultracode
-    # became a switch can still hold the old label: it gets this refusal.
+    # became a switch can still hold the old label: the card sends "max" in
+    # its place (src/components/chat/WorkflowPreviewCard.tsx).
     from server.infrastructure.effort import unknown_effort_message
 
     raw_effort = body.get("effort_label")

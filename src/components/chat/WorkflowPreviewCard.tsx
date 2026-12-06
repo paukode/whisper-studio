@@ -73,6 +73,16 @@ function previewKey(preview: Preview, sessionId: string | null): string {
     ]),
   );
 }
+
+/** The thinking level a card launches at. A card stored before Ultracode
+ *  became a switch holds "ultracode", the top level of that time, and the
+ *  launch route refuses that label: such a card launches at "max". Only the
+ *  submission changes. The stored card and previewKey keep the old value, so
+ *  a card that launched before the upgrade is still found as launched. */
+function launchEffort(stored: string | undefined): string | undefined {
+  return stored === 'ultracode' ? 'max' : stored || undefined;
+}
+
 function readLaunched(): Record<string, string> {
   try {
     return JSON.parse(localStorage.getItem(LAUNCHED_KEY) || '{}') as Record<string, string>;
@@ -102,8 +112,7 @@ export const WorkflowPreviewCard: React.FC<{ preview: Preview }> = ({ preview })
   );
   const [runId, setRunId] = useState<string | null>(priorRun);
   const [showScript, setShowScript] = useState(false);
-  // Why the launch was refused, in the server's words (an old card can hold
-  // a thinking level that the app no longer has).
+  // Why the launch was refused, in the server's words.
   const [launchError, setLaunchError] = useState('');
   const [trustedAs, setTrustedAs] = useState<string | null>(null);
   const phases = (preview.phases ?? []).map(phaseTitle);
@@ -118,7 +127,7 @@ export const WorkflowPreviewCard: React.FC<{ preview: Preview }> = ({ preview })
         args: preview.args,
         budget_tokens: preview.budget_tokens ?? null,
         model_id: preview.model_id,
-        effort_label: preview.effort_label || undefined,
+        effort_label: launchEffort(preview.effort_label),
         // `??`, not `||`: an empty string here means the preview genuinely
         // had nothing to pin (shown with no "Workspace:" line) and that must
         // reach the server AS an empty string, not collapse to a dropped key:

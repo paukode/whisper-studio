@@ -15,7 +15,7 @@ import sqlite3
 
 import pytest
 
-from server.infrastructure import session_paths
+from server.infrastructure import session_paths, session_store
 from server.migrations import runner
 
 
@@ -25,6 +25,13 @@ def storage(tmp_path, monkeypatch):
     db = tmp_path / "sessions.db"
     monkeypatch.setattr(runner, "DB_PATH", str(db))
     return db
+
+
+def _snapshot(path) -> tuple:
+    """The bytes, the write time and the inode of one file."""
+    stat = os.stat(path)
+    with open(path, "rb") as f:
+        return f.read(), stat.st_mtime_ns, stat.st_ino
 
 
 def _old_rows(db) -> None:
@@ -106,3 +113,123 @@ def test_the_migration_rewrites_rows_journals_and_saved_reports(storage):
     assert saved[0]["agentReport"]["agents"][0]["stop_reason"] == "failed"
     # A row that is not an agent record keeps what it says.
     assert saved[1] == model_row
+
+
+# The characters that end a line for str.splitlines and that the store writes
+# as they are inside a JSON string. Only a line feed ends a record.
+_SEPARATORS = "  \x85"
+
+
+def _old_report(agent_id: str) -> dict:
+    """A chat row with an agent report from before the one job vocabulary."""
+    return {
+        "id": f"row-{agent_id}",
+        "role": "user",
+        "content": "",
+        "agentReport": {
+            "agents": [{"agent_id": agent_id, "status": "failed", "stop_reason": "error"}]
+        },
+    }
+
+
+def test_a_line_separator_in_a_stored_string_does_not_end_its_record(storage):
+    """A pasted U+2028 is legal in a JSON string, and the store writes it as
+    it is. The session file is a production one: the store wrote it, with
+    its envelopes."""
+    _old_rows(storage)
+    first, second, third = _SEPARATORS
+    pasted = f"Northwind notes{first}line two{second}line three{third}end"
+    rows = [
+        {"id": "row-u1", "role": "user", "content": pasted},
+        _old_report("ag-7"),
+        {"id": "row-a1", "role": "assistant", "content": f"ok{_SEPARATORS}"},
+    ]
+    session = session_store.Session(
+        id="sess-pasted",
+        title=f"Notes{first}pasted",
+        history_rev=1,
+        segments=[{"text": pasted, "start": 0.0, "end": 2.0}],
+        chat_history=rows,
+    )
+    path = session_store.save(session)
+    assert session_store.load("sess-pasted").chat_history == rows
+    with open(path, "rb") as f:
+        old_records = f.read().split(b"\n")
+
+    journal = os.path.join(session_paths.subagents_dir("sess-pasted"), "ag-7")
+    os.makedirs(journal)
+    events = [
+        {"seq": 1, "phase": "started", "task": pasted},
+        {"seq": 2, "phase": "turn_limit", "turns_used": 120},
+    ]
+    with open(f"{journal}/events.jsonl", "w", encoding="utf-8") as f:
+        f.write("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in events))
+
+    runner.run_migrations()
+
+    stored = session_store.load("sess-pasted")
+    assert stored.title == session.title
+    assert stored.segments == session.segments
+    assert stored.chat_history[0] == rows[0]
+    assert stored.chat_history[2] == rows[2]
+    assert stored.chat_history[1]["agentReport"]["agents"][0]["stop_reason"] == "failed"
+    # Only the record of the old report changed: each other record keeps its
+    # bytes.
+    with open(path, "rb") as f:
+        new_records = f.read().split(b"\n")
+    assert len(new_records) == len(old_records)
+    differ = [i for i, old in enumerate(old_records) if old != new_records[i]]
+    assert [json.loads(old_records[i])["message"]["id"] for i in differ] == ["row-ag-7"]
+
+    with open(f"{journal}/events.jsonl", "rb") as f:
+        records = f.read().decode("utf-8").split("\n")
+    assert records[0] == json.dumps(events[0], ensure_ascii=False)
+    assert json.loads(records[1]) == {
+        "seq": 2,
+        "phase": "killed",
+        "turns_used": 120,
+        "stop_reason": "round_limit",
+    }
+    assert records[2:] == [""]
+
+
+def test_one_damaged_file_is_left_as_it_is_and_the_others_convert(storage):
+    """A truncated UTF-8 character in one session file and in one agent
+    journal: the upgrade completes, those files keep their bytes, and the
+    healthy old files convert."""
+    _old_rows(storage)
+    healthy = session_store.Session(id="sess-healthy", chat_history=[_old_report("ag-2")])
+    healthy_path = session_store.save(healthy)
+    # A two-byte character whose second byte is missing ends each damaged file.
+    damaged_path = session_paths.session_file("sess-damaged")
+    with open(damaged_path, "wb") as f:
+        f.write(json.dumps({"type": "message", "message": _old_report("ag-3")}).encode())
+        f.write(b'\n{"note": "caf\xc3')
+
+    journals = {}
+    for agent_id, tail in (("ag-2", b"\n"), ("ag-3", b'\n{"seq": 2, "task": "caf\xc3')):
+        directory = os.path.join(session_paths.subagents_dir("sess-healthy"), agent_id)
+        os.makedirs(directory)
+        journals[agent_id] = os.path.join(directory, "events.jsonl")
+        with open(journals[agent_id], "wb") as f:
+            f.write(json.dumps({"seq": 1, "phase": "turn_limit"}).encode() + tail)
+    damaged_meta = os.path.join(os.path.dirname(journals["ag-3"]), "meta.json")
+    with open(damaged_meta, "wb") as f:
+        f.write(b'{"agent_id": "ag-3", "status": "stopped", "title": "caf\xc3')
+    before = {p: _snapshot(p) for p in (damaged_path, journals["ag-3"], damaged_meta)}
+
+    pending = [m["version"] for m in runner._discover_migrations() if m["version"] > 31]
+    assert runner.run_migrations() == len(pending)
+
+    conn = sqlite3.connect(storage)
+    applied = {row[0] for row in conn.execute("SELECT version FROM schema_version")}
+    conn.close()
+    assert set(pending) <= applied
+    assert {p: _snapshot(p) for p in before} == before
+    assert sorted(os.listdir(os.path.dirname(damaged_meta))) == ["events.jsonl", "meta.json"]
+    report = session_store.read_file(healthy_path).chat_history[0]["agentReport"]
+    assert report["agents"][0]["stop_reason"] == "failed"
+    with open(journals["ag-2"], encoding="utf-8") as f:
+        assert [json.loads(line) for line in f] == [
+            {"seq": 1, "phase": "killed", "stop_reason": "round_limit"}
+        ]
