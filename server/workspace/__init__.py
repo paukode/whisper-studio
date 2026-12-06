@@ -26,6 +26,7 @@ from .executors import execute_open_folder  # noqa: E402,F401
 from .paths import (  # noqa: E402,F401
     _atomic_write_bytes,
     _atomic_write_text,
+    _create_new_text,
     _normalize_lf,
     _ws_path_allowed,
     _ws_validate_path,

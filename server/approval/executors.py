@@ -92,7 +92,15 @@ def _fresh_content(
     return workspace._normalize_lf(redone), {**payload, "replacements": count}
 
 
-async def _do_write(payload: dict) -> ApprovalOutcome:
+async def _do_create(payload: dict) -> ApprovalOutcome:
+    """Write.create: make the file only if nothing is at its path. The tool
+    saw the path free when it prepared the request, but the request can wait
+    (on a card, behind other calls), and a file saved there in the meantime
+    is not replaced."""
+    return await _do_write(payload, create=True)
+
+
+async def _do_write(payload: dict, *, create: bool = False) -> ApprovalOutcome:
     from server import workspace
 
     ws = workspace.get_workspace_path() or workspace.scratch_work_root(payload.get("session_id"))
@@ -138,7 +146,7 @@ async def _do_write(payload: dict) -> ApprovalOutcome:
     # shows in the diff, as git counts it.
     original: str | None = ""
     before: bytes | None = None
-    created = not os.path.isfile(full)
+    created = create or not os.path.isfile(full)
     if not created:
         try:
             with open(full, "rb") as f:
@@ -147,8 +155,24 @@ async def _do_write(payload: dict) -> ApprovalOutcome:
         except Exception:
             original = None
     try:
-        workspace._atomic_write_text(full, content)
+        if create:
+            # Create if absent, as one step: no test of the path comes first.
+            workspace._create_new_text(full, content)
+        else:
+            workspace._atomic_write_text(full, content)
     except Exception as e:
+        if create and isinstance(e, FileExistsError) and os.path.lexists(full):
+            from server.tool_surface import mention
+
+            return ApprovalOutcome(
+                ok=False,
+                error=(
+                    f"{path} was not created: a file with this path already exists (it "
+                    "appeared after this create was prepared). The file was not changed. "
+                    f"Read it, then use {mention('Write.replace')} or "
+                    f"{mention('Edit')} if you must change it."
+                ),
+            )
         return ApprovalOutcome(ok=False, error=f"Write failed: {e}")
     from server.index.citations import created_file_link
 

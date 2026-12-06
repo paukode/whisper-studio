@@ -18,6 +18,7 @@ from __future__ import annotations
 from .executors import (
     _do_aws_cli,
     _do_command,
+    _do_create,
     _do_delete,
     _do_enter_worktree,
     _do_exit_worktree,
@@ -96,7 +97,7 @@ def register_defaults() -> None:
                 category="write",
                 preview="diff",
                 summary=_summary_create,
-                executor=_do_write,
+                executor=_do_create,
                 risk_hint="low",
                 payload_fields=["path", "content", "session_id"],
             ),
