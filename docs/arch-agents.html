@@ -312,6 +312,12 @@
         <code>started_from_chat</code>. The <code>Agent</code> handler reads it and starts the agent with
         <code>asks_in_chat</code>. The journal keeps <code>asks_in_chat</code>, so a resume asks in the
         same way. A resume that the chat starts also asks.</p></li>
+      <li><h4>The policy goes down with each delegation</h4><p><code>run_agent</code> sets
+        <code>asks_in_chat_scope</code> for the run of an agent that asks. Each run that starts in
+        that scope (an agent of the agent, a forked skill, a workflow agent) reads the scope and
+        asks in the same chat. A caller cannot leave the policy out. If a gated call gets to the
+        approval gate in that scope with no card to ask with, the gate refuses the call. It does
+        not let the run approve the call.</p></li>
       <li><h4>The mode of the chat decides</h4><p>The approval gate reads the permission mode of the chat
         at the time of the call (<code>get_mode()</code>). A call that the mode permits runs. A call that
         the mode refuses does not run. The gate does not use the "Yes, all" memory of the chat.</p></li>

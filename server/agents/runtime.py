@@ -131,7 +131,9 @@ async def run_agent(
             with the caller's system prompt, tools and messages instead of a
             fresh conversation, as a general agent of the type "fork".
         asks_in_chat: A background agent the chat started: a person in the
-            chat decides its gated calls (server/approval/agent_asks.py).
+            chat decides its gated calls (server/approval/agent_asks.py). An
+            agent that such a run starts asks there too, whatever its caller
+            passed (asks_in_chat_scope).
         follow_up_queued: For a resume, the follow-up (``task``) is already in
             the agent's inbox: SendMessage queued it with its id.
         workspace_path: Pin this agent's workspace to an explicit root instead
@@ -188,6 +190,14 @@ async def run_agent(
         from dataclasses import replace as _dc_replace
 
         config = _dc_replace(config, read_only=True)
+    # The approval policy goes down with the delegation too: the agents of an
+    # agent that asks a person in its chat ask there as well (the Agent tool,
+    # a forked skill, a workflow). The scope is the run's own state, so a
+    # caller that leaves the policy out does not make the run approve its own
+    # gated calls.
+    from server.approval.agent_asks import asks_in_chat_scope
+
+    asks_in_chat = asks_in_chat or asks_in_chat_scope.get()
 
     # Resolve model. Agents inherit the session-selected model via
     # model_id_override (threaded from /api/chat through the spawn handlers).
@@ -403,6 +413,7 @@ async def run_agent(
         _ws_token = _pin_plain_override(_override_path)
     # Whatever a read-only agent starts or resumes may only read as well.
     _ro_token = read_only_scope.set(True) if config.read_only else None
+    _asks_token = asks_in_chat_scope.set(True) if asks_in_chat else None
     try:
         result = await _run_agent_loop(
             effort_label=effort_label,
@@ -513,6 +524,8 @@ async def run_agent(
             run_id=run_id,
         )
     finally:
+        if _asks_token is not None:
+            asks_in_chat_scope.reset(_asks_token)
         if _ro_token is not None:
             read_only_scope.reset(_ro_token)
         if _ws_token is not None:

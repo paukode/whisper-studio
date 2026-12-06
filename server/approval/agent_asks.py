@@ -16,6 +16,13 @@ asks in that chat (server/tool_approvals.py):
 - A run that ends while a card waits (Stop, its time limit) closes the card
   (``agent_approval_closed``). The time a card waits counts toward the run.
 
+The policy goes down with every delegation. ``asks_in_chat_scope`` is True
+inside the run of an agent that asks and in everything that run starts (an
+agent, a forked skill, a workflow): run_agent reads it, so the agents of an
+agent that asks also ask in that chat, and a caller cannot leave the policy
+out. The gate reads it too: a gated call that arrives inside such a run with
+nowhere to ask is refused, never approved by the run itself.
+
 Cron and headless runs keep their rules: a background agent that one of them
 starts reads only, unless it has a worktree, and approves its own gated
 calls.
@@ -38,6 +45,20 @@ log = logging.getLogger("whisper-studio")
 # server/chat/engine/tool_rounds.py.
 started_from_chat: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "started_from_chat", default=False
+)
+
+
+# True inside the run of an agent whose gated calls a person decides, and in
+# every run it starts: the approval policy goes down with a delegation, as the
+# read-only scope does (server/agents/tool_access.py read_only_scope). Set by
+# server/agents/runtime.py run_agent.
+asks_in_chat_scope: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "asks_in_chat_scope", default=False
+)
+
+NOWHERE_TO_ASK = (
+    "[Refused] This call did not run. A person in the chat decides the gated calls of "
+    "this run, and this call has no card to ask with. Report this to the caller."
 )
 
 

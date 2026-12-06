@@ -70,7 +70,8 @@
           <li>A <b>foreground</b> agent runs while the chat turn waits. It approves its own gated
             calls, so no card shows.</li>
           <li>A <b>background</b> agent that a chat started asks in that chat. A call that needs a
-            person gets an approval card that names the agent. Refer to
+            person gets an approval card that names the agent. The agents that this agent
+            starts ask in the same chat. Refer to
             <a href="#background-approvals">Approval cards of a background agent</a>.</li>
           <li>A background agent of a scheduled job or a headless run has no person to ask. It is
             read-only, but it can write in its own worktree.</li>
@@ -344,6 +345,9 @@
     <p>A background agent that the chat started asks you in that chat. The permission mode of the
       chat decides each gated call: the mode that the composer shows when the agent makes the call.
       A call that the mode permits runs. A call that the mode refuses does not run.</p>
+    <p>The same rule applies to each agent that the background agent starts, with the
+      <code>Agent</code> tool or with a forked skill. Such an agent asks you in the same chat, and
+      its card names it. It does not approve its own gated calls.</p>
     <p>A call that needs a person gets an approval card:</p>
     <ol class="steps">
       <li>

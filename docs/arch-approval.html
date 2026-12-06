@@ -443,7 +443,8 @@
     <p>A window that opens after a card went out reads the cards that wait with
       <code>GET /api/approval/agent-cards</code>. The client does this at each connection of the
       event channel. A resumed agent asks in the chat again when its first run asked there, or when
-      the chat resumes it.</p>
+      the chat resumes it. An agent that such an agent starts asks in the same chat
+      (<code>asks_in_chat_scope</code>).</p>
 
     <h2 id="approval-specs">Approval specs</h2>
     <p>The server never hardcodes "what running this action means." Each approval-required tool declares
