@@ -27,6 +27,7 @@ from server.security.explainer import explain_permission
 from server.security.permissions import (
     approval_floor,
     changes_app_config,
+    decided_by,
     resolve_static_decision,
 )
 from server.utils import ndjson_dumps
@@ -349,10 +350,10 @@ async def gate_approval(
     category = spec.category
 
     log.info(
-        "approval: action=%s category=%s session_approvals=%s",
+        "approval: action=%s category=%s %s",
         action,
         category,
-        session_approvals,
+        decided_by(mode, session_approvals),
     )
 
     # A trusted folder skill runs its own scripts with no card. Scoped to the

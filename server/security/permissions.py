@@ -551,6 +551,16 @@ def _app_config_decision(mode: str) -> str | None:
     return "ask"
 
 
+def decided_by(mode: str, session_approvals: dict | None) -> str:
+    """How a log line names what decides a gated call: the permission mode,
+    and the chat's "for all" answers only in a mode that reads them.
+    bypassPermissions allows before it reads them (resolve_static_decision),
+    so a line that printed them there named a rule that did not apply."""
+    if mode == MODE_BYPASS or not session_approvals:
+        return f"mode={mode}"
+    return f"mode={mode} session_approvals={session_approvals}"
+
+
 def resolve_static_decision(
     tool_name: str,
     tool_input: dict,
