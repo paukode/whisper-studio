@@ -2,10 +2,10 @@ import { create } from 'zustand';
 
 /**
  * dockStore — the dynamic right-side dock: a stack of typed panels (live
- * preview, plan document, workspace file, tasks, docs, an agent's feed)
+ * preview, plan document, workspace file, docs, an agent's feed)
  * opened from the conversation or the header's task list.
  *
- * Panels are deduped by `id` (singletons like live/tasks use their kind; files
+ * Panels are deduped by `id` (singletons like live/docs use their kind; files
  * use their path; plans use `plan:<id>`; agents `agent:<id>`). `sizes` are parallel flex-grow
  * fractions; RightDock renders each panel with `flex-grow: sizes[i]` and the
  * drag handles between panels reallocate space between neighbours.
@@ -14,7 +14,7 @@ import { create } from 'zustand';
  * useDockLiveWatcher) and a persisted "dismissed" flag so closing the live
  * panel stays closed across a page reload (until a new session or a reopen).
  */
-export type DockKind = 'live' | 'plan' | 'file' | 'tasks' | 'docs' | 'agent';
+export type DockKind = 'live' | 'plan' | 'file' | 'docs' | 'agent';
 
 export interface DockPanel {
   id: string;

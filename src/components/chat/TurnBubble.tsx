@@ -1,6 +1,5 @@
 import React, { useCallback, useMemo } from 'react';
 import type { ChatMessage } from '@/types/chat';
-import type { SessionTask } from '@/stores/taskStore';
 import { TurnSegment, sameRows } from '@/components/chat/TurnSegment';
 import { traceRuns } from '@/components/chat/turnEntries';
 import { getActiveChatStore } from '@/stores/sessionRuntimes';
@@ -11,17 +10,11 @@ import { useUIStore } from '@/stores/uiStore';
 import { formatMessageTimestamp } from '@/utils/formatTimestamp';
 import { exportTurn, copyRichText, turnText } from '@/components/chat/messageActions';
 
-const NO_CHECKPOINTS: ReadonlyMap<number, SessionTask[]> = new Map();
-
 export interface TurnBubbleProps {
   /** The turn's assistant rows, the store's own objects, in order. */
   rows: ChatMessage[];
   /** The store index of each row. */
   indices: number[];
-  /** Task checkpoints by store index (resolveTaskCheckpoints). */
-  taskCheckpoints?: ReadonlyMap<number, SessionTask[]>;
-  /** The store index whose Tasks entry renders live, or -1. */
-  liveCheckpointIdx?: number;
   /** Suppress the msgIn entrance: the turn already animated in as the live
    *  reply, and a bubble that remounts must not replay it. */
   noEnter?: boolean;
@@ -55,8 +48,7 @@ const ICON_PROPS = {
  *       (segments) (live tail) (timestamp) (actions)
  */
 const TurnBubbleView: React.FC<TurnBubbleProps> = ({
-  rows, indices, taskCheckpoints = NO_CHECKPOINTS, liveCheckpointIdx = -1, noEnter, renderLive, isLastTurn = false,
-  versionsBusy = false,
+  rows, noEnter, renderLive, isLastTurn = false, versionsBusy = false,
 }) => {
   const last = rows[rows.length - 1];
   const runs = useMemo(() => traceRuns(rows), [rows]);
@@ -90,9 +82,6 @@ const TurnBubbleView: React.FC<TurnBubbleProps> = ({
           <TurnSegment
             key={`${rows[run[0]].timestamp}-${run[0]}`}
             rows={run.map((k) => rows[k])}
-            indices={run.map((k) => indices[k])}
-            taskCheckpoints={taskCheckpoints}
-            liveCheckpointIdx={liveCheckpointIdx}
           />
         ))}
 
@@ -155,10 +144,7 @@ function sameTurn(a: TurnBubbleProps, b: TurnBubbleProps): boolean {
   if (a.noEnter !== b.noEnter || a.renderLive !== b.renderLive) return false;
   if ((a.isLastTurn ?? false) !== (b.isLastTurn ?? false)) return false;
   if ((a.versionsBusy ?? false) !== (b.versionsBusy ?? false)) return false;
-  return sameRows(
-    { ...a, taskCheckpoints: a.taskCheckpoints ?? NO_CHECKPOINTS, liveCheckpointIdx: a.liveCheckpointIdx ?? -1 },
-    { ...b, taskCheckpoints: b.taskCheckpoints ?? NO_CHECKPOINTS, liveCheckpointIdx: b.liveCheckpointIdx ?? -1 },
-  );
+  return sameRows(a, b);
 }
 
 export const TurnBubble = React.memo(TurnBubbleView, sameTurn);

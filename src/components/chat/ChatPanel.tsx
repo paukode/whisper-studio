@@ -8,7 +8,7 @@ import { ErrorBoundary } from '@/components/common/ErrorBoundary';
 import { ChatMessage } from './ChatMessage';
 import { TurnBubble } from './TurnBubble';
 import { isLiveTurn, turnEntries, turnKey } from './turnEntries';
-import { resolveTaskCheckpoints } from './TaskCard';
+import { LiveTaskCard, TaskCard, placeTaskCards } from './TaskCard';
 import { questionsOf } from './messageActions';
 import { StreamingMessage } from './StreamingMessage';
 import { ICON } from './activityIcons';
@@ -126,22 +126,11 @@ export const ChatPanel: React.FC = () => {
   // is a slash command's (standalone), has its own bubble.
   const liveTurn = isStreaming && isLiveTurn(lastEntry) ? lastEntry : null;
 
-  // Tasks rows are deduped at the conversation level: a row appears only at a
-  // turn where the cumulative task state changed (computeTaskCheckpoints), so
-  // the same "N/M done" row no longer repeats every turn. When the live store
-  // says this session has no tasks (authoritatively hydrated empty), suppress
-  // all rows so an inline count can never disagree with an empty drawer.
-  const sessionTasks = useTaskStore((s) => (currentSessionId ? s.tasksBySession[currentSessionId] : undefined));
-  // Bind the most-recent (current) Tasks row to the authoritative task store
-  // (the same single source the Tasks panel reads) so the inline chip's count
-  // and "all done" always match the panel and can never freeze at a stale
-  // "N/M in progress". Earlier checkpoints stay historical. `liveCheckpointIdx`
-  // is the message whose row renders live (-1 while streaming, when the live
-  // StreamingMessage row is current instead). See resolveTaskCheckpoints.
-  const { checkpoints: taskCheckpoints, liveIdx: liveCheckpointIdx } = useMemo(
-    () => resolveTaskCheckpoints(allMessages, sessionTasks, isStreaming),
-    [allMessages, sessionTasks, isStreaming],
-  );
+  // Tasks cards: one for each section of the chat (the rows between two
+  // user messages) that wrote a task list. A closed section's card stays
+  // right above the user message that closed it; the open section's card
+  // (LiveTaskCard) sits under the running turn. See placeTaskCards.
+  const taskCards = useMemo(() => placeTaskCards(displayEntries), [displayEntries]);
 
   // Keys of turns whose bubble must NOT replay the msgIn entrance animation,
   // because the turn already animated in as the live reply. A turn streams as
@@ -188,14 +177,14 @@ export const ChatPanel: React.FC = () => {
     setStreamCtx({ sessionId: currentSessionId, streaming: isStreaming, count: allMessages.length });
   }
 
-  // Hydrate the Tasks store for this session so the in-chat task row and the
-  // Tasks panel reflect the plan even on a restored conversation (the live
-  // `todo_update` SSE events don't replay). The server list is authoritative
-  // and is written even when empty, so a session with no (or cleared) tasks
-  // resolves to [] instead of each message falling back to its own partial
-  // per-turn snapshot. The one exception is a turn that is actively streaming:
-  // its live `todo_update` is the fresher source, so a slow GET must not
-  // clobber it. A failed read says so (one keyed toast).
+  // Hydrate the Tasks store for this session so the live Tasks card reflects
+  // the plan even on a restored conversation (the live `todo_update` SSE
+  // events don't replay). The server list is authoritative and is written
+  // even when empty, so a session with no (or cleared) tasks resolves to []
+  // (the card then shows the list its section wrote). The one exception is a
+  // turn that is actively streaming: its live `todo_update` is the fresher
+  // source, so a slow GET must not clobber it. A failed read says so (one
+  // keyed toast).
   useEffect(() => {
     if (!currentSessionId) return;
     let active = true;
@@ -379,43 +368,50 @@ export const ChatPanel: React.FC = () => {
         )}
 
         {/* Rendered messages: one bubble per assistant turn */}
-        {displayEntries.map((entry) => {
+        {displayEntries.map((entry, n) => {
+          const pinned = taskCards.pinned.get(n);
           if (entry.kind === 'message') {
+            const key = `${entry.message.timestamp}-${entry.index}`;
             return (
-              <ChatMessage
-                key={`${entry.message.timestamp}-${entry.index}`}
-                message={entry.message}
-                index={entry.index}
-                isLastUser={entry.index === lastUserIndex}
-                fork={entry.message.id ? forks[entry.message.id] : undefined}
-                // Only the last user row and a row with a switcher read it:
-                // the others do not re-render when an operation starts or
-                // ends.
-                versionsBusy={
-                  versionsBusy
-                  && (entry.index === lastUserIndex || (!!entry.message.id && !!forks[entry.message.id]))
-                }
-              />
+              <React.Fragment key={key}>
+                <ChatMessage
+                  message={entry.message}
+                  index={entry.index}
+                  isLastUser={entry.index === lastUserIndex}
+                  fork={entry.message.id ? forks[entry.message.id] : undefined}
+                  // Only the last user row and a row with a switcher read it:
+                  // the others do not re-render when an operation starts or
+                  // ends.
+                  versionsBusy={
+                    versionsBusy
+                    && (entry.index === lastUserIndex || (!!entry.message.id && !!forks[entry.message.id]))
+                  }
+                />
+                {pinned && <TaskCard tasks={pinned} />}
+              </React.Fragment>
             );
           }
           const key = turnKey(entry);
           return (
-            <TurnBubble
-              key={key}
-              rows={entry.rows}
-              indices={entry.indices}
-              taskCheckpoints={taskCheckpoints}
-              liveCheckpointIdx={liveCheckpointIdx}
-              noEnter={noEnterKeys.has(key)}
-              renderLive={entry === liveTurn ? renderLive : undefined}
-              isLastTurn={entry === lastTurn}
-              versionsBusy={entry === lastTurn && versionsBusy}
-            />
+            <React.Fragment key={key}>
+              <TurnBubble
+                rows={entry.rows}
+                indices={entry.indices}
+                noEnter={noEnterKeys.has(key)}
+                renderLive={entry === liveTurn ? renderLive : undefined}
+                isLastTurn={entry === lastTurn}
+                versionsBusy={entry === lastTurn && versionsBusy}
+              />
+              {pinned && <TaskCard tasks={pinned} />}
+            </React.Fragment>
           );
         })}
 
         {/* Streaming response that starts a new turn */}
         {isStreaming && !liveTurn && <LiveReply />}
+
+        {/* The open section's Tasks card, under the running turn */}
+        <LiveTaskCard committed={taskCards.open} />
 
         {/* Messages sent into the running turn, until the model reads them */}
         <PendingNotes />
