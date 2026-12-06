@@ -32,7 +32,6 @@ import server.executors.code  # noqa: F401 - registers Python
 import server.executors.terminal  # noqa: F401 - registers Terminal.run
 import server.search  # noqa: F401 - registers Grep / Glob
 import server.tool_executor as te
-import server.workspace.executors as ws_executors
 import server.workspace.state as state
 from server.cwd_tracker import get_cwd, update_cwd
 from server.workspace.state import connect_workspace, latch_workspace
@@ -43,10 +42,8 @@ SESSION = "sess-disconnect"
 @pytest.fixture(autouse=True)
 def _clean_registries():
     cwd_tracker._session_cwd.clear()
-    ws_executors._WORKTREES.clear()
     yield
     cwd_tracker._session_cwd.clear()
-    ws_executors._WORKTREES.clear()
 
 
 def _make_ws(root, name: str):
