@@ -25,7 +25,8 @@ migration converts the stored values, once:
 A stored workflow preview card keeps its ``effort_label``. The client finds a
 card that already launched by a hash that includes that value. A new value
 would show Approve again, and one script could launch twice. The launch route
-refuses a label it does not know.
+refuses a label it does not know, so the card sends "max" in place of the old
+label when the user approves it (src/components/chat/WorkflowPreviewCard.tsx).
 
 A file that cannot be read or written is logged and left as it is, so one
 broken file does not stop the app from starting. A second run changes
