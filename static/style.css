@@ -1605,12 +1605,11 @@ input.segment-speaker {
 }
 
 /* The column the tool traces of a turn's row stack in: activity rows, agent
-   rows and cards, task rows (each row's own rules live in
-   modules/activity.css). One spacing rule between rows: no gap here, so
-   activity rows stack edge to edge as in the approved design, and a card
-   with a border keeps its own vertical margin (6px, .agent-card and
-   .task-row alike). 8px from the prose on each side (the paragraph margins
-   collapse into it). */
+   rows and cards (each row's own rules live in modules/activity.css). One
+   spacing rule between rows: no gap here, so activity rows stack edge to
+   edge as in the approved design, and a card with a border keeps its own
+   vertical margin (6px, .agent-card). 8px from the prose on each side (the
+   paragraph margins collapse into it). */
 .skill-traces { display: flex; flex-direction: column; margin: 8px 0; }
 .chat-msg > .skill-traces:first-child { margin-top: 0; }
 /* Two lists of traces with nothing between them (the agent rows of a report
@@ -5444,57 +5443,49 @@ button.ws-git-status-badge:hover {
     flex-shrink: 0;
 }
 
-/* ---- Inline task row (opens the standalone Tasks drawer) ----
-   The full plan lives in the right-side Tasks drawer (one source of truth fed
-   by the backend's todo_update feed). The conversation only shows this compact,
-   clickable "Tasks N/M" row, so a multi-turn plan no longer fragments into a
-   spinning card per message. */
-.task-row {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    /* Fixed width so the row is always the same length regardless of the
-       surrounding message text (a short reply no longer yields a stubby row).
-       Shrinks only on a chat pane narrower than this. */
-    width: 340px;
-    max-width: 100%;
-    margin: 6px 0;
-    padding: 7px var(--space-3);
+/* ---- Tasks card (TaskCard.tsx) ----
+   The whole task list, in the chat: one card per section of the chat (the
+   rows between two user messages) that wrote a list. It sits outside the
+   turn's bubble, so the wrap aligns it with the bubble's text (2px). */
+.chat-msg-wrap.task-card-wrap { width: 100%; }
+
+.task-card {
+    width: 100%;
+    max-width: 560px;
+    margin-left: 2px;
     background: var(--bg-surface);
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     color: var(--text-secondary);
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-    transition: background 0.15s ease, border-color 0.15s ease;
-    animation: menuIn 0.22s var(--ease-spring);
+}
+.task-card.live { animation: menuIn 0.22s var(--ease-spring); }
+.task-card.active { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.task-card.done { border-color: color-mix(in srgb, var(--success) 40%, var(--border)); }
+
+.task-card-head {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px var(--space-3);
+    border-bottom: 1px solid var(--border);
 }
 
-.task-row:hover {
-    background: var(--bg-hover);
-    border-color: var(--border-strong);
-}
+.task-card-head-icon { flex-shrink: 0; color: var(--accent); }
+.task-card.done .task-card-head-icon { color: var(--success); }
 
-.task-row.active { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
-.task-row.done { border-color: color-mix(in srgb, var(--success) 40%, var(--border)); }
-
-.task-row-icon { flex-shrink: 0; color: var(--accent); }
-.task-row.done .task-row-icon { color: var(--success); }
-
-.task-row-label {
+.task-card-label {
     font-size: var(--fs-small);
     font-weight: 650;
     color: var(--text-primary);
 }
 
-.task-row-count {
+.task-card-count {
     font-size: var(--fs-caption);
     color: var(--text-muted);
     font-variant-numeric: tabular-nums;
 }
 
-.task-row-bar {
+.task-card-bar {
     flex: 1;
     height: 4px;
     border-radius: 999px;
@@ -5502,35 +5493,64 @@ button.ws-git-status-badge:hover {
     overflow: hidden;
 }
 
-.task-row-bar-fill {
+.task-card-bar-fill {
+    display: block;
     height: 100%;
     border-radius: 999px;
     background: linear-gradient(90deg, var(--accent), var(--accent-hover));
     transition: width 0.35s var(--ease-spring);
 }
+.task-card.done .task-card-bar-fill { background: var(--success); }
 
-.task-row.done .task-row-bar-fill { background: var(--success); }
-
-.task-row-status {
+.task-card-status {
     font-size: var(--fs-caption);
     color: var(--accent);
     white-space: nowrap;
 }
-.task-row-status.done { color: var(--success); }
+.task-card-status.done { color: var(--success); }
 
-.task-row-open {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    font-size: var(--fs-caption);
-    color: var(--text-muted);
-    white-space: nowrap;
+.task-card-list {
+    list-style: none;
+    margin: 0;
+    padding: 4px 0;
 }
-.task-row:hover .task-row-open { color: var(--text-secondary); }
 
-/* ---- Tasks drawer (right-side slide-over) ---- */
-/* Visually-hidden but screen-reader-available (used for the drawer's polite
-   progress announcement). Standard clip pattern. */
+.task-card-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 5px var(--space-3);
+    font-size: var(--fs-small);
+    line-height: 1.45;
+    color: var(--text-secondary);
+}
+
+/* Take the remaining width and break long unbroken tokens (paths, URLs,
+   branch names) instead of overflowing the card. */
+.task-card-subject {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.task-card-item.status-completed .task-card-subject {
+    color: var(--text-muted);
+    text-decoration: line-through;
+    text-decoration-color: var(--border-strong);
+}
+.task-card-item.status-in_progress {
+    background: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+.task-card-item.status-in_progress .task-card-subject { color: var(--accent); }
+
+.task-card-icon { flex-shrink: 0; margin-top: 3px; }
+.task-card-icon.done { color: var(--success); }
+.task-card-icon.pending { color: var(--text-muted); opacity: 0.6; }
+.task-card-icon.running { color: var(--accent); }
+.task-card-icon.running.spin { animation: taskSpin 0.9s linear infinite; }
+
+/* Visually-hidden but screen-reader-available (the Tasks card's polite
+   progress announcement, form labels). Standard clip pattern. */
 .sr-only {
     position: absolute;
     width: 1px;
@@ -5541,67 +5561,6 @@ button.ws-git-status-badge:hover {
     clip: rect(0, 0, 0, 0);
     white-space: nowrap;
     border: 0;
-}
-
-.tasks-drawer-bar {
-    height: 4px;
-    background: var(--bg-inset);
-    overflow: hidden;
-}
-.tasks-drawer-bar-fill {
-    height: 100%;
-    background: linear-gradient(90deg, var(--accent), var(--accent-hover));
-    transition: width 0.35s var(--ease-spring);
-}
-
-.tasks-drawer-list {
-    list-style: none;
-    margin: 0;
-    padding: var(--space-3) 0;
-    overflow-y: auto;
-    flex: 1;
-}
-
-.tasks-drawer-item {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    padding: 7px var(--space-4);
-    font-size: var(--fs-small);
-    line-height: 1.45;
-    color: var(--text-secondary);
-}
-
-/* Take the remaining width and break long unbroken tokens (paths, URLs,
-   branch names) instead of forcing the drawer to overflow horizontally. */
-.tasks-drawer-subject {
-    flex: 1;
-    min-width: 0;
-    overflow-wrap: anywhere;
-    word-break: break-word;
-}
-
-.tasks-drawer-item.status-completed .tasks-drawer-subject {
-    color: var(--text-muted);
-    text-decoration: line-through;
-    text-decoration-color: var(--border-strong);
-}
-.tasks-drawer-item.status-in_progress { background: color-mix(in srgb, var(--accent) 7%, transparent); }
-.tasks-drawer-item.status-in_progress .tasks-drawer-subject { color: var(--text-primary); }
-
-.tasks-drawer-icon { flex-shrink: 0; margin-top: 2px; }
-.tasks-drawer-icon.done { color: var(--success); }
-.tasks-drawer-icon.pending { color: var(--text-muted); opacity: 0.6; }
-.tasks-drawer-icon.running {
-    color: var(--accent);
-    animation: taskSpin 0.9s linear infinite;
-}
-
-.tasks-drawer-empty {
-    padding: var(--space-5) var(--space-4);
-    text-align: center;
-    font-size: var(--fs-small);
-    color: var(--text-muted);
 }
 
 @keyframes taskSpin {

@@ -1,9 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { getActiveChatStore, useActiveChatStore } from '@/stores/sessionRuntimes';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { StreamingMarkdown } from '@/components/markdown/StreamingMarkdown';
-import { AgentCard, groupAgentTools, groupForActivity, isActivityEntry, isTasksEntry, ACTIVITY_MIN_RUN } from '@/components/chat/AgentCard';
-import { TaskCard } from '@/components/chat/TaskCard';
+import { AgentCard, groupAgentTools, groupForActivity, isActivityEntry, ACTIVITY_MIN_RUN } from '@/components/chat/AgentCard';
+import { isTaskTool } from '@/components/chat/TaskCard';
 import { ActivityRow } from '@/components/chat/ActivityRow';
 import { ICON } from '@/components/chat/activityIcons';
 import { writingCall } from '@/components/chat/activityLabel';
@@ -45,6 +45,9 @@ export const StreamingMessage: React.FC<StreamingMessageProps> = ({ content, isS
   const outputTokens = useActiveChatStore((s) => s.outputTokens);
   const cacheReadTokens = useActiveChatStore((s) => s.cacheReadTokens);
   const streamToolUse = useActiveChatStore((s) => s.currentStreamToolUse);
+  // Tasks calls draw no trace: the live Tasks card under the turn shows the
+  // list (ChatPanel, LiveTaskCard).
+  const tracedTools = useMemo(() => streamToolUse.filter((t) => !isTaskTool(t)), [streamToolUse]);
   // Turn-local team reports, folded live from team_progress SSE events.
   // Rendering them here is what makes agents visibly run in parallel DURING
   // the turn.
@@ -184,12 +187,12 @@ export const StreamingMessage: React.FC<StreamingMessageProps> = ({ content, isS
       )}
 
       {/* Real-time tool traces, shown as tools are called during streaming */}
-      {streamToolUse.length > 0 && (
+      {tracedTools.length > 0 && (
         <div className="skill-traces">
           {/* ACTIVITY_MIN_RUN so the collapsed Activity row appears from tool
            *  #1 and counts up live, instead of flashing individual cards that
            *  snap into one row the moment the stream commits to chatStore. */}
-          {groupForActivity(groupAgentTools(streamToolUse), { minRun: ACTIVITY_MIN_RUN }).map((entry, idx) => {
+          {groupForActivity(groupAgentTools(tracedTools), { minRun: ACTIVITY_MIN_RUN }).map((entry, idx) => {
             if (Array.isArray(entry)) {
               // A Team.create or Agent group with live reports renders
               // the agent rows in place of the generic AgentCard, exactly
@@ -202,9 +205,6 @@ export const StreamingMessage: React.FC<StreamingMessageProps> = ({ content, isS
                 ));
               }
               return <AgentCard key={`agent-group-${idx}`} tools={entry} />;
-            }
-            if (isTasksEntry(entry)) {
-              return <TaskCard key={`tasks-${idx}`} tools={entry.tools} />;
             }
             if (isActivityEntry(entry)) {
               return (
