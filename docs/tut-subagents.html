@@ -135,13 +135,16 @@
       <thead><tr><th>Type</th><th>Tools</th><th>Use</th></tr></thead>
       <tbody>
         <tr><td><code>general</code></td><td>All tools</td><td>All work: read, edit, run, and commit.</td></tr>
-        <tr><td><code>explore</code></td><td>Read-only</td><td>Finds code and tells how it works, with no changes. The brief gives the depth: quick, medium, or very thorough.</td></tr>
+        <tr><td><code>explore</code></td><td>Read-only</td><td>Finds information in the project, in documentation, and on the web, with no changes. It gives paths and URLs. The brief gives the depth: quick, medium, or very thorough.</td></tr>
         <tr><td><code>plan</code></td><td>Read-only</td><td>Examines the codebase and returns a plan: ordered steps, risks, checks, and the critical files.</td></tr>
         <tr><td><code>verify</code></td><td>Runs commands, no edits</td><td>Runs the build, the tests, and the changed code. It cannot edit a file or start an agent. Ends with <code>VERDICT: PASS</code>, <code>FAIL</code>, or <code>PARTIAL</code>.</td></tr>
+        <tr><td><code>review</code></td><td>Runs commands, no edits</td><td>Reads a change against its task and reports each defect: the file and the line, the input that makes it fail, and the severity. No style comments. Ends with <code>ISSUES: &lt;n&gt;</code>. Use it for a change to two or more files, or to a risky area.</td></tr>
       </tbody>
     </table></div>
     <p>An agent file adds a type. Refer to <a href="#custom-types">Custom agent types</a>. The app
       refuses a type name that no file and no built-in type has, and no agent starts.</p>
+    <p>Each agent uses the thinking level of the chat. The exception is <code>explore</code>: its
+      level is medium at maximum, because a higher level is not necessary for a search.</p>
     <p>All types use the same two limits from "Settings", "Costs", "Budget":</p>
     <ul>
       <li>A round limit. The default is 120 rounds.</li>
@@ -158,12 +161,16 @@
       <code>Bash</code> (thus also git commits), <code>Config.set</code>, and
       <code>Agent</code>, because a new agent can write. If the model calls a removed tool, the app
       refuses the call.</p>
-    <p>The app also removes the edit tools and <code>Agent</code> from a <code>verify</code> agent.
-      It keeps <code>Bash</code>, <code>Python</code>, and <code>Terminal.run</code>, because the agent
-      must run the checks. A command can still write a file, so the instructions of
-      <code>verify</code> tell it not to change the project. The report of <code>verify</code> must
-      end with a verdict line that agrees with its checks. If it does not, the app sends the report
-      back to the agent one time, with the reason.</p>
+    <p>The app also removes the edit tools and <code>Agent</code> from a <code>verify</code> agent
+      and a <code>review</code> agent. It keeps <code>Bash</code>, <code>Python</code>, and
+      <code>Terminal.run</code>, because these agents must run checks and commands such as
+      <code>git diff</code>. A command can still write a file, so their instructions tell them not to
+      change the project.</p>
+    <p>The app also examines the end of two reports. The report of <code>verify</code> must end with
+      a verdict line that agrees with its checks. The report of <code>review</code> must end with
+      <code>ISSUES: &lt;n&gt;</code>, and each of its n issues must give the file and the line, the
+      input that makes it fail, and the severity. If a report does not obey, the app sends it back to
+      the agent one time, with the reason.</p>
 
     <div class="callout callout--tip">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1h6c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2Z"/></svg></span>
@@ -196,11 +203,13 @@
 
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h8"/></svg></span>
-      <div class="callout__body"><p><b>Agents do not read your project instructions.</b> An agent
-        uses the system prompt of its type. The project <code>WHISPER.md</code>, the rules, and
-        <code>AGENTS.md</code> are in the prompt of the main chat turn only. Put the facts for an
-        agent in its task text or in the custom type file. A fork is different: it starts with the
-        prompt of the chat. Refer to <a href="tut-workspace.html">the workspace IDE</a>.</p></div>
+      <div class="callout__body"><p><b>Agents read your project instructions.</b> The prompt of each
+        agent has the prompt of its type, the project folder, and then the project
+        <code>WHISPER.md</code>, the project rules, and <code>AGENTS.md</code>. Thus, an agent has
+        the test command and the conventions of the project, as the chat has. To write the project
+        <code>WHISPER.md</code>, type <code>/init</code>. A fork starts with the prompt of the chat,
+        which has the instructions already. Refer to <a href="tut-memory.html#whisper-md">WHISPER.md
+        and rules</a>.</p></div>
     </div>
 
     <h2 id="fresh-or-fork">Fresh agents and forks</h2>

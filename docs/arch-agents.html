@@ -96,6 +96,11 @@
         The chat gives its model as <code>model_id_override</code>, so all the agents of one chat use
         one model, also nested agents. With no override, the runtime uses your default chat model.
         </p>
+        <p><b>Each agent uses the thinking level of the chat</b>, adjusted to the levels of its model.
+        One type has a limit (<code>max_effort</code> in <code>AgentConfig</code>): the level of
+        <code>explore</code> is <code>medium</code> at maximum, and <code>medium</code> when the chat
+        gives no level. A higher level is not necessary for a search, and a lower level costs
+        less.</p>
         <p><b>On-device models can run agents when they can call tools.</b> They use the same
         <code>LocalAdapter</code> as the interactive chat. The app refuses a local model that cannot
         call tools, and gives the reason. A workflow script is the only caller that can select a
@@ -216,13 +221,22 @@
     <p>On its last round, the agent gets the report template. The report gives first what the
       brief asked for. Then it gives the findings, the evidence, and what the agent did not examine or
       change. It also gives problems outside the task.</p>
-    <p>The report of <code>verify</code> must end with one line: <code>VERDICT: PASS</code>,
-      <code>VERDICT: FAIL</code>, or <code>VERDICT: PARTIAL</code>. A PASS must agree with the checks of
-      the report: no <code>RESULT: FAIL</code> line, and at least one <code>RESULT: PASS</code> line. If
-      the report does not obey, the app sends it back to the agent one time, with the reason
-      (<code class="path">server/agents/report_checks.py</code>). Then the run ends with the next
-      report. The app adds no earlier notes after a <code>verify</code> report, so the verdict stays
-      on the last line. An agent file with the name <code>verify</code> does not get this check.</p>
+    <p>Two types have a report rule (<code>report_rule</code>,
+      <code class="path">server/agents/report_checks.py</code>):</p>
+    <ul>
+      <li><code>verify</code> (rule <code>verdict</code>): the last line is <code>VERDICT: PASS</code>,
+        <code>VERDICT: FAIL</code>, or <code>VERDICT: PARTIAL</code>. A PASS must agree with the checks
+        of the report: no <code>RESULT: FAIL</code> line, and at least one <code>RESULT: PASS</code>
+        line.</li>
+      <li><code>review</code> (rule <code>issues</code>): the last line is <code>ISSUES: &lt;n&gt;</code>,
+        and the report has n <code>ISSUE</code> blocks. Each block has a <code>WHERE</code> line with a
+        path and a line number, a <code>FAILS WHEN</code> line, and a <code>SEVERITY</code> of
+        <code>HIGH</code>, <code>MEDIUM</code>, or <code>LOW</code>.</li>
+    </ul>
+    <p>If the report does not obey its rule, the app sends it back to the agent one time, with the
+      reason. Then the run ends with the next report. The app adds no earlier notes after a report
+      that has a rule, so the required line stays the last line. An agent file with the name
+      <code>verify</code> or <code>review</code> does not get the rule.</p>
 
     <h2 id="fresh-or-fork">Fresh agents and forks</h2>
     <p>The <code>fork</code> argument of <code>Agent</code> selects how the agent starts
@@ -329,9 +343,10 @@
       <thead><tr><th>Type</th><th>Tools</th><th>Purpose</th></tr></thead>
       <tbody>
         <tr><td><code>general</code></td><td>Full pool</td><td>The default worker. It reads, writes, runs, and can start children.</td></tr>
-        <tr><td><code>explore</code></td><td>Read-only</td><td>Finds code and tells how it works. The brief gives the depth: quick, medium, or very thorough.</td></tr>
+        <tr><td><code>explore</code></td><td>Read-only</td><td>Finds information in the project, in documentation, and on the web. It gives paths and URLs. The brief gives the depth: quick, medium, or very thorough. Its thinking level is <code>medium</code> at maximum.</td></tr>
         <tr><td><code>plan</code></td><td>Read-only</td><td>Examines the codebase and returns a plan: ordered steps, risks, checks, and the critical files.</td></tr>
         <tr><td><code>verify</code></td><td>Runs commands, no edits</td><td>Runs the build, the tests, and the changed code. It ends with a <code>VERDICT: PASS / FAIL / PARTIAL</code> line.</td></tr>
+        <tr><td><code>review</code></td><td>Runs commands, no edits</td><td>Reads a change against its task and reports each defect with a path, a line, and the input that makes it fail. It ends with an <code>ISSUES: &lt;n&gt;</code> line. For a change to two or more files, or to a risky area.</td></tr>
       </tbody>
     </table></div>
     <p>The app has no internal agent types for memory: no background agent writes memory (refer to
@@ -342,9 +357,17 @@
       to stop when it can answer the brief. The report shape is the same as the shape of the report
       template (<code>REPORT_SHAPE</code>). Thus, a report has one shape when the agent stops on its
       own and when a limit stops it. A prompt names a tool in backticks only when its type can run
-      that tool. A test examines each name against the tools of the type. The runtime adds one line to
-      the prompt: the project folder of the run (its worktree, a pinned folder, or the connected
-      folder). The tools give paths relative to that folder, and a report gives absolute paths.</p>
+      that tool. A test examines each name against the tools of the type.</p>
+    <p><code class="path">server/agents/system_prompt.py</code> adds two parts to the prompt of each
+      run that is not a fork. The first part is one line with the project folder of the run (its
+      worktree, a pinned folder, or the connected folder). The tools give paths relative to that
+      folder, and a report gives absolute paths. The second part is the project instructions, under
+      the heading "Project instructions": the project <code>WHISPER.md</code>, the project rules, and
+      an <code>AGENTS.md</code> in the project folder. It is the same block that the chat reads
+      (<code class="path">server/whisper_md.py</code>). An agent worktree is in
+      <code class="path">&lt;project&gt;/.whisper/worktrees/</code>, so the agent reads the
+      instructions of that project. A fork gets neither part: it keeps the prompt of the chat, which
+      has them already.</p>
 
     <h3 id="read-only-filter">How read-only is enforced</h3>
     <p><code>filter_tools_for_agent()</code> applies two rules in this sequence: the
@@ -356,12 +379,13 @@
       that has <code>read_only=False</code>. Delegation is also a write: <code>Agent</code> and
       <code>Skill.run</code> can start a <code>general</code> agent, so a read-only agent does not get
       them.</p>
-    <p>The <code>verify</code> type has <code>can_edit=False</code>. The filter removes the same tools
-      as for a read-only agent, but it keeps the tools in <code>RUN_TOOLS</code>: <code>Bash</code>,
-      <code>Python</code>, <code>Terminal.run</code>, and <code>AwsRead</code>. Thus,
-      <code>verify</code> can run the build and the tests, but it cannot edit a file with a file tool
-      or start an agent. It is not read-only, so its commands run with no sandbox profile. A command
-      can still write a file. The prompt of <code>verify</code> tells it not to change the
+    <p>The <code>verify</code> and <code>review</code> types have <code>can_edit=False</code>. The
+      filter removes the same tools as for a read-only agent, but it keeps the tools in
+      <code>RUN_TOOLS</code>: <code>Bash</code>, <code>Python</code>, <code>Terminal.run</code>, and
+      <code>AwsRead</code>. Thus, <code>verify</code> can run the build and the tests, and
+      <code>review</code> can run <code>git diff</code> and short probes. Neither type can edit a file
+      with a file tool or start an agent. They are not read-only, so their commands run with no sandbox
+      profile. A command can still write a file. The prompts tell them not to change the
       project.</p>
     <p>The filter decides only what the agent receives. The tool executor decides what runs. The executor
       examines each call against the entitlement of the run (<code>TurnContext.tool_scope</code>). A
@@ -399,7 +423,8 @@
     <p>The composer shows each type as an <code>@agent-&lt;type&gt;</code> mention.
       <code>spawnable_agent_types</code> in <code class="path">server/agents/config.py</code> makes the
       list: the built-in types (<code>general</code>, <code>explore</code>, <code>plan</code>,
-      <code>verify</code>), then the agent files of the user and of the connected workspace.
+      <code>verify</code>, <code>review</code>), then the agent files of the user and of the connected
+      workspace.
       <code>GET /api/agents/types</code> returns the list with the <code>description</code> of each
       type. When the turn starts, <code class="path">server/chat/mentions.py</code> finds each mention
       of a known type and keeps it in the text. Then <code>agent_hint</code> adds a line that asks the

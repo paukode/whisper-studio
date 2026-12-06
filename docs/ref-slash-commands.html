@@ -59,6 +59,7 @@
         <tr><td><code>/export</code></td><td>Download the visible conversation as a text file.</td></tr>
         <tr><td><code>/clear</code></td><td>Empty this session's chat (the next save persists it empty).</td></tr>
         <tr><td><code>/compact [note]</code></td><td>Summarize the conversation so far. The model then reads the summary in place of the earlier messages.</td></tr>
+        <tr><td><code>/init [note]</code></td><td>Study the connected project and write its <code>WHISPER.md</code>: the commands, the layout, and the conventions.</td></tr>
         <tr><td><code>/rename &lt;title&gt;</code></td><td>Rename the current session.</td></tr>
         <tr><td><code>/workspace</code></td><td>Open the Connect Workspace dialog.</td></tr>
         <tr><td><code>/theme &lt;mode&gt;</code></td><td>Switch between light, dark, and system mode.</td></tr>
@@ -278,8 +279,8 @@
 
     <h3 id="agents">Agent mentions</h3>
     <p><code>@agent-&lt;type&gt;</code> gives the task to an agent of that type. The types are
-      <code>general</code>, <code>explore</code>, <code>plan</code> and <code>verify</code>, and
-      your custom types. A custom type is a
+      <code>general</code>, <code>explore</code>, <code>plan</code>, <code>verify</code> and
+      <code>review</code>, and your custom types. A custom type is a
       <code>.whisper/agents/*.md</code> file in your user folder
       (<code class="path">~/.whisper/agents/</code>) or in the project. For each type, the menu shows
       the <code>description</code> from the frontmatter of the file. Refer to
@@ -334,6 +335,20 @@
       The earlier messages stay on the screen and in the saved session. If the summary fails, or it
       is not smaller than the conversation, nothing changes and an error tells you why. You cannot
       run <code>/compact</code> while a reply streams.</p>
+
+    <h3 id="init">/init</h3>
+    <p><code>/init</code> tells the assistant to study the connected project and write its
+      <code>WHISPER.md</code> (the project instructions). The assistant reads the README, the
+      manifests, the build files, the CI configuration, and other assistant rule files such as
+      <code>AGENTS.md</code>. Then it writes the commands to install, build, test, lint, and run the
+      project, the main folders, the conventions, and the traps. It writes only facts that it found
+      in the project, and it changes no other file.</p>
+    <p>The file is in the project folder under your data folder
+      (<code class="path">~/.whisper/data/projects/&lt;project&gt;/WHISPER.md</code> in the Mac app),
+      not in the repository. Each chat turn and each agent in the project reads it. If there is a
+      file already, the assistant keeps what you wrote and adds what is missing. Add a note after the
+      command to tell it what to include, for example <code>/init say how the export job runs</code>.
+      Connect a workspace first. You cannot run <code>/init</code> while a reply streams.</p>
 
     <h3 id="rename">/rename</h3>
     <p><code>/rename &lt;new title&gt;</code> sets a custom title for the current session and marks it as
