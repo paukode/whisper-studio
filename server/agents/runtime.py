@@ -939,7 +939,7 @@ async def _run_agent_loop(
         # whichever limit forces the final round.
         on_round=(journal.checkpoint if journal is not None else None),
         agent_inbox=inbox.read,
-        finish_check=with_report_check(config.ends_with_verdict, agent_hooks.stop_check(**who)),
+        finish_check=with_report_check(config.report_rule, agent_hooks.stop_check(**who)),
         ask_person=Asker(session_id, agent_id, agent_name or config.agent_type)
         if asks_in_chat
         else None,
@@ -1086,9 +1086,9 @@ async def _run_agent_loop(
     # The report is the final round's message (the agent's last word is its
     # return value); a terse last message keeps the tail of the earlier notes
     # so a finding stated two rounds back is not lost either way. A report
-    # that must end with its verdict (report_checks.py) stands alone.
+    # that must end with fixed lines (report_checks.py) stands alone.
     report_text = last_round_text
-    if not config.ends_with_verdict and len(report_text.strip()) < 300 and len(all_text_parts) > 1:
+    if not config.report_rule and len(report_text.strip()) < 300 and len(all_text_parts) > 1:
         earlier = "\n\n".join(all_text_parts[:-1] if last_round_text else all_text_parts)
         if len(earlier) > 2500:
             earlier = "\u2026" + earlier[-2500:]

@@ -1,8 +1,9 @@
 """The rules the code holds each built-in agent type to, whatever its prompt.
 
-verify runs commands but has no tool that edits a file or starts an agent
-(AgentConfig.can_edit), and its report must end with a verdict that agrees
-with its checks (server/agents/report_checks.py). These run the REAL
+verify and review run commands but have no tool that edits a file or starts
+an agent (AgentConfig.can_edit). A verify report must end with a verdict that
+agrees with its checks, and a review report with the number of its complete
+ISSUE blocks (AgentConfig.report_rule, server/agents/report_checks.py). These run the REAL
 run_agent, router, tool catalog and turn loop in a temporary workspace; only
 the model is scripted.
 """
@@ -31,6 +32,20 @@ REPORT_PASS = (
     "RESULT: PASS\n"
     "VERDICT: PASS"
 )
+REPORT_ISSUES = (
+    "ISSUE: the cut can leave a hyphen at the end\n"
+    "WHERE: /project/textkit/slug.py:12\n"
+    "FAILS WHEN: slugify('a b', max_length=2) returns 'a-'\n"
+    "SEVERITY: MEDIUM\n"
+    "ISSUES: 1"
+)
+CANNOT_EDIT = sorted(t for t, c in AGENT_TYPES.items() if not c.can_edit)
+NO_REPORT_RULE = sorted(t for t, c in AGENT_TYPES.items() if c.report_rule is None)
+
+
+def _valid_report(agent_type: str) -> str:
+    """A report that meets the type's report rule, so the run is not sent back."""
+    return {"verify": REPORT_PASS, "review": REPORT_ISSUES}.get(agent_type, "Done.")
 
 
 @pytest.fixture(autouse=True)
@@ -103,10 +118,13 @@ def _system(request: dict) -> str:
 # ── verify: runs commands, edits nothing ─────────────────────────────────────
 
 
-def test_verify_keeps_exactly_the_run_tools_of_the_write_set():
-    """For every tool in the catalog: verify may run it iff it does not write,
-    or it is one of the tools that run code."""
-    access = AgentToolAccess(AGENT_TYPES["verify"], agent_id="probe", depth=0, session_id="s-v")
+@pytest.mark.parametrize("agent_type", CANNOT_EDIT)
+def test_a_type_that_cannot_edit_keeps_exactly_the_run_tools_of_the_write_set(agent_type):
+    """For every tool in the catalog: verify and review may run it iff it does
+    not write, or it is one of the tools that run code."""
+    assert CANNOT_EDIT == ["review", "verify"]
+    config = AGENT_TYPES[agent_type]
+    access = AgentToolAccess(config, agent_id="probe", depth=0, session_id="s-v")
     for tool in assemble_definitions():
         name = tool["name"]
         expected = name in RUN_TOOLS or not _is_write_tool(name)
@@ -158,9 +176,10 @@ def test_a_report_without_a_verdict_is_sent_back_once_with_the_reason(monkeypatc
     assert result.output.strip().endswith("VERDICT: PASS")
 
 
-def test_the_send_back_is_bounded_and_the_second_report_stands(monkeypatch, workspace):
+@pytest.mark.parametrize("agent_type", ["verify", "review"])
+def test_the_send_back_is_bounded_and_the_second_report_stands(monkeypatch, workspace, agent_type):
     fake = _script(monkeypatch, "Everything works.", "It still works.")
-    result = _run("verify", workspace)
+    result = _run(agent_type, workspace)
 
     assert len(fake.requests) == 2, "sent back once, then the run ends"
     assert result.status == "completed"
@@ -190,7 +209,7 @@ def test_a_fail_or_partial_verdict_ends_the_run_at_once(monkeypatch, workspace, 
     assert len(fake.requests) == 1
 
 
-@pytest.mark.parametrize("agent_type", ["general", "explore", "plan"])
+@pytest.mark.parametrize("agent_type", NO_REPORT_RULE)
 def test_other_types_end_without_a_report_check(monkeypatch, workspace, agent_type):
     fake = _script(monkeypatch, "Done.")
     _run(agent_type, workspace)
@@ -204,6 +223,72 @@ def test_an_agent_file_named_verify_is_not_held_to_the_verdict(monkeypatch, work
 
     assert len(fake.requests) == 1
     assert _system(fake.requests[0]).startswith("Check it.")
+
+
+# ── review: the report ends with the number of its complete issue blocks ──
+
+
+def test_a_review_report_without_the_issues_line_is_sent_back_once(monkeypatch, workspace):
+    fake = _script(monkeypatch, "The change looks right.", REPORT_ISSUES)
+    result = _run("review", workspace)
+
+    assert len(fake.requests) == 2
+    assert "exactly ISSUES: and the number of ISSUE blocks" in _last_user_text(fake.requests[1])
+    assert result.output.strip().endswith("ISSUES: 1")
+
+
+def test_a_review_whose_number_disagrees_with_its_blocks_is_sent_back(monkeypatch, workspace):
+    fake = _script(monkeypatch, REPORT_ISSUES.replace("ISSUES: 1", "ISSUES: 3"), REPORT_ISSUES)
+    _run("review", workspace)
+
+    assert "ends with ISSUES: 3, but it has 1 ISSUE blocks" in _last_user_text(fake.requests[1])
+
+
+@pytest.mark.parametrize(
+    ("broken", "reason"),
+    [
+        ("WHERE: /project/textkit/slug.py:12", "a WHERE line with a path and a line number"),
+        ("FAILS WHEN: slugify('a b', max_length=2) returns 'a-'", "a FAILS WHEN line"),
+        ("SEVERITY: MEDIUM", "a SEVERITY line of HIGH, MEDIUM or LOW"),
+    ],
+)
+def test_an_issue_block_without_a_required_line_is_sent_back(
+    monkeypatch, workspace, broken, reason
+):
+    fake = _script(monkeypatch, REPORT_ISSUES.replace(broken + "\n", ""), REPORT_ISSUES)
+    _run("review", workspace)
+
+    sent_back = _last_user_text(fake.requests[1])
+    assert "ISSUE 1 (the cut can leave a hyphen at the end) needs" in sent_back
+    assert reason in sent_back
+
+
+def test_a_review_with_no_issues_or_complete_blocks_ends_at_once(monkeypatch, workspace):
+    from server.agents.report_checks import issues_problem
+
+    fake = _script(monkeypatch, "I read the diff and the callers.\nISSUES: 0")
+    _run("review", workspace)
+    assert len(fake.requests) == 1
+    # Markdown marks around the fields do not hide them.
+    marked = (
+        "1. **ISSUE:** the cut can leave a hyphen\n"
+        "- **WHERE:** `/project/text_kit/slug.py:12`\n"
+        "- *Fails when:* max_length=2 on 'a b'\n"
+        "- **SEVERITY:** HIGH (a wrong result)\n"
+        "ISSUES: 1"
+    )
+    assert issues_problem(marked) is None
+
+
+def test_an_agent_file_named_review_is_not_held_to_the_issues_line(
+    monkeypatch, workspace, isolated
+):
+    (isolated / "review.md").write_text("---\ndescription: My own reviewer\n---\nReview it.\n")
+    fake = _script(monkeypatch, "Looks fine.")
+    _run("review", workspace)
+
+    assert len(fake.requests) == 1
+    assert _system(fake.requests[0]).startswith("Review it.")
 
 
 # ── each prompt names only tools its type may run ───────────────────────────
@@ -234,8 +319,7 @@ def test_the_prompt_names_the_project_folder_the_tools_resolve_against(
     """Tools answer with paths relative to the project folder and a report
     gives absolute paths, so the agent must be told the folder. Field case: an
     explore report on the real model said it could not give absolute paths."""
-    reply = REPORT_PASS if agent_type == "verify" else "Done."
-    fake = _script(monkeypatch, ("LS", {"path": "."}), reply)
+    fake = _script(monkeypatch, ("LS", {"path": "."}), _valid_report(agent_type))
     (workspace / "marker.txt").write_text("x")
     _run(agent_type, workspace)
 

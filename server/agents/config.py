@@ -95,10 +95,10 @@ WRITE_TOOLS = frozenset(
 )
 
 # The tools that run code, kept by a type that cannot edit (can_edit False):
-# verify runs the build, the tests and the changed program with them. They can
-# still write a file, so such a type is not read-only, and its commands run
-# with no sandbox profile (a test run writes caches); its prompt names that
-# limit. AwsRead stays for a check of AWS state: it makes only read calls.
+# verify runs the build, the tests and the changed program with them, and
+# review runs git diff and small probes. They can still write a file, so such
+# a type is not read-only, and its commands run with no sandbox profile (a
+# test run writes caches); its prompt names that limit. AwsRead stays for a check of AWS state: it makes only read calls.
 RUN_TOOLS = frozenset({"Bash", "Python", "Terminal.run", "AwsRead"})
 
 # Agents nest at most this many levels under the chat: the chat's agent is
@@ -111,7 +111,7 @@ class AgentConfig:
     """Configuration for an agent type.
 
     Attributes:
-        agent_type: Type identifier (general, explore, plan, verify, or a
+        agent_type: Type identifier (general, explore, plan, verify, review, or a
             custom type's file name).
         max_turns: Model rounds before the run is stopped. None takes the round
             limit from Settings (server/infrastructure/run_limits.py), which is
@@ -126,10 +126,16 @@ class AgentConfig:
             the type runs commands and code but cannot edit a file through a
             file tool, start an agent, or change app state. It is not
             read-only: read_only_scope stays off, so no sandbox profile.
-        ends_with_verdict: If True, the report must end with a VERDICT line
-            that agrees with its checks, or the run is sent back once
-            (server/agents/report_checks.py). Only the built-in verify sets
-            it, so an agent file named verify is not held to it.
+        report_rule: The fixed lines the report must end with, a key of
+            server/agents/report_checks.py RULES: "verdict" (verify) or
+            "issues" (review). A report that breaks it is sent back once.
+            Only built-in types set it, so an agent file named verify or
+            review is not held to it.
+        max_effort: If set, the run thinks at most at this level (an
+            EFFORT_ORDER label), whatever the chat's level, and at this level
+            when the chat gives none. The model's own ladder still applies.
+            Only the built-in explore sets it (medium): a search does not
+            need the chat's level, and a lower level costs less.
         allowed_tools: If set, ONLY these tools are available (whitelist).
         system_prompt: The system prompt. None (a custom type whose file has no
             body) takes the general prompt.
@@ -154,7 +160,7 @@ class AgentConfig:
     max_tokens: int = 16384
     read_only: bool = False
     can_edit: bool = True
-    ends_with_verdict: bool = False
+    report_rule: str | None = None
     allowed_tools: frozenset[str] | None = None
     system_prompt: str | None = None
     model: str | None = None
@@ -190,9 +196,17 @@ AGENT_TYPES: dict[str, AgentConfig] = {
         agent_type="verify",
         max_tokens=8192,
         can_edit=False,
-        ends_with_verdict=True,
+        report_rule="verdict",
         description="Runs the checks and the changed code, cannot edit, ends with a verdict",
         system_prompt=type_prompts.VERIFY,
+    ),
+    "review": AgentConfig(
+        agent_type="review",
+        max_tokens=8192,
+        can_edit=False,
+        report_rule="issues",
+        description="Reads a change against its task, reports defects with file:line, cannot edit",
+        system_prompt=type_prompts.REVIEW,
     ),
 }
 

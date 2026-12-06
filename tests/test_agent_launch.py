@@ -24,7 +24,7 @@ from tests.golden_harness import (
     tool_use_block,
 )
 
-BUILT_IN = ("general", "explore", "plan", "verify")
+BUILT_IN = ("general", "explore", "plan", "verify", "review")
 
 
 def _text(text: str) -> list[dict]:
@@ -99,19 +99,22 @@ def _turn(monkeypatch, models: _Models) -> str:
 
 
 def _reply(kind: str) -> str:
-    """The agent's report. verify's must end with a verdict its checks back
-    (server/agents/report_checks.py), or the run is sent back for it."""
+    """The agent's report. verify's must end with a verdict its checks back,
+    and review's with its number of issues (server/agents/report_checks.py),
+    or the run is sent back for it."""
     text = f"The README names the Northwind Bank exporter ({kind})."
-    if kind != "verify":
-        return text
-    return f"CHECK: README title\nRAN: Read README.md\nRESULT: PASS\n{text}\nVERDICT: PASS"
+    if kind == "verify":
+        return f"CHECK: README title\nRAN: Read README.md\nRESULT: PASS\n{text}\nVERDICT: PASS"
+    if kind == "review":
+        return f"{text}\nISSUES: 0"
+    return text
 
 
 def test_each_built_in_type_launches_from_one_reply(monkeypatch, app_dirs):
     models = _Models(
         chat=[
             _agent_calls(*(_brief(t, agent_type=t) for t in BUILT_IN)),
-            _text("All four agents reported."),
+            _text("All five agents reported."),
         ],
         **{t: [_text(_reply(t))] for t in BUILT_IN},
     )
@@ -128,12 +131,14 @@ def test_each_built_in_type_launches_from_one_reply(monkeypatch, app_dirs):
     assert "exploration agent" in _system(models.requests["explore"][0])
     assert "planning agent" in _system(models.requests["plan"][0])
     assert "VERDICT: PASS" in _system(models.requests["verify"][0])
+    assert "review agent" in _system(models.requests["review"][0])
     for read_only in ("explore", "plan"):
         assert "Write" not in _tools(models.requests[read_only][0]), read_only
     assert "Write" in _tools(models.requests["general"][0])
-    # verify runs commands but is not given a tool that edits a file.
-    assert "Bash" in _tools(models.requests["verify"][0])
-    assert not {"Write", "Edit", "Agent"} & _tools(models.requests["verify"][0])
+    # verify and review run commands but are not given a tool that edits a file.
+    for cannot_edit in ("verify", "review"):
+        assert "Bash" in _tools(models.requests[cannot_edit][0]), cannot_edit
+        assert not {"Write", "Edit", "Agent"} & _tools(models.requests[cannot_edit][0])
     # One model for the whole tree: the agents ran on the chat's model.
     assert "model" not in results[0]
 
@@ -147,7 +152,7 @@ def test_an_unknown_type_is_refused_and_an_agent_file_adds_it(monkeypatch, app_d
 
     [result] = _tool_results(refused.requests["chat"][-1])
     assert result.startswith("Error: no agent type is named 'reviewer'"), result
-    assert "general, explore, plan, verify" in result
+    assert "general, explore, plan, verify, review" in result
     assert refused.requests["reviewer"] == [], "no agent started"
 
     agents_dir = app_dirs / ".whisper" / "agents"
