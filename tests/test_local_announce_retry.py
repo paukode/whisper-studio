@@ -111,6 +111,23 @@ def test_usage_counts_both_attempts_once(monkeypatch):
     assert usage.input_tokens == 900 + (950 - 920)
 
 
+def test_the_context_size_is_the_prompt_of_the_last_attempt(monkeypatch):
+    """Two attempts of about the same prompt are billed as two prompts. The
+    context the model read is one prompt, the last one."""
+    first = {"prompt_tokens": 130_000, "completion_tokens": 20}
+    second = {"prompt_tokens": 130_040, "completion_tokens": 15}
+    events, _fake = _round(
+        monkeypatch, [([("text", ANNOUNCE)], [], first), ([], [LIST_CALL], second)]
+    )
+    usage = events[-1].usage
+    assert usage.input_tokens == first["prompt_tokens"] + second["prompt_tokens"]
+    assert usage.context_tokens == second["prompt_tokens"]
+
+    events, _fake = _round(monkeypatch, [([], [LIST_CALL], first)])
+    usage = events[-1].usage
+    assert usage.input_tokens == usage.context_tokens == first["prompt_tokens"]
+
+
 def test_a_question_or_a_request_for_input_is_a_real_stop(monkeypatch):
     for text in (
         "Which file should I review first?",

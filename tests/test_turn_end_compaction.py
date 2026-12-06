@@ -431,13 +431,16 @@ class _Answer:
 
     provider = "test"
 
-    def __init__(self, prompt_tokens: int, *, tool_call: bool = False):
+    def __init__(self, prompt_tokens: int, *, tool_call: bool = False, last_attempt: int = 0):
         self.prompt_tokens = prompt_tokens
         self.tool_call = tool_call
+        # The prompt of the round's last request, when the round sent more
+        # than one and ``prompt_tokens`` is their sum (a local retry).
+        self.last_attempt = last_attempt
 
     async def stream_round(self, messages, tools, core_count, round_num, is_last_round):
         yield TextDelta(text="done")
-        usage = Usage(input_tokens=self.prompt_tokens)
+        usage = Usage(input_tokens=self.prompt_tokens, context_tokens=self.last_attempt)
         if self.tool_call:
             content = [
                 {"type": "text", "text": "done"},
@@ -511,6 +514,28 @@ def test_a_chat_turn_hands_its_whole_context_and_last_prompt_size_on(starts):
         {"role": "assistant", "content": [{"type": "text", "text": "done"}]},
     ]
     assert before <= datetime.fromisoformat(since) <= after
+
+
+def test_a_round_that_asked_twice_hands_on_the_size_of_its_last_request(monkeypatch, starts):
+    """A local round that asks again after an empty answer is billed for both
+    requests. Neither one was over the limit: the sum must not start a
+    summary, and the context readout shows one request."""
+    import json
+
+    rows: list[dict] = []
+    monkeypatch.setattr("server.costs.tracker.record_turn", lambda **kw: rows.append(kw))
+    out = _turn("turn-retried", _Answer(260_000, last_attempt=131_000))
+    assert [args[3] for args in starts] == [131_000]
+    assert 131_000 <= turn_end_compaction.TURN_END_TOKENS < 260_000
+    usage = [
+        json.loads(line[len("data: ") :])["usage"]
+        for line in out.split("\n\n")
+        if line.startswith('data: {"usage"')
+    ][-1]
+    assert usage["context_used"] == 131_000
+    # What was billed is the sum, in the frame and in the cost row.
+    assert usage["total_prompt"] == 260_000
+    assert [r["input_tokens"] for r in rows] == [260_000]
 
 
 def test_a_turn_at_the_round_cap_hands_its_context_on(monkeypatch, starts):

@@ -44,12 +44,17 @@ class TurnUsage:
 
     def finished(self, usage: "Usage", round_num: int, context_max: int) -> tuple[str, int]:
         """A call that returned a RoundResult: record it and return its
-        ``usage`` frame with the call's prompt size. The row is written before
-        the frame exists: a Stop or disconnect during the send closes the
-        generator there, and the call was billed."""
+        ``usage`` frame with the size of the context it read. The row is
+        written before the frame exists: a Stop or disconnect during the send
+        closes the generator there, and the call was billed.
+
+        The context size is the prompt of one request. A round that sent
+        more than one (Usage.context_tokens) is recorded with the sum of
+        them, and its context is the last one."""
         self._attempt_open = False
         prompt = self._add(usage, round_num)
-        return self._frame(usage, {"context_used": prompt, "context_max": context_max}), prompt
+        context = usage.context_tokens or prompt
+        return self._frame(usage, {"context_used": context, "context_max": context_max}), context
 
     def unfinished(self, round_num: int) -> str | None:
         """The attempt ended with no RoundResult. Record what the provider
