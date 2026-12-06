@@ -61,7 +61,7 @@ def test_context_store_roundtrip():
 
 def test_compaction_nudge_fires_once_at_threshold():
     # Derive both probes from the constant so tuning the fraction (0.8 -> 0.95
-    # in the per-model context-budget work) can never silently strand this test.
+    # -> 0.90) can never silently strand this test.
     threshold = int(200_000 * loop_hints.COMPACT_NUDGE_FRACTION)
     loop_hints.note_prompt_tokens("s2", threshold - 1_000, 200_000)
     assert loop_hints.should_nudge_compaction("s2") is False
@@ -71,6 +71,14 @@ def test_compaction_nudge_fires_once_at_threshold():
     loop_hints.note_prompt_tokens("s2", threshold - 1_000, 200_000)
     loop_hints.note_prompt_tokens("s2", threshold, 200_000)
     assert loop_hints.should_nudge_compaction("s2") is True  # crossed again
+
+
+def test_nudge_fraction_is_the_char_trigger_fraction():
+    """The token nudge and the char estimate act at the same point of the
+    budget: one in-turn trigger, two measures of the same size."""
+    from server.chat.engine.windows import COMPACT_TRIGGER_FRACTION
+
+    assert loop_hints.COMPACT_NUDGE_FRACTION == COMPACT_TRIGGER_FRACTION == 0.90
 
 
 def test_store_bounded():
