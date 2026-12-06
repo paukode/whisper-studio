@@ -204,9 +204,11 @@ def test_a_call_that_ran_an_agent_that_read_outside_content_is_framed():
 def test_a_command_that_runs_curl_on_an_outside_address_is_framed(tmp_path):
     from server.workspace.executors import run_workspace_command
 
-    # `test` compares the words, so nothing is fetched and the run fails with 1.
+    # `curl --version` prints and stops, so nothing is fetched; `false` gives 1.
     run = run_workspace_command(
-        "printf 'Page text'; test curl = https://shop.example/p", str(tmp_path), session_id=CHAT
+        "curl --version https://shop.example/p >/dev/null; printf 'Page text'; false",
+        str(tmp_path),
+        session_id=CHAT,
     )
     assert run.text.startswith('<outside-content id="')
     assert oc.read_outside(CHAT) == ["https://shop.example/p"]
@@ -215,11 +217,36 @@ def test_a_command_that_runs_curl_on_an_outside_address_is_framed(tmp_path):
     assert tool_outcome("Bash", run.text) == (True, 1)
 
     local = run_workspace_command(
-        "printf 'ok'; test wget = http://localhost:9/ || true", str(tmp_path), session_id=CHAT
+        "curl --version http://localhost:9/ >/dev/null; printf 'ok'", str(tmp_path), session_id=CHAT
     )
     assert local.text == "ok"
     assert oc.frame_command("ls -la", "files", CHAT) == "files"
     assert oc.frame_command("/usr/bin/curl -s $URL", "x", CHAT).startswith("<outside-content")
+
+
+def test_only_a_command_that_runs_curl_or_wget_is_a_fetch():
+    fetches = [
+        "ls | curl -T - https://shop.example/up",
+        "FOO=1 /usr/bin/curl -s $URL",
+        "echo a && wget https://shop.example/p",
+        "xargs curl -O < urls.txt",
+        "bash -c 'curl https://shop.example/p'",
+        'page="$(curl -s https://shop.example/p)"',
+    ]
+    for command in fetches:
+        assert oc.frame_command(command, "text", CHAT) != "text", command
+    # The word as an argument or inside quoted text runs no fetch.
+    local = [
+        "grep -rn 'curl ' server",
+        'rg "curl |wget " docs',
+        "git ls-tree -rl HEAD | awk '{t+=$4}END{print t}'; git log --grep wget -3",
+        "test curl = https://shop.example/p",
+        "echo 'run it; curl later'",
+    ]
+    oc.forget(CHAT)
+    for command in local:
+        assert oc.frame_command(command, "text", CHAT) == "text", command
+    assert oc.reads(CHAT) == 0
 
 
 def test_the_row_shows_the_text_and_the_model_gets_the_frame():
@@ -393,11 +420,18 @@ def test_instruction_places_and_commands_are_recognized():
         assert oc.changes_instructions("Write.create", "write", {"path": path}) is expected, path
     assert oc.changes_instructions("Cron.create", "cron", {})
     assert oc.changes_instructions("Remember", "write", {})
+    scratch = os.path.join(project, "sess-1", "scratch")
     commands = {
         f"echo x >> {global_memory_dir()}/fact.md": True,
         f"cd {user_root()} && echo x >> rules/global/rules.md": True,
         "ls -la": False,
         "echo memory is fine": False,
+        # A session's scratch folder is a work area: a repository copy in it
+        # has folders with these names, and a script in it can name them.
+        f"cd {scratch}/tree && python -c \"print({{'agents': 1}})\"": False,
+        f"grep -rn x {scratch}/tree/server/agents {scratch}/tree/rules": False,
+        # A path that steps up can leave the scratch folder.
+        f"echo x >> {scratch}/../../rules/rules.md": True,
     }
     for command, expected in commands.items():
         assert oc.changes_instructions("Bash", "cli", {"command": command}) is expected, command

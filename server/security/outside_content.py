@@ -320,8 +320,31 @@ def frame_nested(text, tool_name: str, session_id: str, reads_before: int):
 
 # ── Commands ──────────────────────────────────────────────────────────────────
 
-# curl or wget as a program of the command line, with or without its folder.
-_FETCH_COMMAND = re.compile(r"(?<![\w.-])(?:[\w./-]*/)?(?:curl|wget)(?=\s)")
+# curl or wget as a program that the command line runs, with or without its
+# folder. The word in another place is an argument (``grep curl``,
+# ``rg "curl |wget "``) and fetches nothing.
+_FETCH_WORD = r"\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:[\w./-]*/)?(?:curl|wget)(?=\s)"
+# Outside quoted text: the first word of the line or of a part of it (after
+# | ; & ( { or a line break), or after a word that runs its arguments.
+_FETCH_PROGRAM = re.compile(
+    r"(?:^|[|;&({\n]"
+    r"|(?<![\w.-])(?:xargs|env|sudo|nohup|time|exec|command|builtin|then|do|else)\s)" + _FETCH_WORD
+)
+# In any text: the first word of a command substitution, or of the text a
+# shell runs with -c.
+_FETCH_NESTED = re.compile(
+    r"(?:\$\(|`|(?<![\w.-])(?:sh|bash|zsh|dash|ksh)\s+-[a-z]*c[a-z]*\s+['\"])" + _FETCH_WORD
+)
+
+
+def _runs_a_fetch(command: str) -> bool:
+    from server.security.command_validator import _without_quoted_text
+
+    return bool(
+        _FETCH_NESTED.search(command) or _FETCH_PROGRAM.search(_without_quoted_text(command))
+    )
+
+
 _LOCAL_HOST = re.compile(r"(?<![\w.-])(?:localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1\])\b")
 
 
@@ -330,7 +353,7 @@ def frame_command(command: str, text, session_id: str | None):
     wget on an address that is not on this Mac. A command whose only
     addresses are local (a dev server) is the person's own, as a local
     preview page is."""
-    if not isinstance(text, str) or not text or not _FETCH_COMMAND.search(command or ""):
+    if not isinstance(text, str) or not text or not _runs_a_fetch(command or ""):
         return text
     urls = [u.rstrip(_TRAILING) for u in _URL_RE.findall(command)]
     outside = [u for u in urls if not is_local_url(u)]
@@ -474,10 +497,30 @@ def _command_names_instruction_file(payload: dict) -> bool:
     for place in (*dirs, *files):
         if any(s in text for s in _spellings(place)):
             return True
+    text = _without_scratch_folders(text, _spellings(data_root()))
     for root in (user_root(), data_root(), projects_root()):
         if any(s in text for s in _spellings(root)) and _NAMES_RE.search(text):
             return True
     return False
+
+
+def _without_scratch_folders(text: str, data_spellings: set[str]) -> str:
+    """``text`` with no path of a session's scratch folder. That folder is a
+    session's own work area under the data root, and holds no instructions:
+    a command that works in it (a copy of a repository with a ``rules`` or an
+    ``agents`` folder) changes none. A text that steps up a folder (``..``)
+    stays as it is, because such a path can leave the scratch folder."""
+    if ".." in text:
+        return text
+    from server.infrastructure.session_paths import SCRATCH
+
+    for spelling in sorted(data_spellings, key=len, reverse=True):
+        text = re.sub(
+            re.escape(spelling) + r"(?:/[^/\s'\"]+){1,3}/" + re.escape(SCRATCH) + r"(?![\w.-])",
+            " ",
+            text,
+        )
+    return text
 
 
 def changes_instructions(action: str, category: str, payload: dict) -> bool:
