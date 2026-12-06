@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseDocsPageHref, parseWsFileHref } from './wsFileLinks';
+import { parseDocsPageHref, parsePathHref, parseWsFileHref } from './wsFileLinks';
 import { renderMarkdownSafe } from './sanitizeHtml';
 
 describe('parseWsFileHref', () => {
@@ -97,5 +97,55 @@ describe('parseDocsPageHref', () => {
   it('returns null for non-docs hrefs', () => {
     expect(parseDocsPageHref('#wsfile=a.md')).toBeNull();
     expect(parseDocsPageHref('https://example.com')).toBeNull();
+  });
+});
+
+describe('parsePathHref', () => {
+  it('reads a relative path as written by a model link', () => {
+    expect(parsePathHref('agent-prompts/general-purpose.md')).toEqual({
+      path: 'agent-prompts/general-purpose.md',
+    });
+    expect(parsePathHref('./a.md')).toEqual({ path: './a.md' });
+    expect(parsePathHref('../a.md')).toEqual({ path: '../a.md' });
+  });
+
+  it('reads an absolute path and decodes it', () => {
+    expect(parsePathHref('/Users/me/my%20notes/a.md')).toEqual({ path: '/Users/me/my notes/a.md' });
+  });
+
+  it('reads a line or a range after a colon or in an #L fragment', () => {
+    expect(parsePathHref('src/a.ts:12')).toEqual({ path: 'src/a.ts', startLine: 12, endLine: 12 });
+    expect(parsePathHref('src/a.ts:20-12')).toEqual({ path: 'src/a.ts', startLine: 12, endLine: 20 });
+    expect(parsePathHref('src/a.ts#L3-L9')).toEqual({ path: 'src/a.ts', startLine: 3, endLine: 9 });
+    expect(parsePathHref('src/a.ts#L3-9')).toEqual({ path: 'src/a.ts', startLine: 3, endLine: 9 });
+    expect(parsePathHref('src/a.ts:0')).toEqual({ path: 'src/a.ts' });
+  });
+
+  it('drops a query and a fragment that is not a line', () => {
+    expect(parsePathHref('docs/a.md?raw=1#intro')).toEqual({ path: 'docs/a.md' });
+  });
+
+  it('returns null for URLs, in-page anchors and hrefs with no path', () => {
+    for (const href of [
+      'https://example.com/a.md',
+      'mailto:me@example.com',
+      'tel:123',
+      '//example.com/a.md',
+      '#intro',
+      '#wsfile=/w/a.md',
+      '?q=1',
+      '',
+    ]) {
+      expect(parsePathHref(href)).toBeNull();
+    }
+  });
+
+  it('reads the href a model link keeps after marked and DOMPurify', () => {
+    const html = renderMarkdownSafe('[b.md](<agent prompts/b.md>)');
+    const div = document.createElement('div');
+    div.innerHTML = html;
+    expect(parsePathHref(div.querySelector('a')?.getAttribute('href') ?? '')).toEqual({
+      path: 'agent prompts/b.md',
+    });
   });
 });
