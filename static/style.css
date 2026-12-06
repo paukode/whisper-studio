@@ -2861,16 +2861,6 @@ input.segment-speaker {
    doesn't collide with the field's border (e.g. Permissions "Save Mode"). */
 .settings-form .settings-input + .btn { margin-top: 12px; }
 
-/* Inline save feedback (useSaveStatus / <SaveStatus>): sits beside a save
-   button and reports success/failure consistently across settings panels. */
-.save-status {
-    font-size: var(--fs-caption); color: var(--text-muted);
-    display: inline-flex; align-items: center; gap: 4px;
-    white-space: nowrap;
-}
-.save-status--saved { color: var(--accent-live); }
-.save-status--error { color: var(--accent-record); }
-
 /* Memory viewer file cards: head row (name, tier badge, filename pushed
    right) over a two-line clamped description. The desc must be block-level
    here: the shared dropdown desc class relies on a flex-column parent for
