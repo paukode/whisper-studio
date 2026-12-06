@@ -365,12 +365,11 @@ class AgentJournal:
             "usage": prev.get("usage") or {},
         }
         j._save_meta()
-        j.event(
-            "started" if not resumed else "resumed",
-            task=(task or "")[:2000],
-            model=model,
-            run_id=run_id,
-        )
+        # The run writes its one "started" event itself, with its limits
+        # (server/agents/runtime.py). A resume marks where the new run begins
+        # in the record, with the message that resumed it.
+        if resumed:
+            j.event("resumed", task=(task or "")[:2000], model=model, run_id=run_id)
         # The registry row is what the header's task list shows; announcing it
         # here, and its end in finish(), is what puts every agent there live,
         # however it was started (a chat turn, detached, resumed, a workflow).

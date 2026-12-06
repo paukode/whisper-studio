@@ -68,8 +68,13 @@ def test_run_leaves_a_complete_record_and_returns_its_report(monkeypatch):
     assert rec["meta"]["stop_reason"] == "completed"
     assert rec["report"].startswith("FINDINGS:")
     assert isinstance(rec["messages"], list) and rec["messages"][0]["role"] == "user"
-    phases = [json.loads(line)["phase"] for line in open(os.path.join(rec["dir"], "events.jsonl"))]
+    events = [json.loads(line) for line in open(os.path.join(rec["dir"], "events.jsonl"))]
+    phases = [e["phase"] for e in events]
     assert phases[0] == "started" and "tool_call" in phases and phases[-1] == "finished"
+    # One start event per run, with the run's limits, and no gap in the numbers.
+    assert phases.count("started") == 1
+    assert events[0]["max_turns"] == rec["meta"]["max_turns"]
+    assert [e["seq"] for e in events] == list(range(1, len(events) + 1))
 
     row = registry.get_task(result.agent_id)
     assert row is not None and row["status"] == "completed"
