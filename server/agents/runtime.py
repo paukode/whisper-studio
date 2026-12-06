@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from server.agents import agent_hooks
 from server.agents import extensions as budget_extensions
+from server.agents import fork as fork_mod
 from server.agents.config import (
     MAX_AGENT_DEPTH,
     AgentConfig,
@@ -278,6 +279,7 @@ async def run_agent(
     # this call never returns; a resume reuses a stopped agent's id and picks
     # up its stored messages.
     _resume = None
+    _fork_request = None
     if resume_agent_id:
         from server.agents import journal as _journal_mod
 
@@ -290,6 +292,17 @@ async def run_agent(
                 stop_reason="failed",
             )
         agent_id = resume_agent_id
+        if config.agent_type == FORK_TYPE:
+            # A fork continues with the system prompt and tools it started
+            # with, never with a general agent's.
+            _fork_request = fork_mod.kept_request(_resume["dir"])
+            if _fork_request is None:
+                return AgentResult(
+                    agent_id=resume_agent_id,
+                    agent_type=FORK_TYPE,
+                    output=f"[Agent Error] Agent {resume_agent_id}: {fork_mod.NO_KEPT_REQUEST}",
+                    stop_reason="failed",
+                )
     else:
         agent_id = agent_id or uuid.uuid4().hex[:10]
     message_bus.create_mailbox(agent_id, session_id=session_id)
@@ -327,6 +340,11 @@ async def run_agent(
         isolation=isolation,
         asks_in_chat=asks_in_chat,
     )
+    if fork is not None and journal is not None:
+        try:
+            fork_mod.keep_request(journal.dir, fork)
+        except (OSError, TypeError, ValueError) as e:
+            log.warning("agent %s: the fork's request was not kept: %s", agent_id, e)
     # Live budget grant (Extend on the card): rounds/seconds added to the cap
     # and deadline, read by the runner at every round start.
     _extension = budget_extensions.new_extension()
@@ -434,6 +452,7 @@ async def run_agent(
             resume_messages=_resume["messages"] if _resume else None,
             extension=_extension,
             fork=fork,
+            fork_request=_fork_request,
             follow_up_queued=follow_up_queued,
             asks_in_chat=asks_in_chat,
         )
@@ -608,6 +627,7 @@ async def _run_agent_loop(
     extension: dict | None = None,
     cost_source: str = "agent",
     fork: ForkSource | None = None,
+    fork_request: dict | None = None,
     follow_up_queued: bool = False,
     asks_in_chat: bool = False,
 ) -> AgentResult:
@@ -652,8 +672,12 @@ async def _run_agent_loop(
     from server.agents import system_prompt
     from server.agents.type_prompts import GENERAL
 
+    # A fork sends its caller's request: on its first run the caller's own
+    # (``fork``), on a resume the shape its record kept (``fork_request``,
+    # server/agents/fork.py).
+    forked = fork is not None or fork_request is not None
     system = (
-        system_prompt.build(config, ws_path) if fork is None else (config.system_prompt or GENERAL)
+        system_prompt.build(config, ws_path) if not forked else (config.system_prompt or GENERAL)
     )
 
     # Messages to this agent reach it through its inbox, read at the start of
@@ -702,18 +726,24 @@ async def _run_agent_loop(
     deferred_tool_index = access.deferred_index(
         dispatcher=uses_dispatcher(model_key_for_id(model_id))
     )
-    if deferred_tool_index and fork is None:
+    if deferred_tool_index and not forked:
         system += "\n\n" + deferred_tool_index
 
     from server.chat.tool_pool import fixed_for_turn
 
-    if fork is not None:
+    if forked:
         # The caller's tools array, unchanged, so the request keeps the
         # caller's prefix. What runs is still the fork's own scope, read again
         # each round.
+        _fork_tools = (
+            (fork.tools, fork.core_count)
+            if fork is not None
+            else (fork_request["tools"], fork_request.get("core_count"))
+        )
+
         def _fork_catalog():
             access.refresh()
-            return fork.tools, fork.core_count
+            return _fork_tools
 
         _tool_catalog = fixed_for_turn(_fork_catalog)
     else:
@@ -788,6 +818,8 @@ async def _run_agent_loop(
             **agent_cache_args(system),
             effort_label=effort_label,
         )
+    if fork_request is not None and adapter is not None:
+        adapter = fork_mod.shaped_like(adapter, fork_request)
 
     # Progress events publish to event_channel when set (e.g. a background
     # subagent's private channel) so they don't bleed into a concurrent
@@ -863,6 +895,8 @@ async def _run_agent_loop(
                 supports_tool_choice=serving.supports_tool_choice(model_key),
             )
         )
+        if fork_request is not None:
+            adapter = fork_mod.shaped_like(adapter, fork_request)
 
     from server.chat.engine.policy import TurnPolicy
     from server.chat.engine.runner import TurnContext, run_turn

@@ -15,12 +15,21 @@ fork. A fork's tools array is its caller's, unchanged, so the prefix stays
 the same: what the fork may run is decided at execution by its tool scope
 (server/agents/tool_access.py), as for any agent. A fork cannot start
 another fork; the Agent tool refuses the call (server/agent_tools/spawn.py).
+
+A follow-up resumes a fork as a fork. Its record keeps the shape of the
+request it started with (``fork.json``: the system prompt, the cache and
+effort settings, and the tools array), and the resumed run sends that shape
+again with its stored messages (``keep_request``, ``kept_request``,
+``shaped_like``). What the resumed run may execute is decided again, by the
+tool scope and the approval gate of the new run.
 """
 
 from __future__ import annotations
 
 import contextvars
 import copy
+import json
+import os
 from dataclasses import dataclass
 from typing import Any
 
@@ -75,6 +84,74 @@ def fork_messages(source: ForkSource, brief: str) -> list:
     content.append({"type": "text", "text": BRIEF_INTRO + brief})
     messages.append({"role": "user", "content": content})
     return messages
+
+
+# The file of a fork's record that keeps the shape of its request.
+REQUEST_FILE = "fork.json"
+
+# The fields of an adapter that shape its requests, by provider: the system
+# prompt as the adapter sends it, and its cache and effort settings.
+_SHAPE_FIELDS = {
+    "anthropic": (
+        "system_prompt",
+        "system_static",
+        "system_dynamic",
+        "caching_on",
+        "cache_ttl",
+        "effort_label",
+    ),
+    "openai": ("system", "effort"),
+    "local": ("system_prompt", "thinking_level", "tools_enabled"),
+}
+
+
+def keep_request(record_dir: str, source: ForkSource) -> None:
+    """Write the shape of a fork's request into its record, so a resume
+    sends the same system prompt and tools array."""
+    provider = source.adapter.provider
+    kept = {
+        "provider": provider,
+        "adapter": {name: getattr(source.adapter, name) for name in _SHAPE_FIELDS[provider]},
+        "tools": source.tools,
+        "core_count": source.core_count,
+    }
+    path = os.path.join(record_dir, REQUEST_FILE)
+    tmp = f"{path}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(kept, f, ensure_ascii=False)
+    os.replace(tmp, path)
+
+
+def kept_request(record_dir: str) -> dict | None:
+    """The request shape a fork's record keeps, or None when it has none."""
+    try:
+        with open(os.path.join(record_dir, REQUEST_FILE), encoding="utf-8") as f:
+            kept = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(kept, dict) or not isinstance(kept.get("tools"), list):
+        return None
+    return kept
+
+
+NO_KEPT_REQUEST = (
+    "the record of this fork does not hold its request (the system prompt and tools "
+    "it started with), so it cannot continue as a fork. Start a new fork."
+)
+
+
+def shaped_like(adapter: Any, kept: dict) -> Any:
+    """``adapter`` (the one a run on this model gets now) with the request
+    shape a fork's record kept. Raises ValueError when the record is of
+    another provider's request."""
+    if kept.get("provider") != adapter.provider:
+        raise ValueError(
+            f"this fork started on a {kept.get('provider')} model and cannot continue "
+            f"on a {adapter.provider} model"
+        )
+    for name, value in (kept.get("adapter") or {}).items():
+        setattr(adapter, name, value)
+    return adapter
 
 
 # What a provider adapter keeps for the round in flight. A fork's adapter

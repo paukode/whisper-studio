@@ -289,8 +289,9 @@ def resume_agent(agent_id: str, follow_up: str, *, session_id: str = "") -> bool
     an agent that asked in the chat asks there again. It gets a new run id
     and a new budget. The run is detached (the caller's turn does not wait)
     and its reply lands in the session as an agent report. Raises ValueError
-    when there is no stored record. Must be called from the server event
-    loop.
+    when there is no stored record, or when a fork's record does not hold
+    the request it started with (server/agents/fork.py). Must be called from
+    the server event loop.
     """
     from server.agents import journal as journal_mod
 
@@ -300,6 +301,11 @@ def resume_agent(agent_id: str, follow_up: str, *, session_id: str = "") -> bool
     meta = rec.get("meta") or {}
     sid = session_id or str(meta.get("session_id") or "")
     agent_type = str(meta.get("agent_type") or "general")
+    if agent_type == FORK_TYPE:
+        from server.agents import fork as fork_mod
+
+        if fork_mod.kept_request(rec["dir"]) is None:
+            raise ValueError(fork_mod.NO_KEPT_REQUEST)
     model_id = str(meta.get("model") or "") or None
     read_only = bool(meta.get("read_only"))
     isolation = str(meta.get("isolation") or "none")

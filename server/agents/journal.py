@@ -281,6 +281,7 @@ class AgentJournal:
 
     def __init__(self, agent_id: str, dir_path: str):
         self.agent_id = agent_id
+        self.dir = dir_path
         self.events_path = os.path.join(dir_path, "events.jsonl")
         self.messages_path = os.path.join(dir_path, "messages.json")
         self.report_path = os.path.join(dir_path, "report.md")
