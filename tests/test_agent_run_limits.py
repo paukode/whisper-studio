@@ -232,9 +232,22 @@ def test_agents_nest_at_most_three_levels(monkeypatch, app_dirs):
     assert result["status"] == "completed"
 
 
-def test_a_background_agent_waits_as_pending_while_no_slot_is_free(monkeypatch, app_dirs):
-    monkeypatch.setattr(detached, "DETACHED_CONCURRENCY", 2)
+def test_as_many_background_agents_run_as_the_agent_tool_says(monkeypatch, app_dirs):
+    """The model plans parallel work from the Agent tool's text, so the number
+    of background agents it says run at a time is the number that do: one
+    more waits as pending until a slot frees."""
+    import re
+
+    from server.agent_tools.schemas import SPAWN_AGENT_TOOL
+
+    stated = re.search(
+        r"The app runs (\d+) background agents at a time", SPAWN_AGENT_TOOL["description"]
+    )
+    assert stated, "the Agent tool says how many background agents run at a time"
+    slots = int(stated.group(1))
+    assert slots == detached.DETACHED_CONCURRENCY
     monkeypatch.setattr(detached, "_sem", None)
+    markers = [f"bg-{i}" for i in range(slots + 1)]
     release = threading.Event()
     seen: dict = {}
 
@@ -247,28 +260,26 @@ def test_a_background_agent_waits_as_pending_while_no_slot_is_free(monkeypatch, 
 
     def chat(request: dict, n: int) -> list[dict]:
         if n == 1:
-            return tool_round(
-                *(_agent(m, background=True, name=m) for m in ("bg-a", "bg-b", "bg-c"))
-            )
+            return tool_round(*(_agent(m, background=True, name=m) for m in markers))
         if n == 2:
             ids = [json.loads(r)["task_id"] for r in tool_results(request)]
-            # The first two hold the two slots in their model call.
+            # The first ones hold every slot in their model call.
             for _ in range(500):
-                if len(models.requests["bg-a"]) + len(models.requests["bg-b"]) == 2:
+                if sum(len(models.requests[m]) for m in markers) == slots:
                     break
                 real_time.sleep(0.01)
-            seen["while_full"] = [registry.get_task(i)["status"] for i in ids]
+            seen["while_full"] = sorted(registry.get_task(i)["status"] for i in ids)
             release.set()
             return tool_round(("w", "Job", {"action": "wait", "task_ids": ids}))
         seen["after"] = tool_results(request)[0]
-        return text_round("All three reported.")
+        return text_round("All of them reported.")
 
-    models = ModelRouter(chat=chat, **{m: slow(m) for m in ("bg-a", "bg-b", "bg-c")})
+    models = ModelRouter(chat=chat, **{m: slow(m) for m in markers})
 
     session_id = _turn(monkeypatch, models)
 
-    assert seen["while_full"] == ["running", "running", "pending"]
-    for m in ("bg-a", "bg-b", "bg-c"):
+    assert seen["while_full"] == ["pending"] + ["running"] * slots
+    for m in markers:
         assert f"{m} finished." in seen["after"]
     rows = registry.list_tasks(session_id=session_id, kind="agent")
-    assert sorted(r["status"] for r in rows) == ["completed"] * 3
+    assert sorted(r["status"] for r in rows) == ["completed"] * len(markers)

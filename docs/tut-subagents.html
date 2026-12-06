@@ -218,8 +218,9 @@
 
     <h2 id="parallel-run">Run agents at the same time</h2>
     <p>To run parts at the same time, the assistant starts several agents in one reply, each in the
-      background. The chat coordinates the work: it gives the briefs, examines the reports, and
-      writes the answer.</p>
+      background. The app runs maximum 2 background agents at the same time. The others wait in the
+      <code>pending</code> state and start when an agent ends. The chat coordinates the work: it
+      gives the briefs, examines the reports, and writes the answer.</p>
     <ol class="steps">
       <li>
         <h4>Describe the work</h4>

@@ -7,6 +7,7 @@ and are dispatched by server/tool_router.py.
 """
 
 from server.agents.brief import BRIEF_GUIDE, BRIEF_PROPERTIES, BRIEF_REQUIRED
+from server.tasks.agents import DETACHED_CONCURRENCY
 
 # ── Config tools ──────────────────────────────────────────────────────────────
 
@@ -307,8 +308,9 @@ SPAWN_AGENT_TOOL = {
         "An agent file adds a type: ~/.whisper/agents/<name>.md for every project, or "
         ".whisper/agents/<name>.md in the project. A type name that no file and no "
         "built-in type has is refused. For independent parts of a task, start several "
-        "agents in one reply with background true: each runs at the same time and "
-        "reports back when it ends."
+        "agents in one reply with background true. The app runs "
+        f"{DETACHED_CONCURRENCY} background agents at a time, across all chats: the "
+        "others wait as pending and start when one ends. Each reports back when it ends."
     ),
     "input_schema": {
         "type": "object",
