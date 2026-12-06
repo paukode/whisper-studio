@@ -74,6 +74,11 @@
         target changes mid-recording), <code>set_speakers</code> (the participant count, sent at each connection and when it changes), and
         <code>stop</code>.</li>
     </ul>
+    <p>While the socket is down, the page keeps the captured audio in a queue, and the reconnect
+      sends the queue. If you stop the recording while the socket is down, the page connects again
+      for a maximum of 5 seconds, sends the queue and then sends <code>stop</code>. If the server
+      does not answer in that time, a warning shows the number of seconds of audio that the
+      transcript does not contain.</p>
 
     <h2 id="backend-selection">Choosing a backend at connect</h2>
     <p>The ASR backend is resolved <b>once</b>, at connect time, so a mid-recording Settings change can
