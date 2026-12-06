@@ -71,6 +71,16 @@ export interface WorkspaceRef {
   folder?: boolean;
 }
 
+/** The `/init` command a user row ran (hooks/initCommand.ts). The row shows
+ *  what the user typed, and the model got a longer instruction built from
+ *  these fields: the note after the command and the instructions file of the
+ *  project that was connected. */
+export interface InitCommand {
+  name: 'init';
+  note: string;
+  path: string;
+}
+
 /** The tokens of one turn (or one leg of it), summed over every model call
  *  it sent, saved with the message.
  *
@@ -182,6 +192,10 @@ export interface ChatMessage {
    *  A resend whose uploads never finished uploads them again
    *  (chatStream/resend.ts). */
   workspaceRefs?: WorkspaceRef[];
+  /** The command this user row ran, when the model got more than the row
+   *  shows. Saved with the session, so a Regenerate or an edit of the row
+   *  builds the request again (chatStream/resend.ts). */
+  command?: InitCommand;
   userQuestion?: {
     question: string;
     options: string[];

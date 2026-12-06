@@ -370,6 +370,10 @@
       file already, the assistant keeps what you wrote and adds what is missing. Add a note after the
       command to tell it what to include, for example <code>/init say how the export job runs</code>.
       Connect a workspace first. You cannot run <code>/init</code> while a reply streams.</p>
+    <p>The message in the chat shows only the command that you typed. When you regenerate the
+      message, or edit the note, the assistant gets the full instruction again for the same
+      project. If a different project is connected at that time, the app does not send the
+      message. Connect the first project, or type <code>/init</code> again.</p>
 
     <h3 id="rename">/rename</h3>
     <p><code>/rename &lt;new title&gt;</code> sets a custom title for the current session and marks it as

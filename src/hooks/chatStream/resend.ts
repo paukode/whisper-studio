@@ -12,6 +12,12 @@
  * it: the user is told instead, before anything changes, because the model
  * would answer about some other file.
  *
+ * A row that ran `/init` shows only what the user typed. Its request is
+ * built again from the command the row recorded (../initCommand), for the
+ * project that is connected now, so the model gets the whole instruction
+ * and the row stays short. An edit that is no longer `/init` is a plain
+ * message.
+ *
  * Resolves to whether the cut ran: false when the message was not sent
  * again (the upload refusal, a Cancel in the dialog, another operation of
  * the session still running, a failed step), so an edit box keeps its text.
@@ -20,7 +26,8 @@ import { newRowId } from '@/stores/chatStore';
 import { getChatStore } from '@/stores/sessionRuntimes';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useUIStore } from '@/stores/uiStore';
-import { sendChatTurn } from '../useChatStream';
+import { initNote, initRequest } from '../initCommand';
+import { sendChatTurn, type SendOptions } from '../useChatStream';
 import { runVersionsCut } from './versions';
 import { sendWithWorkspaceRefs } from './workspaceFileTurn';
 
@@ -42,6 +49,16 @@ export async function resendUserMessage(index: number, content?: string): Promis
     return false;
   }
 
+  let question = text;
+  let shown: Pick<SendOptions, 'displayText' | 'command'> = {};
+  const note = message.command?.name === 'init' ? initNote(text) : null;
+  if (message.command && note !== null) {
+    const request = await initRequest(note, useUIStore.getState().addToast, message.command.path);
+    if (!request) return false;
+    question = request.prompt;
+    shown = { displayText: text, command: request.command };
+  }
+
   const rowId = newRowId();
   if (!(await runVersionsCut(sessionId, 'edit', { row_id: message.id, new_head_id: rowId }))) return false;
 
@@ -57,11 +74,12 @@ export async function resendUserMessage(index: number, content?: string): Promis
     return true;
   }
 
-  const sent = await sendChatTurn(text, {
+  const sent = await sendChatTurn(question, {
     attachmentIds: message.attachmentIds,
     attachmentNames: message.attachmentNames,
     sessionId,
     rowId,
+    ...shown,
   });
   // A send refused before it added the row (consent declined, too many
   // active sessions) still leaves the new version: the server already made
@@ -76,6 +94,7 @@ export async function resendUserMessage(index: number, content?: string): Promis
       timestamp: new Date().toISOString(),
       ...(names.length ? { attachmentNames: names } : {}),
       ...(ids.length ? { attachmentIds: ids } : {}),
+      ...(shown.command ? { command: shown.command } : {}),
     });
   }
   return true;

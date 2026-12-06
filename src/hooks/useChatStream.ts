@@ -51,6 +51,9 @@ export interface SendOptions {
    *  `question` sent to the model — e.g. a bare `/skill` command whose
    *  payload carries a synthetic anchor sentence the user never typed. */
   displayText?: string;
+  /** The command `displayText` stands for, recorded on the user row so the
+   *  row can be sent again (./chatStream/resend). */
+  command?: ChatMessage['command'];
   hideUserMessage?: boolean;
   /** Either a single tool_result (single AskUser / approval) or
    *  an array (multi-question batch submit from a tabbed card). The backend
@@ -254,6 +257,7 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
       timestamp: new Date().toISOString(),
       ...(opts?.attachmentNames?.length ? { attachmentNames: opts.attachmentNames } : {}),
       ...(opts?.attachmentIds?.length ? { attachmentIds: opts.attachmentIds } : {}),
+      ...(opts?.command ? { command: opts.command } : {}),
     };
     store().addMessage(userMsg);
   }
