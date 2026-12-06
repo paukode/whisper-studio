@@ -10,7 +10,11 @@ prompt cannot:
 1. ``frame``: the tool wraps its result in an ``<outside-content>`` frame. The
    id of the frame is an HMAC of the text under a key made at process start,
    so the page cannot know it and cannot close the frame early to write text
-   that looks like the app's own.
+   that looks like the app's own. The same key tells a frame that the app
+   made from text that only looks like one: the source of a result is what
+   the tool knows (the URL it fetched, the MCP server that answered), never
+   what the text says. ``data`` gives code the text without the frame lines:
+   a tool script parses a result, a model reads the frame.
 2. The record of a chat session: each frame records its source and the URLs in
    it under the chat session, which the chat's agents and tool scripts share.
    ``observe`` reads the history at the start of every turn, so the record
@@ -36,7 +40,9 @@ Limits: another program that reads the network (a script, httpie) is not
 framed, nor is a command that moves to the background or a file that one
 command saved and a later call reads. A script that builds a path at run time
 is not seen by the command check, and history that compaction folded into a
-summary after a restart no longer marks the chat.
+summary after a restart no longer marks the chat. A workflow script that puts
+a tool's data into the brief of an agent passes it with no frame: the read is
+in the chat's record, so the two checks still hold for that agent.
 """
 
 from __future__ import annotations
@@ -61,7 +67,9 @@ _OPEN_RE = re.compile(r'<outside-content id="([0-9a-f]{16})" source="([^"\n]*)">
 # The tools whose whole result is outside content. Each frames its own result
 # where it makes it (web.py, mcp.py, agent_tools/mcp_tools.py), so a tool
 # script and an approved card get the same frame as a direct call.
-_RUNS_NESTED = frozenset({"Agent", "Skill.run", "Job.wait", "Workflow.wait", "ToolScript"})
+# A tool script runs after the approval gate, so it labels its own result
+# around the run (server/executors/tool_script.py).
+_RUNS_NESTED = frozenset({"Agent", "Skill.run", "Job.wait", "Workflow.wait"})
 
 # The card category of a WebFetch that ``needs_send_card`` holds back.
 SEND_CATEGORY = "web"
@@ -264,25 +272,63 @@ def _clean_source(source: str) -> str:
     return re.sub(r'["\n\r<>]', " ", source).strip()[:200] or "outside the app"
 
 
+def _frame_id(source: str, text: str) -> str:
+    return hmac.new(_KEY, f"{source}\0{text}".encode(), hashlib.sha256).hexdigest()[:16]
+
+
+def _own_frame(text: str) -> tuple[str, str, str] | None:
+    """The source, the body and what follows the closing line of ``text``,
+    when ``text`` opens with a frame that this process made: its id is the
+    keyed hash of its source and its body. None for every other text, also
+    one whose frame lines only look right (a page or a server wrote them)."""
+    match = _OPEN_RE.match(text)
+    if match is None:
+        return None
+    frame_id, source = match.groups()
+    close = "\n" + _CLOSE.format(id=frame_id)
+    at = text.rfind(close)
+    if at <= match.end() or not text.startswith("\n", match.end()):
+        return None
+    body = text[match.end() + 1 : at]
+    if not hmac.compare_digest(_frame_id(source, body), frame_id):
+        return None
+    return source, body, text[at + len(close) :]
+
+
 def frame_lines(text: str, source: str, session_id: str | None) -> tuple[str, str]:
     """The opening and the closing line of the frame of ``text``, and the read
     recorded for ``session_id``. The id is the same for the same source and
     text, so the loop guard still sees a repeated result as the same."""
     source = _clean_source(source)
     _record(session_id, source, text)
-    frame_id = hmac.new(_KEY, f"{source}\0{text}".encode(), hashlib.sha256).hexdigest()[:16]
+    frame_id = _frame_id(source, text)
     return _OPEN.format(id=frame_id, source=source), _CLOSE.format(id=frame_id)
 
 
 def frame(text: str, source: str, session_id: str | None) -> str:
-    """``text`` in an outside-content frame, and the read recorded for
-    ``session_id``. A text that is a frame already comes back as it is."""
+    """``text`` in an outside-content frame, and the read from ``source``
+    recorded for ``session_id``. A text that is one whole frame that the app
+    made comes back as it is, and the read is recorded the same. Text that
+    only looks like a frame is framed as any other text."""
     if not isinstance(text, str):
         text = str(text)
-    if _OPEN_RE.match(text):
+    own = _own_frame(text)
+    if own is not None and not own[2]:
+        _record(session_id, _clean_source(source), own[1])
         return text
     head, tail = frame_lines(text, source, session_id)
     return f"{head}\n{text}\n{tail}"
+
+
+def data(text):
+    """What code reads of a tool result: ``text`` without the frame lines
+    when the app made its frame, so a tool script can parse it (the JSON of an
+    MCP tool). The source stays in the chat's record. Text that only looks
+    framed comes back as it is: those lines are part of the data."""
+    if not isinstance(text, str):
+        return text
+    own = _own_frame(text)
+    return text if own is None else own[1] + own[2]
 
 
 def unframe(text):
@@ -303,8 +349,8 @@ def unframe(text):
 
 def runs_nested(tool_name: str) -> bool:
     """Whether ``tool_name`` returns what other calls read: an agent's report,
-    a skill or a job that ran in an agent, a tool script. Its result is framed
-    when those calls read outside content (server/tool_executor.py)."""
+    a skill or a job that ran in an agent. Its result is framed when those
+    calls read outside content (server/tool_executor.py)."""
     return tool_name in _RUNS_NESTED
 
 

@@ -197,8 +197,10 @@ def test_a_call_that_ran_an_agent_that_read_outside_content_is_framed():
     _read_a_page()
     framed = oc.frame_nested("report", "Agent", CHAT, before)
     assert framed.startswith("<outside-content") and oc.unframe(framed) == "report"
-    assert oc.runs_nested("Agent") and oc.runs_nested("ToolScript")
-    assert not oc.runs_nested("Read")
+    assert oc.runs_nested("Agent")
+    # A tool script runs after the approval gate and labels its own result
+    # (tests/test_outside_content_provenance.py).
+    assert not oc.runs_nested("Read") and not oc.runs_nested("ToolScript")
 
 
 def test_a_command_that_runs_curl_on_an_outside_address_is_framed(tmp_path):

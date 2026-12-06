@@ -455,7 +455,13 @@ class WorkflowRun:
                 {"seq": seq, "name": name, "status": "ok", "bytes": len(result), "preview": result}
             )
         self._emit({"type": "tool", "seq": seq, "name": name, "bytes": len(result)})
-        await self._respond(mid, {"output": result})
+        # The program gets the data without the frame lines of outside
+        # content, so it can parse a result (the JSON of an MCP tool). The
+        # source is in the chat's record, and the run's own result gets its
+        # label from there (server/executors/tool_script.py).
+        from server.security import outside_content
+
+        await self._respond(mid, {"output": outside_content.data(result)})
 
     async def _handle_agent(self, mid, params: dict) -> None:
         prompt = params.get("prompt", "")

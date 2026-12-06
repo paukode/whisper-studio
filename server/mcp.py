@@ -900,7 +900,9 @@ class MCPManager:
             output = "\n".join(parts)
             if result.is_error:
                 output = f"[MCP Error] {output}"
-            # The server's text is outside content (server/security/outside_content.py).
+            # The server's text is outside content, and its source is the
+            # server that answered, whatever the text says
+            # (server/security/outside_content.py).
             from server.security.outside_content import frame
 
             return frame(output, f"MCP server {server_name}", session_id)

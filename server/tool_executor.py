@@ -613,8 +613,8 @@ async def execute_tool_batch(
         _started = time.monotonic()
         if _waits:
             tool_scope.begin_wait()
-        # An agent's report or a script's result that used outside content is
-        # outside content too (server/security/outside_content.py).
+        # An agent's report that used outside content is outside content too
+        # (server/security/outside_content.py). A tool script labels its own.
         _reads = outside_content.reads(session_id)
         try:
             try:
