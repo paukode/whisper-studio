@@ -5,14 +5,20 @@ import { useDockStore } from '@/stores/dockStore';
 /**
  * Click delegation for chat links.
  *
- * Two kinds are intercepted so they land in the right-side dock instead of
+ * These kinds are intercepted so they land in the right-side dock instead of
  * navigating away or opening a browser tab:
  *  - Index / semantic-search "source" links use the `#wsfile=<url-encoded path>`
  *    fragment scheme (chosen because the fragment survives HTML sanitization).
  *    A plain click opens the file in the dock; a modifier-click (Cmd/Alt)
  *    reveals it in Finder.
+ *  - A link written as a file path, such as the model's own
+ *    [plan.md](docs/plan.md) or a relative link inside a markdown file the
+ *    dock shows, opens the same way. The web view would otherwise resolve it
+ *    against the app's own address and replace the whole app with the
+ *    backend's 404.
  *  - `http://localhost:*` / `127.0.0.1` / `[::1]` links (a dev server the
  *    assistant mentioned) open in the Live preview pane, mirroring Claude Code.
+ * No other link may load a page in the app window.
  * Returns a cleanup function.
  */
 const PREFIX = '#wsfile=';
@@ -57,8 +63,13 @@ export function parseDocsPageHref(href: string): DocsPageTarget | null {
   return t;
 }
 // Matches http(s) URLs whose host is loopback, so a dev-server link routes to
-// the Live pane rather than hijacking the app tab.
-const LOCALHOST_RE = /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:\d+)?([/?#]|$)/i;
+// the Live pane rather than hijacking the app tab. A scheme-relative one
+// (//localhost:3000) counts: the Mac shell loads a loopback page in place.
+const LOCALHOST_RE = /^(?:https?:)?\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:\d+)?([/?#]|$)/i;
+
+// A URL scheme. No dot in it, so a path with a line ("a.ts:12") is not read
+// as one (the sanitizer drops such an href without a slash anyway).
+const SCHEME_RE = /^[A-Za-z][A-Za-z0-9+-]*:/;
 
 export interface WsFileTarget {
   path: string;
@@ -114,12 +125,65 @@ export function parseWsFileHref(href: string): WsFileTarget | null {
   return t;
 }
 
+/**
+ * Parse an href written as a file path: relative (`docs/a.md`, `./a.md`,
+ * `../a.md`) or absolute (`/Users/me/a.md`), with an optional line or range
+ * as `:12`, `:12-20`, `#L12` or `#L12-L20`. The path is percent-decoded and a
+ * query is dropped. Returns null for a URL with a scheme, a scheme-relative
+ * URL, an in-page `#anchor`, and an href that names no path (`?q=1`).
+ */
+export function parsePathHref(href: string): WsFileTarget | null {
+  if (!href || href.startsWith('#') || href.startsWith('//') || SCHEME_RE.test(href)) return null;
+  let rest = href;
+  let fragment = '';
+  const hash = rest.indexOf('#');
+  if (hash !== -1) {
+    fragment = rest.slice(hash + 1);
+    rest = rest.slice(0, hash);
+  }
+  const query = rest.indexOf('?');
+  if (query !== -1) rest = rest.slice(0, query);
+  let path: string;
+  try {
+    path = decodeURIComponent(rest);
+  } catch {
+    path = rest;
+  }
+  let lines = /:(\d+)(?:-(\d+))?$/.exec(path);
+  if (lines) path = path.slice(0, lines.index);
+  else lines = /^L(\d+)(?:-L?(\d+))?$/.exec(fragment);
+  if (!path) return null;
+  const t: WsFileTarget = { path };
+  if (lines) {
+    let s = parseInt(lines[1], 10);
+    let e = lines[2] ? parseInt(lines[2], 10) : s;
+    if (e < s) [s, e] = [e, s];
+    if (s >= 1) {
+      t.startLine = s;
+      t.endLine = e;
+    }
+  }
+  return t;
+}
+
+/** An absolute path with its `.`, `..` and empty segments resolved, so two
+ *  links to one file open the same dock panel. */
+function normalizePath(path: string): string {
+  const out: string[] = [];
+  for (const seg of path.split('/')) {
+    if (seg === '' || seg === '.') continue;
+    if (seg === '..') out.pop();
+    else out.push(seg);
+  }
+  return `/${out.join('/')}`;
+}
+
 // The connected-workspace root, used to canonicalize the relative paths that
 // legacy citations (old transcripts, pre-absolute-href) carry so they dedupe to
 // the same dock panel as absolute ones. Fetched fresh per click (never cached):
 // new citations are absolute so this runs only for rare legacy relative links,
 // and a cache would go stale/negative when the user switches or disconnects a
-// workspace — opening the wrong file.
+// workspace, opening the wrong file.
 async function workspaceRoot(): Promise<string | null> {
   try {
     const s = await get<{ connected: boolean; path?: string }>('/api/workspace/status');
@@ -129,18 +193,50 @@ async function workspaceRoot(): Promise<string | null> {
   }
 }
 
-async function openCitedFile(t: WsFileTarget): Promise<void> {
-  let path = t.path;
-  if (!path.startsWith('/')) {
+/** ``path`` made absolute and normalized: a relative one against ``baseDir``
+ *  (absolute or workspace-relative) and then the connected workspace. Null
+ *  for a relative path with no workspace connected. */
+async function resolvePath(path: string, baseDir?: string): Promise<string | null> {
+  let full = path;
+  if (!full.startsWith('/') && baseDir) full = `${baseDir}/${full}`;
+  if (!full.startsWith('/')) {
     const root = await workspaceRoot();
-    if (root) path = `${root}/${path}`;
+    if (!root) return null;
+    full = `${root}/${full}`;
+  }
+  return normalizePath(full);
+}
+
+function fileName(t: WsFileTarget): string {
+  return t.path.split('/').filter(Boolean).pop() || t.path;
+}
+
+function errorToast(message: string): void {
+  useUIStore.getState().addToast({ type: 'error', message });
+}
+
+async function openCitedFile(t: WsFileTarget, baseDir?: string): Promise<void> {
+  const path = await resolvePath(t.path, baseDir);
+  if (!path) {
+    errorToast(`Couldn't open ${fileName(t)}: no workspace is connected.`);
+    return;
   }
   useDockStore.getState().openFile({
     path,
-    title: t.path.split('/').pop() || t.path,
+    title: fileName(t),
     startLine: t.startLine,
     endLine: t.endLine,
   });
+}
+
+async function revealFile(t: WsFileTarget, baseDir?: string): Promise<void> {
+  const path = await resolvePath(t.path, baseDir);
+  try {
+    if (!path) throw new Error('no workspace');
+    await post('/api/workspace/reveal', { path });
+  } catch {
+    errorToast(`Couldn't reveal ${fileName(t)}. Is it in the connected workspace?`);
+  }
 }
 
 // A just-created deliverable: open with the OS default app, the way a Finder
@@ -151,10 +247,18 @@ async function openFileExternally(t: WsFileTarget, name: string): Promise<void> 
   try {
     await post('/api/workspace/open-with', { path: t.path });
   } catch {
-    useUIStore.getState().addToast({
-      type: 'error',
-      message: `Couldn't open ${name} — is its workspace still connected?`,
-    });
+    errorToast(`Couldn't open ${name}. Is its workspace still connected?`);
+  }
+}
+
+/** True when ``href`` resolves to the app's own address, so following it
+ *  would load a page in place of the app. An in-page #anchor does not. */
+function loadsInAppWindow(href: string): boolean {
+  if (!href || href.startsWith('#')) return false;
+  try {
+    return new URL(href, window.location.href).origin === window.location.origin;
+  } catch {
+    return false;
   }
 }
 
@@ -163,25 +267,41 @@ async function openFileExternally(t: WsFileTarget, name: string): Promise<void> 
 function chatLinkHint(href: string): string | null {
   if (LOCALHOST_RE.test(href)) return 'Opens in the Live preview pane';
   if (href.startsWith(DOCS_PREFIX)) return 'Opens this documentation page in the side panel';
-  if (!href.startsWith(PREFIX)) return null;
   const revealHint = 'Cmd-click to reveal in Finder.';
-  return href.includes('&open=os')
-    ? `Click to open in your default app. ${revealHint}`
-    : `Click to open in the side panel. ${revealHint}`;
+  if (href.startsWith(PREFIX)) {
+    return href.includes('&open=os')
+      ? `Click to open in your default app. ${revealHint}`
+      : `Click to open in the side panel. ${revealHint}`;
+  }
+  if (parsePathHref(href)) return `Click to open in the side panel. ${revealHint}`;
+  return null;
 }
 
-export function attachWsFileHandlers(container: HTMLElement): () => void {
+export interface LinkHandlerOptions {
+  /** The folder a relative path link resolves against: the folder of the
+   *  markdown file on show. Unset (the chat): the connected workspace. */
+  baseDir?: string;
+}
+
+export function attachWsFileHandlers(
+  container: HTMLElement,
+  { baseDir }: LinkHandlerOptions = {},
+): () => void {
   const onClick = (e: MouseEvent) => {
     const anchor = (e.target as HTMLElement | null)?.closest('a');
     if (!anchor) return;
     const href = anchor.getAttribute('href') || '';
+    const modifier = e.metaKey || e.altKey;
 
     // Route localhost/dev-server links into the Live preview pane. A
-    // modifier-click still falls through to the browser's default (open in a
-    // real tab) as an escape hatch.
-    if (LOCALHOST_RE.test(href) && !(e.metaKey || e.altKey)) {
+    // modifier-click opens a real browser tab instead (the Mac shell hands
+    // window.open to the default browser); left to the default action, the
+    // Mac shell would load the page in place of the app.
+    if (LOCALHOST_RE.test(href)) {
       e.preventDefault();
-      useDockStore.getState().previewUrl(href);
+      const url = new URL(href, window.location.href).href;
+      if (modifier) window.open(url, '_blank', 'noopener');
+      else useDockStore.getState().previewUrl(url);
       return;
     }
 
@@ -195,32 +315,41 @@ export function attachWsFileHandlers(container: HTMLElement): () => void {
     }
 
     const target = parseWsFileHref(href);
-    if (!target) return;
-    e.preventDefault();
-    const name = target.path.split('/').pop() || target.path;
+    if (target) {
+      e.preventDefault();
 
-    // Escape hatch: modifier-click reveals the file in the OS file browser.
-    if (e.metaKey || e.altKey) {
-      void post('/api/workspace/reveal', { path: target.path }).catch(() => {
-        useUIStore.getState().addToast({
-          type: 'error',
-          message: `Couldn't reveal ${name} — is it in the connected workspace?`,
-        });
-      });
+      // Escape hatch: modifier-click reveals the file in the OS file browser.
+      if (modifier) {
+        void revealFile(target);
+        return;
+      }
+
+      // A created-file link has no in-app dock view to fall back to, so a
+      // plain click opens it externally. Modifier-click is handled above and
+      // still means "reveal in Finder" either way, for consistency with every
+      // other #wsfile= link.
+      if (target.openMode === 'os') {
+        void openFileExternally(target, fileName(target));
+        return;
+      }
+
+      // Default: open the file in the dock at the cited lines (dedupes by path).
+      void openCitedFile(target);
       return;
     }
 
-    // A created-file link has no in-app dock view to fall back to, so a
-    // plain click opens it externally. Modifier-click is handled above and
-    // still means "reveal in Finder" either way, for consistency with every
-    // other #wsfile= link.
-    if (target.openMode === 'os') {
-      void openFileExternally(target, name);
+    // A link written as a file path opens like a citation, a relative one
+    // resolved against baseDir or the connected workspace.
+    const pathTarget = parsePathHref(href);
+    if (pathTarget) {
+      e.preventDefault();
+      if (modifier) void revealFile(pathTarget, baseDir);
+      else void openCitedFile(pathTarget, baseDir);
       return;
     }
 
-    // Default: open the file in the dock at the cited lines (dedupes by path).
-    void openCitedFile(target);
+    // Anything else on the app's own address (`?q=1`) would replace the app.
+    if (loadsInAppWindow(href)) e.preventDefault();
   };
 
   // Lazily add a discoverability tooltip on hover. Delegated (like the click
