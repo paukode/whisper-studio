@@ -27,6 +27,7 @@ from server.security.explainer import explain_permission
 from server.security.permissions import (
     approval_floor,
     changes_app_config,
+    decided_by,
     resolve_static_decision,
 )
 from server.utils import ndjson_dumps
@@ -349,10 +350,10 @@ async def gate_approval(
     category = spec.category
 
     log.info(
-        "approval: action=%s category=%s session_approvals=%s",
+        "approval: action=%s category=%s %s",
         action,
         category,
-        session_approvals,
+        decided_by(mode, session_approvals),
     )
 
     # A trusted folder skill runs its own scripts with no card. Scoped to the
@@ -571,13 +572,39 @@ async def _ask_in_chat(
         # The agent run does not read the chat's "Yes, all" memory.
         "always_asks": True,
     }
-    if not await agent_asks.ask(asker, card_id, request):
-        return ApprovalStep(REPLY, agent_asks.denied_text(request["tool"], summary))
+    answer = await agent_asks.ask(asker, card_id, request)
+    if not answer.approved:
+        return ApprovalStep(REPLY, answer.refusal)
     late_refusal = turn_workspace_refusal(spec, ws_parsed)
     if late_refusal:
         return ApprovalStep(OUTPUT, late_refusal)
     if new_skill:
         skills.trust(new_skill)
-    # A person approved it: not stamped as an agent's own approval.
-    outcome = await _run_inline(state, ws_parsed)
+    outcome = await _run_card_yes(state, spec, ws_parsed, payload)
     return ApprovalStep(OUTPUT, inline_result_text(action, outcome), outcome.model_note or "")
+
+
+async def _run_card_yes(state, spec, ws_parsed: dict, payload: dict) -> ApprovalOutcome:
+    """Run the card payload ``payload`` after a person's Yes, where the call
+    waits on the card (a background agent's). It takes the entry point of
+    every card's Yes (execute_approved_by_human), so what the Yes makes the
+    app remember (a launch config's pinned command) is remembered here too,
+    and no origin stamp says an agent approved it. The run's time and a
+    write's stats go on ``state``, as for an inline run."""
+    from server.approval.spec import execute_approved_by_human
+
+    payload = dict(payload)
+    if "session_id" in ws_parsed and "session_id" not in payload:
+        payload["session_id"] = ws_parsed["session_id"]
+    if state.tool_id:
+        payload["__tool_use_id__"] = state.tool_id
+    started = time.monotonic()
+    try:
+        outcome = await execute_approved_by_human(spec, payload)
+    except Exception as e:  # noqa: BLE001
+        outcome = ApprovalOutcome(ok=False, error=f"Executor crashed: {e}")
+    finally:
+        elapsed_ms = int((time.monotonic() - started) * 1000)
+        state.duration_ms = (getattr(state, "duration_ms", None) or 0) + elapsed_ms
+    state.stats = outcome.stats
+    return outcome

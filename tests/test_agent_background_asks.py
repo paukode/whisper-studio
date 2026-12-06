@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shlex
 import sys
 import time
 import uuid
@@ -285,23 +286,39 @@ def _write_hooks(project, start: str, stop: str) -> None:
     (data / "hooks.json").write_text(json.dumps(hooks))
 
 
+@pytest.fixture
+def spaced(tmp_path) -> tuple[str, str]:
+    """A folder whose name has a space, and the interpreter at a path in it:
+    the installed app keeps its interpreter under a folder named with two
+    words, so a hook command must quote the paths it runs."""
+    folder = tmp_path / "Northwind Tools"
+    folder.mkdir()
+    python = folder / "python"
+    python.symlink_to(sys.executable)
+    return str(folder), str(python)
+
+
 def _foreground(task: str) -> tuple[str, str, dict]:
     return ("fg", "Agent", {"task": task, "report": "The checklist result"})
 
 
-def test_subagent_hooks_add_context_and_send_the_run_back_once(monkeypatch, project):
-    gate = project.parent / "stop_gate.py"
+def test_subagent_hooks_add_context_and_send_the_run_back_once(monkeypatch, project, spaced):
+    folder, python = spaced
+    gate = f"{folder}/stop_gate.py"
     calls = project.parent / "stop_calls.jsonl"
-    gate.write_text(
-        "import json, sys\n"
-        "p = json.load(sys.stdin)\n"
-        f"open({str(calls)!r}, 'a').write(json.dumps(p) + '\\n')\n"
-        "if not p['stop_hook_active']:\n"
-        "    print('Run the Northwind checklist before you report.', file=sys.stderr)\n"
-        "    sys.exit(2)\n"
-    )
+    with open(gate, "w") as f:
+        f.write(
+            "import json, sys\n"
+            "p = json.load(sys.stdin)\n"
+            f"open({str(calls)!r}, 'a').write(json.dumps(p) + '\\n')\n"
+            "if not p['stop_hook_active']:\n"
+            "    print('Run the Northwind checklist before you report.', file=sys.stderr)\n"
+            "    sys.exit(2)\n"
+        )
     _write_hooks(
-        project, "echo 'Northwind release freeze: 2026-12-10.'", f"{sys.executable} {gate}"
+        project,
+        "echo 'Northwind release freeze: 2026-12-10.'",
+        f"{shlex.quote(python)} {shlex.quote(gate)}",
     )
     models = ModelRouter(
         chat=[tool_round(_foreground("Review the notes [checker]")), text_round("Done.")],
@@ -344,7 +361,7 @@ def test_a_subagent_stop_hook_that_always_blocks_is_capped(monkeypatch, project)
     assert f"REPORT {DEFAULT_MAX_CONSECUTIVE_BLOCKS + 1}" in result["output"]
 
 
-def test_the_settings_test_button_gives_a_subagent_stop_hook_an_agent_payload(project):
+def test_the_settings_test_button_gives_a_subagent_stop_hook_an_agent_payload(project, spaced):
     from server.hooks.routes import router as hooks_router
 
     app = FastAPI()
@@ -352,7 +369,8 @@ def test_the_settings_test_button_gives_a_subagent_stop_hook_an_agent_payload(pr
     client = TestClient(app)
     # The Test button runs the command in the app's data folder.
     (project.parent / "data").mkdir(exist_ok=True)
-    command = f'{sys.executable} -c "import json,sys; p=json.load(sys.stdin); print(json.dumps(p))"'
+    echo_payload = "import json,sys; p=json.load(sys.stdin); print(json.dumps(p))"
+    command = f"{shlex.quote(spaced[1])} -c {shlex.quote(echo_payload)}"
 
     got = client.post("/api/hooks/test", json={"event": "SubagentStop", "command": command}).json()
 

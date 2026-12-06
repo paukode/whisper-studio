@@ -209,4 +209,9 @@ async def execute_task_wait(tool_input: dict, session_id: str) -> str:
         timeout=bounded_timeout(wait_seconds(tool_input.get("timeout_seconds")), counted),
         interrupted=user_message_waiting(),
     )
+    from server.tasks import delivery
+
+    if delivery.by_chat_turn(tool_input):
+        # The chat's own turn has these results now: no wake turn for them.
+        delivery.mark_read(session_id, [v["task_id"] for v in result["items"]])
     return json.dumps(result, indent=2)

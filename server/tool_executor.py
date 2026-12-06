@@ -867,7 +867,9 @@ async def _process_tool_results(
         session_approvals = {}
 
     if session_approvals:
-        log.info("process_tool_results: session_approvals=%s", session_approvals)
+        from server.security.permissions import decided_by
+
+        log.info("process_tool_results: %s", decided_by(mode, session_approvals))
 
     tool_results: list[dict] = []
     sse_events: list[str] = []

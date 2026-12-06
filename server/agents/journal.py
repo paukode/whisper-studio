@@ -394,6 +394,9 @@ class AgentJournal:
                     "team_id": team_id or "",
                     "parent_agent_id": parent_agent_id or "",
                     "run_id": run_id,
+                    # Its result goes to the run's script, not to the chat
+                    # (server/agents/completion_inject.py).
+                    "workflow_run_id": j._meta["workflow_run_id"] or "",
                 },
             )
             row = registry.get_task(agent_id)

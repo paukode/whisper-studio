@@ -13,6 +13,12 @@
  * reloads the full list, so a card that went out while the channel was down
  * still shows. The list is app-wide: a card for a chat that is not open
  * shows when that chat opens, and marks the chat in the sidebar meanwhile.
+ *
+ * A reload can return after frames that are newer than its list. So each
+ * reload in flight records the adds and closes that arrive meanwhile, and
+ * the list it sets is the server's list with those applied again, in order:
+ * a card that went out meanwhile stays, and a card that closed meanwhile
+ * does not come back, also one this window never listed.
  */
 import { create } from 'zustand';
 import { answerAgentApproval, fetchAgentApprovals, type AgentApprovalWire } from '@/api/approval';
@@ -54,35 +60,58 @@ interface AgentApprovalState {
   answer: (card: AgentApproval, approved: boolean) => Promise<string | null>;
 }
 
-export const useAgentApprovalStore = create<AgentApprovalState>()((set, get) => ({
-  cards: [],
-  add: (card) => {
-    if (get().cards.some((c) => c.cardId === card.cardId)) return;
-    set((s) => ({ cards: [...s.cards, card] }));
-  },
-  remove: (cardId) => {
-    if (!get().cards.some((c) => c.cardId === cardId)) return;
-    set((s) => ({ cards: s.cards.filter((c) => c.cardId !== cardId) }));
-  },
-  hydrate: async () => {
-    try {
-      const { cards } = await fetchAgentApprovals();
-      set({ cards: cards.map(agentApprovalFromWire) });
-    } catch {
-      // The next (re)connect tries again; live frames still arrive.
-    }
-  },
-  answer: async (card, approved) => {
-    let reply: { ok: boolean; error?: string | null };
-    try {
-      reply = await answerAgentApproval(card.cardId, approved);
-    } catch (e) {
-      return e instanceof Error ? e.message : String(e);
-    }
-    get().remove(card.cardId);
-    return reply.ok ? null : (reply.error ?? 'The answer was not delivered.');
-  },
-}));
+/** A live change to the list: a card that went out, or the id of one that closed. */
+type LiveChange = { add: AgentApproval } | { remove: string };
+
+/** `cards` after `change`; the same array when the change does nothing. */
+function applyChange(cards: AgentApproval[], change: LiveChange): AgentApproval[] {
+  if ('add' in change) {
+    return cards.some((c) => c.cardId === change.add.cardId) ? cards : [...cards, change.add];
+  }
+  return cards.some((c) => c.cardId === change.remove)
+    ? cards.filter((c) => c.cardId !== change.remove)
+    : cards;
+}
+
+/** One log per reload in flight: the changes that arrived since it started. */
+const reloadsInFlight = new Set<LiveChange[]>();
+
+export const useAgentApprovalStore = create<AgentApprovalState>()((set, get) => {
+  /** Apply a live change now, and record it for each reload in flight (also
+   *  a close of an id this list does not hold: the reload can still list it). */
+  const live = (change: LiveChange) => {
+    for (const since of reloadsInFlight) since.push(change);
+    const cards = applyChange(get().cards, change);
+    if (cards !== get().cards) set({ cards });
+  };
+  return {
+    cards: [],
+    add: (card) => live({ add: card }),
+    remove: (cardId) => live({ remove: cardId }),
+    hydrate: async () => {
+      const since: LiveChange[] = [];
+      reloadsInFlight.add(since);
+      try {
+        const { cards } = await fetchAgentApprovals();
+        set({ cards: since.reduce(applyChange, cards.map(agentApprovalFromWire)) });
+      } catch {
+        // The next (re)connect tries again; live frames still arrive.
+      } finally {
+        reloadsInFlight.delete(since);
+      }
+    },
+    answer: async (card, approved) => {
+      let reply: { ok: boolean; error?: string | null };
+      try {
+        reply = await answerAgentApproval(card.cardId, approved);
+      } catch (e) {
+        return e instanceof Error ? e.message : String(e);
+      }
+      get().remove(card.cardId);
+      return reply.ok ? null : (reply.error ?? 'The answer was not delivered.');
+    },
+  };
+});
 
 /** The agent cards waiting in one chat, oldest first. */
 export function agentApprovalsOf(cards: AgentApproval[], sessionId: string): AgentApproval[] {

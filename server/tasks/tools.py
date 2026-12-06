@@ -157,6 +157,7 @@ def _exec_task_status(tool_input, transcript, current_attachments):
         full = _public_view(task)
         if task.get("result_text"):
             full["result_tail"] = task["result_text"][-1000:]
+        _chat_read(tool_input, session_id, task_id)
         return json.dumps(full, indent=2)
 
     mine = registry.list_tasks(session_id=session_id, limit=20) if session_id else []
@@ -172,6 +173,16 @@ def _exec_task_status(tool_input, transcript, current_attachments):
         "running_elsewhere": [_public_view(t) for t in running_elsewhere],
     }
     return json.dumps(out, indent=2)
+
+
+def _chat_read(tool_input: dict, session_id: str, task_id: str) -> None:
+    """The chat's own turn read this task: when it has finished, the chat
+    has its result, so no wake turn reports it again
+    (server/tasks/delivery.py)."""
+    from server.tasks import delivery
+
+    if delivery.by_chat_turn(tool_input):
+        delivery.mark_read(session_id, [task_id])
 
 
 def _ownership_error(task: dict, session_id: str) -> str | None:
@@ -229,12 +240,26 @@ def _exec_task_output(tool_input, transcript, current_attachments):
 
     text = registry.tail_lines_of_file(task.get("output_path"), tail_lines)
     if not text:
-        text = task.get("result_text") or "(no output yet)"
+        text = _workflow_output(task, session_id) or task.get("result_text") or "(no output yet)"
     header = f"[{task['kind']} task {task_id} — {task['status']}"
     if task.get("exit_code") is not None:
         header += f", exit {task['exit_code']}"
     header += "]\n"
+    _chat_read(tool_input, session_id, task_id)
     return header + text
+
+
+def _workflow_output(task: dict, session_id: str) -> str:
+    """The output of a workflow run's task: the run's whole return value,
+    through the result store when it is large (server/workflows/readback.py).
+    The row's own result text is an excerpt for the task list."""
+    run_id = (task.get("meta") or {}).get("run_id") if task.get("kind") == "workflow" else ""
+    if not run_id:
+        return ""
+    from server.workflows import manager, readback
+
+    run = manager.get_run(run_id)
+    return readback.output_text(session_id, run) if run else ""
 
 
 @register_executor("Job.stop", read_only=False, concurrent_safe=False)

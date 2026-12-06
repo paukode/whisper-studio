@@ -348,25 +348,28 @@ def test_a_scheduled_run_starts_with_the_read_only_scope_off(monkeypatch):
     import asyncio as _asyncio
 
     import server.cron_scheduler as sched
-    from server.infrastructure import async_tasks
 
     seen = {}
 
-    def fake_spawn(coro, *, name=None, context=None):
-        seen["read_only"] = context.run(started_read_only)
-        coro.close()
-
     async def go():
+        ran = _asyncio.Event()
+
+        async def scheduled_run(job_id):
+            # What the run itself sees, in the task the scheduler started.
+            seen[job_id] = started_read_only()
+            ran.set()
+
         monkeypatch.setattr(sched, "_server_loop", _asyncio.get_running_loop())
-        monkeypatch.setattr(async_tasks, "spawn", fake_spawn)
+        monkeypatch.setattr(sched, "_execute_cron_prompt", scheduled_run)
         token = read_only_scope.set(True)
         try:
             sched._spawn_cron_run("job-x")
         finally:
             read_only_scope.reset(token)
+        await _asyncio.wait_for(ran.wait(), timeout=5)
 
     _asyncio.run(go())
-    assert seen == {"read_only": False}
+    assert seen == {"job-x": False}
 
 
 def test_a_stopped_runs_report_reaches_its_structured_result(monkeypatch):

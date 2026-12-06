@@ -434,18 +434,25 @@
         client sends <code>POST /api/approval/agent-answer</code> with
         <code>{card_id, approved}</code>. The chat does not start a new turn.
         <code>POST /api/approval/execute</code> refuses the card of an agent.</p></li>
-      <li><h4>The agent continues</h4><p>Yes runs the action, and its result is the tool result of
-        the call. The action is not stamped <code>__agent__</code>, because a person approved it.
+      <li><h4>The agent continues</h4><p>Yes runs the action through
+        <code>execute_approved_by_human</code>, the entry point of each card's Yes, and its result
+        is the tool result of the call. Thus, a Yes on the first start of a named launch config
+        trusts the pinned command, as a chat card does. The action has no <code>__agent__</code>
+        or <code>__unreviewed__</code> stamp, because a person approved it.
         No gives the call the result <code>[Denied] The user denied this ... call, so it did not
         run</code>.</p></li>
       <li><h4>Close the card</h4><p>An <code>agent_approval_closed</code> frame with
         <code>reason: "answered"</code> removes the card from each window. When the run stops
         while a card waits (Stop, its time limit), the frame has <code>reason: "stopped"</code>,
-        and nothing runs. A later answer to that card runs nothing.</p></li>
+        and nothing runs. A later answer to that card runs nothing. A reset of the chat gives each
+        call that waits on a card of that chat a <code>[Denied]</code> result, and the frame has
+        <code>reason: "reset"</code>. The cards of other chats stay.</p></li>
     </ol>
     <p>A window that opens after a card went out reads the cards that wait with
       <code>GET /api/approval/agent-cards</code>. The client does this at each connection of the
-      event channel. A resumed agent asks in the chat again when its first run asked there, or when
+      event channel. The client records the frames that arrive before the answer and applies them
+      to the list of the answer. Thus, a slow answer does not remove a newer card, and a closed
+      card does not come back. A resumed agent asks in the chat again when its first run asked there, or when
       the chat resumes it.</p>
 
     <h2 id="approval-specs">Approval specs</h2>

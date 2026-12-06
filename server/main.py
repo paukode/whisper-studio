@@ -42,6 +42,7 @@ from server.infrastructure.config import router as config_router
 from server.infrastructure.config_raw_routes import router as config_raw_router
 from server.infrastructure.data_retention import router as data_retention_router
 from server.infrastructure.feature_flags import router as feature_flags_router
+from server.infrastructure.log_format import configure_logging
 from server.infrastructure.paths import bootstrap_home
 from server.infrastructure.sessions import router as sessions_router
 from server.lsp_proxy import router as lsp_proxy_router
@@ -71,7 +72,7 @@ from server.websocket import router as ws_router
 from server.workflows.routes import router as workflows_router
 from server.workspace import router as workspace_router
 
-logging.basicConfig(level=logging.INFO)
+configure_logging()
 log = logging.getLogger("whisper-studio")
 
 # ── Packaged-app bootstrap ───────────────────────────────────────────────────
@@ -203,7 +204,7 @@ _import_hub_once()
 # Import executor modules to trigger registration. Each module registers
 # tool executors as a side effect of being imported. A module that fails to
 # import stops the boot with its traceback (every dependency is pinned).
-import importlib  # noqa: E402 (must come after logging.basicConfig)
+import importlib  # noqa: E402 (must come after configure_logging)
 
 _EXECUTOR_MODULES = (
     "server.executors.web",
