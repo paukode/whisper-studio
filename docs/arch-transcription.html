@@ -52,7 +52,10 @@
       <code class="path">NativeAudioCapture.swift</code>). A source install runs in a browser and gets
       the same capture through the capture helper that <code>setup.sh</code> builds from that code
       (<code class="path">macapp/helper/</code>, relayed by
-      <code class="path">server/capture_helper.py</code>). When no native mic is available the page
+      <code class="path">server/capture_helper.py</code>). The helper is built for macOS 14.4. On an
+      older macOS the server reports no helper and starts none. The helper writes a
+      <code>ready</code> line when it runs, and the page gives native capture only after that
+      line. When no native mic is available the page
       uses the browser's microphone. The page converts and mixes the audio
       (<code class="path">src/services/recordingController.ts</code>) and sends one mono stream to
       <code>/ws</code>.</p>

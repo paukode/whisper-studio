@@ -50,7 +50,7 @@
         <tr><td>Code tools</td><td colspan="2">Identical. ruff and pylsp run with the app's own Python (bundled, or the venv), and ruff is on the shell PATH in both; the assistant's JS/TS checks run the workspace's own ESLint with Node. Neither install ships typescript-language-server: install it with <code>npm install -g typescript-language-server typescript</code> for JS/TS in the editor. Settings &gt; Tools and automation &gt; Code tools shows what works.</td></tr>
         <tr><td>Models and defaults</td><td colspan="2">Identical. Both ship the three always-on speech models (language ID and the two speaker encoders) and no chat model; both seed the same first-run config.</td></tr>
         <tr><td>Where your files live</td><td>The databases and logs under <code class="path">~/Library/Application Support/WhisperStudio</code>; everything user-editable (config, <code class="path">models/</code>, <code class="path">skills/</code>, <code class="path">plugins/</code>, <code class="path">agents/</code>, <code class="path">data/</code> with the sessions and memory) at <code class="path">~/.whisper</code>.</td><td>All of it in the checkout: <code class="path">config.user.json</code>, <code class="path">models/</code>, <code class="path">storage/</code>, <code class="path">data/</code>.</td></tr>
-        <tr><td>Microphone and system-audio capture</td><td>Native. The headphones menu beside <b>Record</b> taps system audio or one running app (macOS 14.4 or later).</td><td>The same native capture, through the capture helper that <code>setup.sh</code> builds from the app's Swift code. macOS asks for the permissions on behalf of your terminal app.</td></tr>
+        <tr><td>Microphone and system-audio capture</td><td>Native. The headphones menu beside <b>Record</b> taps system audio or one running app (macOS 14.4 or later).</td><td>The same native capture, through the capture helper that <code>setup.sh</code> builds from the app's Swift code. macOS asks for the permissions on behalf of your terminal app. The helper needs macOS 14.4 or later. On macOS 14.0 to 14.3 the page records with the browser microphone.</td></tr>
         <tr><td>Apple on-device translation</td><td>Available as the <b>Apple</b> translator in the Translation Model picker, on macOS 15 or later. The OS downloads its language models on first use, behind a one-time consent sheet.</td><td>Not available. Canary translation still works.</td></tr>
         <tr><td>Git and the <code>gh</code> CLI</td><td>Not bundled. Install Command Line Tools or Homebrew on the host, so the assistant can run <code>git</code> and <code>gh</code> commands.</td><td>Installed by <code>setup.sh</code> (Git) or already on your machine.</td></tr>
       </tbody>
@@ -217,7 +217,9 @@ bash setup.sh</code></pre></div>
         audio capture code into <code class="path">vendor/capture/whisper-capture</code>. The server
         starts it for the page, so recording in the browser works like in the Mac app. It is rebuilt
         only when its sources change, because macOS ties the microphone and System Audio Recording
-        permissions to the program.</p></li>
+        permissions to the program. The helper needs macOS 14.4 or later. On macOS 14.0 to 14.3
+        <code>setup.sh</code> does not build the helper, and the install continues. The page then
+        records with the browser microphone.</p></li>
       <li><h4>Builds the frontend</h4><p>In production mode (the default) it runs
         <code>npm run build</code>, so the backend can serve the compiled bundle. <code>--dev</code>
         skips the build and starts Vite instead.</p></li>

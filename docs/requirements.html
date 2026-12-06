@@ -37,7 +37,7 @@
     <div class="table-wrap"><table>
       <thead><tr><th></th><th>Mac app (DMG)</th><th>From source (setup.sh)</th></tr></thead>
       <tbody>
-        <tr><td>Hardware and OS</td><td>Apple Silicon (M1 or newer), macOS 14 or later. macOS 14.4 or later for native system-audio capture.</td><td>Apple Silicon, macOS 14 or later.</td></tr>
+        <tr><td>Hardware and OS</td><td>Apple Silicon (M1 or newer), macOS 14 or later. macOS 14.4 or later for native system-audio capture.</td><td>Apple Silicon, macOS 14 or later. macOS 14.4 or later for the capture helper (native microphone and system audio).</td></tr>
         <tr><td>Python</td><td>None. CPython 3.13 ships inside the bundle.</td><td>None by hand. The script installs Python 3.13 from Homebrew.</td></tr>
         <tr><td>Homebrew</td><td>Not needed.</td><td>Needed. The script installs Python, Git, and the AWS CLI through it.</td></tr>
         <tr><td>Xcode Command Line Tools</td><td>Not needed.</td><td>Needed, to build the capture helper.</td></tr>
@@ -97,7 +97,8 @@ xcode-select --install</code></pre></div>
       <li>Fetches the Playwright Chromium build used by the live-preview browser tools.</li>
       <li>Builds the <b>capture helper</b> into <code class="path">vendor/capture</code> from the Mac
         app's Swift capture code, so the browser gets native microphone and system or app audio
-        capture.</li>
+        capture. This step needs macOS 14.4 or later. On an older macOS the script does not do
+        this step.</li>
       <li>Installs the <b>llama.cpp</b> build (<code>llama-server</code>) that
         <code class="path">server/local/llama_pin.env</code> specifies into
         <code class="path">vendor/llama</code>, in <em>all</em> modes. It is the same build that the Mac
