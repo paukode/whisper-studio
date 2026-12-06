@@ -722,33 +722,105 @@ def test_the_refusal_names_the_levels_and_passes_every_one_of_them():
     assert unknown_effort_message(7) and unknown_effort_message(True)
 
 
-def test_an_imported_row_keeps_only_turn_settings_that_can_be_sent_again():
+def _export_text(settings_of_each_row: list) -> str:
+    """An export whose assistant rows hold the given turn settings (None: the
+    row has none)."""
+    lines: list = [{"type": "export_meta", "title": "Northwind audit"}]
+    for index, settings in enumerate(settings_of_each_row):
+        row = {"type": "message", "role": "assistant", "content": f"row {index}"}
+        if settings is not None:
+            row["turnSettings"] = settings
+        lines.append(row)
+    return "\n".join(json.dumps(line) for line in lines)
+
+
+def test_an_imported_row_keeps_the_turn_settings_of_an_export_from_before_the_switch():
     """An export from before the switch holds the old label, or a level with
     no switch value. The one-time migration never sees an imported file, so
-    the import drops such turn settings and the paused turn continues on the
-    composer's settings. Settings the app can send again stay as they are."""
+    the import converts those settings the way migration 033 converts a
+    stored row. The paused turn then continues on the model and the level it
+    started on, not on the composer's."""
+    import copy
+    import importlib
+
     from server.infrastructure.sessions_routes import _parse_session_export
 
-    good = {"model": "opus5.5", "effort_level": "low", "ultracode": True}
-    lines = [
-        {"type": "export_meta", "title": "Northwind audit"},
-        {"type": "message", "role": "assistant", "content": "a", "turnSettings": good},
-        {
-            "type": "message",
-            "role": "assistant",
-            "content": "b",
-            "turnSettings": {"model": "opus5.5", "effort_level": "ultracode"},
-        },
-        {
-            "type": "message",
-            "role": "assistant",
-            "content": "c",
-            "turnSettings": {"model": "opus5.5", "effort_level": "high"},
-        },
-        {"type": "message", "role": "user", "content": "d"},
+    m033 = importlib.import_module("server.migrations.033_split_ultracode_switch")
+    current = {"model": "opus5.5", "effort_level": "low", "ultracode": True}
+    old = [
+        {"model": "opus5.5", "effort_level": "ultracode"},
+        {"model": "sonnet5.5", "effort_level": "high"},
+        {"model": "gpt6.2-astra", "effort_level": "extra", "response_length": "short"},
     ]
-    text = "\n".join(json.dumps(line) for line in lines)
-    _title, _segments, rows, _names = _parse_session_export(text)
-    assert [r["content"] for r in rows] == ["a", "b", "c", "d"]
-    assert rows[0]["turnSettings"] == good
-    assert all("turnSettings" not in r for r in rows[1:])
+
+    _title, _segments, rows, _names = _parse_session_export(_export_text([current, *old, None]))
+
+    assert [r["content"] for r in rows] == [f"row {i}" for i in range(5)]
+    assert rows[0]["turnSettings"] == current
+    assert "turnSettings" not in rows[4]
+    assert rows[1]["turnSettings"] == {"model": "opus5.5", "effort_level": "max", "ultracode": True}
+    assert rows[2]["turnSettings"] == {
+        "model": "sonnet5.5",
+        "effort_level": "high",
+        "ultracode": False,
+    }
+    # The import and the migration agree on every old row.
+    stored = [{"turnSettings": copy.deepcopy(settings)} for settings in old]
+    m033._convert_rows(stored)
+    assert [r["turnSettings"] for r in rows[1:4]] == [r["turnSettings"] for r in stored]
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"model": "opus5.5", "effort_level": "turbo"},
+        {"model": "opus5.5", "effort_level": "turbo", "ultracode": True},
+        {"model": "opus5.5", "effort_level": "high", "ultracode": "on"},
+        {"model": "opus5.5"},
+        "max",
+    ],
+)
+def test_an_imported_row_drops_turn_settings_that_cannot_be_sent_again(settings):
+    """Settings from another version of the app that no rule converts: the
+    paused turn continues on the composer's settings."""
+    from server.infrastructure.sessions_routes import _parse_session_export
+
+    _title, _segments, rows, _names = _parse_session_export(_export_text([settings]))
+    assert rows == [{"role": "assistant", "content": "row 0"}]
+
+
+def test_an_imported_card_is_stored_with_the_model_of_its_turn():
+    """A question card from a turn on one model, in an export from before
+    the switch: the stored row still names that model and level. The client
+    sends the answer on the settings of the row (pausedTurnSettings), so the
+    answer does not run on the model the picker shows."""
+    from server.infrastructure.sessions import load_session
+    from server.infrastructure.sessions import router as sessions_router
+
+    card = {
+        "type": "message",
+        "id": "a1",
+        "role": "assistant",
+        "content": "Which tables?",
+        "userQuestions": [{"toolUseId": "q-1", "question": "Which tables?"}],
+        "turnSettings": {"model": CLAUDE, "effort_level": "high"},
+    }
+    lines = [{"type": "export_meta", "title": "Northwind audit"}, card]
+    app = FastAPI()
+    app.include_router(sessions_router)
+    client = TestClient(app)
+
+    resp = client.post(
+        "/api/sessions/import-transcript",
+        content="\n".join(json.dumps(line) for line in lines).encode("utf-8"),
+        headers={"content-type": "application/x-ndjson"},
+    )
+
+    assert resp.status_code == 200, resp.text
+    stored = load_session(resp.json()["new_session_id"]).chat_history
+    assert stored[0]["userQuestions"] == card["userQuestions"]
+    assert stored[0]["turnSettings"] == {
+        "model": CLAUDE,
+        "effort_level": "high",
+        "ultracode": False,
+    }

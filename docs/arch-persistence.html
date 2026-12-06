@@ -606,6 +606,13 @@ projects/
       source session are not part of the portable file and do not travel with it. The backend-owned
       rows inside <code>chat_history</code> do travel, since they are just entries in that array, so a
       re-imported session still renders its cron cards and agent reports.</p>
+    <p>An imported message keeps its recorded turn settings, thus the answer to an imported card
+      runs on the model and the thinking level of that turn. An export from a version in which
+      <code>ultracode</code> was a thinking level gets the conversion of migration 033: the level
+      <code>"ultracode"</code> becomes <code>"max"</code> with <code>ultracode: true</code>, and
+      turn settings with no <code>ultracode</code> value get <code>ultracode: false</code>. The
+      import removes turn settings that the app cannot send again, and the answer then uses the
+      settings of the composer.</p>
     <p>Both routes also take a Claude Code transcript, recognised by content:
       <code>_parse_session_export()</code> reads up to the first line that tells the formats apart
       (an <code>export_meta</code> line means an export; a <code>sessionId</code>, or a message with
