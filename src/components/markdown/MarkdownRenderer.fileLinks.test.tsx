@@ -10,6 +10,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, waitFor } from '@testing-library/react';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import { MarkdownPreview } from '@/components/viewers/MarkdownPreview';
 import { useDockStore } from '@/stores/dockStore';
 import { useUIStore } from '@/stores/uiStore';
 import { get, post } from '@/api/client';
@@ -145,5 +146,30 @@ describe('other links never load a page in the app window', () => {
     expect(click(web.container)).toBe(false);
     const anchor = render(<MarkdownRenderer content='<a href="#intro">intro</a>' />);
     expect(click(anchor.container)).toBe(false);
+  });
+});
+
+describe('links inside a markdown file in the side panel', () => {
+  it('opens a relative link against the file folder', async () => {
+    const { container } = render(
+      <MarkdownPreview filePath={`${WS}/docs/guide.md`} content="See [setup](../setup.md:3)." />,
+    );
+    expect(click(container)).toBe(true);
+    await waitFor(() =>
+      expect(filePanels()).toEqual([
+        expect.objectContaining({ path: `${WS}/setup.md`, startLine: 3, endLine: 3 }),
+      ]),
+    );
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('resolves a workspace tab path against the workspace', async () => {
+    const { container } = render(
+      <MarkdownPreview filePath="docs/guide.md" content="See [faq](faq.md)." />,
+    );
+    expect(click(container)).toBe(true);
+    await waitFor(() =>
+      expect(filePanels()).toEqual([expect.objectContaining({ path: `${WS}/docs/faq.md` })]),
+    );
   });
 });

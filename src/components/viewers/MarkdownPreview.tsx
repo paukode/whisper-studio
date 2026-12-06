@@ -1,7 +1,8 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { renderMarkdownSafe } from '@/utils/sanitizeHtml';
 import { useHtmlProp } from '@/hooks/useHtmlProp';
 import { downloadFile } from '@/utils/downloadFile';
+import { attachWsFileHandlers } from '@/utils/wsFileLinks';
 
 export interface MarkdownPreviewProps {
   filePath: string;
@@ -86,13 +87,25 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({ filePath, cont
           </svg>
         </button>
       </div>
-      <MarkdownContent html={html} />
+      <MarkdownContent html={html} filePath={filePath} />
     </div>
   );
 };
 
-/** Renders markdown HTML already sanitized by renderMarkdownSafe (DOMPurify). */
-const MarkdownContent: React.FC<{ html: string }> = ({ html }) => {
+/** Renders markdown HTML already sanitized by renderMarkdownSafe (DOMPurify).
+ *  Its links go through the chat link handler, a relative one resolved
+ *  against the file's own folder, so a link to a sibling file opens it in the
+ *  side panel instead of loading the app's address in place of the app. */
+const MarkdownContent: React.FC<{ html: string; filePath: string }> = ({ html, filePath }) => {
   const innerHtml = useHtmlProp(html);
-  return <div className="ws-markdown-preview markdown-body" dangerouslySetInnerHTML={innerHtml} />;
+  const ref = useRef<HTMLDivElement>(null);
+  const slash = filePath.lastIndexOf('/');
+  const baseDir = slash > 0 ? filePath.slice(0, slash) : slash === 0 ? '/' : undefined;
+  useEffect(() => {
+    if (!ref.current) return;
+    return attachWsFileHandlers(ref.current, { baseDir });
+  }, [baseDir]);
+  return (
+    <div ref={ref} className="ws-markdown-preview markdown-body" dangerouslySetInnerHTML={innerHtml} />
+  );
 };
