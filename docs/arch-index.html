@@ -66,6 +66,12 @@
         checked between files). On cancel the deletion pass and the completion stamp are skipped, so a
         partial index is never mistaken for a finished one and unvisited files are not wrongly dropped.</p></div>
     </div>
+    <p>The deletion pass drops a file only when the walk read the folder that contained it. If the
+      workspace folder is not there (for example, a volume that is not mounted) or the pipeline
+      cannot read it, the build fails with an error and the index does not change. If the pipeline
+      cannot read one subfolder, the build keeps the indexed files of that subfolder, completes the
+      other files and reports the subfolder in <code>unreadable_dirs</code>. A folder that the
+      pipeline can read and that contains no files removes its files from the index.</p>
 
     <h3 id="extraction">Extraction, by type</h3>
     <p><code>_extract_text</code> routes each file to the right extractor, reusing the same code as

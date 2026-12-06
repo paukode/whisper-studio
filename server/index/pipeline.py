@@ -84,9 +84,33 @@ _HEADING_DOC_EXTS = {".md", ".mdx", ".rst"} | RICH_DOC_EXTENSIONS
 _DATA_URI_RE = re.compile(r"data:[\w.+-]+/[\w.+-]+;base64,[A-Za-z0-9+/=]+")
 
 
-def _iter_files(ws_root: str):
-    """Yield (abs_path, rel_path) for every indexable file under ws_root."""
-    for dirpath, dirnames, filenames in os.walk(ws_root):
+class SourceUnreadable(RuntimeError):
+    """The folder of an index cannot be listed (a volume that is not mounted,
+    a folder that was removed, no permission). The build stops before it
+    changes the index: a walk that cannot read proves nothing is gone."""
+
+
+def _iter_files(ws_root: str, unreadable: list[str]):
+    """Yield (abs_path, rel_path) for every indexable file under ws_root.
+
+    A subfolder that cannot be listed goes into ``unreadable`` (its relative
+    path) and the walk goes on. When the folder itself cannot be listed, or
+    an error does not say where it happened, the walk raises
+    :class:`SourceUnreadable`."""
+    if not os.path.isdir(ws_root):
+        raise SourceUnreadable(f"The folder is not there: {ws_root}. Its index is unchanged.")
+
+    def _failed(err: OSError) -> None:
+        where = os.path.abspath(err.filename) if isinstance(err.filename, str) else ""
+        if not where or where == ws_root:
+            raise SourceUnreadable(
+                f"The folder cannot be read: {ws_root} ({err.strerror or err}). "
+                "Its index is unchanged."
+            ) from err
+        log.warning("Index: cannot list %s (%s); its indexed files are kept", where, err.strerror)
+        unreadable.append(os.path.relpath(where, ws_root))
+
+    for dirpath, dirnames, filenames in os.walk(ws_root, onerror=_failed):
         dirnames[:] = [d for d in dirnames if d not in _IGNORE_DIRS and not d.startswith(".")]
         for name in filenames:
             ext = os.path.splitext(name)[1].lower()
@@ -335,6 +359,10 @@ def _run_claimed_build(ws_path: str, ws_root: str, progress) -> dict:
 
 
 def _build_claimed(ws_path: str, ws_root: str, progress) -> dict:
+    # Walk first: a folder that cannot be read fails the build here, before
+    # any write to its index (and before an index is made for it).
+    unreadable: list[str] = []
+    candidates = list(_iter_files(ws_root, unreadable))
     manifest = store.get_manifest(ws_path)
     # Record the workspace path up front so even an interrupted build is
     # discoverable by list_indexed_workspaces / the scheduler / migration.
@@ -344,9 +372,9 @@ def _build_claimed(ws_path: str, ws_root: str, progress) -> dict:
     # Cleared when the build was claimed (build_state.claim), not here: a
     # cancel that landed since then must stop this build.
     cancel = build_state.cancel_event(ws_root)
-    candidates = list(_iter_files(ws_root))
     total = len(candidates)
     seen: set[str] = set()
+    removed: list[str] = []
     changed = 0
     cancelled = False
     # Read this workspace's typed-relations setting once per build (enabled +
@@ -506,7 +534,11 @@ def _build_claimed(ws_path: str, ws_root: str, progress) -> dict:
         # deletion pass (it would wrongly drop unvisited files) and the
         # completion stamp (the index is partial). Whatever was indexed stays.
         if not cancelled:
-            for gone in set(manifest) - seen:
+            # A file under a subfolder the walk could not list was not seen
+            # because it was not looked at: it stays in the index.
+            kept = tuple(d + os.sep for d in unreadable)
+            removed = [p for p in set(manifest) - seen if not p.startswith(kept)]
+            for gone in removed:
                 store.delete_file(ws_path, gone)
                 _note_passes(gone, indexed=False)
             # Collapse case/spacing/punctuation variants of the same entity into
@@ -550,7 +582,8 @@ def _build_claimed(ws_path: str, ws_root: str, progress) -> dict:
 
     s = store.stats(ws_path)
     s["changed_files"] = changed
-    s["removed_files"] = 0 if cancelled else len(set(manifest) - seen)
+    s["removed_files"] = len(removed)
+    s["unreadable_dirs"] = sorted(unreadable)
     s["cancelled"] = cancelled
     log.info(
         "Index build for %s: %d files, %d chunks (%d changed)%s",
