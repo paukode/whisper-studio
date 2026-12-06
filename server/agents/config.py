@@ -106,6 +106,14 @@ WRITE_TOOLS = frozenset(
 # test run writes caches); its prompt names that limit. AwsRead stays for a check of AWS state: it makes only read calls.
 RUN_TOOLS = frozenset({"Bash", "Python", "Terminal.run", "AwsRead"})
 
+# Read tools that a read-only agent does not get. Worktree.diff shows only a
+# worktree that Worktree.create made in this app session. A read-only agent
+# can make none and has no shell, and models took the tool for git: the review
+# agents of a field run called it 26 times with branch names. It does not
+# write, so it is not in WRITE_TOOLS (which also says whether a turn changed
+# something). A type that runs commands (review, verify) keeps it.
+NOT_FOR_READ_ONLY = frozenset({"Worktree.diff"})
+
 # Agents nest at most this many levels under the chat: the chat's agent is
 # level 1, its agent level 2, and an agent at this level starts none.
 MAX_AGENT_DEPTH = 3
@@ -246,11 +254,39 @@ def spawnable_agent_types(workspace_path: str | None = None) -> list[dict]:
     presets, then the custom types under
     .whisper/agents/. A custom type with a preset's name replaces it, as
     _resolve_base_config resolves the name."""
+    return [
+        {"name": name, "description": cfg.description}
+        for name, cfg in _spawnable(workspace_path).items()
+    ]
+
+
+def _spawnable(workspace_path: str | None = None) -> dict[str, AgentConfig]:
     from server.agents.custom_config import load_custom_agent_types
 
     types = dict(AGENT_TYPES)
     types.update(load_custom_agent_types(workspace_path))
-    return [{"name": name, "description": cfg.description} for name, cfg in types.items()]
+    return types
+
+
+def agent_type_abilities(workspace_path: str | None = None) -> list[dict]:
+    """What an agent of each spawnable type can do, for the text that tells a
+    model which type to start: ``runs_commands`` (it has Bash) and
+    ``edits_files`` (it has Edit). Read from filter_tools_for_agent, the
+    filter that decides the tools of a run, so the text cannot say something
+    else than the run gets."""
+    probes = [{"name": "Bash"}, {"name": "Edit"}]
+    abilities = []
+    for name, cfg in _spawnable(workspace_path).items():
+        kept = {t["name"] for t in filter_tools_for_agent(probes, cfg)}
+        abilities.append(
+            {
+                "name": name,
+                "description": cfg.description,
+                "runs_commands": "Bash" in kept,
+                "edits_files": "Edit" in kept,
+            }
+        )
+    return abilities
 
 
 class UnknownAgentType(ValueError):
@@ -324,8 +360,9 @@ def filter_tools_for_agent(all_tools: list[dict], config: AgentConfig) -> list[d
     1. allowed_tools whitelist (if set, only these tools pass). A name is a
        tool id (``Read``, ``Cron.list``) or a merged tool (``Cron``), which
        stands for every job of that tool.
-    2. read_only filter (removes any write/execute-capable tool — see
-       _is_write_tool for the denylist + registry-backstop logic)
+    2. read_only filter (removes any write/execute-capable tool: see
+       _is_write_tool for the denylist + registry-backstop logic, and the
+       read tools in NOT_FOR_READ_ONLY)
     3. can_edit filter (False: the same removal, except RUN_TOOLS)
 
     The read_only filter is applied EVEN WHEN allowed_tools is set (not just
@@ -349,7 +386,9 @@ def filter_tools_for_agent(all_tools: list[dict], config: AgentConfig) -> list[d
         ]
 
     if config.read_only:
-        tools = [t for t in tools if not _is_write_tool(t["name"])]
+        tools = [
+            t for t in tools if not _is_write_tool(t["name"]) and t["name"] not in NOT_FOR_READ_ONLY
+        ]
     elif not config.can_edit:
         tools = [t for t in tools if t["name"] in RUN_TOOLS or not _is_write_tool(t["name"])]
 

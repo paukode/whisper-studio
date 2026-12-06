@@ -283,3 +283,59 @@ def test_as_many_background_agents_run_as_the_agent_tool_says(monkeypatch, app_d
         assert f"{m} finished." in seen["after"]
     rows = registry.list_tasks(session_id=session_id, kind="agent")
     assert sorted(r["status"] for r in rows) == ["completed"] * len(markers)
+
+
+def test_an_answer_that_crosses_the_soft_time_limit_is_a_finished_run(monkeypatch, app_dirs):
+    """The run ends with the reason the engine acted on. An answer that the
+    model gave by itself is complete, also when the round that wrote it
+    crossed 90% of the time: no limit forced that round."""
+
+    (app_dirs / "notes.md").write_text("line 1\n")
+
+    def steady(request: dict, n: int) -> list[dict]:
+        assert "tools" in request, "no limit forced this round"
+        if n == 1:
+            _Clock.now = START + 13 * 60
+            return tool_round(("r1", "Read", {"path": "notes.md"}))
+        # This round starts before the soft limit (13.5 minutes) and ends
+        # after it, inside the 15 minutes.
+        _Clock.now = START + 14 * 60
+        return text_round("FINDINGS: the exporter writes one file per account.")
+
+    models = ModelRouter(
+        chat=[tool_round(_agent("steady")), text_round("The agent finished.")],
+        steady=steady,
+    )
+
+    session_id = _turn(monkeypatch, models)
+
+    [result] = [json.loads(r) for r in tool_results(models.requests["chat"][-1])]
+    assert (result["status"], result["stop_reason"]) == ("completed", "completed"), result
+    assert result["output"].startswith("FINDINGS: the exporter writes one file per account.")
+    record = journal_mod.load(result["agent_id"], session_id)
+    assert record["meta"]["stop_reason"] == "completed"
+    assert registry.get_task(result["agent_id"])["status"] == "completed"
+
+
+def test_a_round_that_the_soft_time_limit_forces_is_a_deadline_stop(monkeypatch, app_dirs):
+    (app_dirs / "notes.md").write_text("line 1\n")
+
+    def slow(request: dict, n: int) -> list[dict]:
+        if n == 1:
+            # The read takes the run past the soft limit: the next round is
+            # the forced report round.
+            _Clock.now = START + 14 * 60
+            return tool_round(("r1", "Read", {"path": "notes.md"}))
+        return text_round("FINDINGS: I read one file before the time ended.")
+
+    models = ModelRouter(
+        chat=[tool_round(_agent("slow")), text_round("The agent ran out of time.")],
+        slow=slow,
+    )
+
+    _turn(monkeypatch, models)
+
+    [result] = [json.loads(r) for r in tool_results(models.requests["chat"][-1])]
+    assert (result["status"], result["stop_reason"]) == ("killed", "deadline"), result
+    assert len(models.requests["slow"]) == 2
+    assert "FINDINGS: I read one file" in result["output"]

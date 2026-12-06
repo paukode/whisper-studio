@@ -6,8 +6,8 @@ of each round, as the chat turn reads its own
 (server/chat/engine/midturn_inbox.py): each message is added to the last user
 message, persisted like every other reminder, so the model reads it in that
 round and the token prefix never forks. The round and the time it was read
-go into the agent's record (a ``message_read`` event) and its report. A
-message that arrives after the last round is named in the report as not
+go into the agent's record (a ``message_read`` event) and the run's notes. A
+message that arrives after the last round is named in the notes as not
 read.
 
 A follow-up resumes a stopped agent through the same inbox: the stored
@@ -45,7 +45,7 @@ def _clock(at: float) -> str:
 
 class AgentInbox:
     """The inbox of one agent run. ``read`` drains it for a round; ``note``
-    is the report's account of what the run read and what it did not."""
+    is the run's account of what it read and what it did not."""
 
     def __init__(self, agent_id: str, record: Callable[..., object] | None = None):
         self._agent_id = agent_id
@@ -72,7 +72,8 @@ class AgentInbox:
         return texts
 
     def note(self) -> str:
-        """The lines the report ends with: each message read, with its round
+        """The run's note about its messages (server/agents/run_result.py
+        keeps it apart from the report): each message read, with its round
         and time, then each message that came after the last round. Empty
         when the run got no message."""
         unread = message_bus.receive(self._agent_id)
@@ -86,4 +87,4 @@ class AgentInbox:
             )
         for msg in unread:
             lines.append(f"- {msg.message_id} from {_sender(msg)}: not read, the run ended first")
-        return "\n\n" + "\n".join(lines)
+        return "\n".join(lines)

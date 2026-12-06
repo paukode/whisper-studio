@@ -32,6 +32,8 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from server.agents.outcome import is_active
+
 DEFAULT_WAIT_SECONDS = 600
 MAX_WAIT_SECONDS = 1800
 MAX_WAIT_IDS = 32
@@ -142,8 +144,8 @@ async def wait_for(
     timeout: float = DEFAULT_WAIT_SECONDS,
     interrupted: Callable[[], bool] | None = None,
 ) -> dict:
-    """Wait until every id (mode "all") or the first id (mode "any") is no
-    longer running. ``view(id)`` returns a dict with a ``status`` key and a
+    """Wait until every id (mode "all") or the first id (mode "any") has
+    ended. ``view(id)`` returns a dict with a ``status`` key and a
     ``finished`` flag; an unknown id is finished (``status: "not_found"``) so a
     typo never holds a wait open. ``interrupted()`` True ends the wait early
     (a user message reached the chat turn). Returns the views and whether the
@@ -188,7 +190,8 @@ def _task_view(task_id: str, session_id: str) -> dict:
     if not task:
         return {"task_id": task_id, "status": "not_found", "finished": True}
     view = _public_view(task)
-    view["finished"] = task.get("status") != "running"
+    # A pending job has not finished: it waits for a slot (outcome.is_active).
+    view["finished"] = not is_active(task.get("status"))
     owner = task.get("session_id") or ""
     # Only this session's own tasks show their result: the same containment
     # Job.output applies.

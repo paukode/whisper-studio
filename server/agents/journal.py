@@ -92,6 +92,16 @@ def _write_atomic(path: str, text: str) -> None:
     os.replace(tmp, path)
 
 
+def with_notes(notes: str, report: str) -> str:
+    """One text of a run: the runtime's notes about it, then its report. The
+    report comes last, so the fixed last line of a review or verify report
+    (server/agents/report_checks.py) stays the last line."""
+    notes, report = (notes or "").strip(), report or ""
+    if notes and report.strip():
+        return f"{notes}\n\n{report}"
+    return notes or report
+
+
 def find_dir(agent_id: str, session_id: str | None = None) -> str | None:
     """Locate an agent's journal directory; scans every session dir when the
     session is unknown (a resume request only carries the agent id)."""
@@ -271,6 +281,7 @@ class AgentJournal:
 
     def __init__(self, agent_id: str, dir_path: str):
         self.agent_id = agent_id
+        self.dir = dir_path
         self.events_path = os.path.join(dir_path, "events.jsonl")
         self.messages_path = os.path.join(dir_path, "messages.json")
         self.report_path = os.path.join(dir_path, "report.md")
@@ -365,12 +376,11 @@ class AgentJournal:
             "usage": prev.get("usage") or {},
         }
         j._save_meta()
-        j.event(
-            "started" if not resumed else "resumed",
-            task=(task or "")[:2000],
-            model=model,
-            run_id=run_id,
-        )
+        # The run writes its one "started" event itself, with its limits
+        # (server/agents/runtime.py). A resume marks where the new run begins
+        # in the record, with the message that resumed it.
+        if resumed:
+            j.event("resumed", task=(task or "")[:2000], model=model, run_id=run_id)
         # The registry row is what the header's task list shows; announcing it
         # here, and its end in finish(), is what puts every agent there live,
         # however it was started (a chat turn, detached, resumed, a workflow).
@@ -378,7 +388,7 @@ class AgentJournal:
             from server.tasks import registry
             from server.tasks.events import emit_task_event
 
-            registry.ensure_running_task(
+            registry.ensure_active_task(
                 agent_id,
                 kind="agent",
                 session_id=session_id,
@@ -439,11 +449,15 @@ class AgentJournal:
         turns_used: int,
         usage: dict | None = None,
         messages: list | None = None,
+        notes: str = "",
     ) -> None:
         """Write the report and the terminal state; the status follows from
         ``stop_reason`` (server.agents.outcome). Idempotent: the first
         terminal write wins (a cancelled run's salvage must not be overwritten
-        by a later teardown)."""
+        by a later teardown). ``notes`` is what the runtime says about the run
+        (server/agents/run_result.py): report.md holds the report alone, the
+        record keeps the notes in meta.json, and the task row gets the notes
+        before the report."""
         if self._closed:
             return
         stop_reason = known_reason(stop_reason)
@@ -466,6 +480,7 @@ class AgentJournal:
             finished_at=_now(),
             rounds=max(int(self._meta.get("rounds") or 0), turns_used),
             usage=usage or self._meta.get("usage") or {},
+            notes=notes or "",
         )
         self._save_meta()
         self.event(
@@ -483,7 +498,7 @@ class AgentJournal:
                 self.agent_id,
                 status=status,
                 exit_code=None,
-                result_text=(report or "")[:REPORT_CHARS],
+                result_text=with_notes(notes, report)[:REPORT_CHARS],
             )
             if finished:
                 emit_task_event(
@@ -524,6 +539,7 @@ def close_quietly(
     turns_used: int = 0,
     usage: dict | None = None,
     messages: list | None = None,
+    notes: str = "",
 ) -> None:
     """Terminal write to a record; idempotent, never raises into the run."""
     if journal is None or journal.closed:
@@ -535,6 +551,7 @@ def close_quietly(
             turns_used=turns_used,
             usage=usage,
             messages=messages,
+            notes=notes,
         )
     except Exception as e:  # noqa: BLE001 - the record must never take the run down
         log.warning("agent journal close failed for %s: %s", journal.agent_id, e)

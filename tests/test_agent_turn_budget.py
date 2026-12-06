@@ -207,3 +207,209 @@ def test_round_limit_finalizes_text_when_no_schema(monkeypatch):
     # is_last_round handling omits the key entirely, so the model had no
     # choice but to answer in text.
     assert not fake_stream.requests[-1].get("tools")
+
+
+# ── the structured result is paid work: it stays inside the run's limits ─────
+#
+# The extraction after a run converts its report to the requested schema with
+# up to two provider requests. They belong to the run: none starts after the
+# run's time is over or the session's cost cap is reached, and a request in
+# flight is left at the hard end of the time.
+
+SCHEMA = {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"]}
+
+
+class _SimClock:
+    """The run's clock, moved by the test."""
+
+    def __init__(self):
+        import time as real_time
+
+        self._real = real_time
+        self.now = 1000.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+
+class _Extractor:
+    """The provider adapter of the extraction: counts its requests and gives
+    each the reply the test scripted (None: a reply with no object)."""
+
+    def __init__(self, replies: list, on_request=None):
+        self.replies = list(replies)
+        self.requests = 0
+        self._on_request = on_request
+
+    async def invoke(self, **kw):
+        from server.agents.providers.base import ProviderTurn
+
+        self.requests += 1
+        if self._on_request is not None:
+            await self._on_request(self.requests)
+        reply = self.replies.pop(0)
+        text = "" if isinstance(reply, dict) else "Here is a summary in prose."
+        return ProviderTurn(
+            text=text,
+            tool_calls=[],
+            usage=None,
+            structured_output=reply if isinstance(reply, dict) else None,
+        )
+
+
+def _simulated_clock(monkeypatch) -> _SimClock:
+    import server.agents.run_clock as run_clock
+    import server.agents.runtime as runtime_mod
+    import server.chat.engine.runner as runner_mod
+
+    clock = _SimClock()
+    for module in (runner_mod, runtime_mod):
+        monkeypatch.setattr(module, "time", clock)
+    monkeypatch.setattr(run_clock, "POLL_S", 0.01)
+    return clock
+
+
+def _run_with_schema(config: AgentConfig):
+    return asyncio.run(
+        run_agent(
+            "do it",
+            config=config,
+            session_id="",
+            model_id_override="test-model",
+            structured_schema=SCHEMA,
+        )
+    )
+
+
+def test_a_run_cut_at_its_hard_time_limit_sends_no_extraction_request(monkeypatch):
+    clock = _simulated_clock(monkeypatch)
+    fake_stream = FakeBedrockClient(
+        [
+            [
+                msg_start(),
+                *text_block("The ledger has 4 rows so far."),
+                *tool_use_block("t1", "Grep", {"pattern": "x"}, index=1),
+                *msg_end(stop_reason="tool_use"),
+            ],
+        ]
+    )
+    monkeypatch.setattr("server.chat.engine.anthropic._get_bedrock_client", lambda: fake_stream)
+    monkeypatch.setattr("server.workspace.get_workspace_path", lambda: None)
+
+    async def blocked_tool(tool_name, tool_input, **kw):
+        # The tool takes the run past its whole time and does not return.
+        clock.now += 61
+        await asyncio.sleep(30)
+        return "late", []
+
+    monkeypatch.setattr("server.tool_executor.route_tool", blocked_tool)
+    extractor = _Extractor([{"answer": "never asked for"}])
+    monkeypatch.setattr("server.agents.providers.get_adapter", lambda key, mid: extractor)
+
+    result = _run_with_schema(AgentConfig(agent_type="general", max_turns=5, deadline_seconds=60))
+
+    assert (result.status, result.stop_reason) == ("killed", "deadline")
+    assert extractor.requests == 0, "a paid request started after the hard time limit"
+    assert result.structured_output is None
+    # The caller still gets the partial report.
+    assert "The ledger has 4 rows so far." in result.output
+
+
+def test_the_extraction_starts_no_second_request_after_the_time_ends(monkeypatch):
+    clock = _simulated_clock(monkeypatch)
+    fake_stream = FakeBedrockClient(
+        [[msg_start(), *text_block("FINDINGS: 4 rows."), *msg_end(stop_reason="end_turn")]]
+    )
+    _patch_common(monkeypatch, fake_stream)
+
+    async def slow_first_request(n: int) -> None:
+        # The first request ends after the run's time: its reply has no
+        # object, and the repair request must not start.
+        clock.now += 61
+
+    extractor = _Extractor([None, {"answer": "too late"}], on_request=slow_first_request)
+    monkeypatch.setattr("server.agents.providers.get_adapter", lambda key, mid: extractor)
+
+    result = _run_with_schema(AgentConfig(agent_type="general", max_turns=5, deadline_seconds=60))
+
+    assert extractor.requests == 1
+    assert result.structured_output is None
+    assert "FINDINGS: 4 rows." in result.output
+
+
+def test_an_extraction_request_in_flight_is_left_at_the_hard_time_limit(monkeypatch):
+    # The simulated clock stands still, so the run keeps its whole half
+    # second: the request gets that long, then the run goes on without it.
+    _simulated_clock(monkeypatch)
+    fake_stream = FakeBedrockClient(
+        [[msg_start(), *text_block("FINDINGS: 4 rows."), *msg_end(stop_reason="end_turn")]]
+    )
+    _patch_common(monkeypatch, fake_stream)
+
+    async def never_answers(n: int) -> None:
+        await asyncio.sleep(30)
+
+    extractor = _Extractor([{"answer": "never arrives"}], on_request=never_answers)
+    monkeypatch.setattr("server.agents.providers.get_adapter", lambda key, mid: extractor)
+    import time as real_time
+
+    began = real_time.monotonic()
+
+    result = _run_with_schema(AgentConfig(agent_type="general", max_turns=5, deadline_seconds=0.5))
+
+    assert real_time.monotonic() - began < 10, "the run waited for the request"
+    assert extractor.requests == 1
+    assert result.structured_output is None
+    assert "FINDINGS: 4 rows." in result.output
+
+
+def test_no_extraction_request_starts_over_the_cost_cap(monkeypatch):
+    fake_stream = FakeBedrockClient(
+        [[msg_start(), *text_block("FINDINGS: 4 rows."), *msg_end(stop_reason="end_turn")]]
+    )
+    _patch_common(monkeypatch, fake_stream)
+    spent = {"over": False}
+
+    def check_budget(session_id):
+        if not spent["over"]:
+            return None
+        from server.costs.budget import BudgetExceeded
+
+        return BudgetExceeded(kind="session", limit=1.0, current=1.2, message="over the cap")
+
+    monkeypatch.setattr("server.costs.budget.check_budget", check_budget)
+    monkeypatch.setattr("server.costs.budget.check_budget_soft", lambda *a, **k: None)
+
+    async def cap_reached(n: int) -> None:
+        spent["over"] = True
+
+    extractor = _Extractor([None, {"answer": "over budget"}], on_request=cap_reached)
+    monkeypatch.setattr("server.agents.providers.get_adapter", lambda key, mid: extractor)
+
+    result = _run_with_schema(AgentConfig(agent_type="general", max_turns=5, deadline_seconds=60))
+
+    assert extractor.requests == 1, "the repair request started over the cost cap"
+    assert result.structured_output is None
+
+
+def test_a_round_limit_stop_with_time_left_still_gets_its_structured_result(monkeypatch):
+    _simulated_clock(monkeypatch)
+    fake_stream = FakeBedrockClient(
+        [
+            [msg_start(), *tool_use_block("t1", "Grep", {"pattern": "x"}), *msg_end("tool_use")],
+            [msg_start(), *text_block("partial progress"), *msg_end(stop_reason="end_turn")],
+        ]
+    )
+    _patch_common(monkeypatch, fake_stream)
+    extractor = _Extractor([None, {"answer": "partial but usable"}])
+    monkeypatch.setattr("server.agents.providers.get_adapter", lambda key, mid: extractor)
+
+    result = _run_with_schema(AgentConfig(agent_type="general", max_turns=2, deadline_seconds=60))
+
+    assert (result.status, result.stop_reason) == ("killed", "round_limit")
+    # Both requests ran: the reply with no object, then the repair.
+    assert extractor.requests == 2
+    assert result.structured_output == {"answer": "partial but usable"}

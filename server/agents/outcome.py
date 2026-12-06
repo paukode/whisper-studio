@@ -23,6 +23,8 @@ from __future__ import annotations
 from typing import Literal
 
 JOB_STATES = ("pending", "running", "completed", "failed", "killed")
+# A job that has not ended: it waits for a slot or it works.
+ACTIVE_STATES = ("pending", "running")
 END_STATES = ("completed", "failed", "killed")
 
 RunStatus = Literal["completed", "killed", "failed"]
@@ -37,6 +39,14 @@ TASK_EVENTS: dict[RunStatus, str] = {
     "killed": "task_killed",
     "failed": "task_failed",
 }
+
+
+def is_active(status: str | None) -> bool:
+    """Whether a job in ``status`` has not ended. Job wait, Stop and the
+    admission of a new background agent all read this, so they agree about a
+    pending job: a wait holds for it, a Stop cancels it, and it counts to the
+    session's cap."""
+    return status in ACTIVE_STATES
 
 
 def run_status(stop_reason: str | None) -> RunStatus:

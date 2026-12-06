@@ -14,13 +14,16 @@ import json
 import logging
 import uuid
 
-from server.agents.journal import RELAY_NOTE, REPORT_CHARS, record_outcome
+from server.agents.journal import RELAY_NOTE, REPORT_CHARS, record_outcome, with_notes
+from server.agents.outcome import is_active
 
 log = logging.getLogger("whisper-studio")
 
-# Max concurrently-RUNNING background agents per session: fire-and-forget
-# spawns must not starve the shared model-call throttle interactive
-# agents use, nor pile up unbounded background work.
+# Max agent jobs of a session that have not ended (pending or running,
+# server.agents.outcome.is_active) when a background agent starts:
+# fire-and-forget spawns must not starve the shared model-call throttle
+# interactive agents use, nor pile up unbounded background work behind the
+# slots of server/tasks/agents.py.
 DETACHED_PER_SESSION_CAP = 8
 
 # Max concurrently-RUNNING blocking agents per session, nested or not.
@@ -127,7 +130,7 @@ def _persist_agent_result(
             agent_id,
             status=status,
             exit_code=None,
-            result_text=(result.output or "").strip(),
+            result_text=with_notes(result.notes, result.output).strip(),
         )
     except Exception as e:
         log.debug("agent result persistence failed: %s", e)
@@ -252,13 +255,14 @@ def _start_background(
     from server.tasks import registry
     from server.tasks.agents import start_detached_agent
 
-    running = registry.list_tasks(session_id=session_id, status="running", kind="agent")
-    if len(running) >= DETACHED_PER_SESSION_CAP:
+    outstanding = registry.list_tasks(session_id=session_id, active=True, kind="agent")
+    if len(outstanding) >= DETACHED_PER_SESSION_CAP:
         return json.dumps(
             {
                 "error": (
-                    f"background-agent cap reached ({DETACHED_PER_SESSION_CAP} running). "
-                    "Wait for one to end (Job (action status)) or stop one (Job (action stop))."
+                    f"background-agent cap reached ({DETACHED_PER_SESSION_CAP} pending or "
+                    "running). Wait for one to end (Job (action wait)) or stop one "
+                    "(Job (action stop))."
                 )
             }
         )
@@ -430,7 +434,9 @@ async def execute_spawn_agent(
             f"[Agent {result.agent_id} ({result.agent_type})] "
             f"Status: {result.status} ({result.stop_reason}), Turns: {result.turns_used}\n"
             f"{RELAY_NOTE}\n"
-            f"Output:\n{result.output}"
+            # The run's notes come before the report: the report's last line
+            # stays the last line (server/agents/run_result.py).
+            f"Output:\n{with_notes(result.notes, result.output)}"
         )
 
     if background:
@@ -566,25 +572,28 @@ async def execute_spawn_agent(
 
     from server.tool_surface import mention
 
-    return json.dumps(
-        {
-            "agent_id": result.agent_id,
-            # This assignment's run: a resume of the same agent is a new run.
-            "run_id": result.run_id,
-            "name": label,
-            # The agent row's id: the chat view finds the agent's card by it.
-            "card_id": card_id,
-            "agent_type": result.agent_type,
-            "status": result.status,
-            "stop_reason": result.stop_reason,
-            "turns_used": result.turns_used,
-            # The parent model reads these: the names it calls the tools by.
-            "tools_called": [mention(name) for name in result.tools_called],
-            "usage": result.usage,
-            "output": result.output,
-            "relay": RELAY_NOTE,
-        }
-    )
+    reply = {
+        "agent_id": result.agent_id,
+        # This assignment's run: a resume of the same agent is a new run.
+        "run_id": result.run_id,
+        "name": label,
+        # The agent row's id: the chat view finds the agent's card by it.
+        "card_id": card_id,
+        "agent_type": result.agent_type,
+        "status": result.status,
+        "stop_reason": result.stop_reason,
+        "turns_used": result.turns_used,
+        # The parent model reads these: the names it calls the tools by.
+        "tools_called": [mention(name) for name in result.tools_called],
+        "usage": result.usage,
+        # The report alone: its last line is the agent's own.
+        "output": result.output,
+        "relay": RELAY_NOTE,
+    }
+    if result.notes:
+        # What the runtime says about the run (message receipts, the worktree).
+        reply["notes"] = result.notes
+    return json.dumps(reply)
 
 
 def _agent_id_for(target: str, session_id: str) -> str:
@@ -608,8 +617,32 @@ def _agent_id_for(target: str, session_id: str) -> str:
     named = [
         r for r in rows if str((r.get("meta") or {}).get("agent_name") or "").lower() == wanted
     ]
-    named.sort(key=lambda r: r.get("status") != "running")
+    named.sort(key=lambda r: not is_active(r.get("status")))
     return named[0]["task_id"] if named else target
+
+
+def _scheduled_run_reply(message_id: str, to_id: str) -> dict:
+    return {
+        "message_id": message_id,
+        "to": to_id,
+        "status": "queued",
+        "note": (
+            "A run of the agent waits for a slot. It reads this message in the first "
+            "round of that run; no second run starts. The notes of its result say "
+            "when it read it."
+        ),
+    }
+
+
+def _queued_for_a_scheduled_run(from_id: str, to_id: str, content: str) -> dict:
+    """Queue a message for an agent whose run is scheduled and has not
+    started. A resume reads it as a follow-up, a first run as a message."""
+    from server.agents import journal as _journal
+    from server.agents.messaging import message_bus
+
+    is_resume = bool(_journal.find_dir(to_id))
+    msg = message_bus.send(from_id, to_id, content, follow_up=is_resume)
+    return _scheduled_run_reply(msg.message_id, to_id)
 
 
 def execute_send_message(tool_input: dict, session_id: str, from_id: str = "main") -> str:
@@ -617,10 +650,12 @@ def execute_send_message(tool_input: dict, session_id: str, from_id: str = "main
 
     A running agent reads its inbox at the start of each round
     (server/agents/inbox.py), so the message reaches it in its next round and
-    its report says when it was read. An agent that is not running is
-    resumed with its stored context (server/tasks/agents.py resume_agent)
-    and reads the message in its first round; with no stored record the call
-    fails and nothing stays queued.
+    the notes of its result say when it was read. An agent whose run waits
+    for a slot (a pending job, or a resume that an earlier message scheduled)
+    reads it in the first round of that run: no second run starts. An agent
+    with no run is resumed with its stored context (server/tasks/agents.py
+    resume_agent) and reads the message in its first round; with no stored
+    record the call fails and nothing stays queued.
 
     ``from_id`` is "main" for the chat; server.tool_router.route_tool passes
     the calling agent's id for a call from inside an agent's own turn
@@ -649,7 +684,8 @@ def execute_send_message(tool_input: dict, session_id: str, from_id: str = "main
     from server.agents.registry import agent_registry
 
     info = agent_registry.get(to_id)
-    if info is not None and info.status == "running":
+    state = info.status if info is not None else ""
+    if state == "running":
         msg = message_bus.send(from_id, to_id, content)
         return json.dumps(
             {
@@ -657,11 +693,13 @@ def execute_send_message(tool_input: dict, session_id: str, from_id: str = "main
                 "to": to_id,
                 "status": "queued",
                 "note": (
-                    "The agent reads it at the start of its next round. Its report says "
-                    "when it read it, or that it ended first."
+                    "The agent reads it at the start of its next round. The notes of "
+                    "its result say when it read it, or that it ended first."
                 ),
             }
         )
+    if state == "pending":
+        return json.dumps(_queued_for_a_scheduled_run(from_id, to_id, content))
     if not _journal.find_dir(to_id):
         from server.tasks import registry
 
@@ -674,10 +712,15 @@ def execute_send_message(tool_input: dict, session_id: str, from_id: str = "main
 
     msg = message_bus.send(from_id, to_id, content, follow_up=True)
     try:
-        resume_agent(to_id, content, session_id=session_id or getattr(info, "session_id", "") or "")
+        scheduled = resume_agent(
+            to_id, content, session_id=session_id or getattr(info, "session_id", "") or ""
+        )
     except Exception as e:  # noqa: BLE001 - report, never raise into the tool
         message_bus.delete_mailbox(to_id)
         return json.dumps({"error": f"could not resume agent {to_id}: {e}"})
+    if not scheduled:
+        # Another caller claimed the run first: this message is in its inbox.
+        return json.dumps(_scheduled_run_reply(msg.message_id, to_id))
     return json.dumps(
         {
             "message_id": msg.message_id,

@@ -30,7 +30,7 @@ import uuid
 from contextlib import contextmanager
 from datetime import UTC, datetime
 
-from server.agents.outcome import END_STATES
+from server.agents.outcome import ACTIVE_STATES, END_STATES
 from server.infrastructure.paths import storage_root
 
 log = logging.getLogger("whisper-studio")
@@ -159,7 +159,7 @@ def create_task(
     return tid
 
 
-def ensure_running_task(
+def ensure_active_task(
     task_id: str,
     *,
     kind: str,
@@ -167,12 +167,15 @@ def ensure_running_task(
     title: str,
     output_path: str | None = None,
     meta: dict | None = None,
+    pending: bool = False,
 ) -> str:
-    """Create the row if it does not exist, otherwise put it back into the
-    running state (a resumed agent keeps its id and its record), owned by
-    this process like a new row. Returns the task id."""
+    """Create the row if it does not exist, otherwise put it back into an
+    active state (a resumed agent keeps its id and its record), owned by
+    this process like a new row: ``pending`` while its run waits for a slot,
+    else running. Returns the task id."""
     _ensure_table()
     now = _utc_now_iso()
+    status = "pending" if pending else "running"
     try:
         with _get_conn() as conn:
             row = conn.execute(
@@ -182,11 +185,12 @@ def ensure_running_task(
                 pass
             else:
                 conn.execute(
-                    "UPDATE agent_tasks SET status='running', exit_code=NULL, result_text='', "
+                    "UPDATE agent_tasks SET status=?, exit_code=NULL, result_text='', "
                     "finished_at=NULL, updated_at=?, owner_pid=?, title=COALESCE(?, title), "
                     "output_path=COALESCE(?, output_path), meta=COALESCE(?, meta) "
                     "WHERE task_id=?",
                     (
+                        status,
                         now,
                         os.getpid(),
                         (title or "").strip()[:200] or None,
@@ -197,7 +201,7 @@ def ensure_running_task(
                 )
                 return task_id
     except sqlite3.DatabaseError as e:
-        log.warning("tasks.registry: ensure_running_task failed: %s", e)
+        log.warning("tasks.registry: ensure_active_task failed: %s", e)
         return task_id
     return create_task(
         kind,
@@ -206,6 +210,7 @@ def ensure_running_task(
         output_path=output_path,
         meta=meta,
         task_id=task_id,
+        pending=pending,
     )
 
 
@@ -304,7 +309,10 @@ def list_tasks(
     status: str | None = None,
     kind: str | None = None,
     limit: int = 100,
+    active: bool = False,
 ) -> list[dict]:
+    """The newest rows that match. ``active``: only the jobs that have not
+    ended (server.agents.outcome.ACTIVE_STATES)."""
     _ensure_table()
     clauses, params = [], []
     if session_id is not None:
@@ -313,6 +321,9 @@ def list_tasks(
     if status:
         clauses.append("status=?")
         params.append(status)
+    if active:
+        clauses.append(f"status IN ({', '.join('?' * len(ACTIVE_STATES))})")
+        params.extend(ACTIVE_STATES)
     if kind:
         clauses.append("kind=?")
         params.append(kind)

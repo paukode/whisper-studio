@@ -23,6 +23,7 @@ import subprocess
 import pytest
 
 from server.approval.markers import APPROVAL
+from server.tool_executor import tool_outcome
 from server.workspace import executors
 from server.workspace.executors import _exec_merge_worktree, do_merge_worktree
 
@@ -139,7 +140,8 @@ def test_merge_worktree_unknown_name_reports_not_found(tmp_path, monkeypatch):
     monkeypatch.setattr(executors, "get_workspace_path", lambda: str(tmp_path))
     calls = _capture_subprocess(monkeypatch)
     out = _exec_merge_worktree({"name": "nope"}, [], [])
-    assert "not found" in out
+    # An error result that names what was asked for, never a call that worked.
+    assert tool_outcome("Worktree.merge", out).is_error and "'nope'" in out
     assert not calls, "git must not run for an unknown worktree"
 
 

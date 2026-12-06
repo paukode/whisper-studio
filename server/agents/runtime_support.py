@@ -13,7 +13,9 @@ from typing import TYPE_CHECKING
 from server.agents.config import AgentConfig  # noqa: E402
 
 if TYPE_CHECKING:
-    from server.agents.runtime import AgentResult
+    from collections.abc import Callable
+
+    from server.agents.run_result import AgentResult
 
 log = logging.getLogger("whisper-studio")
 
@@ -111,13 +113,45 @@ def _record_distill_call(counts: dict, *, session_id: str, model_key: str, sourc
         log.error("Cost log: could not record a structured-output call: %s", e)
 
 
+def _may_start_request(time_left: Callable[[], float | None] | None, session_id: str):
+    """Whether a paid request of a run may start now, and the seconds it may
+    take (None: no time limit). False once the run's time is over or the
+    session's cost cap is reached."""
+    left = time_left() if time_left is not None else None
+    if left is not None and left <= 0:
+        log.info("structured output: the run's time is over, no request is sent")
+        return False, None
+    from server.costs.budget import check_budget
+
+    over = check_budget(session_id)
+    if over is not None:
+        log.info("structured output: %s, no request is sent", over.message)
+        return False, None
+    return True, left
+
+
 async def _distill_structured(
-    adapter, system, messages, schema, config, total_usage, *, session_id, model_key, source
+    adapter,
+    system,
+    messages,
+    schema,
+    config,
+    total_usage,
+    *,
+    session_id,
+    model_key,
+    source,
+    time_left: Callable[[], float | None] | None = None,
 ):
     """One structured-output call over the finished transcript, with a single
     repair retry, each attempt recorded in the cost log under the run's
     ``source`` by the adapter's counts hook (so an attempt that breaks after
     the request was accepted is recorded too).
+
+    The requests are paid work of the run. ``time_left`` gives the seconds of
+    the run's own time that remain (None: no limit): a request starts only
+    while time remains and the session is under its cost cap, and a request
+    in flight is left when the time ends. The result is then None.
 
     Nothing forces the emit_result call (several models reject a forced
     tool_choice), so the ask names the tool, and the retry says what went
@@ -144,15 +178,25 @@ async def _distill_structured(
     }
     attempt_messages = [*messages, ask]
     for attempt in range(2):
-        turn = await adapter.invoke(
-            system=system,
-            messages=attempt_messages,
-            tools=None,
-            max_tokens=config.max_tokens,
-            effort_label=None,
-            force_structured=schema,
-            on_counts=record,
-        )
+        allowed, seconds = _may_start_request(time_left, session_id)
+        if not allowed:
+            return None
+        try:
+            async with asyncio.timeout(seconds) as limit:
+                turn = await adapter.invoke(
+                    system=system,
+                    messages=attempt_messages,
+                    tools=None,
+                    max_tokens=config.max_tokens,
+                    effort_label=None,
+                    force_structured=schema,
+                    on_counts=record,
+                )
+        except TimeoutError:
+            if not limit.expired():
+                raise  # the provider's own timeout, not the run's time
+            log.info("structured output: the run's time ended during the request")
+            return None
         if isinstance(turn.usage, _TU):
             total_usage.add(turn.usage)
         candidate = turn.structured_output
@@ -206,9 +250,11 @@ async def distill_run_output(
     usage: dict,
     session_id: str,
     source: str,
+    time_left: Callable[[], float | None] | None = None,
 ) -> tuple[dict | None, dict]:
     """The structured result of a finished agent or headless run, and the
-    run's usage with the distillation calls added.
+    run's usage with the distillation calls added. ``time_left``: the run's
+    remaining seconds (see _distill_structured), None for a run with no clock.
 
     The calls go through the old provider adapters (server.agents.providers):
     a one-shot structured-output call the chat/engine adapters have no
@@ -243,6 +289,7 @@ async def distill_run_output(
         session_id=session_id,
         model_key=model_key,
         source=source,
+        time_left=time_left,
     )
     return structured, total.as_dict()
 

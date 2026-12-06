@@ -6,7 +6,7 @@ registry on a project folder in tmp. Only the model is scripted
 (tests/golden_harness.py ModelRouter).
 
 - A message to a running background agent is queued with an id, reaches the
-  agent's next round once, and the agent's report says when it was read.
+  agent's next round once, and the notes of its result say when it was read.
   Job (action list) lists the agent by its name.
 - A message to an agent that ended resumes it with a new run id: a read-only
   agent stays read-only, and the follow-up appears once.

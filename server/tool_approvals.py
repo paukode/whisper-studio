@@ -296,6 +296,14 @@ async def gate_approval(
 
         mode, session_approvals = get_mode(), {}
     no_person = unattended and ask_person is None
+    if no_person:
+        from server.approval import agent_asks
+
+        if agent_asks.asks_in_chat_scope.get():
+            # The run's policy is to ask a person, and this call came with
+            # nowhere to ask: a missing asker never turns into the run's own
+            # approval.
+            return ApprovalStep(OUTPUT, agent_asks.NOWHERE_TO_ASK)
     secret = _settle_secret_access(spec, ws_parsed, mode)
     if secret == "deny":
         return ApprovalStep(OUTPUT, secret_reads.REFUSED_DONT_ASK)

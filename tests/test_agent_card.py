@@ -36,6 +36,7 @@ def test_spawn_agent_emits_its_card(monkeypatch):
             tools_called=["Grep"],
             usage={},
             output="done",
+            notes="",
         )
 
     monkeypatch.setattr("server.agents.runtime.run_agent", _fake_run_agent)
@@ -101,6 +102,7 @@ def test_spawn_agent_registers_a_stoppable_run(monkeypatch):
             tools_called=[],
             usage={},
             output="ok",
+            notes="",
         )
 
     monkeypatch.setattr("server.agents.runtime.run_agent", _fake_run_agent)
@@ -158,6 +160,7 @@ def test_spawn_agent_preflight_failure_publishes_failed_row(monkeypatch):
             tools_called=[],
             usage={},
             output="[Data retention required] enable retention",
+            notes="",
         )
 
     monkeypatch.setattr("server.agents.runtime.run_agent", _gated)
@@ -208,6 +211,7 @@ def test_spawn_agent_publishes_on_the_turn_event_channel(monkeypatch):
             tools_called=[],
             usage={},
             output="done",
+            notes="",
         )
 
     monkeypatch.setattr("server.agents.runtime.run_agent", _fake_run_agent)

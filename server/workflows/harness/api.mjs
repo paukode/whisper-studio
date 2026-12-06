@@ -9,7 +9,7 @@
 export function makeApi(rpcCall, notify, meta, args) {
   const phases = Array.isArray(meta?.phases) ? meta.phases : [];
 
-  // Resolves to {text, output, usage, status, agent_id, stop_reason,
+  // Resolves to {text, notes, output, usage, status, agent_id, stop_reason,
   // stopped_early}. status is "completed" (finished), "incomplete" (a round,
   // time or cost limit stopped the agent; text is partial and stop_reason
   // names the limit) or "failed". It never rejects for the agent's own

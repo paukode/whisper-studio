@@ -259,8 +259,11 @@
       starts. A call with no recorded request cannot fork.
       The tools array of a fork is the array of its caller, so the scope check at execution decides
       what the fork can run. The <code>Agent</code> tool refuses a fork with an
-      <code>agent_type</code>, and a fork that a fork starts. A resumed fork keeps its messages, and runs
-      with the prompt and the tools of a <code>general</code> agent.</p>
+      <code>agent_type</code>, and a fork that a fork starts. The record of a fork keeps the shape of
+      its request in <code>fork.json</code>: the system prompt, the cache and effort settings, and
+      the tools array. A resumed fork sends this shape again with its stored messages. The scope
+      check and the approval gate of the new run decide again what the fork can run. If the record
+      has no <code>fork.json</code>, the fork does not resume, and the caller gets an error.</p>
 
     <h2 id="the-loop">Inside one turn</h2>
     <p>At the start of each round, the agent reads its <a href="#inbox">inbox</a>. Then the engine
@@ -312,6 +315,12 @@
         <code>started_from_chat</code>. The <code>Agent</code> handler reads it and starts the agent with
         <code>asks_in_chat</code>. The journal keeps <code>asks_in_chat</code>, so a resume asks in the
         same way. A resume that the chat starts also asks.</p></li>
+      <li><h4>The policy goes down with each delegation</h4><p><code>run_agent</code> sets
+        <code>asks_in_chat_scope</code> for the run of an agent that asks. Each run that starts in
+        that scope (an agent of the agent, a forked skill, a workflow agent) reads the scope and
+        asks in the same chat. A caller cannot leave the policy out. If a gated call gets to the
+        approval gate in that scope with no card to ask with, the gate refuses the call. It does
+        not let the run approve the call.</p></li>
       <li><h4>The mode of the chat decides</h4><p>The approval gate reads the permission mode of the chat
         at the time of the call (<code>get_mode()</code>). A call that the mode permits runs. A call that
         the mode refuses does not run. The gate does not use the "Yes, all" memory of the chat.</p></li>
@@ -382,8 +391,14 @@
       that has <code>read_only=False</code>. Delegation is also a write: <code>Agent</code> and
       <code>Skill.run</code> can start a <code>general</code> agent, so a read-only agent does not get
       them.</p>
+    <p>The filter also removes <code>Worktree.diff</code> from a read-only agent
+      (<code>NOT_FOR_READ_ONLY</code>). This action reads only a worktree that
+      <code>Worktree.create</code> made, and a read-only agent cannot make one. Thus, the
+      <code>ToolSearch</code> of a read-only agent does not find the <code>Worktree</code> tool, and
+      the tool executor refuses a call by name. A read-only agent has no shell. If a brief must
+      use git, give the agent a type that runs commands.</p>
     <p>The <code>verify</code> and <code>review</code> types have <code>can_edit=False</code>. The
-      filter removes the same tools as for a read-only agent, but it keeps the tools in
+      filter removes the tools in <code>WRITE_TOOLS</code>, as for a read-only agent, but it keeps the tools in
       <code>RUN_TOOLS</code>: <code>Bash</code>, <code>Python</code>, <code>Terminal.run</code>, and
       <code>AwsRead</code>. Thus, <code>verify</code> can run the build and the tests, and
       <code>review</code> can run <code>git diff</code> and short probes. Neither type can edit a file

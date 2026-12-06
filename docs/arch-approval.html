@@ -453,7 +453,8 @@
       event channel. The client records the frames that arrive before the answer and applies them
       to the list of the answer. Thus, a slow answer does not remove a newer card, and a closed
       card does not come back. A resumed agent asks in the chat again when its first run asked there, or when
-      the chat resumes it.</p>
+      the chat resumes it. An agent that such an agent starts asks in the same chat
+      (<code>asks_in_chat_scope</code>).</p>
 
     <h2 id="approval-specs">Approval specs</h2>
     <p>The server never hardcodes "what running this action means." Each approval-required tool declares

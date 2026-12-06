@@ -146,3 +146,7 @@ class TurnContext:
     # blocking wait that is not child-agent waiting never runs past it
     # (server/tasks/wait.py::WaitBounds).
     wait_deadline: float | None = None
+    # Set by run_turn when the soft time limit forces the last round. A turn
+    # that ends with this unset ended by itself, however late its answer came
+    # (server/agents/run_result.py reads it for the run's stop reason).
+    deadline_forced: bool = False

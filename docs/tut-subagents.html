@@ -70,7 +70,8 @@
           <li>A <b>foreground</b> agent runs while the chat turn waits. It approves its own gated
             calls, so no card shows.</li>
           <li>A <b>background</b> agent that a chat started asks in that chat. A call that needs a
-            person gets an approval card that names the agent. Refer to
+            person gets an approval card that names the agent. The agents that this agent
+            starts ask in the same chat. Refer to
             <a href="#background-approvals">Approval cards of a background agent</a>.</li>
           <li>A background agent of a scheduled job or a headless run has no person to ask. It is
             read-only, but it can write in its own worktree.</li>
@@ -82,10 +83,12 @@
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg></span>
       <div class="callout__body"><p><b>Limits and cost.</b> Maximum 16 foreground agents run at the
-        same time in one session. The app does not start a background agent while 8 agents run in
-        the session. At a limit, the assistant gets an error and must wait or use fewer agents.</p>
+        same time in one session. The app does not start a background agent while 8 agents of the
+        session run or wait in the <code>pending</code> state. At a limit, the assistant gets an error and must wait or use fewer agents.</p>
         <p>Maximum 2 background agents run at the same time in the app. The others wait with the state
-        <code>pending</code>, and their rows show <code>starting</code>. The app examines
+        <code>pending</code>, and their rows show <code>starting</code>. A wait for a
+        <code>pending</code> agent continues until the agent ends. You can stop a
+        <code>pending</code> agent: the app then does not call its model. The app examines
         your session cost cap before each agent starts. When the cost is more than the cap, no new
         agent starts.</p>
         <p>Agents can start agents, to maximum 3 levels below the chat. An agent at the third level
@@ -331,9 +334,10 @@
         shows its ID, name, type, run ID, and state.</dd>
     </dl>
     <p>A message to a running agent goes into its <b>inbox</b>. The agent reads the inbox at the
-      start of each round, as the chat reads a message that you type during a turn. The report of
-      the agent tells when it read each message. If the run ended before the agent read a message,
-      the report names that message as not read.</p>
+      start of each round, as the chat reads a message that you type during a turn. The result of
+      the agent has notes that tell when it read each message. If the run ended before the agent
+      read a message, the notes name that message as not read. The notes come before the report,
+      so the last line of a report stays the last line.</p>
     <p>A message to an agent that does not run starts that agent again. Refer to
       <a href="#follow-ups">A follow-up for a completed agent</a>.</p>
 
@@ -341,6 +345,9 @@
     <p>A background agent that the chat started asks you in that chat. The permission mode of the
       chat decides each gated call: the mode that the composer shows when the agent makes the call.
       A call that the mode permits runs. A call that the mode refuses does not run.</p>
+    <p>The same rule applies to each agent that the background agent starts, with the
+      <code>Agent</code> tool or with a forked skill. Such an agent asks you in the same chat, and
+      its card names it. It does not approve its own gated calls.</p>
     <p>A call that needs a person gets an approval card:</p>
     <ol class="steps">
       <li>
@@ -426,6 +433,9 @@
       asked in the chat asks there again. If the last run stopped during a tool call, that call gets
       the result "Interrupted" before your question. The follow-up runs in the background, and its
       answer returns as a report card.</p>
+    <p>If the new run must wait for a slot, the agent is <code>pending</code>. A second follow-up
+      in that time does not start a second run. The agent reads the two messages in the first
+      round of the same run.</p>
     <p>To read the record of an agent, ask for <code>Job</code> with the action <code>output</code>
       and its ID. For a running agent, it shows the last progress. For a completed agent, it returns
       the report, also after a restart of the app.</p>

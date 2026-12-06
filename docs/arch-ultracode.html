@@ -154,7 +154,7 @@ return { confirmed: results.flat().filter(f =&gt; f.verdict?.isReal) }</code></p
     <div class="table-wrap"><table>
       <thead><tr><th>Hook</th><th>What it does</th></tr></thead>
       <tbody>
-        <tr><td><code>agent(prompt, opts?)</code></td><td>Spawn one subagent. Always resolves to an object: <code>{ text, output, usage, status, agent_id, stop_reason, stopped_early, model_warning }</code>. <code>status</code> is <code>'completed'</code> when the agent finished, <code>'incomplete'</code> when a round, time, or cost limit stopped it (<code>text</code> is partial and <code>stop_reason</code> names the limit), and <code>'failed'</code> when it failed. <code>text</code> is the agent's final message; <code>model_warning</code> is set when <code>opts.model</code> was refused; <code>output</code> is the schema-validated object when <code>opts.schema</code> was given, so read <code>result.output.findings</code>, not <code>result.findings</code>. A failed agent resolves with <code>status: 'failed'</code> rather than throwing. <code>opts</code>: <code>label</code>, <code>phase</code>, <code>schema</code>, <code>model</code>, <code>effort</code>, <code>isolation:'worktree'</code>, <code>agentType</code>.</td></tr>
+        <tr><td><code>agent(prompt, opts?)</code></td><td>Spawn one subagent. Always resolves to an object: <code>{ text, notes, output, usage, status, agent_id, stop_reason, stopped_early, model_warning }</code>. <code>status</code> is <code>'completed'</code> when the agent finished, <code>'incomplete'</code> when a limit stopped it (<code>text</code> is partial and <code>stop_reason</code> names the limit), <code>'killed'</code> when a cancel stopped it, and <code>'failed'</code> when it failed. Refer to <a href="#agent-status">Agent status</a>. <code>text</code> is the report of the agent. <code>notes</code> is the text that the runtime adds for the run. Examples are the location of the worktree of an isolated agent and a message that the agent read late. The notes are not part of the report. <code>model_warning</code> is set when <code>opts.model</code> was refused; <code>output</code> is the schema-validated object when <code>opts.schema</code> was given, so read <code>result.output.findings</code>, not <code>result.findings</code>. A failed agent resolves with <code>status: 'failed'</code> rather than throwing. <code>opts</code>: <code>label</code>, <code>phase</code>, <code>schema</code>, <code>model</code>, <code>effort</code>, <code>isolation:'worktree'</code>, <code>agentType</code>. The type gives the agent its tools. The directive lists each type that a script can name, and it shows which types run commands and which types edit files (<code>agent_type_abilities</code> in <code class="path">server/agents/config.py</code>). If a brief must use a command, for example <code>git diff</code>, give the agent a type that runs commands. The <code>explore</code> and <code>plan</code> types have no shell.</td></tr>
         <tr><td><code>pipeline(items, …stages)</code></td><td>Run each item through all stages independently, <b>no barrier</b> between stages. Item A can be in stage 3 while B is still in stage 1. A stage that throws drops that item to <code>null</code> and the error is logged. <code>AgentCapError</code>, <code>BudgetExceededError</code> and a cancel are not dropped: they reject the whole call, so the script can catch them. The default for multi-stage work.</td></tr>
         <tr><td><code>parallel(thunks)</code></td><td>Run tasks concurrently and await them all - a barrier. A thrown thunk becomes <code>null</code> and the error is logged (filter before use). <code>AgentCapError</code>, <code>BudgetExceededError</code> and a cancel reject the whole call, so the script can catch them. Use only when you truly need every result together.</td></tr>
         <tr><td><code>phase(title)</code></td><td>Name the stretch of work the run is in. The card shows the current phase name; it does not nest agents under it, and a title absent from <code>meta.phases</code> logs a warning.</td></tr>
@@ -251,14 +251,39 @@ return { confirmed: results.flat().filter(f =&gt; f.verdict?.isReal) }</code></p
       <code>agent()</code> RPC into one <a href="arch-agents.html">run_agent</a> call. It maps the harness
       opts (<code>schema</code> to <code>structured_schema</code>, <code>effort</code>, <code>model</code>,
       <code>isolation</code>, <code>agentType</code>) and normalizes the result back to
-      <code>{ text, output, usage, status, agent_id, stop_reason, stopped_early, model_warning }</code>.
-      <code>run_agent</code> keeps <code>status: 'completed'</code> for an agent that a limit stopped, so
-      the adapter reads <code>stopped_early</code> and reports <code>'incomplete'</code>. The journal
+      <code>{ text, notes, output, usage, status, agent_id, stop_reason, stopped_early, model_warning }</code>.
+      The status that a script reads is not always the status of the job. For an agent that a limit
+      stopped, <code>run_agent</code> gives the status <code>killed</code> and a
+      <code>stop_reason</code>. The adapter gives the script the status <code>'incomplete'</code> for
+      that agent. Refer to <a href="#agent-status">Agent status</a>. The journal
       records the <code>stop_reason</code>, <code>Workflow.status</code> marks the incomplete agents in its agent lines, and
       the run's result text counts them. Because it rides the
       <a href="arch-backends.html">provider-agnostic runtime</a>, a workflow launched from a GPT-on-Bedrock
       session spawns GPT subagents, and one launched from a Claude session spawns Claude subagents -
       structured output is validated on both.</p>
+
+    <h3 id="agent-status">Agent status: the job and the script</h3>
+    <p>A run sets only its <code>stop_reason</code>. The status of the job and the status that a
+      script reads come from it: <code>run_status</code> in
+      <code class="path">server/agents/outcome.py</code> and <code>agent_status</code> in
+      <code class="path">server/workflows/agent_adapter.py</code>. The job status is the status in
+      the job row, in the journal of the agent, and in <code>Job.status</code>.
+      <code class="path">tests/test_agent_status_mapping.py</code> compares this table with the
+      code.</p>
+    <div class="table-wrap"><table id="agent-status-map">
+      <thead><tr><th><code>stop_reason</code></th><th>Job status</th><th>Script status (<code>agent()</code>)</th></tr></thead>
+      <tbody>
+        <tr><td><code>completed</code></td><td><code>completed</code></td><td><code>completed</code></td></tr>
+        <tr><td><code>round_limit</code></td><td><code>killed</code></td><td><code>incomplete</code></td></tr>
+        <tr><td><code>deadline</code></td><td><code>killed</code></td><td><code>incomplete</code></td></tr>
+        <tr><td><code>cost_cap</code></td><td><code>killed</code></td><td><code>incomplete</code></td></tr>
+        <tr><td><code>refused_calls</code></td><td><code>killed</code></td><td><code>incomplete</code></td></tr>
+        <tr><td><code>cancelled</code></td><td><code>killed</code></td><td><code>killed</code></td></tr>
+        <tr><td><code>failed</code></td><td><code>failed</code></td><td><code>failed</code></td></tr>
+      </tbody>
+    </table></div>
+    <p>A resume of a workflow replays only the agents with the script status
+      <code>completed</code>. It runs each other agent again.</p>
 
     <div class="callout callout--tip">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1h6c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2Z"/></svg></span>
