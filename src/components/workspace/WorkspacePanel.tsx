@@ -91,10 +91,14 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({ onCollapse }) =>
     return () => clearTimeout(t);
   }, [searchQuery]);
 
-  // File search via react-query, keyed on the debounced query. Disabled (and so
-  // not run) while the query is empty.
+  const wsPath = useUIStore((s) => s.wsPath);
+
+  // File search via react-query, keyed on the connected root and the debounced
+  // query: the server searches the folder connected now, so the same query in
+  // another folder is another search. Disabled (and so not run) while the
+  // query is empty.
   const { data: searchData, error: searchError } = useQuery({
-    queryKey: ['file-search', debouncedQuery],
+    queryKey: ['file-search', wsPath, debouncedQuery],
     queryFn: async (): Promise<Array<{ path: string }>> => {
       const data = await get<{ results: Array<{ path: string }> }>(
         `/api/workspace/search-files?q=${encodeURIComponent(debouncedQuery)}&limit=100`,
@@ -111,7 +115,6 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({ onCollapse }) =>
   // The Explore button only makes sense once this folder has an index. While a
   // build is running, poll until it lands so the button appears without a
   // reload; otherwise refresh on the panel regaining focus (react-query default).
-  const wsPath = useUIStore((s) => s.wsPath);
   const { data: wsIndexStatus } = useQuery({
     queryKey: ['index-status', wsPath],
     queryFn: () => indexStatus(wsPath),
