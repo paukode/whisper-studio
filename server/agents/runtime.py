@@ -14,7 +14,6 @@ import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
 
 from server.agents import agent_hooks
 from server.agents import extensions as budget_extensions
@@ -31,12 +30,12 @@ from server.agents.inbox import AgentInbox
 from server.agents.journal import REPORT_TEMPLATE, AgentJournal, salvage_report
 from server.agents.journal import close_quietly as _close_journal
 from server.agents.messaging import message_bus
-from server.agents.outcome import RunStatus, hit_limit, run_status
 from server.agents.providers.base import AGENT_CALL_CONCURRENCY
 from server.agents.registry import agent_registry
 from server.agents.report_checks import with_report_check
-from server.agents.run_clock import pair_interrupted, watch_deadline, with_reply
+from server.agents.run_clock import pair_interrupted, watch_deadline
 from server.agents.run_frames import RunFrames, preview
+from server.agents.run_result import AgentResult, settle_run
 from server.agents.runtime_support import (  # noqa: F401 - re-exported for callers/tests
     _agent_finished,
     _enter_agent_worktree,
@@ -45,11 +44,9 @@ from server.agents.runtime_support import (  # noqa: F401 - re-exported for call
     _resolve_agent_model,
     _spawned_by_released_turn,
     budget_readout,
-    distill_run_output,
     no_agent_model_reason,
 )
 from server.approval.agent_asks import Asker
-from server.chat.engine.runner import SOFT_LIMIT_FRACTION
 from server.skill_invoke import preload_text
 from server.tasks.handoff import stop_owned_work
 from server.tasks.owner import run_owned
@@ -79,39 +76,6 @@ _agent_executor = ThreadPoolExecutor(max_workers=AGENT_CALL_CONCURRENCY)
 agent_nesting_ctx: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
     "agent_nesting_ctx", default=None
 )
-
-
-@dataclass
-class AgentResult:
-    """Result from an agent execution."""
-
-    agent_id: str
-    agent_type: str
-    output: str
-    # Why the run ended (server.agents.outcome.STOP_REASONS). The only outcome
-    # a run sets: status and stopped_early are read from it.
-    stop_reason: str = "completed"
-    turns_used: int = 0
-    tools_called: list[str] = field(default_factory=list)
-    # Aggregated token usage across the agent's turns (provider-normalized:
-    # input/output/cache_read/cache_creation). Empty dict when unavailable.
-    usage: dict = field(default_factory=dict)
-    # Schema-validated result object when the caller passed structured_schema.
-    structured_output: dict | None = None
-    # This assignment's run: the agent id names the conversation, each run
-    # (the first brief, each resume) has its own id, rounds and deadline.
-    run_id: str = ""
-
-    @property
-    def status(self) -> RunStatus:
-        """completed | killed | failed, from stop_reason (outcome.run_status)."""
-        return run_status(self.stop_reason)
-
-    @property
-    def stopped_early(self) -> bool:
-        """A limit ended the run: its work is partial, so the worktree harvest
-        keeps the worktree instead of applying it (see _agent_finished)."""
-        return hit_limit(self.stop_reason)
 
 
 def _stop_owned_work(session_id: str, owner: str, wait: bool = True) -> None:
@@ -476,14 +440,10 @@ async def run_agent(
             try:
                 note = await _harvest_worktree(sess, agent_id, _agent_finished(result))
                 if note:
-                    result.output = (
-                        f"{result.output}\n\n[worktree] {note}"
-                        if result.output
-                        else f"[worktree] {note}"
-                    )
-                    # Also surface the note as a progress event so it survives
-                    # even when result.output is truncated downstream (detached
-                    # task result cap) and lands in the detached output file.
+                    # A note of the run, apart from its report (run_result.py).
+                    result.add_note(f"[worktree] {note}")
+                    # Also a progress event, so the note lands in the output
+                    # file of a background run.
                     progress_channel = event_channel or session_id
                     if progress_channel:
                         event_bus.publish(
@@ -1038,137 +998,22 @@ async def _run_agent_loop(
             _agent_executor, _stop_owned_work, session_id, owner
         )
         ctx.messages = pair_interrupted(ctx.messages, "the run reached its time limit")
-    rounds_used = frames.rounds_used
-    final_usage = frames.final_usage
-    tools_called = frames.tools_called
-    all_text_parts = frames.all_text_parts
-    last_round_text = frames.last_round_text
-    error_text = frames.error_text
-    cost_capped = frames.cost_capped
-    _finalize = frames.finalize
-
-    elapsed = time.monotonic() - turn_start
-    # run_turn's own last-round handling (the max_rounds cap, or a deadline
-    # hit — both force tools off for that round, see server/chat/engine/
-    # runner.py) already produces a best-effort final answer; there is no
-    # separate "out of budget, finalize now" call to make here. stopped_early
-    # cannot be read off the drained frames (no frame says "this was the
-    # capped round"), so it is inferred: the round budget was exhausted, or
-    # the wall-clock deadline passed.
-    _ext = extension or {}
-    _cap = config.max_turns + int(_ext.get("rounds") or 0)
-    _deadline_total = (
-        float(config.deadline_seconds) + float(_ext.get("seconds") or 0.0)
-        if config.deadline_seconds is not None
-        else None
-    )
-    # Its own time: waiting on agents it started does not count (ToolScope.waited).
-    _own_elapsed = elapsed - float(_ext.get("waited") or 0.0)
-    _time_up = out_of_time or (
-        _deadline_total is not None and _own_elapsed >= SOFT_LIMIT_FRACTION * _deadline_total
-    )
-    # Repeated refused calls ended the run (ToolScope.refused, round_cap).
-    _refused_stop = bool(_ext.get("finish"))
-    stopped_early = cost_capped or rounds_used >= _cap or _time_up or _refused_stop
-
-    collected_text = "\n\n".join(all_text_parts)
-    # The report is the final round's message (the agent's last word is its
-    # return value); a terse last message keeps the tail of the earlier notes
-    # so a finding stated two rounds back is not lost either way. A report
-    # that must end with fixed lines (report_checks.py) stands alone.
-    report_text = last_round_text
-    if not config.report_rule and len(report_text.strip()) < 300 and len(all_text_parts) > 1:
-        earlier = "\n\n".join(all_text_parts[:-1] if last_round_text else all_text_parts)
-        if len(earlier) > 2500:
-            earlier = "\u2026" + earlier[-2500:]
-        report_text = (report_text.strip() + "\n\nEarlier notes:\n" + earlier).strip()
-    body_text = _finalize(report_text or collected_text)
-    # Every error frame ends the turn (runner.py): the run failed.
-    failed = error_text is not None
-
-    structured = None
-    if structured_schema is not None and not failed:
-        # One-shot structured-output calls on the old provider adapters
-        # (server.agents.providers): the chat/engine adapters have no
-        # equivalent. See distill_run_output.
-        structured, final_usage = await distill_run_output(
-            model_key=model_key,
-            model_id=model_id,
-            system=system,
-            messages=ctx.messages,
-            final_text=collected_text,
-            stopped_early=stopped_early,
-            schema=structured_schema,
-            config=config,
-            usage=final_usage,
-            session_id=session_id,
-            source=cost_source,
-        )
-
-    if failed:
-        # Keep every partial note, without another model request or success.
-        body_text = _finalize(f"[Agent Error] {error_text}\n\n{collected_text}".strip())
-    if stopped_early and not failed:
-        if cost_capped:
-            stop_reason, reason_text = "cost_cap", "reached the session cost cap"
-        elif _time_up:
-            stop_reason, reason_text = "deadline", "reached time limit"
-        elif _refused_stop and rounds_used < _cap:
-            stop_reason, reason_text = "refused_calls", "stopped after repeated refused calls"
-        else:
-            stop_reason, reason_text = "round_limit", f"reached the round limit ({_cap})"
-        stop_note = f"[Agent stopped - {reason_text}]"
-        if out_of_time or not body_text.strip():
-            # A run cut while a tool ran never wrote its report.
-            body_text = salvage_report(
-                stop_reason,
-                texts=all_text_parts,
-                tools_called=tools_called,
-                turns_used=rounds_used,
-                agent_id=agent_id,
-            )
-        final_output = f"{stop_note}\n\n{body_text}{inbox.note()}"
-        # A limit stop is "killed" (outcome.run_status): its work is partial.
-        # The stop reason names the limit for the UI and the parent.
-        _emit("killed", turns_used=rounds_used, status="killed", stop_reason=stop_reason)
-        _close_journal(
-            journal,
-            stop_reason,
-            final_output,
-            turns_used=rounds_used,
-            usage=final_usage,
-            messages=with_reply(ctx.messages, last_round_text),
-        )
-        return AgentResult(
-            agent_id=agent_id,
-            agent_type=config.agent_type,
-            output=final_output,
-            stop_reason=stop_reason,
-            turns_used=rounds_used,
-            tools_called=tools_called,
-            usage=final_usage,
-            structured_output=structured,
-        )
-
-    body_text += inbox.note()
-    reason = "failed" if failed else "completed"
-    status = run_status(reason)
-    _emit(status, turn=rounds_used, turns_used=rounds_used, status=status, stop_reason=reason)
-    _close_journal(
-        journal,
-        reason,
-        body_text,
-        turns_used=rounds_used,
-        usage=final_usage,
-        messages=with_reply(ctx.messages, last_round_text),
-    )
-    return AgentResult(
+    return await settle_run(
         agent_id=agent_id,
-        agent_type=config.agent_type,
-        output=body_text,
-        stop_reason=reason,
-        turns_used=rounds_used,
-        tools_called=tools_called,
-        usage=final_usage,
-        structured_output=structured,
+        config=config,
+        ctx=ctx,
+        frames=frames,
+        inbox=inbox,
+        journal=journal,
+        emit=_emit,
+        extension=extension,
+        out_of_time=out_of_time,
+        started=turn_start,
+        clock=time.monotonic,
+        structured_schema=structured_schema,
+        system=system,
+        model_key=model_key,
+        model_id=model_id,
+        session_id=session_id,
+        cost_source=cost_source,
     )

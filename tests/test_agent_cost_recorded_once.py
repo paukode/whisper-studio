@@ -53,6 +53,7 @@ def _fake_run_agent_recording_one_round(session_rows: list):
             tools_called=[],
             usage=dict(_USAGE),
             output="done",
+            notes="",
         )
 
     return _run

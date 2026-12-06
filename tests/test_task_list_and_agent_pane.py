@@ -203,6 +203,7 @@ def test_the_workflow_adapter_records_the_run_on_each_agent(monkeypatch):
             run_id="r1",
             stopped_early=False,
             output="x",
+            notes="",
             structured_output=None,
             usage={},
         )

@@ -53,6 +53,7 @@ def _agent_result(**kw):
         "agent_id": "a1",
         "agent_type": "general",
         "output": "partial notes",
+        "notes": "",
         "status": "completed",
         "stop_reason": "completed",
         "structured_output": None,

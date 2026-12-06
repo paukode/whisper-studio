@@ -13,7 +13,7 @@ import logging
 import os
 
 from server.agents.fork import FORK_TYPE
-from server.agents.journal import REPORT_CHARS
+from server.agents.journal import REPORT_CHARS, with_notes
 from server.agents.outcome import TASK_EVENTS
 from server.tasks import registry, shell
 from server.tasks.events import emit_agent_report, emit_task_event
@@ -168,7 +168,8 @@ async def _run_detached(
                 follow_up_queued=follow_up_queued,
                 asks_in_chat=asks_in_chat,
             )
-        result_text = (result.output or "").strip()
+        # The run's notes, then its report (server/agents/run_result.py).
+        result_text = with_notes(result.notes, result.output).strip()
         status = result.status
         stop_reason = result.stop_reason
         turns_used = result.turns_used

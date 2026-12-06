@@ -419,6 +419,7 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
         # cost cap.
         if deadline_hit and not _deadline_finalized:
             _deadline_finalized = True
+            ctx.deadline_forced = True
             _deadline_reminder = (
                 "<system-reminder>Time is up for this turn (the time budget is "
                 "nearly used). Finalize your answer now with what you have; "

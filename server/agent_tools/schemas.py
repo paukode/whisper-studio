@@ -344,7 +344,7 @@ SPAWN_AGENT_TOOL = {
                     "When the agent ends, its changes are applied UNCOMMITTED to the "
                     "working tree of the branch it started from and the worktree is "
                     "removed; on a conflict or a failed run the worktree is kept and the "
-                    "report says where. Default none."
+                    "notes of the result say where. Default none."
                 ),
             },
             "name": {
@@ -374,7 +374,7 @@ SEND_MESSAGE_TOOL = {
         "Send a message to another agent by its ID or name, or broadcast to all agents. "
         "A running agent reads it at the start of its next round; an agent that ended "
         "resumes with its context and reads it. The reply gives the message id; the "
-        "agent's report says when it read it. Job (action list) lists the agents."
+        "notes of the agent's result say when it read it. Job (action list) lists the agents."
     ),
     "input_schema": {
         "type": "object",

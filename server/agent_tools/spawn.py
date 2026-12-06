@@ -14,7 +14,7 @@ import json
 import logging
 import uuid
 
-from server.agents.journal import RELAY_NOTE, REPORT_CHARS, record_outcome
+from server.agents.journal import RELAY_NOTE, REPORT_CHARS, record_outcome, with_notes
 
 log = logging.getLogger("whisper-studio")
 
@@ -127,7 +127,7 @@ def _persist_agent_result(
             agent_id,
             status=status,
             exit_code=None,
-            result_text=(result.output or "").strip(),
+            result_text=with_notes(result.notes, result.output).strip(),
         )
     except Exception as e:
         log.debug("agent result persistence failed: %s", e)
@@ -430,7 +430,9 @@ async def execute_spawn_agent(
             f"[Agent {result.agent_id} ({result.agent_type})] "
             f"Status: {result.status} ({result.stop_reason}), Turns: {result.turns_used}\n"
             f"{RELAY_NOTE}\n"
-            f"Output:\n{result.output}"
+            # The run's notes come before the report: the report's last line
+            # stays the last line (server/agents/run_result.py).
+            f"Output:\n{with_notes(result.notes, result.output)}"
         )
 
     if background:
@@ -566,25 +568,28 @@ async def execute_spawn_agent(
 
     from server.tool_surface import mention
 
-    return json.dumps(
-        {
-            "agent_id": result.agent_id,
-            # This assignment's run: a resume of the same agent is a new run.
-            "run_id": result.run_id,
-            "name": label,
-            # The agent row's id: the chat view finds the agent's card by it.
-            "card_id": card_id,
-            "agent_type": result.agent_type,
-            "status": result.status,
-            "stop_reason": result.stop_reason,
-            "turns_used": result.turns_used,
-            # The parent model reads these: the names it calls the tools by.
-            "tools_called": [mention(name) for name in result.tools_called],
-            "usage": result.usage,
-            "output": result.output,
-            "relay": RELAY_NOTE,
-        }
-    )
+    reply = {
+        "agent_id": result.agent_id,
+        # This assignment's run: a resume of the same agent is a new run.
+        "run_id": result.run_id,
+        "name": label,
+        # The agent row's id: the chat view finds the agent's card by it.
+        "card_id": card_id,
+        "agent_type": result.agent_type,
+        "status": result.status,
+        "stop_reason": result.stop_reason,
+        "turns_used": result.turns_used,
+        # The parent model reads these: the names it calls the tools by.
+        "tools_called": [mention(name) for name in result.tools_called],
+        "usage": result.usage,
+        # The report alone: its last line is the agent's own.
+        "output": result.output,
+        "relay": RELAY_NOTE,
+    }
+    if result.notes:
+        # What the runtime says about the run (message receipts, the worktree).
+        reply["notes"] = result.notes
+    return json.dumps(reply)
 
 
 def _agent_id_for(target: str, session_id: str) -> str:
@@ -617,7 +622,7 @@ def execute_send_message(tool_input: dict, session_id: str, from_id: str = "main
 
     A running agent reads its inbox at the start of each round
     (server/agents/inbox.py), so the message reaches it in its next round and
-    its report says when it was read. An agent that is not running is
+    the notes of its result say when it was read. An agent that is not running is
     resumed with its stored context (server/tasks/agents.py resume_agent)
     and reads the message in its first round; with no stored record the call
     fails and nothing stays queued.
@@ -657,8 +662,8 @@ def execute_send_message(tool_input: dict, session_id: str, from_id: str = "main
                 "to": to_id,
                 "status": "queued",
                 "note": (
-                    "The agent reads it at the start of its next round. Its report says "
-                    "when it read it, or that it ended first."
+                    "The agent reads it at the start of its next round. The notes of "
+                    "its result say when it read it, or that it ended first."
                 ),
             }
         )

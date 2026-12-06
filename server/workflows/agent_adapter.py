@@ -2,7 +2,7 @@
 
 Maps the harness opts (label/phase/schema/effort/isolation/agentType/model) to
 run_agent kwargs and normalizes the AgentResult back to the JS-facing shape
-``{text, output, usage, status, agent_id, stop_reason, stopped_early}``.
+``{text, notes, output, usage, status, agent_id, stop_reason, stopped_early}``.
 An agent that a limit stopped (round limit, time limit, cost cap, refused
 calls) reports ``status:"incomplete"``: its work is partial, and a script must
 treat it so, never as a finished result. Structured-output validation +
@@ -108,6 +108,7 @@ async def run_workflow_agent(
         log.warning("workflow agent error (run %s): %s", run_id, e)
         return {
             "text": f"[agent error] {e}",
+            "notes": "",
             "output": None,
             "usage": {},
             "status": "failed",
@@ -119,6 +120,9 @@ async def run_workflow_agent(
     return {
         "model_warning": model_warning,
         "text": res.output or "",
+        # What the runtime says about the run, apart from its report: where
+        # an isolated agent's worktree went, the messages it got.
+        "notes": res.notes or "",
         "output": res.structured_output,
         "usage": res.usage or {},
         "status": agent_status(res),

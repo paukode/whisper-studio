@@ -22,7 +22,7 @@ def test_agent_round_error_is_a_failed_run(monkeypatch):
     )
     monkeypatch.setattr("server.workspace.get_workspace_path", lambda: None)
     distill = AsyncMock(side_effect=AssertionError("no distillation after a failed round"))
-    monkeypatch.setattr("server.agents.runtime.distill_run_output", distill)
+    monkeypatch.setattr("server.agents.run_result.distill_run_output", distill)
     emitted = []
     monkeypatch.setattr(
         "server.agents.runtime.event_bus.publish", lambda channel, event: emitted.append(event)

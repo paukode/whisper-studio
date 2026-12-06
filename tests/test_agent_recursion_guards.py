@@ -37,6 +37,7 @@ def _fake_result(**overrides):
         tools_called=[],
         usage={},
         output="done",
+        notes="",
     )
     base.update(overrides)
     return SimpleNamespace(**base)

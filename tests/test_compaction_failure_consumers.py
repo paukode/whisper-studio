@@ -81,7 +81,7 @@ def test_agent_compaction_failure_keeps_partial_report_and_journal(monkeypatch):
     monkeypatch.setattr("server.chat.engine.anthropic._get_bedrock_client", lambda: client)
     monkeypatch.setattr("server.workspace.get_workspace_path", lambda: None)
     distill = AsyncMock(side_effect=AssertionError("no distillation after context failure"))
-    monkeypatch.setattr("server.agents.runtime.distill_run_output", distill)
+    monkeypatch.setattr("server.agents.run_result.distill_run_output", distill)
     emitted = []
     monkeypatch.setattr(
         "server.agents.runtime.event_bus.publish", lambda channel, event: emitted.append(event)

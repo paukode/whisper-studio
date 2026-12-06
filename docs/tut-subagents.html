@@ -331,9 +331,10 @@
         shows its ID, name, type, run ID, and state.</dd>
     </dl>
     <p>A message to a running agent goes into its <b>inbox</b>. The agent reads the inbox at the
-      start of each round, as the chat reads a message that you type during a turn. The report of
-      the agent tells when it read each message. If the run ended before the agent read a message,
-      the report names that message as not read.</p>
+      start of each round, as the chat reads a message that you type during a turn. The result of
+      the agent has notes that tell when it read each message. If the run ended before the agent
+      read a message, the notes name that message as not read. The notes come before the report,
+      so the last line of a report stays the last line.</p>
     <p>A message to an agent that does not run starts that agent again. Refer to
       <a href="#follow-ups">A follow-up for a completed agent</a>.</p>
 
