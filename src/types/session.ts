@@ -1,4 +1,5 @@
 import type { ChatMessage } from './chat';
+import type { ForksIndex } from './versions';
 
 export interface Session {
   id: string;
@@ -10,6 +11,13 @@ export interface Session {
   segments: TranscriptSegment[];
   chatHistory: ChatMessage[];
   speakerNames: Record<string, string>;
+  /** The version count of the chat history (server history_rev). Every save
+   *  sends it: the server ignores the chat history of a save whose count is
+   *  older than the stored one, so a save sent before a versions operation
+   *  cannot bring back the rows that operation removed. */
+  historyRev?: number;
+  /** GET only: the version switchers of the active path. */
+  forks?: ForksIndex;
 }
 
 export interface TranscriptSegment {

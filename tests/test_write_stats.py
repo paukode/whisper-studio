@@ -153,17 +153,27 @@ def test_an_unreadable_file_is_not_counted_as_created(ws, monkeypatch):
         return real_open(file, *args, **kwargs)
 
     monkeypatch.setattr("builtins.open", failing_first_read)
-    outcome = _write({"path": "a.txt", "content": "new\nmore\n", "__tool_use_id__": "toolu_04"})
+    outcome = _write(
+        {
+            "path": "a.txt",
+            "content": "new\nmore\n",
+            "__tool_use_id__": "toolu_04",
+            "session_id": "sess-stats",
+        }
+    )
     assert (ws / "a.txt").read_text() == "new\nmore\n"
     assert outcome.stats["added"] is None and outcome.stats["removed"] is None
     assert outcome.stats["lines"] == 2
     assert outcome.stats["stored"] is False
     # No record: an empty original would make the overwrite look like a create.
     assert edits.read_edit("toolu_04") is None
-    # No undo copy either: the bytes before the write are unknown.
-    from server.workspace.write_undo import has_undo
+    # No undo copy either: the bytes before the write are unknown. A write
+    # with a session gets an entry without copies, so the change shows as one
+    # that cannot be undone.
+    from server.workspace import rewind
 
-    assert not has_undo("toolu_04")
+    assert not rewind.undoable("sess-stats", "toolu_04")
+    assert rewind.find("sess-stats", "toolu_04")["reason"] == rewind.NOT_READ
 
 
 def test_a_failure_in_the_stats_keeps_the_write_a_success(ws, monkeypatch):

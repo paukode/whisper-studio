@@ -303,14 +303,35 @@ def call_ids(history) -> set[str]:
     return ids
 
 
-def forget_session_edits(history) -> int:
-    """Remove the records of the calls in ``history``, a deleted session's
-    transcript; returns how many went. Best-effort: a record that cannot be
-    removed is left to the age prune."""
-    removed = 0
+SHARED_SUFFIX = ".shared"
+
+
+def share(history) -> int:
+    """Mark the records of the calls in ``history`` as used by more than one
+    session: a branch of a session (server/infrastructure/sessions_routes.py
+    branch_session) holds copies of its rows, with the same call ids. A
+    shared record is never removed with the rows of one session, only by the
+    age prune. Returns how many were marked."""
+    marked = 0
     for tool_use_id in call_ids(history):
         target = _record_path(tool_use_id)
-        if target is None:
+        if target is None or not os.path.isfile(target):
+            continue
+        with open(target + SHARED_SUFFIX, "w", encoding="utf-8"):
+            pass
+        marked += 1
+    return marked
+
+
+def forget_ids(tool_use_ids) -> int:
+    """Remove the records of the calls ``tool_use_ids``, whose rows were
+    removed for good; returns how many went. A record that another session
+    shares (``share``) stays. Best-effort: a record that cannot be removed is
+    left to the age prune."""
+    removed = 0
+    for tool_use_id in tool_use_ids:
+        target = _record_path(tool_use_id)
+        if target is None or os.path.exists(target + SHARED_SUFFIX):
             continue
         try:
             os.remove(target)
@@ -320,6 +341,12 @@ def forget_session_edits(history) -> int:
         except OSError as e:
             log.warning("edits: could not remove %s: %s", tool_use_id, e)
     return removed
+
+
+def forget_session_edits(history) -> int:
+    """Remove the records of the calls in ``history``, a deleted session's
+    transcript (``forget_ids``)."""
+    return forget_ids(call_ids(history))
 
 
 def prune_old(now: float | None = None) -> int:
@@ -347,6 +374,9 @@ def prune_old(now: float | None = None) -> int:
             stale = st.st_mtime < now - STALE_TMP_SECONDS
         elif name.endswith(".json"):
             stale = st.st_mtime < cutoff
+        elif name.endswith(SHARED_SUFFIX):
+            # The mark of a shared record goes with the record.
+            stale = not os.path.exists(full[: -len(SHARED_SUFFIX)])
         else:
             continue
         if stale:

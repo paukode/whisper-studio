@@ -1,4 +1,5 @@
-import { createStore } from 'zustand/vanilla';
+import { createStore, type StoreApi } from 'zustand/vanilla';
+import type { ForksIndex } from '@/types/versions';
 import type { ChatMessage, ApprovalCategory, ToolUseEvent, PreviewKind, RiskHint, TeamProgressEvent, TeamReportData, TurnModelSettings } from '@/types/chat';
 import { foldTeamProgressIntoMap, foldTeamResultsInto } from '@/hooks/chatStream/teamProgress';
 import { activeMs, beginWait, endAllWaits, endWait, waitKindOfTool, type WaitSpan, type WaitKind } from '@/hooks/chatStream/waitClock';
@@ -15,6 +16,20 @@ const toolWaitReason = (toolId: string) => `tool:${toolId}#${++toolWaitSeq}`;
 function firstToolWaitReason(reasons: Record<string, WaitKind>, toolId: string): string | undefined {
   const prefix = `tool:${toolId}#`;
   return Object.keys(reasons).find((r) => r.startsWith(prefix));
+}
+
+/** A new row id. */
+export const newRowId = (): string => crypto.randomUUID();
+
+/** The row with an id: the same object when it has one. */
+export function withRowId(message: ChatMessage): ChatMessage {
+  return message.id ? message : { ...message, id: newRowId() };
+}
+
+/** The rows with ids: the same array when every row has one, so a store
+ *  update that adds no row keeps the identity that saves and memos compare. */
+export function withRowIds(messages: ChatMessage[]): ChatMessage[] {
+  return messages.every((m) => m.id) ? messages : messages.map(withRowId);
 }
 
 /**
@@ -120,6 +135,16 @@ export interface ChatState {
    *  stream ends follow its last row. */
   pendingMidTurn: ChatMessage[];
 
+  /** The version switchers of the active path, by head row id (from the
+   *  session load and from every versions operation). */
+  forks: ForksIndex;
+  /** The server's version count of this chat history. Every save sends it
+   *  (sessionStore saveBody). */
+  historyRev: number;
+  /** A versions operation (edit, regenerate, delete, switch) runs in this
+   *  session (hooks/chatStream/versions). */
+  versionsBusy: boolean;
+
   /** Queue of pending approvals (FIFO) */
   approvalQueue: PendingApproval[];
   /** Currently displayed approval */
@@ -219,7 +244,9 @@ export interface ChatState {
    *  appended mid-turn, so the card lands below the prose that introduced it
    *  and whatever the model says next lands below the card. */
   flushStreamSegment: (message: ChatMessage) => void;
-  /** Hold a message sent into the running turn until the model reads it. */
+  /** Hold a message sent into the running turn until the model reads it.
+   *  The caller gives it an id (newRowId), so the store holds the caller's
+   *  own object and dropMidTurnNote finds it. */
   queueMidTurnNote: (message: ChatMessage) => void;
   /** Take the held message the model just read: the one with this text, else
    *  the oldest. Undefined when none is held (it was already committed, at a
@@ -228,14 +255,18 @@ export interface ChatState {
   /** Remove a held message whose delivery failed, wherever it is by now: still
    *  held, or already in the transcript after the stream ended. */
   dropMidTurnNote: (message: ChatMessage) => void;
+  /** Take every held message out of the store, so the end of the stream
+   *  does not add them to the transcript. A cut of the chat's versions
+   *  removes the turn they were sent into (hooks/chatStream/versions). */
+  takePendingNotes: () => ChatMessage[];
   clearMessages: () => void;
 
-  // Message editing
-  /** Delete the messages at these indices (an assistant turn's rows) in one
-   *  update. */
-  deleteMessages: (indices: readonly number[]) => void;
-  /** Delete message at index and all messages after it */
-  deleteMessagesFrom: (index: number) => void;
+  // Message versions
+  /** Put the chat history the server holds in place, with its version
+   *  switchers and version count: a session load, or the answer of a
+   *  versions operation. */
+  setHistory: (messages: ChatMessage[], forks: ForksIndex, historyRev: number) => void;
+  setVersionsBusy: (busy: boolean) => void;
 
   // Approval actions
   enqueueApproval: (approval: PendingApproval) => void;
@@ -313,6 +344,29 @@ function withPendingNotes(messages: ChatMessage[], pending: ChatMessage[]): Chat
   return pending.length === 0 ? messages : [...messages, ...pending];
 }
 
+type ChatSet = (partial: Partial<ChatState> | ((state: ChatState) => Partial<ChatState>)) => void;
+
+/** The update with an id on every row it puts in the transcript or holds as
+ *  a mid-turn note: the same object when there is nothing to stamp. */
+function stampRows(update: Partial<ChatState>): Partial<ChatState> {
+  let next = update;
+  if (update.messages) {
+    const messages = withRowIds(update.messages);
+    if (messages !== update.messages) next = { ...next, messages };
+  }
+  if (update.pendingMidTurn) {
+    const pendingMidTurn = withRowIds(update.pendingMidTurn);
+    if (pendingMidTurn !== update.pendingMidTurn) next = { ...next, pendingMidTurn };
+  }
+  return next;
+}
+
+/** The store's set, through stampRows: the one place a row gets its id,
+ *  whichever action adds it. */
+function stampingSet(rawSet: StoreApi<ChatState>['setState']): ChatSet {
+  return (partial) => rawSet((state) => stampRows(typeof partial === 'function' ? partial(state) : partial));
+}
+
 /**
  * Per-session chat store factory. Each live session owns one instance,
  * created and tracked by the runtime registry (sessionRuntimes.ts).
@@ -320,7 +374,9 @@ function withPendingNotes(messages: ChatMessage[], pending: ChatMessage[]): Chat
  * components bind to the active session via useActiveChatStore, and
  * background pipelines bind to their owning session via getChatStore.
  */
-export const createChatStore = () => createStore<ChatState>()((set, get) => ({
+export const createChatStore = () => createStore<ChatState>()((rawSet, get) => {
+  const set = stampingSet(rawSet);
+  return {
   messages: [],
   turnPhase: 'idle',
   turnSeq: 0,
@@ -332,6 +388,9 @@ export const createChatStore = () => createStore<ChatState>()((set, get) => ({
   currentStreamToolUse: [],
   liveTeamReports: {},
   pendingMidTurn: [],
+  forks: {},
+  historyRev: 0,
+  versionsBusy: false,
   approvalQueue: [],
   currentApproval: null,
   skippedCards: [],
@@ -547,6 +606,12 @@ export const createChatStore = () => createStore<ChatState>()((set, get) => ({
     }));
   },
 
+  takePendingNotes: () => {
+    const pending = get().pendingMidTurn;
+    if (pending.length > 0) set({ pendingMidTurn: [] });
+    return pending;
+  },
+
   clearMessages: () => {
     set({
       messages: [],
@@ -557,28 +622,18 @@ export const createChatStore = () => createStore<ChatState>()((set, get) => ({
       thinkingOpen: false,
       turnPhase: 'idle',
       isStreaming: false,
+      forks: {},
     });
   },
 
-  // ── Message editing ──
+  // ── Message versions ──
 
-  deleteMessages: (indices: readonly number[]) => {
-    // Highest index first, so each removal leaves the indices still to go
-    // pointing at the same rows.
-    const doomed = [...new Set(indices)].sort((a, b) => b - a);
-    set((state) => {
-      const messages = [...state.messages];
-      for (const i of doomed) {
-        if (i >= 0 && i < messages.length) messages.splice(i, 1);
-      }
-      return { messages };
-    });
+  setHistory: (messages: ChatMessage[], forks: ForksIndex, historyRev: number) => {
+    set({ messages, forks, historyRev });
   },
 
-  deleteMessagesFrom: (index: number) => {
-    set((state) => ({
-      messages: state.messages.slice(0, index),
-    }));
+  setVersionsBusy: (busy: boolean) => {
+    set({ versionsBusy: busy });
   },
 
   // ── Approval queue ──
@@ -745,4 +800,5 @@ export const createChatStore = () => createStore<ChatState>()((set, get) => ({
   incrementSseCount: () => {
     set((state) => ({ sseEventCount: state.sseEventCount + 1 }));
   },
-}));
+  };
+});

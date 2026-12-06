@@ -4673,6 +4673,52 @@ button.ws-git-status-badge:hover {
     opacity: 1;
 }
 
+/* ---- Message versions: the < 2/3 > switcher of a user message ----
+   It stays in view; the other actions of its row still show on hover. */
+.msg-actions.has-versions { opacity: 1; }
+.msg-actions.has-versions > .msg-action-btn {
+    opacity: 0;
+    transition: opacity 0.15s ease;
+}
+.chat-msg-wrap:hover .msg-actions.has-versions > .msg-action-btn,
+.msg-actions.has-versions:focus-within > .msg-action-btn {
+    opacity: 1;
+}
+.msg-version-switch {
+    display: flex; align-items: center; gap: 1px;
+}
+.msg-version-label {
+    font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.06em;
+    color: var(--text-muted); min-width: 28px; text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+.msg-version-switch .msg-action-btn:disabled {
+    opacity: 0.35; cursor: default; background: none; color: var(--text-muted);
+}
+
+/* ---- The changes a versions operation cannot undo or restore ---- */
+.blocked-changes p { margin: 0 0 10px; color: var(--text-secondary); }
+.blocked-changes-list {
+    margin: 0; padding: 0; list-style: none;
+    border: 1px solid var(--border); border-radius: var(--radius-sm);
+    max-height: 260px; overflow-y: auto;
+}
+.blocked-changes-list li {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px;
+    padding: 6px 10px; border-left: 3px solid var(--danger);
+    background: var(--danger-dim); font-size: var(--fs-caption);
+}
+.blocked-changes-list li + li { border-top: 1px solid var(--border); }
+.blocked-changes-label {
+    font-family: var(--font-mono); font-size: var(--fs-caption);
+    color: var(--danger); word-break: break-all;
+}
+.blocked-changes-path {
+    font-family: var(--font-mono); font-size: var(--fs-caption);
+    color: var(--text-primary); word-break: break-all;
+}
+.blocked-changes-reason { color: var(--text-muted); }
+
 /* ---- Welcome screen: teaching starter actions (Phase 3) ---- */
 .welcome-actions {
     display: grid;

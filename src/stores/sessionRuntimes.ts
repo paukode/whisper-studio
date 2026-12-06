@@ -20,7 +20,7 @@ import { create, useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 import { createChatStore, type ChatState } from './chatStore';
 import { createTranscriptionStore, type TranscriptionState } from './transcriptionStore';
-import { useSessionStore } from './sessionStore';
+import { reloadHistory, useSessionStore } from './sessionStore';
 import { useRecordingStore } from './recordingStore';
 import { useCronUnreadStore } from './cronUnreadStore';
 import type {
@@ -263,6 +263,10 @@ let sharedEvents: SocketEventSource | null = null;
  *  belongs to (empty for an app-wide frame); exactly one payload key is set. */
 interface SessionEventFrame {
   session_id?: string;
+  /** The id of the chat row the server stored for this event
+   *  (server/tasks/events.py): the client's copy of the row takes it, so both
+   *  hold the same id. */
+  row_id?: string;
   mcp_changed?: { revision: number };
   workspace_changed?: { root: string; dirs: string[] | null; files: string[] | null };
   cron_event?: CronEventPayload;
@@ -275,6 +279,9 @@ interface SessionEventFrame {
   task_wake?: { task_ids: string[] };
   terminal_show?: { terminal_id: string; cwd: string; opened: boolean };
   team_progress?: TeamProgressEvent;
+  /** A versions operation changed the session's chat history
+   *  (server/infrastructure/session_versions_routes.py). */
+  versions_changed?: { history_rev: number };
 }
 
 /** Open the app's event channel if it is not open. AppShell opens it at
@@ -348,10 +355,21 @@ export function openEventChannel(): void {
     }
     const sid = parsed?.session_id ?? '';
     const entry = sid ? runtimes.get(sid) : undefined;
+    // The stored row's id, for the rows built from this frame below.
+    const rowId = parsed?.row_id ? { id: parsed.row_id } : {};
     // No runtime means this session was never open (or was evicted); the
     // events are durable in chat_history and replay on the next hydrate.
     if (!entry) return;
 
+    if (parsed?.versions_changed) {
+      // Another window cut or switched this chat: this window's copy is
+      // old. The window that ran the operation has the answer already.
+      const rev = parsed.versions_changed.history_rev;
+      if (typeof rev === 'number' && rev > entry.chat.getState().historyRev) {
+        reloadHistory(sid).catch((err) => console.warn('Failed to reload the chat history:', err));
+      }
+      return;
+    }
     if (parsed?.team_progress) {
       // Live cron-run frames (agent_id "cron:<run_id>") arrive on this
       // long-lived stream; fold them with the exact logic the chat SSE uses
@@ -364,6 +382,7 @@ export function openEventChannel(): void {
       // bubble, kept as a backend-owned row so the next save keeps it.
       const payload = parsed.agent_answer;
       entry.chat.getState().addMessage({
+        ...rowId,
         role: 'agent_answer',
         content: '',
         timestamp: payload.timestamp ?? new Date().toISOString(),
@@ -377,6 +396,7 @@ export function openEventChannel(): void {
       // backend relabels for the model.
       const payload = parsed.agent_report;
       entry.chat.getState().addMessage({
+        ...rowId,
         role: 'agent_report',
         content: '',
         timestamp: payload.timestamp ?? new Date().toISOString(),
@@ -390,6 +410,7 @@ export function openEventChannel(): void {
       // for the model.
       const payload = parsed.task_report;
       entry.chat.getState().addMessage({
+        ...rowId,
         role: 'task_report',
         content: '',
         timestamp: payload.timestamp ?? new Date().toISOString(),
@@ -407,6 +428,7 @@ export function openEventChannel(): void {
     if (parsed?.cron_event) {
       const payload = parsed.cron_event;
       const msg: ChatMessage = {
+        ...rowId,
         role: 'cron_event',
         content: '',
         timestamp: payload.timestamp ?? new Date().toISOString(),
@@ -435,6 +457,7 @@ export function openEventChannel(): void {
     if (parsed?.session_message) {
       const payload = parsed.session_message;
       const msg: ChatMessage = {
+        ...rowId,
         role: 'session_message',
         content: '',
         timestamp: payload.timestamp ?? new Date().toISOString(),

@@ -13,20 +13,15 @@ import os
 from fastapi import Request
 from fastapi.responses import Response
 
-from server.security.permissions import bypass_now
-
-from .. import router
+from .. import rewind, router
 from ..paths import (
     _WS_BINARY_EXTS,
     _WS_IMAGE_EXTS,
-    _atomic_write_bytes,
     _atomic_write_text,
     _normalize_lf,
     _ws_validate_path,
-    ws_path_changeable,
 )
 from ..state import get_workspace_path
-from ..write_undo import UndoRefused, get_backup, undo_write
 
 log = logging.getLogger("whisper-studio")
 
@@ -464,43 +459,29 @@ async def ws_copy_file_endpoint(request: Request):
 
 @router.post("/undo")
 async def ws_undo_endpoint(request: Request):
-    """Undo one write the assistant made, named by its tool_use_id
-    (server/workspace/write_undo.py). Refuses, and changes nothing, when the
-    file is not as that write left it."""
+    """Undo one write the assistant made, named by its tool_use_id and the
+    session it was written in (server/workspace/rewind.py). Refuses, and
+    changes nothing, when the file is not as that write left it. The path is
+    the server's own record, never the request's, and the write executors'
+    own rule must still let it change (ws_path_changeable: the workspace or
+    the session's scratch folder, and in Bypass the rest of the machine)."""
     body = await request.json()
     tool_use_id = body.get("tool_use_id")
+    session_id = body.get("session_id")
     if not isinstance(tool_use_id, str) or not tool_use_id:
-        return Response(
-            content=json.dumps({"error": "tool_use_id required"}),
-            status_code=400,
-            media_type="application/json",
-        )
-    ws = get_workspace_path()
-    if not ws:
-        return Response(
-            content=json.dumps({"error": "No workspace"}),
-            status_code=400,
-            media_type="application/json",
-        )
-    backup = get_backup(tool_use_id)
-    # The path is the server's own record, never the request's; the write
-    # executors' own rule must still let it change (ws_path_changeable: the
-    # workspace or the writing session's scratch folder, and in Bypass the
-    # rest of the machine, where a Bypass write may have landed).
-    if backup is not None and not ws_path_changeable(
-        backup.full, ws, backup.session_id, bypass_now()
-    ):
-        return Response(
-            content=json.dumps({"error": f"{backup.path} is outside the workspace now"}),
-            status_code=403,
-            media_type="application/json",
-        )
+        return _error("tool_use_id required", 400)
+    if not isinstance(session_id, str) or not session_id:
+        return _error("session_id required", 400)
     try:
-        done = await asyncio.to_thread(undo_write, tool_use_id, _atomic_write_bytes)
-    except UndoRefused as e:
-        return Response(
-            content=json.dumps({"error": str(e)}),
-            status_code=e.status,
-            media_type="application/json",
-        )
-    return {"path": done.path, "restored": True, "removed": done.before is None}
+        done = await asyncio.to_thread(rewind.undo_one, session_id, tool_use_id)
+    except rewind.UndoRefused as e:
+        return _error(str(e), e.status)
+    return {"path": done["path"], "restored": True, "removed": bool(done.get("created"))}
+
+
+def _error(message: str, status: int) -> Response:
+    return Response(
+        content=json.dumps({"error": message}),
+        status_code=status,
+        media_type="application/json",
+    )

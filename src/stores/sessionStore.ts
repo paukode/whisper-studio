@@ -122,6 +122,7 @@ const saveTimeouts = new Map<string, ReturnType<typeof setTimeout>>();
 interface SaveSources {
   live: Session;
   messages: ChatMessage[];
+  historyRev: number;
   segments: TranscriptSegment[];
   speakerNames: Record<string, string>;
 }
@@ -146,9 +147,9 @@ function connectedFolder(): string {
 function saveSources(id: string): SaveSources | null {
   const live = useSessionStore.getState().liveSessions[id];
   if (!live) return null;
-  const { messages } = getChatStore(id).getState();
+  const { messages, historyRev } = getChatStore(id).getState();
   const { segments, speakerNames } = getTranscriptionStore(id).getState();
-  return { live, messages, segments, speakerNames };
+  return { live, messages, historyRev, segments, speakerNames };
 }
 
 function heldByServer(id: string, sources: SaveSources): boolean {
@@ -156,14 +157,19 @@ function heldByServer(id: string, sources: SaveSources): boolean {
   return !!held
     && held.live === sources.live
     && held.messages === sources.messages
+    && held.historyRev === sources.historyRev
     && held.segments === sources.segments
     && held.speakerNames === sources.speakerNames;
 }
 
-function saveBody({ live, messages, segments, speakerNames }: SaveSources): Session {
+function saveBody({ live, messages, historyRev, segments, speakerNames }: SaveSources): Session {
   return {
     ...live,
     chatHistory: messages,
+    // The version count this chat history was built on. A save older than a
+    // versions operation keeps its other fields, but the server keeps its
+    // own chat history (server/infrastructure/sessions.py _upsert_session).
+    historyRev,
     segments: persistedSegments(segments),
     speakerNames,
     // Stored only if this save changes the session: the server keeps the
@@ -171,6 +177,31 @@ function saveBody({ live, messages, segments, speakerNames }: SaveSources): Sess
     // landed but whose reply was lost.
     updatedAt: new Date().toISOString(),
   };
+}
+
+/** The server now holds this session as its stores hold it: a versions
+ *  operation answered with the chat history it stored. The next save sends
+ *  nothing until something changes. */
+export function noteServerHolds(id: string): void {
+  const sources = saveSources(id);
+  if (sources) serverCopies.set(id, sources);
+}
+
+/**
+ * Load the session's chat history again from the server: a versions
+ * operation changed it after this window's copy (another window ran it, or
+ * this window's save came back stale). Waits while this window runs an
+ * operation (its answer brings the history) or streams a turn (its next save
+ * comes back stale again, once the turn ended).
+ */
+export async function reloadHistory(id: string): Promise<void> {
+  const chat = () => getChatStore(id).getState();
+  if (chat().versionsBusy || chat().isStreaming) return;
+  const session = await sessionsApi.getSession(id);
+  if (chat().versionsBusy || chat().isStreaming) return;
+  const normalized = normalizeSession(session);
+  chat().setHistory(normalized.chatHistory, session.forks ?? {}, session.historyRev ?? 0);
+  noteServerHolds(id);
 }
 
 /** What a save of this session sends right now, or null when it has no live
@@ -340,15 +371,21 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
           set((state) => ({
             liveSessions: { ...state.liveSessions, [id]: normalized },
           }));
-          // Bulk hydrate — one render per store, never addMessage loops.
-          entry.chat.setState({ messages: normalized.chatHistory });
+          // Bulk hydrate: one render per store, never addMessage loops. The
+          // version switchers and the version count come with the history.
+          entry.chat.getState().setHistory(
+            normalized.chatHistory,
+            session.forks ?? {},
+            session.historyRev ?? 0,
+          );
           entry.transcription.getState().loadSegments(
             normalized.segments,
             normalized.speakerNames ?? {},
           );
-          // The server holds exactly what was just loaded.
+          // The server holds exactly what was just loaded, unless the store
+          // had to give a row an id: the next save then sends it.
           const loaded = saveSources(id);
-          if (loaded) serverCopies.set(id, loaded);
+          if (loaded && loaded.messages === normalized.chatHistory) serverCopies.set(id, loaded);
           void refreshSessionUsage(id);
           entry.hydrated = true;
         } catch (err) {
@@ -650,9 +687,16 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
     if (!sources || heldByServer(id, sources)) return;
     const saving = sessionsApi.updateSession(id, saveBody(sources));
     saving.then(
-      () => {
+      (result) => {
         reportedSaveFailures.delete(id);
-        if (get().liveSessions[id]) serverCopies.set(id, sources);
+        if (!get().liveSessions[id]) return;
+        // A stale save did not store this chat history: the server's is
+        // newer, so this window loads it instead of holding its own.
+        if (result?.stale) {
+          void reloadHistory(id).catch((err) => reportSaveFailure(id, 'save', err));
+          return;
+        }
+        serverCopies.set(id, sources);
       },
       (err) => reportSaveFailure(id, 'save', err),
     );

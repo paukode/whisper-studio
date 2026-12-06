@@ -3,7 +3,9 @@ import type { ChatMessage } from '@/types/chat';
 import { TurnSegment, sameRows } from '@/components/chat/TurnSegment';
 import { traceRuns } from '@/components/chat/turnEntries';
 import { getActiveChatStore } from '@/stores/sessionRuntimes';
+import { useSessionStore } from '@/stores/sessionStore';
 import { resendUserMessage } from '@/hooks/chatStream/resend';
+import { deleteLastReply, lastUserRow } from '@/hooks/chatStream/versions';
 import { useUIStore } from '@/stores/uiStore';
 import { formatMessageTimestamp } from '@/utils/formatTimestamp';
 import { exportTurn, copyRichText, turnText } from '@/components/chat/messageActions';
@@ -20,6 +22,11 @@ export interface TurnBubbleProps {
    *  written right now) inside this bubble, after the committed rows. The
    *  bubble never subscribes to the stream itself: the tail does. */
   renderLive?: () => React.ReactNode;
+  /** This is the reply to the last user message: only it offers Regenerate
+   *  and Delete. */
+  isLastTurn?: boolean;
+  /** A versions operation runs in this session: Regenerate and Delete wait. */
+  versionsBusy?: boolean;
 }
 
 const ICON_PROPS = {
@@ -31,8 +38,9 @@ const ICON_PROPS = {
  * the tool work, every card) render in order as TurnSegments, one for each
  * run of rows whose tool traces draw as one list (traceRuns); after the last
  * one, once per turn: the last row's timestamp and the actions. Copy takes
- * the prose of all rows, Regenerate re-sends the user message the turn answers,
- * Delete removes every row of the turn.
+ * the prose of all rows. On the reply to the last user message only,
+ * Regenerate sends that message again and Delete removes the reply, with
+ * their file changes undone (hooks/chatStream/versions).
  *
  * Structure:
  *   div.chat-msg-wrap.assistant-wrap.turn (one fixed width: style.css)
@@ -40,22 +48,19 @@ const ICON_PROPS = {
  *       (segments) (live tail) (timestamp) (actions)
  */
 const TurnBubbleView: React.FC<TurnBubbleProps> = ({
-  rows, indices, noEnter, renderLive,
+  rows, noEnter, renderLive, isLastTurn = false, versionsBusy = false,
 }) => {
   const last = rows[rows.length - 1];
-  const first = indices[0];
   const runs = useMemo(() => traceRuns(rows), [rows]);
 
   const handleRegenerate = useCallback(() => {
-    // Re-send the user message this turn answers, with its files. The
-    // history is cut AT that message (resendUserMessage), since the send adds
-    // it again: cut after it, the question stood in the transcript twice and
-    // reached the model twice.
-    const messages = getActiveChatStore().getState().messages;
-    const prevUserMsg = messages.slice(0, first).reverse().find((m) => m.role === 'user');
-    if (!prevUserMsg) return;
-    resendUserMessage(messages.indexOf(prevUserMsg));
-  }, [first]);
+    // Send the last user message again, with its files. The history is cut
+    // AT that message (resendUserMessage), since the send adds it again: cut
+    // after it, the question stood in the transcript twice and reached the
+    // model twice.
+    const lastUser = lastUserRow(getActiveChatStore().getState().messages);
+    if (lastUser) void resendUserMessage(lastUser.index);
+  }, []);
 
   const handleCopyRich = useCallback(() => {
     if (!copyRichText(turnText(rows))) {
@@ -64,8 +69,9 @@ const TurnBubbleView: React.FC<TurnBubbleProps> = ({
   }, [rows]);
 
   const handleDelete = useCallback(() => {
-    getActiveChatStore().getState().deleteMessages(indices);
-  }, [indices]);
+    const sessionId = useSessionStore.getState().currentSessionId;
+    if (sessionId) void deleteLastReply(sessionId);
+  }, []);
 
   return (
     <div className="chat-msg-wrap assistant-wrap turn">
@@ -103,16 +109,20 @@ const TurnBubbleView: React.FC<TurnBubbleProps> = ({
                   <polyline points="15 14 17 16 21 12"/>
                 </svg>
               </button>
-              <button className="msg-action-btn" onClick={handleRegenerate} title="Regenerate">
-                <svg {...ICON_PROPS}>
-                  <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
-                </svg>
-              </button>
-              <button className="msg-action-btn" onClick={handleDelete} title="Delete">
-                <svg {...ICON_PROPS}>
-                  <polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
-                </svg>
-              </button>
+              {isLastTurn && (
+                <>
+                  <button className="msg-action-btn" onClick={handleRegenerate} title="Regenerate" disabled={versionsBusy}>
+                    <svg {...ICON_PROPS}>
+                      <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+                    </svg>
+                  </button>
+                  <button className="msg-action-btn" onClick={handleDelete} title="Delete" disabled={versionsBusy}>
+                    <svg {...ICON_PROPS}>
+                      <polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                    </svg>
+                  </button>
+                </>
+              )}
               <button className="msg-action-btn" onClick={() => exportTurn(rows)} title="Export">
                 <svg {...ICON_PROPS}>
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
@@ -127,10 +137,13 @@ const TurnBubbleView: React.FC<TurnBubbleProps> = ({
 };
 
 /** Two renders of a turn draw the same thing when they hold the same rows
- *  (sameRows) and the same entrance and live tail: a long session must not
- *  re-render every turn when one row is added at the end. */
+ *  (sameRows), the same entrance and live tail, and both are or are not the
+ *  last turn with an operation running: a long session must not re-render every turn when one row is
+ *  added at the end. */
 function sameTurn(a: TurnBubbleProps, b: TurnBubbleProps): boolean {
   if (a.noEnter !== b.noEnter || a.renderLive !== b.renderLive) return false;
+  if ((a.isLastTurn ?? false) !== (b.isLastTurn ?? false)) return false;
+  if ((a.versionsBusy ?? false) !== (b.versionsBusy ?? false)) return false;
   return sameRows(a, b);
 }
 

@@ -152,6 +152,8 @@ def test_import_via_multipart_file_upload():
         assert r.status_code == 200, r.text
         new_id = r.json()["new_session_id"]
         imported = client.get(f"/api/sessions/{new_id}").json()
+        # The imported row gets the id every stored row gets.
+        assert imported["chatHistory"][0].pop("id")
         assert imported["chatHistory"] == [
             {"role": "user", "content": "hey", "timestamp": "2026-01-01T00:00:01Z"}
         ]

@@ -64,14 +64,18 @@ export interface EditRecord {
   at: string;
   stored: boolean;
   /** The app still keeps the undo copy of this write: it was applied and
-   *  not undone, and the app has not restarted or changed workspace since. */
+   *  not undone. The copy stays in the session folder until the session is
+   *  deleted. */
   undoable?: boolean;
 }
 
-/** The stored edit of one tool call. Rejects with the server's detail (an
- *  ApiError with status 404) when nothing is kept for that id. */
-export function getEdit(toolUseId: string): Promise<EditRecord> {
-  return get<EditRecord>(`/api/workspace/edits/${encodeURIComponent(toolUseId)}`);
+/** The stored edit of one tool call, which the session `sessionId` made.
+ *  The server reads `undoable` from that session's rewind store. Rejects
+ *  with the server's detail (an ApiError with status 404) when nothing is
+ *  kept for that id. */
+export function getEdit(toolUseId: string, sessionId: string): Promise<EditRecord> {
+  const query = new URLSearchParams({ session_id: sessionId });
+  return get<EditRecord>(`/api/workspace/edits/${encodeURIComponent(toolUseId)}?${query.toString()}`);
 }
 
 export interface UndoResult {
@@ -81,10 +85,11 @@ export interface UndoResult {
   removed: boolean;
 }
 
-/** Undo the one write of this tool call. The server refuses (409) when the
- *  file changed after that write, and changes nothing then. */
-export function undoEdit(toolUseId: string): Promise<UndoResult> {
-  return post<UndoResult>('/api/workspace/undo', { tool_use_id: toolUseId });
+/** Undo the one write of this tool call, which the session `sessionId`
+ *  recorded. The server refuses (409) when the file changed after that write,
+ *  and changes nothing then. */
+export function undoEdit(toolUseId: string, sessionId: string): Promise<UndoResult> {
+  return post<UndoResult>('/api/workspace/undo', { tool_use_id: toolUseId, session_id: sessionId });
 }
 
 /** Open a file in its macOS default app (Word or Pages for a .docx), as

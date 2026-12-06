@@ -82,6 +82,9 @@ export const ChatPanel: React.FC = () => {
   const branchSession = useSessionStore((s) => s.branchSession);
   const messages = useActiveChatStore((s) => s.messages);
   const isStreaming = useActiveChatStore((s) => s.isStreaming);
+  const forks = useActiveChatStore((s) => s.forks);
+  const historyRev = useActiveChatStore((s) => s.historyRev);
+  const versionsBusy = useActiveChatStore((s) => s.versionsBusy);
   const permissionMode = useSettingsStore((s) => s.config.permissionMode ?? 'default');
   const wsConnected = useUIStore((s) => s.wsConnected);
 
@@ -107,6 +110,16 @@ export const ChatPanel: React.FC = () => {
   // stay real so actions and checkpoints still address the right store rows.
   const displayEntries = useMemo(() => turnEntries(allMessages), [allMessages]);
   const lastEntry = displayEntries[displayEntries.length - 1];
+  // Edit, Regenerate and Delete act on the last user message and the reply
+  // to it only: the user row, and the last turn after it.
+  const lastUserIndex = useMemo(() => allMessages.map((m) => m.role).lastIndexOf('user'), [allMessages]);
+  const lastTurn = useMemo(() => {
+    for (let i = displayEntries.length - 1; i >= 0; i--) {
+      const entry = displayEntries[i];
+      if (entry.kind === 'turn') return lastUserIndex >= 0 && entry.index > lastUserIndex ? entry : null;
+    }
+    return null;
+  }, [displayEntries, lastUserIndex]);
   // The turn being written: a stream whose turn already committed a row
   // draws its live tail inside that turn's bubble. A stream that starts a new
   // turn (no assistant row after the last other row yet), or whose last row
@@ -206,6 +219,14 @@ export const ChatPanel: React.FC = () => {
       setUnseenBelow((n) => n + delta);
     }
   }, [allMessages.length, displayEntries.length, follow]);
+
+  // A versions operation (edit, switch, delete) replaces the rows below the
+  // cut, so a count of bubbles that arrived before it no longer means anything.
+  const [countedRev, setCountedRev] = useState(historyRev);
+  if (countedRev !== historyRev) {
+    setCountedRev(historyRev);
+    setUnseenBelow(0);
+  }
 
   // The live tail a streaming turn's bubble draws after its committed rows.
   // Stable, so the bubble re-renders only when its rows change, never on a
@@ -353,7 +374,19 @@ export const ChatPanel: React.FC = () => {
             const key = `${entry.message.timestamp}-${entry.index}`;
             return (
               <React.Fragment key={key}>
-                <ChatMessage message={entry.message} index={entry.index} />
+                <ChatMessage
+                  message={entry.message}
+                  index={entry.index}
+                  isLastUser={entry.index === lastUserIndex}
+                  fork={entry.message.id ? forks[entry.message.id] : undefined}
+                  // Only the last user row and a row with a switcher read it:
+                  // the others do not re-render when an operation starts or
+                  // ends.
+                  versionsBusy={
+                    versionsBusy
+                    && (entry.index === lastUserIndex || (!!entry.message.id && !!forks[entry.message.id]))
+                  }
+                />
                 {pinned && <TaskCard tasks={pinned} />}
               </React.Fragment>
             );
@@ -366,6 +399,8 @@ export const ChatPanel: React.FC = () => {
                 indices={entry.indices}
                 noEnter={noEnterKeys.has(key)}
                 renderLive={entry === liveTurn ? renderLive : undefined}
+                isLastTurn={entry === lastTurn}
+                versionsBusy={entry === lastTurn && versionsBusy}
               />
               {pinned && <TaskCard tasks={pinned} />}
             </React.Fragment>

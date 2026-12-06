@@ -8,8 +8,9 @@ import { TurnBubble } from './TurnBubble';
 import { getActiveChatStore } from '@/stores/sessionRuntimes';
 import type { ChatMessage } from '@/types/chat';
 
-const question: ChatMessage = { role: 'user', content: 'Why does the sniffer pick a comma?', timestamp: '2026-11-04T10:00:00.000Z' };
+const question: ChatMessage = { id: 'q1', role: 'user', content: 'Why does the sniffer pick a comma?', timestamp: '2026-11-04T10:00:00.000Z' };
 const answer = (over: Partial<ChatMessage> = {}): ChatMessage => ({
+  id: 'a1',
   role: 'assistant',
   content: 'It counts every character in the first 4 KB.',
   timestamp: '2026-11-04T10:00:05.000Z',

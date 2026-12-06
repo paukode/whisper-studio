@@ -35,7 +35,13 @@ import logging
 import re
 from datetime import datetime
 
-from server.tasks.events import _duration_ms, _result_excerpt, _utc_now_iso, emit_session_event
+from server.tasks.events import (
+    _duration_ms,
+    _result_excerpt,
+    _utc_now_iso,
+    emit_session_event,
+    is_cut,
+)
 
 log = logging.getLogger("whisper-studio")
 
@@ -195,6 +201,8 @@ def report_finished(task: dict | None, *, stopped_on_request: bool) -> str:
         return "skipped:not-a-chat-command"
     if stopped_on_request:
         return "skipped:stopped"
+    if is_cut(session_id, [task.get("task_id")]):
+        return "skipped:cut"
     payload = report_payload(task)
     emit_session_event(session_id, role=TASK_REPORT, payload_key="taskReport", payload=payload)
 
