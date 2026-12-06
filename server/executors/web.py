@@ -4,8 +4,10 @@ from html.parser import HTMLParser
 
 from tavily import TavilyClient
 
+from server.approval.markers import approval_request
 from server.executors import register_executor
 from server.infrastructure.config import get as config_value
+from server.security import outside_content
 
 log = logging.getLogger("whisper-studio")
 
@@ -242,7 +244,12 @@ def exec_web_search(tool_input, transcript, current_attachments):
             parts = []
             for r in results.get("results", []):
                 parts.append(f"Title: {r['title']}\nURL: {r['url']}\n{r['content']}")
-            return "\n\n".join(parts) if parts else "No results found."
+            if not parts:
+                return "No results found."
+            # The results are outside content; the guidance below is the app's.
+            return outside_content.frame(
+                "\n\n".join(parts), f"web search: {query}", tool_input.get("__session_id__")
+            )
         except Exception as e:
             log.error("Tavily search error: %s", e, exc_info=True)
             return f"Search error: {e}"
@@ -299,9 +306,6 @@ def _page_part(text: str, offset: int | None, anchor: str, anchor_at: int | None
 
 @register_executor("WebFetch", read_only=True, concurrent_safe=True)
 def exec_web_fetch(tool_input, transcript, current_attachments):
-    import urllib.error
-    from urllib.parse import unquote, urlsplit
-
     url = tool_input.get("url", "").strip()
     if not url:
         return "[error] No URL provided"
@@ -312,13 +316,34 @@ def exec_web_fetch(tool_input, transcript, current_attachments):
         isinstance(offset, bool) or not isinstance(offset, int) or offset < 0
     ):
         return "[error] offset must be a whole number of 0 or more"
-    # Not sent to the server (urllib drops it): it names where the text starts.
-    anchor = unquote(urlsplit(url).fragment)
+    ok, reason = _is_safe_public_url(url)
+    if not ok:
+        log.warning("WebFetch blocked %s: %s", url, reason)
+        return f"[error] {reason}"
+    # After the chat read outside content, a URL that came from no person, no
+    # search result and no fetched page waits for the permission mode: a URL
+    # the model builds can carry data out (server/security/outside_content.py).
+    session_id = tool_input.get("__session_id__") or ""
+    if outside_content.needs_send_card(session_id, url):
+        payload = {"action": "WebFetch", "url": url, "session_id": session_id}
+        if offset is not None:
+            payload["offset"] = offset
+        return approval_request(payload)
+    return fetch_page(url, offset, session_id)
+
+
+def fetch_page(url: str, offset: int | None, session_id: str) -> str:
+    """The text of ``url`` (from ``offset``, or from its #fragment), framed as
+    outside content and recorded for ``session_id``."""
+    import urllib.error
+    from urllib.parse import unquote, urlsplit
 
     ok, reason = _is_safe_public_url(url)
     if not ok:
         log.warning("WebFetch blocked %s: %s", url, reason)
         return f"[error] {reason}"
+    # Not sent to the server (urllib drops it): it names where the text starts.
+    anchor = unquote(urlsplit(url).fragment)
 
     log.info("WebFetch: %s", url)
     try:
@@ -367,14 +392,15 @@ def exec_web_fetch(tool_input, transcript, current_attachments):
                     f"\nThe page is longer than {MAX_HTML_BYTES // 1_000_000} MB: its text "
                     "stops there."
                 )
-            return header + "\n\n" + _page_part(text, offset, anchor, parser.anchor_at)
+            page = header + "\n\n" + _page_part(text, offset, anchor, parser.anchor_at)
+            return outside_content.frame(page, url, session_id)
 
     except _BlockedRedirect as e:
         log.warning("WebFetch blocked redirect to %s: %s", e.url, e.reason)
         return f"[error] blocked redirect to {e.reason}"
     except urllib.error.HTTPError as e:
         log.warning("WebFetch HTTP error: %s %s", e.code, url)
-        return f"[Fetched {url}]\nStatus: {e.code} {e.reason}\n\n[HTTP error — page could not be retrieved]"
+        return f"[Fetched {url}]\nStatus: {e.code} {e.reason}\n\n[HTTP error: the page could not be retrieved]"
     except urllib.error.URLError as e:
         log.warning("WebFetch URL error: %s %s", e.reason, url)
         return f"[Fetched {url}]\nStatus: Connection failed\nError: {e.reason}"
@@ -383,3 +409,49 @@ def exec_web_fetch(tool_input, transcript, current_attachments):
     except Exception as e:
         log.error("WebFetch error: %s", e, exc_info=True)
         return f"[Fetched {url}]\nStatus: Error\n\n{e}"
+
+
+def _fetch_summary(payload: dict) -> str:
+    return (
+        f"Fetch {payload.get('url') or '?'}. This chat read text from outside the app, and "
+        "this URL is not in your messages, in a search result or in a fetched page. A URL "
+        "can carry data out of the chat."
+    )
+
+
+async def _do_web_fetch(payload: dict):
+    """The card's Yes: fetch the URL the card showed."""
+    import asyncio
+
+    from server.approval.spec import ApprovalOutcome, refuse_if_agent
+
+    refusal = refuse_if_agent(payload, what="Fetching a URL that a person must approve")
+    if refusal:
+        return refusal
+    offset = payload.get("offset")
+    if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+        offset = None
+    output = await asyncio.to_thread(
+        fetch_page, str(payload.get("url") or ""), offset, str(payload.get("session_id") or "")
+    )
+    return ApprovalOutcome(ok=True, output=output)
+
+
+def register_web_fetch_approval() -> None:
+    """The ApprovalSpec of a WebFetch that waits for the permission mode
+    (outside_content.needs_send_card), called from
+    server/approval/bootstrap.py's register_defaults()."""
+    from server.approval.registry import register
+    from server.approval.spec import ApprovalSpec
+
+    register(
+        "WebFetch",
+        ApprovalSpec(
+            category=outside_content.SEND_CATEGORY,
+            preview="text",
+            summary=_fetch_summary,
+            executor=_do_web_fetch,
+            risk_hint="medium",
+            payload_fields=["url", "offset", "session_id"],
+        ),
+    )

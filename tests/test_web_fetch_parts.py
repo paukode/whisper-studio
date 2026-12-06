@@ -17,6 +17,7 @@ import pytest
 
 from server.executors import web
 from server.executors.web import PAGE_CHARS, _HTMLToText
+from server.security.outside_content import unframe
 
 
 class _Response:
@@ -55,7 +56,9 @@ def serve(monkeypatch):
 
 
 def _fetch(url: str, **extra) -> str:
-    return web.exec_web_fetch({"url": url, **extra}, "", {})
+    """The result as the model reads it, without its outside-content frame
+    (tests/test_outside_content.py covers the frame)."""
+    return unframe(web.exec_web_fetch({"url": url, **extra}, "", {}))
 
 
 def _body(result: str) -> str:

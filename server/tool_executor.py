@@ -33,6 +33,7 @@ from server.approval.markers import (
 )
 from server.hooks import run_hooks
 from server.preview.start_policy import never_prompts
+from server.security import outside_content
 from server.security.permissions import BYPASS_KEY, MODE_BYPASS
 from server.tool_approvals import PAUSE as APPROVAL_PAUSE
 from server.tool_approvals import REPLY as APPROVAL_REPLY
@@ -189,7 +190,7 @@ def tool_outcome(tool_name: str, output) -> ToolOutcome:
     AwsCli's first line on a failure. Every other tool's code is None, and
     its content never makes it an error. The loop guard and the skill_result
     frame share this one rule."""
-    text = output if isinstance(output, str) else str(output)
+    text = outside_content.unframe(output if isinstance(output, str) else str(output))
     markers = _RUN_ERROR_PREFIXES if tool_name == "Bash" else _ERROR_PREFIXES
     prefixed = text.startswith(markers)
     exit_code: int | None = None
@@ -236,7 +237,7 @@ def _result_frame(
     return ndjson_dumps(
         {
             "skill_result": state.tool_name,
-            "output": preview,
+            "output": outside_content.unframe(preview),
             "tool_use_id": state.tool_id,
             "is_error": outcome.is_error,
             "exit_code": outcome.exit_code,
@@ -611,6 +612,9 @@ async def execute_tool_batch(
         _started = time.monotonic()
         if _waits:
             tool_scope.begin_wait()
+        # An agent's report or a script's result that used outside content is
+        # outside content too (server/security/outside_content.py).
+        _reads = outside_content.reads(session_id)
         try:
             try:
                 output, side_effects = await route_tool(
@@ -638,6 +642,8 @@ async def execute_tool_batch(
             # saved tool result) that starts with an app marker stays text: only
             # an AppRequest the app made is a request (server/approval/markers.py).
             output = as_plain_text(_explain_lost_workspace(output))
+            if outside_content.runs_nested(tool_name) and not isinstance(output, AppRequest):
+                output = outside_content.frame_nested(output, tool_name, session_id, _reads)
             if is_app_request(output, APPROVAL):
                 from server.workspace.state import load_workspace_config
 

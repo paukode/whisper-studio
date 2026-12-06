@@ -259,6 +259,12 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
     # max_tokens continuation) doesn't re-inject the same reminder every time.
     _deadline_finalized = False
 
+    # What the chat read from outside the app and the URLs it knows, from the
+    # history, so the record holds after a restart (outside_content.py).
+    from server.security.outside_content import observe
+
+    observe(session_id, messages, person_wrote=ctx.person_wrote)
+
     # Every model call of the turn, the failed ones too (turn_usage.py).
     turn_usage = TurnUsage(ctx)
     # The prompt-cache watch learns whose calls the adapter makes

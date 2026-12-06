@@ -927,6 +927,7 @@ async def _run_agent_loop(
         agent_model_id=model_id,
         effort_label=effort_label,
         unattended=True,
+        person_wrote=False,
         turn_scope_id=f"agent:{agent_id}",
         tool_catalog=_tool_catalog,
         tool_scope=access.scope,

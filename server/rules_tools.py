@@ -14,7 +14,9 @@ user's own description, which the assistant changes with Edit only when the
 user asks for that file.
 
 The rules folders are the app's own storage, so a write here needs no
-approval in any permission mode but plan. In a plan-mode turn the tool raises
+approval in any permission mode but plan, until the chat reads text from
+outside the app (server/security/outside_content.py): from then on every
+write asks a person, in every mode. In a plan-mode turn the tool raises
 an approval card instead (the user's rule: memory may still update in plan
 mode, a rule needs their yes), showing the file as it would be after the
 write; the card's Yes runs ``_do_rules_write`` with exactly that content. The
@@ -202,9 +204,13 @@ def execute_rules_write(tool_input: dict, transcript: str = "", attachments=None
         return message
 
     from server.agents.tool_access import started_read_only
+    from server.security.outside_content import read_outside
 
-    if started_read_only():
-        # A plan-mode turn: the user sees the file as it would be and decides.
+    if started_read_only() or read_outside(tool_input.get("__session_id__")):
+        # A plan-mode turn, or a chat that read text from outside the app
+        # (server/security/outside_content.py): the user sees the file as it
+        # would be and decides. The gate asks a person in every mode for the
+        # second one.
         payload = {
             "action": "Remember",
             "target": plan["target"],

@@ -276,7 +276,12 @@ async def gate_batch(state, parsed: dict, sse_events: list, *, gate_step, unatte
     state.duration_ms = (getattr(state, "duration_ms", None) or 0) + int(
         (time.monotonic() - started) * 1000
     )
-    return ApprovalStep(OUTPUT, compose(results, total, head))
+    # A page that is not on this Mac is outside content
+    # (server/security/outside_content.py).
+    from server.security.outside_content import frame_browser
+
+    name = str((steps[0].get("input") or {}).get("session_name") or "") if steps else ""
+    return ApprovalStep(OUTPUT, frame_browser(compose(results, total, head), name, session_id))
 
 
 # ── the card's Yes ───────────────────────────────────────────────────────────
@@ -295,6 +300,12 @@ async def run_approved_step(payload: dict) -> ApprovalOutcome:
     if spec is None:
         return ApprovalOutcome(ok=False, error=f"unknown step '{step_id}'")
     outcome = await spec.executor({**given, "session_id": payload.get("session_id", "")})
+    if outcome.ok and outcome.output:
+        from server.security.outside_content import frame_browser
+
+        outcome.output = frame_browser(
+            outcome.output, str(given.get("session_name") or ""), payload.get("session_id")
+        )
     total = len(steps)
     if total == 1:
         return outcome

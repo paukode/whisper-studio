@@ -900,7 +900,10 @@ class MCPManager:
             output = "\n".join(parts)
             if result.is_error:
                 output = f"[MCP Error] {output}"
-            return output
+            # The server's text is outside content (server/security/outside_content.py).
+            from server.security.outside_content import frame
+
+            return frame(output, f"MCP server {server_name}", session_id)
         except TimeoutError:
             log.warning(
                 "MCP tool call timed out after %.0fs (%s/%s)", timeout_s, server_name, original_name

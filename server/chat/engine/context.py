@@ -107,6 +107,11 @@ class TurnContext:
     # refuse instead of pausing, and every dispatched call is stamped
     # __agent__.
     unattended: bool = False
+    # Whether the user messages of this turn are a person's words (a chat, a
+    # scheduled prompt) and not a brief that a model wrote (an agent). Only a
+    # person's words make a URL known to WebFetch's check
+    # (server/security/outside_content.py).
+    person_wrote: bool = True
     # Alternate key for turn-scoped, session_id-keyed global state (goal
     # store, the auto-mode circuit breaker, the paused-turn store, and the
     # loop-hints context tracker). None keys on session_id. Agents and cron

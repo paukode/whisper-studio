@@ -416,6 +416,17 @@ class WorkflowRun:
             self.journal.tool_call({"seq": seq, "name": name, "status": "error", "error": str(e)})
             return await self._error(mid, rpc.ERR_INTERNAL, f"tool '{name}' failed: {e}")
 
+        from server.approval.markers import APPROVAL, is_app_request
+
+        if is_app_request(result, APPROVAL):
+            # A read that needs a person (a credential store, a WebFetch held
+            # by server/security/outside_content.py) cannot wait in a script.
+            return await self._error(
+                mid,
+                rpc.ERR_INTERNAL,
+                f"tool '{name}' needs the user's approval for this call, so a tool script "
+                "cannot run it. Call it directly as a normal tool.",
+            )
         result = "" if result is None else str(result)
         # Spill the DURABLE copy; the program keeps the full value.
         if len(result) > self._TOOL_LOG_PREVIEW:

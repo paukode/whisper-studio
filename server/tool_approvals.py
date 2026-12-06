@@ -22,7 +22,7 @@ from server.approval import cards
 from server.approval.markers import APPROVAL
 from server.approval.spec import WORKSPACE_ROOT_KEY, ApprovalOutcome, turn_workspace_refusal
 from server.auto_mode import classify_tool_call
-from server.security import secret_reads
+from server.security import outside_content, secret_reads
 from server.security.explainer import explain_permission
 from server.security.permissions import (
     approval_floor,
@@ -311,6 +311,21 @@ async def gate_approval(
         return ApprovalStep(OUTPUT, skill_refusal(new_skill, "the permission mode is Don't ask"))
     if new_skill and no_person:
         return ApprovalStep(OUTPUT, skill_refusal(new_skill, "this run has no person to ask"))
+    # After the chat read text from outside the app
+    # (server/security/outside_content.py), a change to the assistant's own
+    # instructions asks a person in every mode, bypassPermissions included
+    # (the user's rule of 2026-12-06), and a WebFetch of a URL from nowhere
+    # waits for the mode. Don't ask and a run with no person refuse both.
+    sources = outside_content.read_outside(cost_session_id or session_id)
+    steer = bool(sources) and outside_content.changes_instructions(action, spec.category, ws_parsed)
+    sends = spec.category == outside_content.SEND_CATEGORY
+    held = outside_content.DONT_ASK if mode == MODE_DONT_ASK else ""
+    held = held or (outside_content.NO_PERSON if no_person else "")
+    if steer and held:
+        return ApprovalStep(OUTPUT, outside_content.refused_change(action, held))
+    if sends and held:
+        return ApprovalStep(OUTPUT, outside_content.refused_fetch(str(ws_parsed.get("url")), held))
+    lead = outside_content.card_lead(sources) if steer else ""
     if no_person:
         # A write to the app's own grant or config files follows the permission
         # mode (the app-config table), so a person decides it. An unattended
@@ -352,7 +367,7 @@ async def gate_approval(
     # anywhere), trusted skill, session approvals, approved launch.json
     # preview (allow), dontAsk, acceptEdits, auto (classifier), ask. See
     # server.security.permissions.resolve_static_decision.
-    if secret == "ask" or new_skill:
+    if secret == "ask" or new_skill or steer:
         # Not the classifier or a session approval: a person.
         decision = "ask"
     else:
@@ -438,7 +453,7 @@ async def gate_approval(
     if not raise_card:
         return ApprovalStep(ASK)
     if ask_person is not None:
-        return await _ask_in_chat(ask_person, state, spec, ws_parsed, secret, new_skill)
+        return await _ask_in_chat(ask_person, state, spec, ws_parsed, secret, new_skill, lead)
 
     # Fetch risk explanation (3s timeout inside explain_permission)
     explanation = None
@@ -470,6 +485,7 @@ async def gate_approval(
             f"FIRST SCRIPT OF THE SKILL {new_skill}. Yes also lets this skill run "
             f"its own scripts without asking again: {summary}"
         )
+    summary = f"{lead}{summary}"
     # The card's Yes runs exactly this action and payload, once: the server
     # keeps them under the card's id (server/approval/cards.py) and never runs
     # a payload a client posts back.
@@ -503,6 +519,7 @@ async def gate_approval(
             "always_asks": (
                 secret == "ask"
                 or bool(new_skill)
+                or steer
                 or approval_floor(state.tool_name, ws_parsed, category, mode) is not None
                 or changes_app_config(category, ws_parsed)
             ),
@@ -517,7 +534,9 @@ async def gate_approval(
     return ApprovalStep(PAUSE)
 
 
-async def _ask_in_chat(asker, state, spec, ws_parsed: dict, secret, new_skill) -> ApprovalStep:
+async def _ask_in_chat(
+    asker, state, spec, ws_parsed: dict, secret, new_skill, lead: str = ""
+) -> ApprovalStep:
     """A background agent's card in its chat (server/approval/agent_asks.py):
     the call waits for the answer. Yes runs the action as a card's Yes does
     and trusts a new skill; No denies the call."""
@@ -534,6 +553,7 @@ async def _ask_in_chat(asker, state, spec, ws_parsed: dict, secret, new_skill) -
             f"FIRST SCRIPT OF THE SKILL {new_skill}. Yes also lets this skill run "
             f"its own scripts without asking again: {summary}"
         )
+    summary = f"{lead}{summary}"
     card_id = cards.issue(
         session_id=asker.session_id, action=action, payload=payload, tool_use_id=state.tool_id
     )

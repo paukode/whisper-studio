@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from server import file_state
 from server.approval.markers import approval_request
 from server.executors import register_executor
+from server.security import outside_content
 from server.security import secret_reads as secret_reads_policy
 from server.security.permissions import bypass_call
 
@@ -852,7 +853,9 @@ def run_workspace_command(
     if session_id and new_cwd and os.path.isdir(new_cwd):
         update_cwd(session_id, new_cwd, generation=cwd_generation)
     if clean_output:
-        output = clean_output
+        # What curl or wget brought in is outside content; the app's own lines
+        # below stay outside the frame.
+        output = outside_content.frame_command(command, clean_output, session_id)
     elif result.returncode == 0 and _is_silent_command(command):
         output = "Done."
     else:
