@@ -12,6 +12,11 @@ export const inConnectedRoot = (tab: EditorTab): boolean => tab.root === current
 
 const baseName = (path: string) => path.split('/').pop() || path;
 
+/** The dirty state of a tab that holds `content` over the saved `original`.
+ *  A clean tab has no diff to show, so it leaves the diff view. */
+const dirtyAgainst = (content: string, original: string): Pick<EditorTab, 'isDirty' | 'diffMode'> =>
+  content === original ? { isDirty: false, diffMode: false } : { isDirty: true };
+
 export interface WorkspaceState {
   fileTree: FileTreeEntry[];
   editorTabs: EditorTab[];
@@ -60,6 +65,8 @@ export interface WorkspaceState {
   saveTab: (path: string) => Promise<void>;
   refreshTabContent: (path: string, content: string) => void;
   setViewerType: (path: string, viewerType: EditorTab['viewerType']) => void;
+  /** Switch a dirty tab between its editor and the diff of the saved text
+   *  against the edited text (EditorTab.diffMode). The edits stay in the tab. */
   toggleDiffMode: (path: string) => void;
 }
 
@@ -256,7 +263,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
     set((state) => ({
       editorTabs: state.editorTabs.map((tab) =>
         tab.path === path
-          ? { ...tab, content, appliedContent: content, isDirty: content !== tab.originalContent }
+          ? { ...tab, content, appliedContent: content, ...dirtyAgainst(content, tab.originalContent) }
           : tab,
       ),
     }));
@@ -275,10 +282,13 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
       );
     }
 
+    // The text this request writes. The answer acknowledges this snapshot
+    // only: what the user types while the request is in flight is not on disk.
+    const submitted = tab.content;
     const res = await fetch('/api/workspace/write', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path, content: tab.content }),
+      body: JSON.stringify({ path, content: submitted }),
     });
 
     if (!res.ok) {
@@ -288,8 +298,10 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
 
     set((state) => ({
       editorTabs: state.editorTabs.map((t) =>
-        t.path === path
-          ? { ...t, isDirty: false, originalContent: t.content }
+        // The tab that sent the save: one of the same path opened since in
+        // another root is a different file.
+        t.path === path && t.root === tab.root
+          ? { ...t, originalContent: submitted, ...dirtyAgainst(t.content, submitted) }
           : t,
       ),
     }));
@@ -299,7 +311,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
     set((state) => ({
       editorTabs: state.editorTabs.map((tab) =>
         tab.path === path
-          ? { ...tab, content, originalContent: content, isDirty: false }
+          ? { ...tab, content, originalContent: content, isDirty: false, diffMode: false }
           : tab,
       ),
     }));
