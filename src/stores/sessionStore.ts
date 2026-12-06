@@ -188,6 +188,45 @@ export function noteServerHolds(id: string): void {
 }
 
 /**
+ * Put rows in the chat that the server stored before it sent them (a row
+ * off the event channel, a summary read again): this window has nothing new
+ * to send for them. A session the server held before `apply` is held after
+ * it, so no save follows. That save would carry this window's whole chat
+ * history, which lacks the turns another window of the session ran. A
+ * session with changes of its own stays unsaved, and its next save sends
+ * them.
+ */
+export function applyStoredRows(id: string, apply: () => void): void {
+  const before = saveSources(id);
+  const held = !!before && heldByServer(id, before);
+  apply();
+  if (held) noteServerHolds(id);
+}
+
+/**
+ * Read the session's stored summaries again and add each one this chat does
+ * not hold, at its place. The event channel sends a summary one time, so a
+ * chat that was open while the channel was down reads them when it connects
+ * again. The server's history_rev decides: a higher one means a versions
+ * operation was missed too, so the whole history loads; a summary of
+ * another revision is not added.
+ */
+export async function reconcileSummaries(id: string): Promise<void> {
+  const chat = () => getChatStore(id).getState();
+  const { history_rev: rev, rows } = await sessionsApi.getSummaries(id);
+  if (rev > chat().historyRev) {
+    await reloadHistory(id);
+    return;
+  }
+  if (rev !== chat().historyRev) return;
+  applyStoredRows(id, () => {
+    for (const row of rows) {
+      if (row.role === 'compact_summary') chat().placeCompactSummary(row);
+    }
+  });
+}
+
+/**
  * Load the session's chat history again from the server: a versions
  * operation changed it after this window's copy (another window ran it, or
  * this window's save came back stale). Waits while this window runs an

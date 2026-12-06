@@ -436,7 +436,7 @@ export const createChatStore = () => createStore<ChatState>()((rawSet, get) => {
           (m.role === 'compact_summary' && m.timestamp === row.timestamp),
       );
       if (known) return {};
-      const at = compactSummaryIndex(state.messages, row.timestamp);
+      const at = compactSummaryIndex(state.messages, row);
       return { messages: [...state.messages.slice(0, at), row, ...state.messages.slice(at)] };
     });
   },

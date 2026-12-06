@@ -432,6 +432,14 @@ export interface CompactSummaryPayload {
   background?: boolean;
   /** The real prompt size (tokens) of that turn's last model call. */
   before_tokens?: number;
+  /** A background summary: when the history it holds ended (the start of
+   *  that turn's last model call, ISO 8601). The row's own timestamp is the
+   *  time of its position in the chat. */
+  through?: string;
+  /** A background summary: the ids of the rows before `through` that it does
+   *  not hold (a message or a report that came while the turn ran and that
+   *  the turn did not read). They stay below the row. */
+  unread?: string[];
 }
 
 /** A finished background command's result (server/tasks/wake.py). */

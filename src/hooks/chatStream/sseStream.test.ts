@@ -525,6 +525,19 @@ describe('sendApprovalContinuation', () => {
     ]);
   });
 
+  it('says which revision of the chat its history is a part of', async () => {
+    const chat = getChatStore('sess-resume').getState();
+    chat.setHistory([{ role: 'user', content: 'make me a branch', timestamp: 't' }], {}, 4);
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(sseResponse([{ text: 'done' }]));
+
+    await sendApprovalContinuation(approval, 'sess-resume', true, undefined, { ok: true });
+
+    const body = JSON.parse(String(fetchSpy.mock.calls[0][1]!.body)) as { history_rev: number };
+    expect(body.history_rev).toBe(4);
+  });
+
   it('describes the outcome without calling every action a filesystem write', async () => {
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')

@@ -1,4 +1,5 @@
 import { get, post, put, del, patch, readErrorBody } from './client';
+import type { ChatMessage } from '@/types/chat';
 import type { Session } from '@/types/session';
 import type { VersionOp, VersionsOpBody, VersionsOpResult, VersionsPreview } from '@/types/versions';
 import {
@@ -28,11 +29,22 @@ export function createSession(session: Partial<Session>): Promise<{ ok: boolean 
   return put<{ ok: boolean }>(`/api/sessions/${encodeURIComponent(session.id ?? '')}`, session);
 }
 
-/** `stale`: a versions operation changed the chat history after the copy
- *  this save carried, so the server kept its own chat history (the other
- *  fields were saved). The caller loads the history again. */
+/** `stale`: the stored chat history is not the one this save carried (the
+ *  other fields were saved). A versions operation changed it after the copy
+ *  this window holds, or another window wrote rows this window never got.
+ *  The caller loads the history again. */
 export function updateSession(id: string, data: Partial<Session>): Promise<{ ok: boolean; stale?: boolean }> {
   return put<{ ok: boolean; stale?: boolean }>(`/api/sessions/${encodeURIComponent(id)}`, data);
+}
+
+/** The stored compact_summary rows of a session and the history_rev of its
+ *  chat, never its other rows. An open chat reads this when the event
+ *  channel connects again: a summary stored while the channel was down has
+ *  no event left. */
+export function getSummaries(id: string): Promise<{ history_rev: number; rows: ChatMessage[] }> {
+  return get<{ history_rev: number; rows: ChatMessage[] }>(
+    `/api/sessions/${encodeURIComponent(id)}/summaries`,
+  );
 }
 
 /** End the server side of a session's turn: its stream slot, the paused turn

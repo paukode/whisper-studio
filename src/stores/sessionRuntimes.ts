@@ -20,7 +20,7 @@ import { create, useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 import { createChatStore, type ChatState } from './chatStore';
 import { createTranscriptionStore, type TranscriptionState } from './transcriptionStore';
-import { reloadHistory, useSessionStore } from './sessionStore';
+import { applyStoredRows, reconcileSummaries, reloadHistory, useSessionStore } from './sessionStore';
 import { useRecordingStore } from './recordingStore';
 import { useCronUnreadStore } from './cronUnreadStore';
 import { agentApprovalFromWire, useAgentApprovalStore } from './agentApprovalStore';
@@ -311,6 +311,13 @@ export function openEventChannel(): void {
       useBackgroundTaskStore.getState().hydrate(),
     );
     void useAgentApprovalStore.getState().hydrate();
+    // A summary a long turn left while the channel was down: each open chat
+    // reads the stored ones again (a chat still loading gets them with its
+    // history).
+    for (const [sid, entry] of runtimes) {
+      if (sid === DRAFT_SESSION || !entry.hydrated) continue;
+      reconcileSummaries(sid).catch((err) => console.warn('Failed to read the stored summaries:', err));
+    }
   };
   es.onmessage = (event) => {
     if (!event.data) return;
@@ -383,6 +390,10 @@ export function openEventChannel(): void {
     // No runtime means this session was never open (or was evicted); the
     // events are durable in chat_history and replay on the next hydrate.
     if (!entry) return;
+    // The rows below are stored by the server before it sends the frame:
+    // adding one leaves this window nothing to save (applyStoredRows).
+    const addStored = (message: ChatMessage) =>
+      applyStoredRows(sid, () => entry.chat.getState().addMessage(message));
 
     if (parsed?.versions_changed) {
       // Another window cut or switched this chat: this window's copy is
@@ -404,7 +415,7 @@ export function openEventChannel(): void {
       // The wake turn's answer to the reports above: shown as an assistant
       // bubble, kept as a backend-owned row so the next save keeps it.
       const payload = parsed.agent_answer;
-      entry.chat.getState().addMessage({
+      addStored({
         ...rowId,
         role: 'agent_answer',
         content: '',
@@ -418,7 +429,7 @@ export function openEventChannel(): void {
       // team, a background or resumed agent). A backend-owned row the
       // backend relabels for the model.
       const payload = parsed.agent_report;
-      entry.chat.getState().addMessage({
+      addStored({
         ...rowId,
         role: 'agent_report',
         content: '',
@@ -432,7 +443,7 @@ export function openEventChannel(): void {
       // (server/tasks/wake.py). A backend-owned row the backend relabels
       // for the model.
       const payload = parsed.task_report;
-      entry.chat.getState().addMessage({
+      addStored({
         ...rowId,
         role: 'task_report',
         content: '',
@@ -452,7 +463,7 @@ export function openEventChannel(): void {
       const { row, history_rev: rev } = parsed.compact_summary;
       const chat = entry.chat.getState();
       if (row?.role === 'compact_summary' && row.timestamp && rev === chat.historyRev) {
-        chat.placeCompactSummary(row);
+        applyStoredRows(sid, () => chat.placeCompactSummary(row));
       }
       return;
     }
@@ -472,7 +483,7 @@ export function openEventChannel(): void {
         timestamp: payload.timestamp ?? new Date().toISOString(),
         cronEvent: payload,
       };
-      entry.chat.getState().addMessage(msg);
+      addStored(msg);
 
       // A firing in a background session raises an unread badge on its
       // sidebar row (the poll in useCronUnreadSync is the authoritative
@@ -501,7 +512,7 @@ export function openEventChannel(): void {
         timestamp: payload.timestamp ?? new Date().toISOString(),
         sessionMessage: payload,
       };
-      entry.chat.getState().addMessage(msg);
+      addStored(msg);
     }
   };
   // The stream reconnects on transient errors, as EventSource does; missed
