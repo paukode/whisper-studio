@@ -11,7 +11,10 @@ A summary paraphrases. Two kinds of content must never be paraphrased:
   first, within a budget.
 * Identifiers. File paths, PR and issue numbers, commit SHAs, URLs, and
   error strings are extracted mechanically with regexes and listed as an
-  anchor index, exactly as they appeared.
+  anchor index, exactly as they appeared. A path is listed only whole
+  (_whole_path): a part of a path is a wrong path. A commit SHA is listed
+  from what the user and the assistant wrote, not from the output of a
+  command: a log of commits is a list of hashes that nobody named.
 
 Both blocks are appended to whatever summary message compaction produces
 (the LLM summary or the session-memory shortcut), together with a recovery
@@ -21,6 +24,7 @@ pointer: the persisted session history still holds every message, and the
 
 from __future__ import annotations
 
+import os
 import re
 
 USER_BUDGET_CHARS = 4000
@@ -40,7 +44,19 @@ _SYNTHETIC_PREFIXES = (
     "[Hook context]",
 )
 
-_PATH_RE = re.compile(r"(?<![\w@])(?:~|/)[\w.\-]+(?:/[\w.\-]+)+")
+# A path from its first character: a "/" or a "~" after a word, a dot, an
+# ellipsis or another path character is the middle of something else
+# ("./scripts/run.py", ".../scripts/NAME.py", "~/notes/plan.md" read from its
+# "/").
+_PATH_RE = re.compile(r"(?<![\w@.~/\-\u2026])(?:~/|~|/)[\w.\-]+(?:/[\w.\-]+)+")
+# Up to four more words of a name with spaces, each with the path parts
+# that follow it ("/Applications/Text Edit.app/Contents").
+_MORE_WORDS_RE = re.compile(r"(?: [\w.\-()&+,']+(?:/[\w.\-]+)*){1,4}")
+_PARTS_RE = re.compile(r"(?:/[\w.\-]+)+")
+_SENTENCE_END = ".,;:)'"
+# After a path whose last name has no extension: a space and a word that
+# carries on a path (it has an extension, or a "/" follows it).
+_GOES_ON_RE = re.compile(r" [\w.\-()&+,']*[\w)](?:\.\w{1,6}\b|/)")
 _PR_RE = re.compile(r"(?<![\w&])#\d{1,6}\b|\bPR\s?#?\d{1,6}\b")
 _SHA_RE = re.compile(r"\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b")
 _URL_RE = re.compile(r"https?://[^\s)\]\"'<>]+")
@@ -108,6 +124,48 @@ def verbatim_user_messages(
     return out
 
 
+def _on_disk(path: str) -> bool:
+    try:
+        return os.path.exists(os.path.expanduser(path))
+    except (OSError, ValueError):
+        return False
+
+
+def _whole_path(text: str, match: re.Match) -> str | None:
+    """The whole path that starts at ``match``, or None when the text holds
+    only a part of it.
+
+    The pattern stops at a space, and a name can have spaces. When the text
+    goes on after a space, the longest run of words that names something on
+    disk is the path, with the path parts written right after it (a file
+    that is not in that folder yet). A path that is not on disk (another
+    computer, a file that is gone or not made yet, a route of an API) is
+    kept as written, unless its last name has no extension and the text
+    carries on a path after a space: then the match is the start of a name
+    with spaces."""
+    path = match.group(0)
+    end = match.end()
+    more = _MORE_WORDS_RE.match(text, end)
+    if more:
+        words = more.group(0)
+        cuts = [i for i, ch in enumerate(words) if i and ch in " /"] + [len(words)]
+        for cut in sorted(cuts, reverse=True):
+            found = path + words[:cut]
+            if _on_disk(found):
+                parts = _PARTS_RE.match(words, cut)
+                return found + (parts.group(0) if parts else "")
+            # The words can end with the punctuation of the sentence.
+            bare = found.rstrip(_SENTENCE_END)
+            if bare != found and len(bare) > len(path) and _on_disk(bare):
+                return bare
+    if _on_disk(path):
+        return path
+    last_name = path.rsplit("/", 1)[-1]
+    if "." not in last_name and _GOES_ON_RE.match(text, end):
+        return None
+    return path
+
+
 def extract_anchors(
     messages: list,
     *,
@@ -115,7 +173,9 @@ def extract_anchors(
     max_chars: int = ANCHOR_MAX_CHARS,
 ) -> list[str]:
     """Identifiers found in ``messages`` (paths, PR numbers, SHAs, URLs, error
-    lines), verbatim, deduplicated, in first-seen order."""
+    lines), verbatim, deduplicated, in first-seen order. Paths are listed
+    whole (_whole_path), and SHAs only from text that is not the output of
+    a command."""
     seen: set[str] = set()
     out: list[str] = []
     total = 0
@@ -147,13 +207,15 @@ def extract_anchors(
             # A URL's path component is not a filesystem path.
             if any(lo <= m.start() < hi for lo, hi in url_spans):
                 continue
-            if not _add(m.group(0)):
+            path = _whole_path(text, m)
+            if path and not _add(path):
                 return out
         for m in _PR_RE.finditer(text):
             digits = re.search(r"\d+", m.group(0))
             if digits and not _add(f"#{digits.group(0)}"):
                 return out
-        for m in _SHA_RE.finditer(text):
+        said = _text_of(msg.get("content"), include_tool_results=False)
+        for m in _SHA_RE.finditer(said[:_ANCHOR_SCAN_PER_MESSAGE]):
             if not _add(m.group(0)):
                 return out
         for m in _ERROR_RE.finditer(text):
