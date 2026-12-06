@@ -26,6 +26,7 @@ import itertools
 import logging
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from server.tool_dispatch import resolved_call
 from server.tool_surface import start_name
@@ -197,6 +198,14 @@ class _TurnEnd:
     # The turn stopped for an approval or a question: its continuation is
     # the same turn and still reads what was queued for it.
     paused: bool = False
+    # Set when the turn ended with its answer or at the round cap: its whole
+    # message list (the answer included), the real prompt size of its last
+    # model call, and when that call started (ISO 8601). A chat turn that
+    # ended large is summarized in the background
+    # (server/chat/turn_end_compaction.py).
+    context: list | None = None
+    prompt_tokens: int = 0
+    last_call_at: str = ""
 
 
 def _turn_end_frames(ctx: TurnContext, end: _TurnEnd) -> list[str]:
@@ -207,6 +216,22 @@ def _turn_end_frames(ctx: TurnContext, end: _TurnEnd) -> list[str]:
     from server.chat.engine import midturn_inbox as _inbox
 
     return _inbox.close_and_announce(ctx.session_id)
+
+
+def _compact_after_turn(ctx: TurnContext, end: _TurnEnd) -> None:
+    """A chat turn that ended with its context recorded hands it to the
+    background summary, which starts when the last call was large
+    (turn_end_compaction.start decides). Never fails the turn."""
+    if not ctx.midturn_inbox or end.paused or end.context is None:
+        return
+    try:
+        from server.chat import turn_end_compaction
+
+        turn_end_compaction.start(
+            ctx.session_id, end.context, ctx.model_key, end.prompt_tokens, end.last_call_at
+        )
+    except Exception:  # noqa: BLE001 - the turn has ended; its [DONE] must go out
+        log.exception("Could not start the background compaction of %s", ctx.session_id)
 
 
 async def run_turn(ctx: TurnContext):
@@ -224,6 +249,7 @@ async def run_turn(ctx: TurnContext):
             if chunk == _DONE:
                 for frame in _turn_end_frames(ctx, end):
                     yield frame
+                _compact_after_turn(ctx, end)
             yield chunk
     finally:
         await rounds.aclose()
@@ -319,6 +345,11 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
     # Cost cap: the first trip forces one final round with tools off (so the
     # turn ends with an answer instead of mid-sentence); the second ends it.
     _budget_finalized = False
+
+    # The last model call that returned: its real prompt size and when it
+    # started. The turn's end hands both on (_TurnEnd).
+    _last_prompt_tokens = 0
+    _last_call_at = ""
 
     for round_num in itertools.count():
         # The cap and the deadline are re-read every round so a live
@@ -501,6 +532,7 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
         try:
             # ── One model round via the provider adapter ─────────────────────
             round_result: RoundResult | None = None
+            _call_at = datetime.now(UTC).isoformat()
             turn_usage.open_attempt()
             try:
                 adapter_round = ctx.adapter.stream_round(
@@ -707,6 +739,7 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
             _ctx_max = context_window_for(ctx.model_key)
             _usage_frame, _prompt_tokens = turn_usage.finished(usage, round_num, _ctx_max)
             note_prompt_tokens(_scope_id, _prompt_tokens, _ctx_max)
+            _last_prompt_tokens, _last_call_at = _prompt_tokens, _call_at
             yield _usage_frame
 
             # Validate round identities before replay filtering can hide a
@@ -930,6 +963,8 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                     round_num,
                 )
 
+                end.context = [*messages, {"role": "assistant", "content": result_content}]
+                end.prompt_tokens, end.last_call_at = _last_prompt_tokens, _last_call_at
                 yield "data: [DONE]\n\n"
                 return
 
@@ -994,5 +1029,7 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
             if _tool_round is not None:
                 await _tool_round.aclose()
 
+    end.context = list(messages)
+    end.prompt_tokens, end.last_call_at = _last_prompt_tokens, _last_call_at
     yield f"data: {ndjson_dumps({'text': '(Reached maximum tool rounds)'})}\n\n"
     yield "data: [DONE]\n\n"

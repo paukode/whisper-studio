@@ -21,7 +21,7 @@ def test_thresholds_for_uses_model_budget(monkeypatch):
     monkeypatch.setattr(config_mod, "load_config", lambda: cfg)
     trigger, hard = thresholds_for("opus5.0")
     # A 1M-window model compacts around ~3.3M chars, far above the legacy 650K.
-    assert trigger == int(872_000 * 4 * 0.95)
+    assert trigger == int(872_000 * 4 * 0.90)
     assert hard == int(872_000 * 4 * 0.98)
     assert trigger < hard
 
@@ -56,5 +56,5 @@ def test_thresholds_for_local_uses_live_n_ctx(monkeypatch):
     monkeypatch.setattr("server.local.serving.resident_n_ctx", lambda: 32_768)
     trigger, hard = thresholds_for("local_x")
     budget = 32_768 - 4096
-    assert trigger == int(budget * 4 * 0.95)
+    assert trigger == int(budget * 4 * 0.90)
     assert hard == int(budget * 4 * 0.98)

@@ -94,8 +94,10 @@
       Claude tier (64K for Haiku 4.5 and earlier), matching the adapter's own <code>max_tokens</code> clamp. The GPT
       deployments enforce a separate prompt-only cap, so nothing is reserved there. Local models reserve
       their <code>max_output</code>, defaulting to 4096. The result is floored at a quarter of the window
-      so a misconfigured output reserve can never starve the prompt. Proactive compaction starts at 95
-      percent of that budget, and a compacted history must fit under 98 percent. The size is an
+      so a misconfigured output reserve can never starve the prompt. Proactive compaction in a turn starts at 90
+      percent of that budget, and a compacted history must fit under 98 percent. After a chat turn
+      that ends above 250,000 prompt tokens, one summary runs in the background (see
+      <a href="arch-chat-pipeline.html#compaction-persistence">Compaction &amp; persistence</a>). The size is an
       estimate at four characters for each token, and a picture counts by its pixels. When a deployment rejects a prompt anyway, the adapter recognizes the rejection as
       prompt-too-long (the OpenAI adapter reads the cap in its text) and the engine makes one
       compaction attempt.</p>

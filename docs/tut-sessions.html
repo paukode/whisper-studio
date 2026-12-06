@@ -204,9 +204,12 @@
       <div class="callout__body"><p>The search also operates in the current session. In a long
         conversation, the app compacts the prompt: it replaces old messages with a summary. The
         summary contains your own old messages word for word, the newest first. The limit is 800
-        characters for each message and 4,000 characters in total. The stored history does not
+        characters for each message and 4,000 characters in total. The stored messages do not
         change. The summary tells the assistant how to search this session and read each old message
-        again.</p></div>
+        again.</p>
+        <p>When a turn ends above 250,000 prompt tokens, the app also writes a summary to the chat,
+        in the background. The chat shows it as a "Compacted in the background" row. The next
+        message starts from that summary. Open the row to read the summary.</p></div>
     </div>
 
     <h2 id="key-files">Where it all lives</h2>

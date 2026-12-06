@@ -216,6 +216,7 @@ projects/
         <tr><td><code>agent_report</code></td><td>Agent work finished with no live turn to carry it: you pressed Stop, or a detached or resumed agent ended</td><td>Relabelled <code>user</code>, rendered as a header per member (name, type, stop reason, rounds used, and a <code>Job.output &lt;id&gt;</code> pointer at its record) above each report, prefaced with an instruction to relay what matters and how confident each one is. The next turn must see these, or the work is lost a second time.</td><td>20 (<code>MAX_AGENT_REPORTS_PER_SESSION</code>)</td></tr>
         <tr><td><code>agent_answer</code></td><td>The wake turn answered from those reports</td><td>Relabelled <code>assistant</code>: it is the assistant's own previous reply, so the conversation stays coherent.</td><td>20 (the same constant)</td></tr>
         <tr><td><code>task_report</code></td><td>A background command of a chat turn stopped after that turn ended (<code class="path">server/tasks/wake.py</code>)</td><td>Relabelled <code>user</code>, with a head line that marks the output as data. It gives the command, the status, the exit code, the run time, the last lines of the output, and a <code>Job.output</code> pointer.</td><td>50 (<code>MAX_TASK_REPORTS_PER_SESSION</code>)</td></tr>
+        <tr><td><code>compact_summary</code></td><td>You run <code>/compact</code>, or a chat turn ends above 250,000 prompt tokens (<code class="path">server/chat/turn_end_compaction.py</code>, with <code>"background": true</code>)</td><td>Sent as a <code>user</code> message. The prompt starts at the last such row: the model does not get the rows above it.</td><td>None</td></tr>
       </tbody>
     </table></div>
     <p><code>_enforce_backend_row_caps()</code> applies every cap on append, dropping the oldest of
@@ -227,8 +228,10 @@ projects/
       <code>_ui_only_rows()</code> uses to pick out backend-owned rows for the save-merge below, so an
       agent report that lands mid-save survives the round-trip exactly like a
       <code>cron_event</code> does.</p>
-    <p>Automatic compaction does not change the stored <code>chat_history</code>. It changes only the
-      history that a request sends: it replaces the older messages with one summary. Each compaction is logged for its session in
+    <p>Compaction in a turn does not change the stored <code>chat_history</code>. It changes only the
+      history that a request sends: it replaces the older messages with one summary. The summary
+      after a long turn and <code>/compact</code> add a <code>compact_summary</code> row, and the
+      older rows stay in the file. Each compaction is logged for its session in
       <code class="path">compactions/&lt;session_id&gt;.jsonl</code> under the data root. The log has
       a start record and an end record. The end record gives the outcome (<code>summary</code>, <code>unchanged</code>, <code>summary-failed</code> or <code>error</code>)
       and, for a failure, the reason. You can read the log through
@@ -402,8 +405,10 @@ projects/
         <h4>A save that merges backend rows</h4>
         <p>Before it writes, <code>_upsert_session()</code> reads the stored session from its
           file. It gets the backend-owned UI-only rows from the stored <code>chat_history</code>.
-          Then it appends each row (by timestamp) that the frontend payload does not include. Thus a cron
-          card that was written between the last hydrate and this save stays in the session.</p>
+          Then it appends each row (by id or timestamp) that the frontend payload does not include. Thus a cron
+          card that was written between the last hydrate and this save stays in the session. A
+          <code>compact_summary</code> row goes to its position, not to the end: before the first
+          row after its time that is not an assistant row (<code>place_compact_summary</code>).</p>
         <p>It writes only the client's own fields: the title and its flags, <code>segments</code>,
           <code>chat_history</code>, and <code>speaker_names</code>. The other fields are the
           server's (the recorded <code>workspace_path</code>, the sidebar flags), and a save

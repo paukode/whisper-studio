@@ -335,7 +335,7 @@
         <tr><td><code>auto_mode_classifier</code></td><td>Haiku</td><td>Decides allow or ask for each tool call in <code>auto</code> permission mode.</td></tr>
         <tr><td><code>permission_explainer</code></td><td>Haiku</td><td>Writes the risk level and explanation on an approval card.</td></tr>
         <tr><td><code>query_rewrite</code></td><td>Haiku</td><td>Rewrites a follow-up question into a standalone search query before grounding.</td></tr>
-        <tr><td><code>compaction</code></td><td>the session model</td><td>Summarizes older turns when the context window fills.</td></tr>
+        <tr><td><code>compaction</code></td><td>the session model</td><td>Summarizes older turns when the context window fills, and after a chat turn that ends above 250,000 prompt tokens.</td></tr>
       </tbody>
     </table></div>
     <p>An on-device model key works for the tasks that go through the one-shot path. Four tasks call

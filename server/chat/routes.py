@@ -1572,7 +1572,7 @@ async def chat_endpoint(request: Request):
         loop = asyncio.get_event_loop()
 
         # Pre-flight proactive compaction (provider-aware summarizer), against
-        # the ACTIVE model's own input budget (95% trigger). It makes an LLM
+        # the ACTIVE model's own input budget (90% trigger). It makes an LLM
         # summarization call, so tell the UI what the wait is. A failed summary
         # does not stop the turn here: the request goes out with the cleared
         # history, and a prompt the provider then rejects goes to the overflow

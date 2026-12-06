@@ -22,11 +22,14 @@ negligible bloat, and they are honest context for later turns anyway.
 import logging
 import threading
 
+from server.chat.engine.windows import COMPACT_TRIGGER_FRACTION
+
 log = logging.getLogger("whisper-studio")
 
 # Nudge when the TRUE prompt size crosses this fraction of the usable input
-# budget: aligned with the char-estimate trigger (95%), the ceiling is 98%.
-COMPACT_NUDGE_FRACTION = 0.95
+# budget: the same fraction as the char-estimate trigger (windows.py), so the
+# two signals ask for compaction at the same point; the ceiling is 98%.
+COMPACT_NUDGE_FRACTION = COMPACT_TRIGGER_FRACTION
 
 WIND_DOWN_AT = 5
 FINAL_ROUND_AT = 1

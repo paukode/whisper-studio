@@ -256,10 +256,15 @@
       <code>note_prompt_tokens()</code>, against the model's usable input budget from
       <code>context_window_for()</code> (the engine's window accounting in
       <code class="path">server/chat/engine/windows.py</code>, which subtracts the tokens reserved for
-      the answer). When the real prompt crosses <code>COMPACT_NUDGE_FRACTION</code> (0.95) of the
+      the answer). When the real prompt crosses <code>COMPACT_NUDGE_FRACTION</code> (0.90, the
+      same value as <code>COMPACT_TRIGGER_FRACTION</code>) of the
       window, <code>should_nudge_compaction()</code> returns true one time. After the prompt goes
       back below that line, the next crossing starts compaction again. Thus proactive compaction
       follows the true token count, not only the character estimate.</p>
+    <p>The real prompt size of the last call of a chat turn also controls the summary after the
+      turn. If it is more than 250,000 tokens, one summary of the turn runs in the background
+      (<code class="path">server/chat/turn_end_compaction.py</code>). The session costs record
+      that summary call with the source <code>compaction</code>.</p>
 
     <h2 id="budgets">Budgets: stopping before you overspend</h2>
     <p>Budgets are a hard gate, checked <b>before each round</b> in the turn engine.
