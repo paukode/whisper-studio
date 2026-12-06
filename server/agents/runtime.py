@@ -679,9 +679,11 @@ async def _run_agent_loop(
         await asyncio.to_thread(load_session_attachments, session_id) if session_id else {}
     )
 
-    # Build system prompt — include workspace warning if not connected
+    # Build system prompt: the project folder the run's tools resolve against
+    # (its worktree, a pinned root, or the connected folder), since tools give
+    # paths relative to it and a report gives absolute ones; else a warning.
     ws_path = get_workspace_path()
-    ws_note = ""
+    ws_note = f"\n\nThe project folder is {ws_path}." if ws_path else ""
     if not ws_path and config.agent_type in ("explore", "plan", "verify", "general"):
         ws_note = (
             "\n\nIMPORTANT: No workspace folder is currently open. File tools (Read, "

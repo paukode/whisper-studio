@@ -222,3 +222,22 @@ def test_every_tool_a_prompt_names_is_one_its_type_may_run(agent_type):
     named = set(re.findall(r"`([A-Z][A-Za-z]+(?:\.[a-z]+)?)`", config.system_prompt or ""))
     assert named & catalog, f"{agent_type}: the prompt names no tool"
     assert named & catalog <= permitted, sorted((named & catalog) - permitted)
+
+
+# ── each agent knows its project folder ─────────────────────────────────────
+
+
+@pytest.mark.parametrize("agent_type", sorted(AGENT_TYPES))
+def test_the_prompt_names_the_project_folder_the_tools_resolve_against(
+    monkeypatch, workspace, agent_type
+):
+    """Tools answer with paths relative to the project folder and a report
+    gives absolute paths, so the agent must be told the folder. Field case: an
+    explore report on the real model said it could not give absolute paths."""
+    reply = REPORT_PASS if agent_type == "verify" else "Done."
+    fake = _script(monkeypatch, ("LS", {"path": "."}), reply)
+    (workspace / "marker.txt").write_text("x")
+    _run(agent_type, workspace)
+
+    assert f"The project folder is {workspace}." in _system(fake.requests[0])
+    assert "marker.txt" in _result(fake, 0), "LS lists that same folder"

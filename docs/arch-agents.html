@@ -342,7 +342,9 @@
       to stop when it can answer the brief. The report shape is the same as the shape of the report
       template (<code>REPORT_SHAPE</code>). Thus, a report has one shape when the agent stops on its
       own and when a limit stops it. A prompt names a tool in backticks only when its type can run
-      that tool. A test examines each name against the tools of the type.</p>
+      that tool. A test examines each name against the tools of the type. The runtime adds one line to
+      the prompt: the project folder of the run (its worktree, a pinned folder, or the connected
+      folder). The tools give paths relative to that folder, and a report gives absolute paths.</p>
 
     <h3 id="read-only-filter">How read-only is enforced</h3>
     <p><code>filter_tools_for_agent()</code> applies two rules in this sequence: the
