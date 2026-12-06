@@ -217,13 +217,14 @@
         </tr>
         <tr>
           <td>effort level</td>
-          <td>How much reasoning budget the model spends per turn: <code>low</code>, <code>medium</code>,
-            <code>high</code>, <code>extra</code> (the raw name <code>xhigh</code> is an alias),
-            <code>max</code>, or <code>ultracode</code>. An on-device model that can think has its own
-            levels, from Off to Max. <code>ultracode</code> is a session mode that pairs top
-            reasoning effort with dynamic-workflow orchestration. Set it with the <code>/effort</code>
-            command or in the Thinking row of the composer's How it thinks chip. See <a href="ref-settings.html">Settings &amp; config keys</a> and
-            <a href="arch-ultracode.html">The ultracode workflow runtime</a>.</td>
+          <td>The reasoning budget that the model uses for each turn: <code>low</code>,
+            <code>medium</code>, <code>high</code>, <code>extra</code> (the raw name
+            <code>xhigh</code> is an alias), or <code>max</code>. An on-device model that has
+            thinking levels has its own levels, from Off to Max. Set the level with the
+            <code>/effort</code> command, or in the Thinking row of the How it thinks panel of the
+            composer. Ultracode is not an effort level. It is a separate switch (see
+            <a href="arch-ultracode.html#the-switch">The Ultracode switch</a>). See also
+            <a href="ref-settings.html">Settings &amp; config keys</a>.</td>
         </tr>
         <tr>
           <td>elicitation</td>
@@ -510,7 +511,7 @@
             and is cached; anything that varies per request has to ride <code>DYNAMIC</code> or later.
             Parking session-stable text on a dynamic layer re-bills it every round, and rewriting the
             static block mid-session throws the cache away, which is why plan mode deliberately sits on
-            the uncached tail and why the model catalog, the default model and the effort level are
+            the uncached tail and why the model catalog, the default model, the effort level and the Ultracode switch are
             <b>latched</b> per session. Cache
             checkpoints are then placed on the tool block and on the static system block. See
             <a href="arch-chat-pipeline.html">Chat &amp; tool orchestration</a>.</td>
@@ -706,13 +707,15 @@
         </tr>
         <tr>
           <td>ultracode</td>
-          <td>Whisper Studio's top reasoning mode: the model authors a deterministic JavaScript workflow
-            script that a Node-22 vm harness runs detached over stdio JSON-RPC into Python, on both Claude
-            and GPT-on-Bedrock, with 16-way agent concurrency, a 1000-agent lifetime cap, output-token
-            budgets (600,000 by default), a resumable journal, and upfront phase-preview approval of
-            every new script. It is also the
-            highest <code>/effort</code> level. See <a href="arch-ultracode.html">The ultracode workflow
-            runtime</a>.</td>
+          <td>The switch that sets workflow orchestration to on or off, at each thinking level. It is
+            the Ultracode row of the How it thinks panel, the <code>/ultracode</code> command, and
+            the configuration key <code>ultracode</code> (a boolean, default <code>false</code>).
+            Ultracode is not an effort level. While it is on, the model can write a
+            deterministic JavaScript workflow script, which a Node-22 vm harness runs for Claude and GPT
+            models. A run has limits of 16 parallel agents and 1000 total agents, an output-token
+            budget (600,000 by default), and a journal for a resume. You
+            approve the phase preview of each new script (see
+            <a href="arch-ultracode.html">The ultracode workflow runtime</a>).</td>
         </tr>
         <tr>
           <td>utterance</td>
@@ -788,7 +791,7 @@
             Node-22 harness (<code class="path">harness.mjs</code>, <code class="path">guards.mjs</code>,
             <code class="path">api.mjs</code>); the <code>workflow_runs</code> table; and the
             <code>Workflow.run</code> / <code>Workflow.status</code> / <code>Workflow.save</code> /
-            <code>Workflow.list</code> / <code>Workflow.delete</code> tools, available only in ultracode mode. See
+            <code>Workflow.list</code> / <code>Workflow.delete</code> tools, available only while the Ultracode switch is on. See
             <a href="arch-ultracode.html">The ultracode workflow runtime</a>.</td>
         </tr>
         <tr>

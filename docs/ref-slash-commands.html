@@ -46,12 +46,13 @@
       <tbody>
         <tr><td><code>/model &lt;name&gt;</code></td><td>Switch the chat model for the rest of the session.</td></tr>
         <tr><td><code>/effort &lt;level&gt;</code></td><td>Set thinking depth for models that support it.</td></tr>
+        <tr><td><code>/ultracode on|off|status</code></td><td>Set the Ultracode switch to on or off (the same switch as the "Ultracode" row of the "How it thinks" panel), or report its state.</td></tr>
         <tr><td><code>/plan</code></td><td>Toggle plan mode (a read-only, research-first assistant).</td></tr>
         <tr><td><code>/memory on|off|status</code></td><td>Set memory to on or off (the same switch as the "Memory" row of the More menu), or report its state.</td></tr>
         <tr><td><code>/goal &lt;text&gt;</code></td><td>Set a session goal, send it as the first message, and work toward it.</td></tr>
         <tr><td><code>/goal clear</code></td><td>End the active goal.</td></tr>
         <tr><td><code>/goal gate [add|remove|clear]</code></td><td>List or edit the shell commands that must pass before the goal counts as done.</td></tr>
-        <tr><td><code>/workflow &lt;saved-name&gt;</code></td><td>Launch a saved ultracode workflow run in this session.</td></tr>
+        <tr><td><code>/workflow &lt;saved-name&gt;</code></td><td>Launch a saved workflow run in this session.</td></tr>
         <tr><td><code>/skill-name [text]</code></td><td>Run an enabled skill on the text. With no text, the skill runs on the current conversation. You can also put <code>/skill-name</code> inside a sentence.</td></tr>
         <tr><td><code>/server:prompt [arguments]</code></td><td>Run a prompt of a connected MCP server, and send its text with your message.</td></tr>
         <tr><td><code>/skills</code></td><td>Open the Skills settings.</td></tr>
@@ -93,26 +94,41 @@
     </div>
 
     <h3 id="effort">/effort</h3>
-    <p><code>/effort &lt;level&gt;</code> sets thinking depth for models that expose it, which is every
-      cloud model except Haiku. The palette offers <code>low</code>, <code>medium</code>,
-      <code>high</code>, <code>extra</code>, <code>max</code>, and <code>ultracode</code>; the raw API
-      name <code>xhigh</code> is accepted as an alias for <code>extra</code>. Which rungs a model actually has depends on its ladder:
-      <code>extra</code> exists on Opus 5.5, Sonnet 5.5 and Fable 5.2, while the GPT models go
-      straight from <code>high</code> to <code>max</code>. <code>ultracode</code> is the
-      top mode: it pairs the model's highest reasoning rung with dynamic-workflow orchestration (see
-      <a href="arch-ultracode.html">The ultracode workflow runtime</a>), and it is offered only on
-      models that can drive a workflow. Because each model advertises its own set, the validator is
-      model-aware:</p>
-    <p>On an on-device model that can think, <code>/effort</code> sets its <b>Thinking</b> level
-      instead (<code>off</code>, <code>low</code>, <code>medium</code>, <code>high</code>,
-      <code>max</code>, or only <code>off</code> and <code>max</code> on some MLX models).
-      <code>ultracode</code> is not offered on-device.</p>
+    <p><code>/effort &lt;level&gt;</code> sets the thinking level of a model that has thinking
+      levels. Each cloud model in the catalog of the app has them. The command menu shows
+      <code>low</code>, <code>medium</code>, <code>high</code>, <code>extra</code>, and
+      <code>max</code>. The command also accepts the raw API name <code>xhigh</code> as an alias for
+      <code>extra</code>. The ladder of a model gives its levels: <code>extra</code> is available
+      on Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.2, and the GPT models go directly from
+      <code>high</code> to <code>max</code>.</p>
+    <p><code>ultracode</code> is not a thinking level, and <code>/effort</code> does not accept it.
+      Ultracode is a separate switch that operates at each thinking level. To set it, use
+      <a href="#ultracode">/ultracode</a>.</p>
+    <p>On an on-device model that has thinking levels, <code>/effort</code> sets its <b>Thinking</b>
+      level (<code>off</code>, <code>low</code>, <code>medium</code>, <code>high</code>,
+      <code>max</code>, or only <code>off</code> and <code>max</code> on some MLX models).</p>
+    <p>Each model has its own set of levels. Thus the command compares the level with the levels
+      of the current model:</p>
     <ul>
       <li>Ask for a level the model supports and it is applied, with a toast naming the new level.</li>
       <li>Ask for a valid level the current model does <em>not</em> expose and it is
         <b>clamped</b> to the nearest lower one, with a note explaining the adjustment.</li>
       <li>On a model with no effort levels at all, the command reports that and does nothing.</li>
     </ul>
+
+    <h3 id="ultracode">/ultracode</h3>
+    <p><code>/ultracode on</code> and <code>/ultracode off</code> set the Ultracode switch, and
+      <code>/ultracode status</code> reports its state. It is the same switch as the "Ultracode" row
+      of the "How it thinks" panel (configuration key <code>ultracode</code>). The command palette
+      also has an Ultracode entry for a model that can orchestrate. While the switch is on, the
+      catalogue contains the workflow tools, and the prompt contains the directive for workflow
+      scripts. The switch operates at each thinking level, and the workflow agents use the selected
+      level unless the script sets <code>effort</code>.</p>
+    <p>On a model that cannot orchestrate, <code>/ultracode on</code> does not change the switch,
+      and the app shows "This model cannot run workflows." <code>/ultracode off</code> operates on
+      each model. Each change of the switch changes the tools array and the system prompt. Thus the
+      next request cannot read the provider cache of the chat. See
+      <a href="arch-ultracode.html#the-switch">The Ultracode switch</a>.</p>
 
     <h3 id="plan">/plan</h3>
     <p><code>/plan</code> toggles <b>plan mode</b>: a read-only stance where the assistant investigates and
@@ -168,7 +184,9 @@
       script from the <a href="arch-ultracode.html">ultracode workflow runtime</a> that orchestrates
       agents in the current session. The run starts immediately and renders a workflow card in the chat
       that tracks its phases, and it does not block the composer. It launches on the composer's current
-      model and effort, so the same saved workflow behaves the same way however you start it. It needs
+      model and effort, so the same saved workflow behaves the same way however you start it. The
+      command does not read the Ultracode switch: a saved workflow starts when the switch is on and
+      when it is off. It needs
       an <b>open session</b>. Two failures are told apart: a workflow that was saved but never approved
       is refused until you run it once from chat and approve its preview card, and a name that matches
       nothing asks you to check that it is saved. See

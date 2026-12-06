@@ -388,7 +388,9 @@ bash setup.sh</code></pre></div>
       so shipped defaults and new catalog models reach you with no sync step, and your file carries
       only your own deltas. The <code>TAVILY_API_KEY</code> environment variable overrides
       everything, and a per-project <code class="path">.whisper/settings.json</code> sits between
-      them. Startup never changes <code class="path">config.user.json</code>. An old single-file
+      them. Startup does not change <code class="path">config.user.json</code>, with one exception:
+      migration 033 converts a saved <code>effort_level</code> of <code>"ultracode"</code> one time.
+      An old single-file
       <code class="path">config.json</code> is not read; the app shows a notice when one is present.
       See <a href="configuration.html">Configuration</a> for the full layer model.</p>
 

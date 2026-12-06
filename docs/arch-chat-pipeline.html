@@ -36,7 +36,7 @@
 
     <h2 id="the-request">The request</h2>
     <p>A turn is a <code>POST /api/chat</code> whose body carries the <code>question</code>, prior
-      <code>history</code>, the selected <code>model</code> and <code>effort_level</code>, the
+      <code>history</code>, the selected <code>model</code> and <code>effort_level</code>, the <code>ultracode</code> boolean, the
       <code>session_id</code>, any <code>attachment_ids</code>, and the
       <code>session_approvals</code> map (the categories you have already pre-approved this session,
       for example <code>{"write": "allow"}</code>). The response is an SSE stream, not a single JSON
@@ -82,9 +82,12 @@
     <p>Before the model is ever called, the endpoint assembles everything the model will read:</p>
     <ul>
       <li><b>Latch the session config.</b> On the first turn, the region, the model catalog, the
-        default model, the default effort, and the permission mode are snapshotted, so mid-session
-        Settings changes never disrupt an in-flight conversation. The model and effort you pick in the
-        composer travel with each turn.</li>
+        default model, the default effort, the default state of the Ultracode switch, and the permission mode are snapshotted, so mid-session
+        Settings changes never disrupt an in-flight conversation. Each turn contains the model, the
+        effort and the state of the Ultracode switch that you set in the composer. While Ultracode
+        is active for a turn, the tools array contains the workflow tools and the system prompt
+        contains the directive for scripts. See
+        <a href="arch-ultracode.html#the-switch">The Ultracode switch</a>.</li>
       <li><b>Assemble the system prompt.</b> Base rules, the user's instructions and rules from <code class="path">~/.whisper</code>,
         and the <a href="arch-memory.html">memory</a> instructions are registered as
         named sections on a <code>PromptLayer</code>
@@ -404,7 +407,8 @@
     <p>The settings that are part of the cache key do not change during a turn. The adapter reads
       the model ID, the effort, the output limit, and the system text one time, when the turn
       starts. A turn can continue after an approval card or a question card. That turn uses the
-      same adapter again, if the model, the effort, the mode, and the workspace did not change.
+      same adapter again, if the model, the effort, the Ultracode state, the mode, and the workspace
+      did not change.
       A last round that the time limit or the cost limit starts keeps the tools in the request.</p>
     <p>An error in the watch does not stop a turn. The watch writes the error to the log.</p>
 

@@ -97,6 +97,8 @@
         one model, also nested agents. With no override, the runtime uses your default chat model.
         </p>
         <p><b>Each agent uses the thinking level of the chat</b>, adjusted to the levels of its model.
+        The Ultracode switch does not change this level. The switch does not apply to agents: an
+        agent cannot start a workflow when the switch is on or off.
         One type has a limit (<code>max_effort</code> in <code>AgentConfig</code>): the level of
         <code>explore</code> is <code>medium</code> at maximum, and <code>medium</code> when the chat
         gives no level. A higher level is not necessary for a search, and a lower level costs

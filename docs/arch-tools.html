@@ -239,7 +239,7 @@
         <tr><td>Task list</td><td><code>execute_task_tool</code> (<code class="path">server/tasks_tracker.py</code>)</td><td>One <code>Tasks</code> call replaces the task list of the session with <code>items: [{content, status}]</code> and emits a <code>todo_update</code>. A list with more than one <code>in_progress</code> item is refused.</td></tr>
         <tr><td>Background tasks</td><td><code>execute_background_task_tool</code></td><td><code>Job.status</code>, <code>Job.output</code>, <code>Job.list</code>, <code>Job.stop</code> over the unified registry (<code>Job.wait</code> has its own branch) (<code class="path">server/tasks/tools.py</code>). This is not the task list.</td></tr>
         <tr><td>Cron</td><td>Cron handlers</td><td>Run via <a href="arch-cron.html">the scheduler</a>.</td></tr>
-        <tr><td>Workflows</td><td><code class="path">server/workflows/tools.py</code></td><td><b>Ultracode-only.</b> The ids of <code>Workflow</code> (<code>run</code>, <code>status</code>, <code>wait</code>, <code>save</code>, <code>list</code>, <code>delete</code>). See <a href="arch-ultracode.html">Ultracode workflow runtime</a>.</td></tr>
+        <tr><td>Workflows</td><td><code class="path">server/workflows/tools.py</code></td><td><b>Only while the Ultracode switch is on.</b> The ids of <code>Workflow</code> (<code>run</code>, <code>status</code>, <code>wait</code>, <code>save</code>, <code>list</code>, <code>delete</code>). See <a href="arch-ultracode.html">Ultracode workflow runtime</a>.</td></tr>
         <tr><td>Diagnostics &amp; worktree</td><td><code>execute_lsp_tool</code> (<code>Diagnostics</code>), worktree handlers</td><td>Run on the thread-pool executor. See <a href="arch-git-lsp.html">Git &amp; LSP</a>.</td></tr>
         <tr><td>Sub-agents</td><td><code>Agent</code>, <code>SendMessage.agent</code>, <code>ListSessions</code>, <code>SendMessage.session</code></td><td>The agent runtime. A call from inside an agent carries the caller's id and depth in the context variable <code>agent_nesting_ctx</code>. See <a href="arch-agents.html">Sub-agents</a>.</td></tr>
         <tr><td>Documents</td><td>Registry executor (<code class="path">server/documents/</code>)</td><td><code>InspectDocument</code> reads the structure of an existing .docx, .xlsx or .pptx. No tool writes one Office or PDF format: the model makes those files with <code>Python</code>.</td></tr>
@@ -392,7 +392,7 @@
       values. A download keeps the values that are on the screen at that time.</p>
 
     <h2 id="the-catalogue">The tool catalogue</h2>
-    <p>Whisper Studio's <em>full</em> tool pool has <b>53 built-in tools (55 in ultracode mode, with 95 ids) plus the
+    <p>Whisper Studio's <em>full</em> tool pool has <b>53 built-in tools (55 while the Ultracode switch is on, with 95 ids) plus the
       skill-backed and MCP tools</b>, grouped by purpose: workspace &amp; files, diagnostics, web,
       tasks &amp; scheduling, sub-agents, skills / notebooks / MCP, documents, config &amp;
       interaction, and live preview. No consumer ships all of those schemas every turn. With
@@ -422,8 +422,8 @@
         toggle and invalidates the cached prompt prefix each time. There
         is no such filter. The catalogue is byte-stable across plan mode and
         workspace connect or disconnect: plan mode refuses a write at execution and says so, and a workspace tool with no workspace
-        connected works in the scratch folder of the session (the file tools and <code>Bash</code>) or answers "No workspace connected" (the search and worktree tools). What genuinely
-        changes catalogue membership is a different axis: ultracode effort adds the workflow tools, and enabling a plugin adds its tools. The live preview tools are always in the catalogue.</p></div>
+        connected works in the scratch folder of the session (the file tools and <code>Bash</code>) or answers "No workspace connected" (the search and worktree tools). Two
+        other controls change the catalogue. The Ultracode switch adds the workflow tools, at each thinking level. An enabled plugin adds its tools. Each change of the Ultracode switch changes the tools array and the system prompt. Thus the next request cannot read the provider cache of the chat. The live preview tools are always in the catalogue.</p></div>
     </div>
     <p>The advertised pool is partitioned rather than sent whole. The
       split is computed by <code>partition_pool</code> in
@@ -482,8 +482,8 @@
       <a href="arch-agents.html">sub-agents</a> get the same disclosure through their own tool
       access, so <code>ToolSearch</code> works inside agents and scheduled runs too.</p>
     <p>Sub-agents go through <code class="path">server/agents/tool_access.py</code>. The rules of
-      what an agent may run are fixed when it starts: its own catalogue (the chat catalogue outside
-      ultracode plus <code>SendMessage.agent</code>, without <code>Agent</code> at the depth limit) through its type's filter, and the executor refuses every
+      what an agent may run are fixed when it starts: its own catalogue (the chat catalogue with no workflow
+      tools, plus <code>SendMessage.agent</code>, without <code>Agent</code> at the depth limit) through its type's filter, and the executor refuses every
       other name. A dispatcher call gets the same check on the tool that it names, so an agent
       cannot use <code>UseTool</code> to run a tool that it cannot call directly. The tools array of
       a run does not change. The catalogue those rules apply to is read again each round, so the

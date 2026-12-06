@@ -45,7 +45,7 @@
     </table></div>
     <p>The jobs of one tool differ in what they do: one reads, one writes, one asks you. Thus each
       job is defined and approved under its own id. The tables on this page have one row for each
-      id, because the approval can be different for each id. With the ultracode tools included, the
+      id, because the approval can be different for each id. With the tools that the Ultracode switch adds, the
       55 tools have 95 ids.</p>
 
     <h2 id="how-tools-work">How tools reach the model</h2>
@@ -505,7 +505,7 @@
     </table></div>
 
     <h2 id="workflows-ci">Workflows (ultracode)</h2>
-    <p>In ultracode mode the assistant gains a deterministic workflow runtime. The <code>Workflow</code> tool is not in the catalogue of the other modes: the app adds it only when ultracode is active (<code>assemble_full_catalog(ultracode=True)</code>). The count of 53 tools above does not include it. <code>Workflow</code> is then in the core set. A new, untrusted script from <code>Workflow.run</code> follows the <code>workflow</code> category
+    <p>While the Ultracode switch is on, the assistant has a deterministic workflow runtime. The switch is separate from the thinking level, and it operates at each level. The <code>Workflow</code> tool is not in the catalogue while the switch is off. The app adds it only for a turn that has Ultracode on (<code>assemble_full_catalog(ultracode=True)</code>). The count of 53 tools above does not include it. <code>Workflow</code> is then in the core set. A new, untrusted script from <code>Workflow.run</code> follows the <code>workflow</code> category
       mode: a preview card, a launch with no card (<code>bypassPermissions</code>, or <code>auto</code>
       within its token budget), or a refusal (<code>dontAsk</code>). A script approved this session or
       a trusted saved workflow launches directly. See

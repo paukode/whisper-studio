@@ -32,8 +32,8 @@
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg></span>
       <div class="callout__body"><p>The model catalog (<code>chat_models</code> and
-        <code>chat_model_meta</code>), <code>default_chat_model</code> and the
-        <code>effort_level</code> fallback are <b>latched per session</b>: they are snapshotted when a
+        <code>chat_model_meta</code>), <code>default_chat_model</code>, the
+        <code>effort_level</code> fallback and the <code>ultracode</code> fallback are <b>latched per session</b>: they are snapshotted when a
         session's first chat turn starts, so changing them mid-conversation never disrupts an in-flight
         turn or invalidates the prompt cache. The new value applies to the next new session. The Bedrock
         Region and the permission mode are read live and apply on the next call.
@@ -167,10 +167,11 @@
     </table></div>
 
     <h3 id="composer-controls">The composer controls</h3>
-    <p>Three settings are not in the Settings panel at all. They sit on the chat composer because you
-      change them per conversation. The <b>How it thinks</b> chip holds the Model and Thinking
-      rows (and a Context row for an on-device model); the <b>permission mode</b> chip (it shows the
-      current mode, for example Asks first) holds the permission mode.</p>
+    <p>Four settings are not in the Settings panel. They are on the chat composer, because you
+      change them for each conversation. The <b>How it thinks</b> panel contains the Model row, the
+      Thinking row and the Ultracode row. For an on-device model, it also contains a Context row. The
+      <b>permission mode</b> chip shows the current mode (for example, Asks first) and contains the
+      permission mode.</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Control</th><th>Where it starts from</th><th>What it does</th></tr></thead>
       <tbody>
@@ -190,20 +191,27 @@
         <tr>
           <td><b>Thinking</b> row</td>
           <td><code>effort_level</code> (cloud models)</td>
-          <td>The reasoning budget the model is given. For a cloud model the levels, from lowest to
-            highest, are <code>low</code>, <code>medium</code>, <code>high</code>, <code>extra</code>
-            (sent to Bedrock as <code>xhigh</code>), <code>max</code>, and <code>ultracode</code>.
-            Higher effort trades latency and cost for deeper thinking. The levels a model exposes depend
-            on its tier: Opus 5.5, Sonnet 5.5 and Fable 5.2 expose the full ladder <code>low</code> to
-            <code>max</code>; GPT-6.2 Astra / Sol, GPT-6.1 Terra and GPT-6 Luna run <code>low</code> to
-            <code>max</code> and skip <code>extra</code>; Haiku 5.5 has the full ladder but not
-            <code>ultracode</code>.
-            <code>ultracode</code> is appended for any model that can orchestrate a workflow, and is a
-            session mode rather than a plain level: it sends the model's own top reasoning rung plus
-            dynamic-workflow orchestration. The value is clamped to the nearest level the selected
-            model supports when you switch models. An on-device model that can think gets its own
-            levels, Off, Low, Medium, High and Max (default Medium), read from its chat template and kept
-            apart from the cloud level.</td>
+          <td>The reasoning budget that the model gets. For a cloud model, the levels are
+            <code>low</code>, <code>medium</code>, <code>high</code>, <code>extra</code> (the app
+            sends it to Bedrock as <code>xhigh</code>) and <code>max</code>, from the lowest to the
+            highest. A higher level gives more reasoning, more latency and more cost. Opus 5.5,
+            Sonnet 5.5, Fable 5.2 and Haiku 5.5 have each of these levels, and the GPT-6 models do
+            not have <code>extra</code>. When you select a different model, the app adjusts the
+            value to the nearest level of that model. An on-device model that has thinking levels
+            gets them from its chat template: Off, Low, Medium, High and Max (default Medium),
+            separate from the cloud level.</td>
+        </tr>
+        <tr>
+          <td><b>Ultracode</b> row</td>
+          <td><code>ultracode</code> (cloud models)</td>
+          <td>A switch for workflow orchestration, directly below the Thinking row. While it is on,
+            the model can write a workflow script that divides the work between parallel agents and
+            uses many more tokens. The switch operates at each thinking level, and the agents use the
+            selected level unless the script sets <code>effort</code>. For a model that cannot
+            orchestrate (Haiku 5.5, and each on-device model), the row is disabled. Its caption is
+            then "This model cannot run workflows." The app keeps the stored value for the next model
+            that can orchestrate. See
+            <a href="arch-ultracode.html#the-switch">The Ultracode switch</a>.</td>
         </tr>
         <tr>
           <td><b>Permission mode</b> chip</td>
@@ -235,7 +243,8 @@
         <tr><td><code>chat_models_disabled</code></td><td>array</td><td><code>[]</code></td><td>Models &gt; Chat visibility toggles (hides shipped models without deleting them)</td></tr>
         <tr><td><code>model_mode</code></td><td>string</td><td><code>"cloud"</code> in code and in the shipped file; a fresh install is seeded <code>"local"</code></td><td>Model mode &gt; Mode</td></tr>
         <tr><td><code>backends</code></td><td>object</td><td><code>{}</code>; a fresh install is seeded <code>{"embed":"qwen3","rerank":"qwen3","ner":"gliner","index_llm":"haiku"}</code></td><td>Model mode (hybrid only)</td></tr>
-        <tr><td><code>effort_level</code></td><td>string</td><td><code>"medium"</code></td><td>No field. The Thinking row of a cloud model starts from it. When you change the level in the composer, the app writes your choice here, so it stays after a restart or an update</td></tr>
+        <tr><td><code>effort_level</code></td><td>string</td><td><code>"medium"</code></td><td>No field. The Thinking row of a cloud model starts from it. When you change the level in the composer, the app writes your choice here, so it stays after a restart or an update. The app refuses a value that is not a thinking level. In a project settings file, the app ignores such a value and shows a notice</td></tr>
+        <tr><td><code>ultracode</code></td><td>boolean</td><td><code>false</code></td><td>No field. The Ultracode row of the composer starts from it. When you change the switch in the composer, the app writes the value here. A project file cannot set this key</td></tr>
         <tr><td><code>auxiliary_models</code></td><td>object</td><td><code>{}</code></td><td>No field. See <a href="#auxiliary">Auxiliary models</a></td></tr>
         <tr><td><code>progressive_tools_core_extra</code></td><td>array</td><td>not set</td><td>No field, and not in <code class="path">config.example.json</code>. Tool names forced into the always-advertised core tool set (see the <code>progressive_tools</code> flag)</td></tr>
         <tr><td><code>progressive_tools_defer_extra</code></td><td>array</td><td>not set</td><td>No field, and not in <code class="path">config.example.json</code>. Tool names forced out of the core tool set, so the model finds them through <code>ToolSearch</code></td></tr>
@@ -545,7 +554,9 @@
       folder. Only your own actions write this file: a save or toggle in Settings, the
       config.user.json editor, a model install from Discover (which can set
       <code>backends.index_llm</code>, see above), or a <code>Config.set</code> call that the
-      permission mode allows. Startup never changes it. On a
+      permission mode allows. Startup does not change it, with one exception: migration 033
+      converts a saved <code>effort_level</code> of <code>"ultracode"</code> one time (see
+      <a href="arch-persistence.html#migrations">Persistence</a>). On a
       first run with no user file, both install paths write a
       <code class="path">config.user.json</code> that holds only the first-run defaults (local mode
       plus the on-device backends map). Everything else keeps coming from the SYSTEM layer, so a model
@@ -553,8 +564,8 @@
       A project's <code class="path">.whisper/settings.json</code> overrides your user config, but only
       for a project-safe subset of keys (region, model, effort, cost caps, feature flags, the model
       catalog and its hide-list, and the permission-explainer and model-fallback toggles). A project
-      file cannot set the permission mode or the auto-mode lists, so a cloned repo cannot turn on
-      Bypass or weaken the classifier, and global-only secrets like the Tavily key are not accepted
+      file cannot set the permission mode, the auto-mode lists or the <code>ultracode</code> key, so a cloned repo cannot turn on
+      Bypass, weaken the classifier or start workflow orchestration, and global-only secrets like the Tavily key are not accepted
       there. The environment variable overrides all four config layers.</p>
 
     <p>The model catalog (<code>chat_models</code>) does not simply replace wholesale at every layer.

@@ -390,8 +390,7 @@
     <ul>
       <li><b>Reasoning effort.</b> <code>reasoning_effort_for(...)</code> maps the app's effort label to
         OpenAI's reasoning effort. Every GPT-6 model offers <code>low</code>, <code>medium</code>,
-        <code>high</code>, and <code>max</code>. <code>extra</code> maps to <code>xhigh</code>,
-        <code>ultracode</code> to <code>max</code>, and a <code>none</code> label runs as
+        <code>high</code>, and <code>max</code>. <code>extra</code> maps to <code>xhigh</code>, and a <code>none</code> label runs as
         <code>low</code>, because bedrock-mantle rejects <code>none</code> for GPT-6.2 Astra and GPT-6.2 Sol.</li>
     </ul>
     <div class="callout callout--tip">
@@ -473,6 +472,12 @@
       already. With the checkbox off, the model you selected is the model that runs, and a cap is
       enforced by the final no-tools round and then by stopping the turn. See <a href="arch-costs.html">Cost tracking &amp;
       budgets</a>.</p>
+    <p>The fallback can also stop the orchestration of a turn. The server examines the Ultracode
+      switch for the model that the turn uses, after the fallback. If the turn asks for Ultracode and
+      the new model cannot orchestrate, the turn runs with no workflow tools. The
+      <code>turn_downgrade</code> frame then contains <code>ultracode_dropped: true</code>, and the
+      app shows that it dropped Ultracode. See
+      <a href="arch-ultracode.html#the-switch">The Ultracode switch</a>.</p>
 
     <h3 id="model-aliases">Family aliases for agent overrides</h3>
     <p>Catalog keys are versioned (<code>opus5.5</code>, <code>sonnet5.5</code>), but a spawned agent or a

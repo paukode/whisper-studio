@@ -187,6 +187,7 @@ projects/
       <li><code>default_chat_model</code> and <code>chat_models</code>: which model runs, and the enabled set.</li>
       <li><code>chat_model_meta</code>: per-model metadata used to render and price the choice.</li>
       <li><code>effort_level</code>: the thinking budget.</li>
+      <li><code>ultracode</code>: the state of the Ultracode switch. A turn uses it when the request body does not contain the field.</li>
       <li><code>permission_mode</code>: the approval posture for the turn.</li>
       <li><code>bedrock_region</code>: the region the request is routed to.</li>
     </ul>
@@ -329,6 +330,7 @@ projects/
         <tr><td>028</td><td><code class="path">028_sessions_to_project_folders.py</code></td><td>Moves the sessions, their folders and memory to files in project folders. See <a href="#storage-migration">The move to project folders</a>.</td></tr>
         <tr><td>031</td><td><code class="path">031_stamp_chat_row_ids.py</code></td><td>Gives an id to each stored chat row that has no id, in each session file of each home. A row that has an id keeps it. Message versions use these ids.</td></tr>
         <tr><td>032</td><td><code class="path">032_job_vocabulary.py</code></td><td>Changes the stored jobs and agent records to the one job vocabulary. A task row with the status <code>stopped</code> or <code>interrupted</code> gets the status <code>killed</code>. The agent journals and the saved agent reports get the new stop reasons.</td></tr>
+        <tr><td>033</td><td><code class="path">033_split_ultracode_switch.py</code></td><td>Converts the stored values of the versions in which <code>ultracode</code> was a thinking level. A saved <code>effort_level</code> of <code>"ultracode"</code> becomes <code>"max"</code>, and the Ultracode switch becomes on. The migration changes <code class="path">config.user.json</code>, the <code>effort_label</code> of the workflow run rows, and the stored turn settings of each session file and each versions file. Each other stored turn settings object gets <code>ultracode: false</code>. A second run changes nothing. This migration is the one exception to the rule that startup does not write <code class="path">config.user.json</code>.</td></tr>
       </tbody>
     </table></div>
     <p>Two of these carry an instructive pattern. Migrations 014, 015 and 016 each widen a table whose
