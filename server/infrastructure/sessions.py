@@ -493,27 +493,97 @@ def _row_time(row: dict) -> datetime | None:
     return at if at.tzinfo else at.replace(tzinfo=UTC)
 
 
+# The backend rows the model reads as messages (visible_chat_history).
+_MODEL_REPORT_ROLES = frozenset({"session_message", "agent_report", "agent_answer", "task_report"})
+
+
+def _summary_limit(row: dict) -> tuple[datetime | None, frozenset]:
+    """What a compact_summary row holds: the time the history it summarizes
+    ended, and the ids of the earlier rows it does not hold.
+
+    A background summary keeps both in its compactSummary: ``through`` (the
+    start of the turn's last model call) and ``unread`` (rows_not_read). The
+    row of /compact holds every row before its own time."""
+    info = row.get("compactSummary")
+    info = info if isinstance(info, dict) else {}
+    through = _row_time({"timestamp": info.get("through")}) or _row_time(row)
+    unread = info.get("unread")
+    ids = [i for i in unread if isinstance(i, str)] if isinstance(unread, list) else []
+    return through, frozenset(ids)
+
+
+def _summary_index(history: list[dict], row: dict) -> int:
+    through, unread = _summary_limit(row)
+    for i, message in enumerate(history):
+        when = _row_time(message)
+        if message.get("id") in unread or (
+            through is not None
+            and message.get("role") != "assistant"
+            and when is not None
+            and when > through
+        ):
+            return i
+    return len(history)
+
+
 def place_compact_summary(history: list[dict], row: dict) -> list[dict]:
     """The history with a compact_summary row at its place.
 
-    The row's timestamp is when the history it summarizes ended. It goes
-    before the first row after that time that is not an assistant row (the
-    reply of the summarized turn is an assistant row, written when its
-    stream ended), else at the end. A message or a report that came after
-    the summarized history therefore stays after the summary: the summary
-    stands in for every row before it (visible_chat_history), so a row
-    placed before it that it does not hold would be lost to the model.
-    The client places the row with the same rule
-    (src/utils/compactSummaryPlace.ts)."""
-    at = _row_time(row)
-    index = len(history)
-    if at is not None:
-        for i, message in enumerate(history):
-            when = _row_time(message)
-            if message.get("role") != "assistant" and when is not None and when > at:
-                index = i
-                break
+    The row goes before the first row it does not hold (_summary_limit): a
+    row it names as unread, or a row after the time its history ended that
+    is not an assistant row (the reply of the summarized turn is an
+    assistant row, written when its stream ended). Else it goes at the end.
+    A message or a report the summary does not hold therefore stays after
+    it: the summary stands in for every row before it
+    (visible_chat_history), so a row placed before it that it does not hold
+    would be lost to the model. The client places the row with the same
+    rule (src/utils/compactSummaryPlace.ts)."""
+    index = _summary_index(history, row)
     return [*history[:index], row, *history[index:]]
+
+
+def rows_not_read(
+    history: list[dict], *, started_at: str, through: str, read: frozenset[str]
+) -> list[str]:
+    """The ids of the rows a turn did not read, of those stored while it ran.
+
+    A message from another session, a report or a result that comes while a
+    turn runs is stored and shown at once. The turn reads it only when it
+    takes it from its inbox (``read``: the times of those rows,
+    midturn_inbox.reports_read). ``started_at`` is when the turn got its
+    history: an older row was in that history. A row after ``through`` (the
+    start of the turn's last model call) is after the summary by its time
+    alone and is not listed."""
+    started = _row_time({"timestamp": started_at})
+    end = _row_time({"timestamp": through})
+    if started is None or end is None:
+        return []
+    ids = []
+    for row in history:
+        when = _row_time(row)
+        if (
+            row.get("role") in _MODEL_REPORT_ROLES
+            and row.get("id")
+            and when is not None
+            and started < when <= end
+            and row.get("timestamp") not in read
+        ):
+            ids.append(row["id"])
+    return ids
+
+
+def _time_at(history: list[dict], index: int, now: datetime) -> str:
+    """The time of a row stored now at ``index``: not older than the row
+    before it and not newer than the row after it, so the times of the rows
+    agree with their order."""
+    before = next((t for m in reversed(history[:index]) if (t := _row_time(m))), None)
+    after = next((t for m in history[index:] if (t := _row_time(m))), None)
+    when = now
+    if after is not None and when > after:
+        when = after
+    if before is not None and when < before:
+        when = before
+    return when.isoformat()
 
 
 async def history_rev_of(session_id: str) -> int | None:
@@ -522,29 +592,60 @@ async def history_rev_of(session_id: str) -> int | None:
     return None if session is None else session.history_rev
 
 
-async def add_compact_summary(session_id: str, row: dict, *, history_rev: int) -> bool:
-    """Store a compact_summary row at its place in the session's history
-    (place_compact_summary). ``history_rev`` is the session's history_rev
-    when the summary's input was read. Returns False, and stores nothing,
-    when the session does not exist (a summary never makes a session again)
-    or when a versions operation changed the chat since (an edit, a delete,
-    a switch or a Clear, server/infrastructure/session_versions.py): the
-    summary can hold turns that are no longer in the chat."""
+async def add_compact_summary(
+    session_id: str, row: dict, *, history_rev: int, started_at: str, read: frozenset[str]
+) -> dict | None:
+    """Store the compact_summary row of a turn at its place in the session's
+    history (place_compact_summary) and return the stored row.
+
+    ``history_rev`` is the revision of the chat the turn's history came
+    from, ``started_at`` is when the turn got that history, and ``read`` is
+    what it read from its inbox. The stored row names the rows the turn did
+    not read (rows_not_read) and has the time of its position (_time_at).
+
+    Returns None, and stores nothing, when the session does not exist (a
+    summary never makes a session again) or when a versions operation
+    changed the chat since (an edit, a delete, a switch or a Clear,
+    server/infrastructure/session_versions.py): the summary can hold turns
+    that are no longer in the chat."""
     async with _lock_for(session_id):
         return await asyncio.get_event_loop().run_in_executor(
-            None, _add_compact_summary_sync, session_id, row, history_rev
+            None, _add_compact_summary_sync, session_id, row, history_rev, started_at, read
         )
 
 
-def _add_compact_summary_sync(session_id: str, row: dict, history_rev: int) -> bool:
+def _add_compact_summary_sync(
+    session_id: str, row: dict, history_rev: int, started_at: str, read: frozenset[str]
+) -> dict | None:
     with session_store.locked(session_id):
         session = load_session(session_id)
         if session is None or session.history_rev != history_rev:
-            return False
-        session.chat_history = place_compact_summary(session.chat_history, row)
-        session.updated_at = datetime.now(UTC).isoformat()
+            return None
+        history = session.chat_history
+        info = dict(row.get("compactSummary") or {})
+        info["unread"] = rows_not_read(
+            history, started_at=started_at, through=info.get("through") or "", read=read
+        )
+        row = {**row, "compactSummary": info}
+        index = _summary_index(history, row)
+        now = datetime.now(UTC)
+        row["timestamp"] = _time_at(history, index, now)
+        session.chat_history = [*history[:index], row, *history[index:]]
+        session.updated_at = now.isoformat()
         store_session(session)
-    return True
+    return row
+
+
+def compact_summaries(session_id: str) -> dict | None:
+    """The stored compact_summary rows of a session with its history_rev, or
+    None when there is no session. An open chat reads this when its event
+    channel connects again: the channel does not send a missed event again
+    (sessions_routes.py get_session_summaries)."""
+    session = load_session(session_id)
+    if session is None:
+        return None
+    rows = [m for m in session.chat_history if m.get("role") == "compact_summary"]
+    return {"history_rev": session.history_rev, "rows": rows}
 
 
 def get_session_meta(session_id: str) -> dict | None:
@@ -626,6 +727,56 @@ def _carry_row_ids(rows: list, stored_rows: list) -> None:
             row["id"] = old["id"]
 
 
+def _row_keys(rows: list) -> tuple[dict, dict]:
+    """Where each row is, by its id and by its role and time: a row is the
+    same row when it has the same id, or the same role and the same time."""
+    by_id: dict = {}
+    by_stamp: dict = {}
+    for i, row in enumerate(rows):
+        if not isinstance(row, dict):
+            continue
+        if row.get("id"):
+            by_id.setdefault(row["id"], i)
+        if row.get("timestamp"):
+            by_stamp.setdefault((row.get("role"), row["timestamp"]), i)
+    return by_id, by_stamp
+
+
+def _index_in(row: dict, keys: tuple[dict, dict]) -> int | None:
+    by_id, by_stamp = keys
+    index = by_id.get(row.get("id"))
+    return by_stamp.get((row.get("role"), row.get("timestamp"))) if index is None else index
+
+
+def _with_rows_the_save_lacks(saved: list, stored: list) -> tuple[list, bool]:
+    """A client save of the stored revision, with each stored user or
+    assistant row it does not hold put back at its place. Returns the
+    history and whether a row was put back.
+
+    A window takes a row out of the chat only through a versions operation,
+    which raises the revision. A save of the same revision that lacks a
+    stored row therefore comes from a window that never held it: another
+    window wrote it. Each such row goes after the last stored row before it
+    that the save holds, before the rows only the save has."""
+    keys = _row_keys(saved)
+    lost: dict[int, list] = {}
+    at = 0
+    for row in stored:
+        index = _index_in(row, keys)
+        if index is not None:
+            at = max(at, index + 1)
+        elif row.get("role") in PROMPT_ROLES:
+            lost.setdefault(at, []).append(row)
+    if not lost:
+        return saved, False
+    merged: list = []
+    for i, row in enumerate(saved):
+        merged.extend(lost.get(i, ()))
+        merged.append(row)
+    merged.extend(lost.get(len(saved), ()))
+    return merged, True
+
+
 def _upsert_session(
     session_id: str,
     *,
@@ -658,8 +809,15 @@ def _upsert_session(
     save left before a versions operation (an edit, a delete, a switch;
     server/infrastructure/session_versions.py) changed the history: its chat
     history is stale and is not written, or it would bring back the rows the
-    operation took out. The other fields are still written. Returns True for
-    such a stale save: the client then loads the history again.
+    operation took out. The other fields are still written.
+
+    A save of the stored revision that lacks a stored user or assistant row
+    comes from a window that never held it (another window of the session
+    wrote it). The row stays, and the rows of the save are added
+    (_with_rows_the_save_lacks).
+
+    Returns True in both cases: the stored chat history is not the one the
+    client holds, so the client loads it again.
     """
     with session_store.locked(session_id):
         stored = load_session(session_id)
@@ -669,25 +827,18 @@ def _upsert_session(
             merged_history = stored.chat_history
         elif stored is not None:
             _carry_row_ids(chat_history_frontend, stored.chat_history)
+            merged_history, stale = _with_rows_the_save_lacks(
+                chat_history_frontend, stored.chat_history
+            )
             backend_owned = _ui_only_rows(stored.chat_history)
             if backend_owned:
                 # Append all backend-owned rows that aren't already in
                 # the frontend payload (frontend will start including
-                # them once it re-hydrates). A row is the same row when it
-                # has the same id, or the same timestamp. A compact_summary
-                # row goes to its place instead: it stands in for every row
-                # before it.
-                client_rows = [
-                    m for m in chat_history_frontend if m.get("role") not in PROMPT_ROLES
-                ]
-                seen_ts = {m.get("timestamp") for m in client_rows if m.get("timestamp")}
-                seen_ids = {m.get("id") for m in client_rows if m.get("id")}
-                missing = [
-                    m
-                    for m in backend_owned
-                    if m.get("timestamp") not in seen_ts and m.get("id") not in seen_ids
-                ]
-                merged_history = list(chat_history_frontend) + [
+                # them once it re-hydrates). A compact_summary row goes to
+                # its place instead: it stands in for every row before it.
+                held = _row_keys([m for m in merged_history if m.get("role") not in PROMPT_ROLES])
+                missing = [m for m in backend_owned if _index_in(m, held) is None]
+                merged_history = list(merged_history) + [
                     m for m in missing if m.get("role") != "compact_summary"
                 ]
                 for m in missing:

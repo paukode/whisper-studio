@@ -679,6 +679,19 @@ def _summary_extras(old_messages: list, session_id: str) -> str:
 _SUMMARY_FEATURE = "Context compaction"
 
 
+def summary_runs_on_device(model_key: str) -> bool:
+    """Whether the summary of a turn of ``model_key`` is made by a model on
+    this Mac, which costs nothing. A summary model that cannot be resolved
+    is not on device: the summary fails with its reason, after the checks a
+    paid call gets."""
+    from server.local.runtime import is_local_model
+
+    try:
+        return is_local_model(_summary_model_key(model_key))
+    except CompactionError:
+        return False
+
+
 def _summary_model_key(model_key: str) -> str:
     """Resolve compaction's exact key; only missing settings default to main."""
     try:
