@@ -159,6 +159,9 @@ def test_a_denied_background_write_gets_the_denial_and_leaves_the_file(
     assert (project / "notes.md").read_text() == NOTES
     assert "WRITER GOT: [Denied]" in seen["waited"]
     assert agent_asks.pending(session_id) == []
+    # The report row in the chat names the agent as its card did.
+    [(sid, report)] = _card_frames(published, "agent_report")
+    assert sid == session_id and report["agentReport"]["agents"][0]["name"] == "notes-writer"
 
 
 def test_an_approved_background_write_lands(monkeypatch, project, published):

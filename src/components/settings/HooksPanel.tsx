@@ -45,6 +45,13 @@ const EVENT_HELP: Record<string, string> = {
   SubagentStop: "When an agent run is about to end with its report. Exit 2 (or JSON deny) sends the reason back to the agent, within the run's limits.",
 };
 
+/** The command placeholder: an example that fits the event's payload. */
+const COMMAND_EXAMPLE: Record<string, string> = {
+  PreToolUse: 'jq -e ".tool_input.path | test(\\"secret\\") | not" || exit 2',
+  SubagentStart: 'cat docs/agent-conventions.md',
+  SubagentStop: 'jq -e ".last_message | test(\\"CHECKED\\")" || exit 2',
+};
+
 /** Events whose matcher selects agent types, not tools. */
 const AGENT_EVENTS = new Set(['SubagentStart', 'SubagentStop']);
 
@@ -330,7 +337,7 @@ export const HooksPanel: React.FC = () => {
             <input
               className="settings-input"
               id="hookCommand"
-              placeholder='jq -e ".tool_input.path | test(\"secret\") | not" || exit 2'
+              placeholder={COMMAND_EXAMPLE[form.event] ?? COMMAND_EXAMPLE.PreToolUse}
               value={form.command}
               onChange={(e) => setForm((p) => ({ ...p, command: e.target.value }))}
             />

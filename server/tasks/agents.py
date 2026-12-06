@@ -220,7 +220,7 @@ async def _run_detached(
                     ),
                     "agents": [
                         {
-                            "name": agent_type,
+                            "name": agent_name or agent_type,
                             "agent_id": task_id,
                             "agent_type": agent_type,
                             "task": task,

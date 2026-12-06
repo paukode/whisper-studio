@@ -703,12 +703,10 @@ async def _run_agent_loop(
     # each round (server/agents/inbox.py).
     inbox = AgentInbox(agent_id, record=journal.event if journal is not None else None)
     user_content = f"{context}\n\n" if context else ""
-    # The SubagentStart and SubagentStop hooks (server/agents/agent_hooks.py)
-    # of every run but the app's own memory upkeep.
+    # The SubagentStart and SubagentStop hooks (server/agents/agent_hooks.py).
     who = {"agent_id": agent_id, "agent_type": config.agent_type, "task": task}
     who.update(session_id=session_id, workspace=ws_path, model_id=model_id)
-    hooked = cost_source != "memory"
-    if hooked and not resume_messages:
+    if not resume_messages:
         user_content += await agent_hooks.start_context(**who)
     if resume_messages:
         # A stopped agent continued with its context intact: its stored
@@ -943,7 +941,7 @@ async def _run_agent_loop(
         # whichever limit forces the final round.
         on_round=(journal.checkpoint if journal is not None else None),
         agent_inbox=inbox.read,
-        finish_check=agent_hooks.stop_check(**who) if hooked else None,
+        finish_check=agent_hooks.stop_check(**who),
         ask_person=Asker(session_id, agent_id, agent_name or config.agent_type)
         if asks_in_chat
         else None,

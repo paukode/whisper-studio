@@ -318,7 +318,9 @@ SPAWN_AGENT_TOOL = {
                     "Run in the background instead of blocking this turn: the call returns "
                     "a task_id at once, and the report comes back in a later turn on its own "
                     "(do not poll; Job (action wait) blocks until it ends). A background "
-                    "agent is read-only unless isolation is worktree. Default false."
+                    "agent this chat starts asks the user with an approval card in this "
+                    "chat when a call needs one. A background agent of a scheduled or "
+                    "headless run is read-only unless isolation is worktree. Default false."
                 ),
             },
             "isolation": {
@@ -326,7 +328,7 @@ SPAWN_AGENT_TOOL = {
                 "enum": ["none", "worktree"],
                 "description": (
                     "'worktree' gives the agent its own git worktree, so parallel agents "
-                    "can write without collisions (and a background agent can write). "
+                    "can write without collisions. "
                     "When the agent ends, its changes are applied UNCOMMITTED to the "
                     "working tree of the branch it started from and the worktree is "
                     "removed; on a conflict or a failed run the worktree is kept and the "
