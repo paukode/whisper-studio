@@ -40,6 +40,10 @@ async def skills_endpoint():
             "isFolder": bool(s.get("is_folder")),
             "hasScripts": bool(s.get("has_scripts")),
             "trusted": s["name"] in trusted,
+            # Who may run it (server/skill_invoke.py): the / menu leaves out
+            # a skill that is not user-invocable.
+            "userInvocable": bool(s.get("user_invocable", True)),
+            "modelInvocable": bool(s.get("model_invocable", True)),
         }
         for s in _sk.SKILLS.values()
     ]

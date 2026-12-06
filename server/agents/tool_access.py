@@ -67,7 +67,8 @@ def started_read_only() -> bool:
 
 
 # Tools that run other agents and return once they finish: Agent (blocking;
-# a background one returns at once) and Skill.run, and the
+# a background one returns at once) and Skill.run (a skill with context: fork;
+# called by its own name, server/skill_invoke.py::runs_in_agent), and the
 # blocking waits Job.wait and Workflow.wait (server/tasks/wait.py). Each agent
 # they start or wait on runs on its own round and time limits, so the time the
 # caller spends waiting on them does not use the caller's own time

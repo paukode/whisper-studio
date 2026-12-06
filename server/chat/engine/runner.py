@@ -287,6 +287,10 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
         from server.chat.loop_guard import reset_for_turn as _reset_loop_guard
 
         _reset_loop_guard(_scope_id)
+        # So are the grants of the skills the last turn ran.
+        from server.skill_invoke import reset_for_turn as _reset_skill_grants
+
+        _reset_skill_grants(_scope_id)
 
     # Replay protection — skip duplicate tool_use IDs across the stream.
     _seen_tool_ids = BoundedUUIDSet(capacity=256)

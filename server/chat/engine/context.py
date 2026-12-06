@@ -78,6 +78,10 @@ class TurnContext:
     # start with the round number, it returns the texts of the messages sent
     # to the agent since the last round, which the round adds as reminders.
     agent_inbox: Callable[[int], list[str]] | None = None
+    # The skill the user asked for with /name in this turn (the route's
+    # force_skill). A skill only the user runs is refused to every other call
+    # (server/skill_invoke.py).
+    user_skill: str | None = None
     # Extra text appended to the reminder that forces the final round (turn
     # cap, deadline or cost cap): the agent runtime passes its report
     # template so the last message is a report, not the tail of a narration.

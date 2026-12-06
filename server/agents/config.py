@@ -74,10 +74,11 @@ WRITE_TOOLS = frozenset(
         # executors.py::execute_open_folder): a read_only agent must not
         # be able to redirect the workspace out from under later tools.
         "OpenFolder",
-        # Delegation. Agent and Skill.run can start a general agent with the
-        # full write set, auto-approved, so a read-only agent that delegates
-        # is not read-only. Claude Code keeps its agent tool away from
-        # Explore and Plan for the same reason.
+        # Delegation. Agent, and Skill.run for a skill with context: fork
+        # (server/skill_invoke.py), can start a general agent with the full
+        # write set, so a read-only agent that delegates is not read-only.
+        # Claude Code keeps its agent tool away from Explore and Plan for the
+        # same reason.
         "Agent",
         "Skill.run",
         # Handler-backed tools that change state outside the workspace: a
@@ -137,6 +138,9 @@ class AgentConfig:
         description: One line on what the type is for, shown in the
             composer's @ menu (@agent-<type>). A custom type takes it from
             the ``description`` of its file's frontmatter.
+        skills: Skills whose text loads into the run's first message, from
+            the ``skills`` of a custom type's file (server/skill_invoke.py
+            preload_text).
 
     isolation is a run_agent parameter, not per-type state.
     """
@@ -150,6 +154,7 @@ class AgentConfig:
     system_prompt: str | None = None
     model: str | None = None
     description: str = ""
+    skills: tuple[str, ...] = ()
 
 
 AGENT_TYPES: dict[str, AgentConfig] = {

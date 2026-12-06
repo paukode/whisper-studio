@@ -107,5 +107,7 @@ export const SkillsResponseSchema = z.object({
     isFolder: z.boolean().optional(),
     hasScripts: z.boolean().optional(),
     trusted: z.boolean().optional(),
+    userInvocable: z.boolean().optional(),
+    modelInvocable: z.boolean().optional(),
   })).optional().default([]),
 });

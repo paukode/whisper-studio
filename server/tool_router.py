@@ -350,23 +350,26 @@ async def route_tool(
         )
         return output, side_effects
 
-    # --- Skill invoke (agent-powered) ---
-    if tool_name == "Skill.run":
-        from server.agents.runtime import run_agent
+    # --- A skill: Skill with skill_name, or (below) a call by its own name ---
+    from server import skill_invoke
 
-        skill_name = tool_input.get("skill_name", "")
-        skill_input_text = tool_input.get("input", "")
-        result = await run_agent(
-            f"Use the {skill_name} skill to: {skill_input_text}",
-            agent_type="general",
+    async def _run_skill(name: str, given: dict) -> str:
+        return await skill_invoke.run(
+            name,
+            given,
+            submit=lambda fn: _submit(loop, executor, fn),
+            transcript=transcript,
+            attachments=attachments,
             session_id=session_id,
-            model_id_override=model_id,
-            # Same as Agent below: the skill's agent runs
-            # at the turn's effort. Omitting it ran skills at no effort at all.
+            model_id=model_id,
             effort_label=effort_label,
+            event_channel=event_channel,
         )
-        output = f"[Skill Agent Result]\n{result.output}"
-        return output, side_effects
+
+    if tool_name == "Skill.run":
+        given = {k: v for k, v in tool_input.items() if str(k).startswith("__")}
+        given["input"] = tool_input.get("input", "")
+        return await _run_skill(str(tool_input.get("skill_name") or ""), given), side_effects
 
     # --- Tool search ---
     if tool_name == "ToolSearch":
@@ -389,6 +392,11 @@ async def route_tool(
 
             offered = surface_names(tool_scope.permitted)
             all_t = [t for t in all_t if t["name"] in offered]
+        # A skill only the user runs is not found, unless the user asked for
+        # it with /name in this turn (server/skill_invoke.py).
+        from server.skill_invoke import hidden_from_model
+
+        all_t = [t for t in all_t if not hidden_from_model(t["name"])]
         output = execute_tool_search(tool_input, all_t)
         return output, side_effects
 
@@ -525,8 +533,12 @@ async def route_tool(
         output = execute_send_session_message(tool_input, session_id)
         return output, side_effects
 
-    # --- Default: skill/executor fallback ---
-    from server.skills import execute_tool
+    from server.skills import SKILLS, execute_tool
+
+    if tool_name in SKILLS:
+        return await _run_skill(tool_name, tool_input), side_effects
+
+    # --- Default: executor fallback ---
 
     output = await _submit(
         loop,

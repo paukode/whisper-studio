@@ -5,7 +5,9 @@ start a writing one is not read-only (the SECURITY INVARIANT above WRITE_TOOLS
 in server/agents/config.py). Two layers hold it:
 
 - Agent and Skill.run are write tools, so the tool
-  executor refuses them from a read-only agent at execution.
+  executor refuses them from a read-only agent at execution. Skill.run starts
+  an agent for a skill with context: fork (server/skill_invoke.py), so these
+  tests load one, ``notes``, that runs in a general agent.
 - Whatever a read-only agent still starts or resumes runs read-only
   (server.agents.tool_access.read_only_scope, applied in run_agent), the
   app's own memory agents included. SendMessage.agent resumes any finished agent
@@ -44,9 +46,18 @@ CREATE = ("Write", {"path": "made.txt", "content": "x"})
 
 @pytest.fixture(autouse=True)
 def isolated(tmp_path, monkeypatch):
+    from server import skills
     from server.approval.bootstrap import register_defaults
 
     register_defaults()  # the unattended gate executes only registered actions
+    folder = tmp_path / "skills" / "notes"
+    folder.mkdir(parents=True)
+    (folder / "SKILL.md").write_text(
+        "---\nname: notes\ndescription: Take notes in an agent.\ncontext: fork\n"
+        "agent: general\n---\n\nDo what the request asks.\n"
+    )
+    monkeypatch.setattr(skills, "SKILLS_CONFIG_PATH", str(tmp_path / "skills_config.json"))
+    monkeypatch.setattr(skills, "SKILLS", skills.load_skills(str(tmp_path / "skills")))
     monkeypatch.setenv("WHISPER_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setattr(registry, "STORAGE_DIR", str(tmp_path))
     monkeypatch.setattr(registry, "DB_PATH", str(tmp_path / "sessions.db"))

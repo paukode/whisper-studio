@@ -1120,6 +1120,12 @@ async def chat_endpoint(request: Request):
                 mode=_model_mode,
             )
             _refusal_code = "LOCAL_MODE_CLOUD_MODEL" if model_key else "NO_CHAT_MODEL"
+        if _refusal is None and force_skill:
+            # A skill whose file sets user-invocable: false is not run by /name.
+            from server.skill_invoke import user_refusal
+
+            _refusal = user_refusal(force_skill)
+            _refusal_code = "SKILL_NOT_USER_INVOCABLE"
         if _refusal:
             if grounding_task is not None:
                 grounding_task.cancel()
@@ -1709,6 +1715,7 @@ async def chat_endpoint(request: Request):
             heartbeat=_heartbeat,
             is_disconnected=request.is_disconnected,
             midturn_inbox=True,
+            user_skill=force_skill or None,
         )
         # The tools array of the first round is the array of every round.
         from server.chat.engine.runner import _assemble_round_tools

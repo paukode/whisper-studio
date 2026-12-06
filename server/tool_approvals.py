@@ -341,6 +341,8 @@ async def gate_approval(
         # Not the classifier or a session approval: a person.
         decision = "ask"
     else:
+        from server.skill_invoke import allows as skill_allows
+
         decision = resolve_static_decision(
             state.tool_name,
             ws_parsed,
@@ -348,6 +350,8 @@ async def gate_approval(
             session_approvals,
             mode,
             auto_allow_trusted,
+            # ``session_id`` is the turn scope here (process_tool_results).
+            skill_allowed=bool(skill_allows(session_id, state.tool_name, ws_parsed)),
         )
     if decision is None:
         # mode == "auto" and nothing else resolved it: selecting the

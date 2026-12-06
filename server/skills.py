@@ -174,6 +174,7 @@ def load_skills(skills_dir: str = None) -> dict:
                     "properties": schema_props,
                     "required": required_fields,
                 },
+                **folder_skills.invocation_fields(frontmatter),
             }
             log.info("Loaded skill: %s (%d triggers)", name, len(skills[name]["triggers"]))
         except Exception as e:
@@ -407,7 +408,7 @@ def get_skill_model(skill_name: str) -> str | None:
     return None
 
 
-def _tool_run_skill(skill_name: str, tool_input: dict) -> str:
+def skill_prompt_text(skill_name: str, tool_input: dict) -> str:
     """Generic handler for prompt-based skills (no executor)."""
     skill = SKILLS[skill_name]
     input_lines = "\n".join(
@@ -434,7 +435,7 @@ def produces_model_prompt(tool_name: str) -> bool:
     rather than computed data output.
 
     Such results MUST bypass the size cap (server/chat/result_store.py):
-    the instructions sit at the payload's tail (see ``_tool_run_skill`` and the
+    the instructions sit at the payload's tail (see ``skill_prompt_text`` and the
     content executors), so a preview of the start silently discards them and
     leaves the model with a headless transcript it cannot act on. Ordinary data
     outputs (command results, web/AWS calls) are still capped.
@@ -446,7 +447,7 @@ def produces_model_prompt(tool_name: str) -> bool:
     if skill:
         executor_name = skill.get("executor")
         if not executor_name:
-            # Prompt / folder skill: _tool_run_skill returns instructions+input.
+            # Prompt / folder skill: skill_prompt_text returns instructions+input.
             return True
         # Executor-backed skill: defer to the executor's own declaration.
         return emits_model_prompt(executor_name)
@@ -489,7 +490,7 @@ def execute_tool(
                     "which is not registered."
                 )
             return EXECUTORS[executor_name](tool_input, transcript, current_attachments)
-        return _tool_run_skill(tool_name, tool_input)
+        return skill_prompt_text(tool_name, tool_input)
     if tool_name in EXECUTORS:
         return EXECUTORS[tool_name](tool_input, transcript, current_attachments)
     return f"Unknown tool: {tool_name}"

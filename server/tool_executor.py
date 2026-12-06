@@ -603,6 +603,11 @@ async def execute_tool_batch(
             from server.tasks.wait import waits_on_agents
 
             _waits = waits_on_agents(tool_name, call_input)
+        if tool_scope is not None and not _waits:
+            # A skill called by its own name that runs in an agent.
+            from server.skill_invoke import runs_in_agent
+
+            _waits = runs_in_agent(tool_name)
         _started = time.monotonic()
         if _waits:
             tool_scope.begin_wait()

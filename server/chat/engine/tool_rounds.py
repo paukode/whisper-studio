@@ -138,6 +138,11 @@ async def run_tool_round(
     from server import file_state
 
     _batch_context.run(file_state.reads_in_context.set, file_state.reads_in_messages(messages))
+    # The turn a skill call runs in: the scope its allowed-tools grants are
+    # kept under, and the skill the user asked for (server/skill_invoke.py).
+    from server.skill_invoke import SkillTurn, skill_turn
+
+    _batch_context.run(skill_turn.set, SkillTurn(scope_id=scope_id, user_skill=ctx.user_skill))
     # The request this round sent, for an Agent call with fork true.
     from server.agents.fork import ForkSource, fork_source
 

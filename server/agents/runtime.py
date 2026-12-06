@@ -47,6 +47,7 @@ from server.agents.runtime_support import (  # noqa: F401 - re-exported for call
     no_agent_model_reason,
 )
 from server.chat.engine.runner import SOFT_LIMIT_FRACTION
+from server.skill_invoke import preload_text
 from server.tasks.handoff import stop_owned_work
 from server.tasks.owner import run_owned
 
@@ -706,7 +707,8 @@ async def _run_agent_loop(
         user_content += f"Task: {task}"
         messages = fork_messages(fork, user_content)
     else:
-        user_content += f"Task: {task}"
+        # The skills the agent file names come first (server/skill_invoke.py).
+        user_content += preload_text(config.skills, session_id) + f"Task: {task}"
         messages = [{"role": "user", "content": user_content}]
 
     # Tool access (server/agents/tool_access.py): the rules of what this run

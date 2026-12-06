@@ -212,8 +212,10 @@ MERGED: tuple[Actions | Routed | Steps, ...] = (
         "Skill",
         (
             "Run one of the user's skills (a saved way to do a class of task), or list "
-            "them. With `skill_name` it runs that skill on `input`; with no "
-            "`skill_name` it lists every skill with its description."
+            "them. With `skill_name` it runs that skill on `input`: the skill's "
+            "instructions come back as the tool result, and you follow them. A skill "
+            "that runs in an agent (context: fork) returns the agent's report. With no "
+            "`skill_name` it lists the skills with their descriptions."
         ),
         ("run", "list"),
         _skill_props,

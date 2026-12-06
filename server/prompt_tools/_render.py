@@ -2,7 +2,7 @@
 
 The tool result is a model PROMPT (the user's arguments followed by the
 skill instructions) in the same USER REQUEST / SKILL INSTRUCTIONS shape as
-server.skills._tool_run_skill, so emits_prompt=True keeps it out of the
+server.skills.skill_prompt_text, so emits_prompt=True keeps it out of the
 budgeter.
 """
 

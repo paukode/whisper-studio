@@ -53,8 +53,9 @@ CONFIG_SET_TOOL = {
 SKILL_INVOKE_TOOL = {
     "name": "Skill.run",
     "description": (
-        "Invoke a named Whisper skill by name. Use this to delegate to a specialized skill "
-        "mid-conversation."
+        "Run one of the user's skills by name. Its instructions come back as the tool "
+        "result: follow them. A skill whose file says context: fork runs in an agent "
+        "instead, and its report comes back."
     ),
     "input_schema": {
         "type": "object",

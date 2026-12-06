@@ -167,6 +167,7 @@ def local_chat_response(
                 heartbeat=heartbeat,
                 is_disconnected=is_disconnected,
                 midturn_inbox=True,
+                user_skill=body.get("force_skill") or None,
                 # Offline invariants: no permission-explainer model, and the
                 # local-aware memory hooks (model_mode gating) instead of the
                 # generic cloud ones.

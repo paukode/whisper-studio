@@ -69,7 +69,7 @@ def test_injection_resolves_paths_and_preamble(tmp_path, monkeypatch):
     d = _make_folder_skill(root)
     monkeypatch.setattr(skills, "SKILLS_DIR", root)
     skills.SKILLS = skills.load_skills(root)
-    out = skills._tool_run_skill(
+    out = skills.skill_prompt_text(
         "hello_folder",
         {"input": "go", "__session_id__": "s1", "__secret_reads__": True, "__agent__": True},
     )

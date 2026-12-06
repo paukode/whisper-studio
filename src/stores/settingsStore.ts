@@ -118,6 +118,10 @@ interface SkillEntry {
   isFolder?: boolean;
   hasScripts?: boolean;
   trusted?: boolean;
+  /** False: the skill's file sets `user-invocable: false` (no `/name`). */
+  userInvocable?: boolean;
+  /** False: the skill's file sets `disable-model-invocation: true`. */
+  modelInvocable?: boolean;
 }
 
 export interface SettingsState {

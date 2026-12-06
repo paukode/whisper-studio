@@ -126,6 +126,13 @@ describe('a sent / message', () => {
     });
   });
 
+  it('is neither for a skill whose file sets user-invocable: false, which the menu leaves out', () => {
+    const hidden = [...skills, { name: 'house_style', description: 'House style', userInvocable: false }];
+    expect(slashItems('house', { commands, skills: hidden, prompts })).toEqual([]);
+    expect(parseSlashSend('/house-style fix this', { skills: hidden, prompts })).toBeNull();
+    expect(skillMentions('use /house-style here', hidden)).toEqual([]);
+  });
+
   it('finds each skill in a text, and the first one runs', () => {
     const text = 'use /meeting-notes, then /compact.';
     expect(skillMentions(text, skills).map((m) => text.slice(m.start, m.end))).toEqual(['/meeting-notes', '/compact']);

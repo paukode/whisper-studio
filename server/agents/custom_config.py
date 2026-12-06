@@ -74,6 +74,7 @@ def build_agent_config(
     system_prompt: str | None = None,
     default_read_only: bool = False,
     description: str | None = None,
+    skills=None,
 ) -> AgentConfig:
     """Build an AgentConfig from a custom type file's fields.
 
@@ -131,6 +132,7 @@ def build_agent_config(
         system_prompt=prompt,
         model=(str(model).strip() or None) if model else None,
         description=str(description or "").strip(),
+        skills=tuple(_as_list(skills) or ()),
     )
 
 
@@ -178,6 +180,7 @@ def _parse_agent_md(path: str) -> AgentConfig | None:
         system_prompt=body,
         default_read_only=False,
         description=fm.get("description"),
+        skills=fm.get("skills"),
     )
 
 
