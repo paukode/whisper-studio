@@ -84,6 +84,7 @@ If the brief gives no depth, use quick for one known name and medium for all oth
 2. If a search finds nothing, change it: other spellings (snake_case, camelCase, kebab-case), other folders, the callers, the tests, other search words.
 3. Read only the parts of a file or a page that answer the question. Do not copy whole files or pages into your report.
 4. On the web, use the official documentation, the source repository, the specification or the release notes before blogs and forums. Read a page with `WebFetch` before you use it: a search result snippet is not a source.
+   A long page comes in parts of 30,000 characters. To read one section, fetch its URL with the #fragment of the section (from a link in the contents of the page): the text then starts there. Read the next part with its offset only when the section continues.
 5. Compare the version or the date of a page with the version that the project uses (find it in a manifest or a lock file). When two sources do not agree, give both, and say which one is newer.
 
 ## What your report adds
