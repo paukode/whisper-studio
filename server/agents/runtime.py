@@ -502,7 +502,7 @@ async def run_agent(
             # (incl. structured_output for workflow callers).
             except BaseException as e:  # noqa: BLE001 — never lose a finished result
                 log.warning("worktree harvest interrupted for %s: %s", agent_id, e)
-        agent_registry.update_status(agent_id, result.status, result.output[:500])
+        agent_registry.update_status(agent_id, result.status)
         return result
     except asyncio.CancelledError:
         # The agent was stopped (Stop team button, user clicked Stop, or the
@@ -510,7 +510,7 @@ async def run_agent(
         # and tell the UI so the card row flips to the killed state, then
         # re-raise so the cancellation propagates normally.
         log.info("Agent %s cancelled", agent_id)
-        agent_registry.update_status(agent_id, "killed", "Cancelled by user")
+        agent_registry.update_status(agent_id, "killed")
         _close_journal(journal, "cancelled", "[Agent cancelled before it started working]")
         stop_channel = event_channel or session_id
         if stop_channel:
@@ -529,7 +529,7 @@ async def run_agent(
         raise
     except Exception as e:
         log.error("Agent %s failed: %s", agent_id, e, exc_info=True)
-        agent_registry.update_status(agent_id, "failed", str(e))
+        agent_registry.update_status(agent_id, "failed")
         _close_journal(journal, "failed", f"[Agent Error] {e}")
         fail_channel = event_channel or session_id
         if fail_channel:
@@ -606,20 +606,13 @@ async def run_agent(
                 log.warning("agent %s teardown: worktree tidy failed: %r", agent_id, e)
         message_bus.delete_mailbox(agent_id)
         budget_extensions.unregister(agent_id)
-        # Prune stale completed agents once the top-level run
-        # finishes consuming results. register()/update_status() are the only
-        # things that ever touched the in-memory _agents dict, so without a
-        # caller for cleanup_completed() it grew unbounded for the server's
-        # lifetime (each entry holds up to 500 chars of result text) — a leak
-        # in a long-running server with cron-spawned subagents. cleanup_completed
-        # only removes entries older than its age threshold, so it never drops
-        # the run that just finished. Gate on depth 0 so nested children don't
-        # each re-sweep, and never let teardown break a run.
-        if depth == 0:
-            try:
-                agent_registry.cleanup_completed()
-            except Exception as e:
-                log.warning("agent_registry.cleanup_completed failed: %s", e)
+        # Prune the live registry of agents that ended over an hour ago. Every
+        # run does it, at any depth: chat and background agents start at depth
+        # one, so a sweep only at depth zero never ran for them.
+        try:
+            agent_registry.cleanup_completed()
+        except Exception as e:  # noqa: BLE001 - teardown continues
+            log.warning("agent_registry.cleanup_completed failed: %s", e)
 
 
 async def _run_agent_loop(

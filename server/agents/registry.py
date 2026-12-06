@@ -1,5 +1,10 @@
 """
-Agent registry — tracks active agents, their hierarchy, and status.
+Agent registry: which agents run now, for live messaging.
+
+SendMessage reads it to know if an agent is running (the message goes to its
+inbox) or has ended (the agent is resumed). The list of jobs and the report of
+a run come from the task registry and the journal (server/tasks/registry.py,
+server/agents/journal.py), not from here.
 """
 
 import threading
@@ -17,8 +22,7 @@ class AgentInfo:
     agent_type: str
     parent_id: str | None
     task: str
-    status: str = "running"  # running | completed | failed | stopped
-    result: str = ""
+    status: str = "running"  # running, then an end state (outcome.END_STATES)
     created_at: float = field(default_factory=time.time)
     completed_at: float | None = None
     model: str | None = None
@@ -54,25 +58,17 @@ class AgentRegistry:
             self._agents[agent_id] = info
         return info
 
-    def update_status(self, agent_id: str, status: str, result: str = "") -> None:
+    def update_status(self, agent_id: str, status: str) -> None:
         with self._lock:
             info = self._agents.get(agent_id)
             if info:
                 info.status = status
-                info.result = result
                 if status in END_STATES:
                     info.completed_at = time.time()
 
     def get(self, agent_id: str) -> AgentInfo | None:
         with self._lock:
             return self._agents.get(agent_id)
-
-    def list_all(self, session_id: str = "") -> list[AgentInfo]:
-        with self._lock:
-            agents = list(self._agents.values())
-        if session_id:
-            agents = [a for a in agents if a.session_id == session_id]
-        return agents
 
     def cleanup_completed(self, max_age_seconds: float = 3600) -> int:
         """Remove completed agents older than max_age_seconds."""
