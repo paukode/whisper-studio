@@ -65,35 +65,44 @@ def _agent_reports(value) -> bool:
 
 
 def _write(path: str, text: str) -> None:
+    data = text.encode("utf-8")
     tmp = f"{path}.tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(text)
-    os.replace(tmp, path)
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
 
 
 def _rewrite_lines(path: str, fix) -> None:
+    """Rewrite the records of the JSONL file at ``path`` that ``fix``
+    changes. A record is one physical line: only a line feed ends it. A JSON
+    string holds U+2028 and the other Unicode line separators as they are,
+    so ``str.splitlines`` would cut a record in two. A record that does not
+    change keeps its bytes."""
     try:
-        with open(path, encoding="utf-8") as f:
-            lines = f.read().splitlines()
-    except OSError as e:
+        with open(path, "rb") as f:
+            records = f.read().decode("utf-8").split("\n")
+    except (OSError, ValueError) as e:
         log.warning("migration 032: %s not read: %s", path, e)
         return
-    out, changed = [], False
-    for line in lines:
+    changed = False
+    for index, record in enumerate(records):
         try:
-            obj = json.loads(line)
-        except ValueError:
-            out.append(line)
+            obj = json.loads(record)
+            if not fix(obj):
+                continue
+            text = json.dumps(obj, ensure_ascii=False)
+        except (ValueError, RecursionError):
             continue
-        if fix(obj):
-            changed = True
-            out.append(json.dumps(obj, ensure_ascii=False))
-        else:
-            out.append(line)
+        records[index] = text + ("\r" if record.endswith("\r") else "")
+        changed = True
     if changed:
         try:
-            _write(path, "\n".join(out) + "\n")
-        except OSError as e:
+            _write(path, "\n".join(records))
+        except (OSError, ValueError) as e:
             log.warning("migration 032: %s not written: %s", path, e)
 
 
@@ -101,13 +110,13 @@ def _rewrite_meta(path: str) -> None:
     try:
         with open(path, encoding="utf-8") as f:
             meta = json.load(f)
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, RecursionError) as e:
         log.warning("migration 032: %s not read: %s", path, e)
         return
     if isinstance(meta, dict) and _record(meta):
         try:
             _write(path, json.dumps(meta, ensure_ascii=False))
-        except OSError as e:
+        except (OSError, ValueError) as e:
             log.warning("migration 032: %s not written: %s", path, e)
 
 
