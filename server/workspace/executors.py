@@ -1019,6 +1019,21 @@ def _exec_create_worktree(tool_input, transcript, current_attachments):
         return f"Worktree error: {e}"
 
 
+def _no_such_worktree(name: str) -> str:
+    """The error for a name the registry does not hold. It opens with an
+    error marker (server/tool_executor.py tool_outcome), so the call does not
+    count as one that worked, and it says what the tool can read: a model
+    with no shell took the tool for git and gave it branch names."""
+    from server.tool_surface import mention
+
+    made = ", ".join(f"'{n}'" for n in sorted(_WORKTREES)) or "none"
+    return (
+        f"Error: no worktree named '{name}'. This tool reads only the worktrees that "
+        f"{mention('Worktree.create')} made in this app session ({made}). It is not a git "
+        f"command for a branch or a commit: git runs in {mention('Bash')}."
+    )
+
+
 @register_executor("Worktree.diff", read_only=True, concurrent_safe=True)
 def _exec_diff_worktree(tool_input, transcript, current_attachments):
     ws = get_workspace_path()
@@ -1027,7 +1042,7 @@ def _exec_diff_worktree(tool_input, transcript, current_attachments):
     name = tool_input.get("name", "")
     info = _WORKTREES.get(name)
     if not info:
-        return f"Worktree '{name}' not found."
+        return _no_such_worktree(name)
     try:
         result = subprocess.run(
             ["git", "diff", f"HEAD...{info['branch']}"],
@@ -1079,7 +1094,7 @@ def _exec_merge_worktree(tool_input, transcript, current_attachments):
     name = tool_input.get("name", "")
     info = _WORKTREES.get(name)
     if not info:
-        return f"Worktree '{name}' not found."
+        return _no_such_worktree(name)
     target, err = _current_branch(ws)
     if err:
         return f"Error: {err}"
@@ -1109,7 +1124,7 @@ def do_merge_worktree(payload: dict) -> tuple[bool, str]:
     name = payload.get("name", "")
     info = _WORKTREES.get(name)
     if not info:
-        return False, f"Worktree '{name}' not found."
+        return False, _no_such_worktree(name)
     branch = info["branch"]
     if branch != payload.get("branch"):
         return False, f"Worktree '{name}' is now on {branch}, not the branch that was approved."

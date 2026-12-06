@@ -390,8 +390,14 @@
       that has <code>read_only=False</code>. Delegation is also a write: <code>Agent</code> and
       <code>Skill.run</code> can start a <code>general</code> agent, so a read-only agent does not get
       them.</p>
+    <p>The filter also removes <code>Worktree.diff</code> from a read-only agent
+      (<code>NOT_FOR_READ_ONLY</code>). This action reads only a worktree that
+      <code>Worktree.create</code> made, and a read-only agent cannot make one. Thus, the
+      <code>ToolSearch</code> of a read-only agent does not find the <code>Worktree</code> tool, and
+      the tool executor refuses a call by name. A read-only agent has no shell. If a brief must
+      use git, give the agent a type that runs commands.</p>
     <p>The <code>verify</code> and <code>review</code> types have <code>can_edit=False</code>. The
-      filter removes the same tools as for a read-only agent, but it keeps the tools in
+      filter removes the tools in <code>WRITE_TOOLS</code>, as for a read-only agent, but it keeps the tools in
       <code>RUN_TOOLS</code>: <code>Bash</code>, <code>Python</code>, <code>Terminal.run</code>, and
       <code>AwsRead</code>. Thus, <code>verify</code> can run the build and the tests, and
       <code>review</code> can run <code>git diff</code> and short probes. Neither type can edit a file
