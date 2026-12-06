@@ -34,6 +34,16 @@
       <thead><tr><th>Term</th><th>Definition</th></tr></thead>
       <tbody>
         <tr>
+          <td>agent file</td>
+          <td>A Markdown file that adds an agent type:
+            <code class="path">~/.whisper/agents/&lt;name&gt;.md</code> for all projects, or
+            <code class="path">.whisper/agents/&lt;name&gt;.md</code> in the project. Its frontmatter
+            can give a description, a <code>tools</code> list, <code>read_only</code>, and
+            <code>skills</code> that load into the first message of the agent. The types come only from
+            these files and the built-in types, and the app refuses an unknown type name. See
+            <a href="ref-tools.html#sub-agents">Agent tools</a>.</td>
+        </tr>
+        <tr>
           <td>agent journal (flight recorder)</td>
           <td>The on-disk record every agent run writes while it is alive, from its first round:
             <code class="path">subagents/&lt;agent&gt;/</code> in the folder of the session, holding
@@ -57,7 +67,7 @@
         <tr>
           <td>agent report card</td>
           <td>The chat card that appears when agent reports arrive with no turn running. It lists
-            each agent's report and comes with a notification. After a detached or resumed agent
+            each agent's report and comes with a notification. After a background or resumed agent
             finishes, the parent <b>wakes</b> (see that entry) to answer from them. After you press Stop
             there is no wake: your next message reads the reports.</td>
         </tr>
@@ -68,7 +78,9 @@
             client posts back the registered action tied to that tool call's <code>tool_use_id</code>;
             the executor re-validates the payload itself at execute time rather than trusting anything
             the client asserts. This is why command approval is a real boundary and not
-            client-asserted. See <a href="arch-approval.html">Approval &amp; permissions</a>.</td>
+            client-asserted. A background agent that a chat started does not pause a turn. Its call
+            waits on the server until you answer its card in that chat. See
+            <a href="arch-approval.html">Approval &amp; permissions</a>.</td>
         </tr>
         <tr>
           <td><code>ASR</code></td>
@@ -164,12 +176,13 @@
             <a href="ref-tools.html#direct-save">The direct-save flow</a>.</td>
         </tr>
         <tr>
-          <td>detached / worktree agent</td>
-          <td>An agent started in the background rather than inline. <code>Agent</code> with
-            <code>detach: true</code> returns a <code>task_id</code> at once (read-only by default) so
-            the turn is not blocked; <code>isolation: 'worktree'</code> additionally runs it inside an
-            isolated git worktree so its edits never touch your current checkout. Complements the
-            sub-agent and worktree entries. See <a href="arch-agents.html">Sub-agents &amp; the event
+          <td>background / worktree agent</td>
+          <td>An agent that does not block the turn. <code>Agent</code> with
+            <code>background: true</code> returns a <code>task_id</code> at once. A background agent
+            that a chat started asks you with approval cards in that chat. A background agent of a
+            scheduled job or a headless run is read-only, unless it has a worktree.
+            <code>isolation: "worktree"</code> runs an agent in its own git worktree, so its edits do
+            not touch your current checkout. Complements the sub-agent and worktree entries. See <a href="arch-agents.html">Sub-agents &amp; the event
             bus</a>.</td>
         </tr>
         <tr>
@@ -233,20 +246,9 @@
             GLiNER on-device. See <a href="arch-index.html">Index / GraphRAG &amp; search</a>.</td>
         </tr>
         <tr>
-          <td>ephemeral agent type</td>
-          <td>An agent type defined inline for one <code>Agent</code> call via
-            <code>agent_definition</code> (name, description, system prompt, optional tool whitelist)
-            when no registered type fits. Nobody reviews the definition before it runs, so it defaults
-            to a read-only tool pool unless <code>tools</code> or <code>read_only</code> says otherwise.
-            A good one can be kept as a <b>persistent custom type</b> with
-            <code>PromoteAgentType</code>, which saves it to
-            <code class="path">.whisper/agents/&lt;name&gt;.md</code>. See
-            <a href="ref-tools.html#sub-agents">Agent tools</a>.</td>
-        </tr>
-        <tr>
           <td>event bus</td>
           <td>The per-session publish/subscribe channel (<code class="path">server/agents/event_bus.py</code>)
-            that fans sub-agent and team activity out to the browser over SSE. Spawns, progress, and
+            that fans sub-agent activity out to the browser over SSE. Spawns, progress, and
             completions all travel across it. See <a href="arch-agents.html">Sub-agents &amp; the event
             bus</a>.</td>
         </tr>
@@ -308,9 +310,11 @@
           <td>hook</td>
           <td>A user-defined gate that runs at a fixed point in a turn, for example
             <code>PreToolUse</code> (can deny or rewrite a tool call), <code>PostToolUse</code> (can
-            inject additional context) and the <code>Stop</code> gate. The six events are
+            inject additional context) and the <code>Stop</code> gate. The eight events are
             <code>SessionStart</code>, <code>UserPromptSubmit</code>, <code>PreToolUse</code>,
-            <code>PostToolUse</code>, <code>PostToolUseFailure</code> and <code>Stop</code>, wired
+            <code>PostToolUse</code>, <code>PostToolUseFailure</code>, <code>Stop</code>,
+            <code>SubagentStart</code> (adds context to the first message of an agent) and
+            <code>SubagentStop</code> (can send an agent back before it ends), wired
             across chat, sub-agents, and cron
             (<code class="path">server/hooks/</code>). User hooks live in <code class="path">hooks.json</code>;
             a workspace may also ship trust-gated project hooks in
@@ -597,17 +601,20 @@
             execution, transcript summarization, and document analysis are native tools, not skills
             (see <a href="ref-tools.html#builtin-tools">Built-in core tools</a>). Use
             <code>Skill.run</code> and <code>Skill.list</code> to run or list your own skills, or
-            run one from the composer with <code>/skill-name</code>. See
+            run one from the composer with <code>/skill-name</code>. A skill runs inline: its text
+            comes back as the tool result. A skill with <code>context: fork</code> runs in an agent,
+            and the result is the report of the agent. See
             <a href="tut-skills.html">Skills</a>.</td>
         </tr>
         <tr>
           <td>soft limit / reserved reporting round</td>
           <td>How an agent is guaranteed to leave a report instead of being cut off mid-sentence. At 90
-            percent of its time or cost budget, or one round from its turn cap, the runtime declares the
+            percent of its time or cost budget, or one round from its round limit, the runtime declares the
             next round the final one, withholds tools, and appends the report template to the prompt.
             The budget bar shows that reserved slice marked off at the end and flips the agent's pill
-            from "working" to "finishing up". The main turn gets the same courtesy at the session cost
-            cap: one last round to answer. See <a href="arch-agent-recorder.html">The agent flight
+            from "working" to "finishing up". At 100 percent of its time, the run is cancelled, also
+            when a tool still blocks, and each open call gets an interrupted result. The main turn gets
+            the same courtesy at the session cost cap: one last round to answer. See <a href="arch-agent-recorder.html">The agent flight
             recorder</a>.</td>
         </tr>
         <tr>
@@ -642,18 +649,20 @@
         <tr>
           <td>stop reason</td>
           <td>Why an agent run ended, recorded in its journal and shown on its row: <code>completed</code>,
-            <code>turn_limit</code>, <code>deadline</code>, <code>cost_cap</code>,
+            <code>round_limit</code>, <code>deadline</code>, <code>cost_cap</code>,
             <code>refused_calls</code> (stopped after repeated refused calls),
-            <code>cancelled</code> or <code>error</code>. A team result carries each member's full
-            report with its stop reason and a pointer to its record, so "stopped at the time limit,
-            report written" reads differently from "cancelled, report salvaged". See
+            <code>cancelled</code> or <code>failed</code>
+            (<code class="path">server/agents/outcome.py</code>). The end state of the job comes from
+            it: <code>completed</code>, <code>killed</code> (a limit or a cancel ended it) or
+            <code>failed</code>. See
             <a href="arch-agent-recorder.html">The agent flight recorder</a>.</td>
         </tr>
         <tr>
           <td>sub-agent</td>
-          <td>An independent agent that does one focused subtask. The event bus coordinates the
-            agents, and a team can contain agents that run at the same time. The model starts one
-            with <code>Agent</code>. An <code>@agent-&lt;type&gt;</code> mention asks the model
+          <td>An independent agent that does one focused subtask. The model starts one with
+            <code>Agent</code>, the only tool that starts an agent. For parallel work, the model
+            starts several background agents in one reply, and the chat collects their reports. A
+            fork (<code>fork: true</code>) starts with the conversation of the chat. An <code>@agent-&lt;type&gt;</code> mention asks the model
             to start one of that type. See
             <a href="arch-agents.html">Sub-agents &amp; the event bus</a>.</td>
         </tr>
@@ -739,7 +748,7 @@
       <tbody>
         <tr>
           <td>wake (answering from reports)</td>
-          <td>What happens when reports from detached or resumed agents land after the turn that
+          <td>What happens when reports from background or resumed agents land after the turn that
             started them has ended. If a turn is still running, the reports go in through
             the <b>mid-turn inbox</b>, marked as agent output rather than as something you said. If none is, a one-round synthesis turn
             starts on the session's model with the original request plus the reports, and posts its
@@ -800,7 +809,7 @@
             its own worktree via the <code>enter_worktree</code> / <code>exit_worktree</code> approval
             actions, under <code class="path">&lt;repo&gt;/.whisper/worktrees/&lt;slug&gt;</code> on
             branch <code>worktree-&lt;slug&gt;</code>, persisted across restarts. A worktree-<b>isolated
-            agent</b> (see the detached/worktree agent entry) gets a third variant, brought back by the
+            agent</b> (see the background/worktree agent entry) gets a third variant, brought back by the
             <b>worktree harvest</b>. See <a href="arch-git-lsp.html">Git integration &amp; LSP</a> and
             <a href="ref-tools.html#session-worktrees">Agent tools</a>.</td>
         </tr>

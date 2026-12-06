@@ -72,7 +72,7 @@
       <code>active_streams</code> holds the claim token; <code>heartbeats</code> holds the time of the
       last observed progress. The engine beats once per round, and <code>with_heartbeat</code> wraps
       the whole stream so it also beats on every chunk and every <b>30 seconds</b> of silence
-      (<code>KEEPALIVE_S</code>). A single tool call can outlast a round, so a team of agents working
+      (<code>KEEPALIVE_S</code>). A single tool call can outlast a round, so agents that work
       for an hour must not look abandoned. A slot whose last heartbeat is older than
       <b>900 seconds</b> (<code>STALE_AFTER_S</code>, above a single Bedrock read timeout) is
       presumed abandoned and reclaimed by the next turn. The pulse lives exactly as long as the
@@ -298,8 +298,7 @@
       <li><b>A repeating cycle</b> of up to four distinct calls (<code>MAX_CYCLE_PERIOD</code>)
         repeated three times over (<code>CYCLE_REPEATS</code>).</li>
       <li><b>A per-turn cap</b> for a runaway-prone tool. The defaults are
-        <code>WebSearch</code> 50, <code>Agent</code> 50, <code>Team.create</code> 20 and
-        <code>Sleep</code> 10. The <code>tool_loop_caps</code> config key changes them. From the third
+        <code>WebSearch</code> 50, <code>Agent</code> 50 and <code>Sleep</code> 10. The <code>tool_loop_caps</code> config key changes them. From the third
         <code>Sleep</code> call in a turn (<code>SLEEP_NOTE_FROM</code>), each result has a note that
         points the model at <code>Job.wait</code> and <code>Workflow.wait</code>.</li>
     </ul>
@@ -322,7 +321,7 @@
         <tr><td><code>usage</code></td><td>Token counters, cost estimate, and remaining context (<code>context_used</code>/<code>context_max</code>).</td></tr>
         <tr><td><code>midturn_read</code></td><td>The server added a message that you sent during the turn to the model input. The frame gives the <code>text</code> of the message. The client closes the answer before this point and shows the message below it.</td></tr>
         <tr><td><code>round_discarded</code></td><td>The server stopped the current round before the model started its answer, and the next round adds your message. The client removes the reasoning text of the stopped round.</td></tr>
-        <tr><td><code>team_progress</code> / <code>team_results</code></td><td>Sub-agent and team events (spawn, progress, completion) and the final per-agent reports.</td></tr>
+        <tr><td><code>team_progress</code> / <code>team_results</code></td><td>Sub-agent events (spawn, progress, completion) and the final per-agent reports.</td></tr>
         <tr><td><code>grounding</code></td><td>Index-search metadata (folders searched, passages retrieved, and the id of the persisted sources behind the expandable chip).</td></tr>
         <tr><td><code>status</code></td><td>Coarse turn-setup stage. The stream opens from byte zero, so these frames replace a silent wait while condensation, grounding, and dispatch run. Every turn starts <code>preparing</code> then <code>connecting</code>.</td></tr>
         <tr><td><code>approval_request</code> / <code>user_question</code></td><td>The turn paused on an approval, or on an <code>AskUser</code>.</td></tr>
@@ -481,7 +480,7 @@
       prompt sees of those rows. A <code>cron_event</code> row renders in the chat and is dropped
       before the prompt, so it never inflates the token bill. Four roles are
       translated rather than dropped: a <code>session_message</code> from another session becomes a
-      user turn; an <code>agent_report</code> becomes a user turn that names the team, the reason the
+      user turn; an <code>agent_report</code> becomes a user turn that names the agents, the reason the
       reports arrived with no turn running, each agent's stop reason and rounds used, and the
       <code>Job.output &lt;id&gt;</code> pointer to its full record, with an instruction to relay what
       matters and how confident each report is; an <code>agent_answer</code> becomes the assistant's

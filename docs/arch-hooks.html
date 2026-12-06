@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Blocking hooks - Whisper Studio Docs</title>
-  <meta name="description" content="Whisper Studio's blocking-hooks engine: six events, PreToolUse deny/rewrite and PostToolUse context shared by chat, sub-agents, cron, and headless turns, plus a Stop gate on interactive chat, evaluated in-process then as shell hooks (user then trusted project).">
+  <meta name="description" content="Whisper Studio's blocking-hooks engine: eight events, PreToolUse deny/rewrite and PostToolUse context shared by chat, sub-agents, cron, and headless turns, a Stop gate on interactive chat, and SubagentStart and SubagentStop for agent runs, evaluated in-process then as shell hooks (user then trusted project).">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23c4841d'/%3E%3Cg fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 15V11a8 8 0 0 1 16 0v4'/%3E%3Crect x='7' y='15' width='18' height='10' rx='2.5'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="stylesheet" href="assets/theme.css">
   <link rel="stylesheet" href="assets/site.css">
@@ -38,7 +38,7 @@
     </figure>
 
     <h2 id="events">The events</h2>
-    <p>A hook is registered for one <em>event</em>. Six exist, and the tool ones are gates the model cannot
+    <p>A hook is registered for one <em>event</em>. There are eight events. The tool events are gates that the model cannot
       route around:</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Event</th><th>When</th><th>What a hook can do</th></tr></thead>
@@ -49,6 +49,8 @@
         <tr><td><code>PostToolUse</code></td><td>Just after a tool returns successfully</td><td>Fold context into the result the model sees, for example a lint summary after a write. No rewrite.</td></tr>
         <tr><td><code>PostToolUseFailure</code></td><td>When a tool raised instead of returning</td><td>The same shape, with the error as the output. Context here must be returned as JSON; bare stdout is not read on this event.</td></tr>
         <tr><td><code>Stop</code></td><td>When the turn is about to end</td><td>Refuse to end: return a reason and the turn continues. Bounded by <code>goal_max_consecutive_blocks</code> (default 8) so it can't loop forever.</td></tr>
+        <tr><td><code>SubagentStart</code></td><td>Before the first round of a fresh agent run or a fork</td><td>Return context. The context goes into the first message of the agent, before its task. A deny is ignored: this event cannot stop a run.</td></tr>
+        <tr><td><code>SubagentStop</code></td><td>When an agent run is about to end with its report</td><td><b>Block</b> the end: exit 2 or a JSON deny sends the reason back to the agent, and the run continues. The cap is <code>goal_max_consecutive_blocks</code> a run, and the limits of the run also apply.</td></tr>
       </tbody>
     </table></div>
     <p>A hook is a <code>HookDef</code> (<code class="path">server/hooks/schema.py</code>): an
@@ -58,7 +60,9 @@
       <code>on_error</code> policy (<code>ignore</code> or <code>block</code>). Its <code>source</code> is
       <code>user</code>, <code>project</code>, or <code>plugin</code>. Events with no tool name
       (<code>Stop</code>, <code>SessionStart</code>, <code>UserPromptSubmit</code>) match every hook
-      regardless of matcher.</p>
+      regardless of matcher. On <code>SubagentStart</code> and <code>SubagentStop</code>, the matcher
+      selects agent types, for example <code>explore|general</code>. A fork has the type
+      <code>fork</code>.</p>
 
     <h3 id="config-shape">Where hooks live</h3>
     <p>Not in <code>config.user.json</code>. Your own hooks live in <code class="path">hooks.json</code> under the
@@ -97,7 +101,7 @@
         <code>rewrite</code> decision is ignored, and rewriting is disabled outright on the other events.
         <code>additionalContext</code> is honoured on every event and appended to what the model reads.</p></li>
       <li><h4>Plain stdout</h4><p>Non-JSON output becomes context, but only on <code>PostToolUse</code>,
-        <code>SessionStart</code> and <code>UserPromptSubmit</code>. On the other events it is discarded, so
+        <code>SessionStart</code>, <code>UserPromptSubmit</code> and <code>SubagentStart</code>. On the other events it is discarded, so
         a <code>PostToolUseFailure</code> hook must emit JSON to be heard.</p></li>
     </ol>
     <p>Fields from other hook ecosystems are not implemented here and are silently ignored:
@@ -111,7 +115,11 @@
       <li><b>stdin</b>: the payload as JSON. The <code>Stop</code> event (and the Test button) send the full
         envelope, with a <code>schema</code> version, the session id, the workspace, the model id, and
         <code>stop_hook_active</code>; the tool and prompt events send a smaller hand-built dict without the
-        <code>schema</code> and <code>workspace</code> keys.</li>
+        <code>schema</code> and <code>workspace</code> keys. The two agent events send the full envelope
+        plus <code>agent_id</code>, <code>agent_type</code> and <code>task</code> (the brief of the
+        agent). <code>SubagentStop</code> also sends <code>last_message</code> (the report that the
+        agent wants to end with) and <code>stop_hook_active</code> (true when a hook already sent this
+        run back). The Test button sends sample values for these keys.</li>
       <li><b>Environment</b>: your whole environment, minus the GitHub token variables (see <a href="arch-sandbox.html#env-scrub">the credential denylist</a>). No
         hook-specific variables are set; a hook reads its context (<code>event</code>,
         <code>tool_name</code>, <code>tool_input</code>, <code>tool_output</code>,
@@ -155,6 +163,14 @@
       the parent turn's evaluator, and <a href="arch-cron.html">cron</a> and headless turns run with it
       off too. Cron instead verifies its own runs with a separate <code>cron_verify</code> step; see
       <a href="arch-goals.html">The goal loop</a>.</p>
+    <p>The agent runtime (<code class="path">server/agents/agent_hooks.py</code>) runs the two agent
+      events for each agent run.
+      <code>SubagentStart</code> runs before the first round of a fresh run or a fork. A resumed run
+      does not run it again. <code>SubagentStop</code> runs when the agent gives a final reply. A
+      block adds the reason as a user message that starts with <code>[completion gate]</code>, and
+      the next round starts. After <code>goal_max_consecutive_blocks</code> blocks in one run
+      (default 8), the check does not run, and the run ends. It also does not run in the last round of the run, so
+      the round limit and the time limit still end the run.</p>
     <p>The completion gate calls the Stop hooks; it does not register one. That matters when you read the
       transcript. A failed goal quality gate emits the same
       <code>stop_hook_block</code> frame,
@@ -165,6 +181,7 @@
       <dt><code class="path">server/hooks/engine.py</code></dt><dd><code>run_hooks(event, payload)</code>, the two-phase evaluator, <code>check_stop_hooks()</code>, and <code>dry_run()</code> for the Test button.</dd>
       <dt><code class="path">server/hooks/schema.py</code></dt><dd><code>HookDef</code> / <code>HookOutcome</code>, the event list, matcher semantics, the stdin envelope, and config normalization.</dd>
       <dt><code class="path">server/hooks/config_loader.py</code></dt><dd>User <code>hooks.json</code> plus project hooks in <code>&lt;workspace&gt;/.whisper/settings.json</code>, the latter inert until trusted.</dd>
+      <dt><code class="path">server/agents/agent_hooks.py</code></dt><dd><code>start_context()</code> for <code>SubagentStart</code> and <code>stop_check()</code>, the check of <code>SubagentStop</code> that the turn engine calls before an agent run ends.</dd>
     </div>
 
     <h2 id="trust">Project trust</h2>

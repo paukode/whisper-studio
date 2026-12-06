@@ -237,13 +237,13 @@
         <tr><td>MCP tools</td><td><code>execute_mcp_tool</code></td><td>Forwarded to a connected MCP server. See <a href="tut-mcp-plugins.html">MCP &amp; plugins</a>.</td></tr>
         <tr><td>Live preview</td><td><code class="path">server/preview/router.py</code></td><td>Async handlers, so Playwright objects stay bound to the running event loop. A <code>Browser</code> call is a list of steps: <code class="path">server/preview/batch.py</code> does the check of each step, and the approval gate runs the steps in order.</td></tr>
         <tr><td>Task list</td><td><code>execute_task_tool</code> (<code class="path">server/tasks_tracker.py</code>)</td><td>One <code>Tasks</code> call replaces the task list of the session with <code>items: [{content, status}]</code> and emits a <code>todo_update</code>. A list with more than one <code>in_progress</code> item is refused.</td></tr>
-        <tr><td>Background tasks</td><td><code>execute_background_task_tool</code></td><td><code>Job.status</code>, <code>Job.output</code>, <code>Job.stop</code> over the unified registry (<code>Job.wait</code> has its own branch) (<code class="path">server/tasks/tools.py</code>); distinct from the task list.</td></tr>
+        <tr><td>Background tasks</td><td><code>execute_background_task_tool</code></td><td><code>Job.status</code>, <code>Job.output</code>, <code>Job.list</code>, <code>Job.stop</code> over the unified registry (<code>Job.wait</code> has its own branch) (<code class="path">server/tasks/tools.py</code>). This is not the task list.</td></tr>
         <tr><td>Cron</td><td>Cron handlers</td><td>Run via <a href="arch-cron.html">the scheduler</a>.</td></tr>
         <tr><td>Workflows</td><td><code class="path">server/workflows/tools.py</code></td><td><b>Ultracode-only.</b> The ids of <code>Workflow</code> (<code>run</code>, <code>status</code>, <code>wait</code>, <code>save</code>, <code>list</code>, <code>delete</code>). See <a href="arch-ultracode.html">Ultracode workflow runtime</a>.</td></tr>
         <tr><td>Diagnostics &amp; worktree</td><td><code>execute_lsp_tool</code> (<code>Diagnostics</code>), worktree handlers</td><td>Run on the thread-pool executor. See <a href="arch-git-lsp.html">Git &amp; LSP</a>.</td></tr>
-        <tr><td>Sub-agents &amp; teams</td><td><code>Agent</code>, <code>SendMessage.agent</code>, <code>receive_messages</code>, <code>complete_coordination</code>, <code>ListAgents</code>, <code>PromoteAgentType</code>, <code>Team.create</code>, <code>Team.delete</code>, <code>ListSessions</code>, <code>SendMessage.session</code></td><td>The agent runtime; the caller's id, depth, and team ride an ambient <code>agent_nesting_ctx</code>. See <a href="arch-agents.html">Sub-agents</a>.</td></tr>
+        <tr><td>Sub-agents</td><td><code>Agent</code>, <code>SendMessage.agent</code>, <code>ListSessions</code>, <code>SendMessage.session</code></td><td>The agent runtime. A call from inside an agent carries the caller's id and depth in the context variable <code>agent_nesting_ctx</code>. See <a href="arch-agents.html">Sub-agents</a>.</td></tr>
         <tr><td>Documents</td><td>Registry executor (<code class="path">server/documents/</code>)</td><td><code>InspectDocument</code> reads the structure of an existing .docx, .xlsx or .pptx. No tool writes one Office or PDF format: the model makes those files with <code>Python</code>.</td></tr>
-        <tr><td><code>Skill.run</code></td><td>Runs a general agent</td><td>Delegates the named skill to a full sub-agent tool loop.</td></tr>
+        <tr><td><code>Skill.run</code>, or a skill by its own name</td><td><code>run</code> (<code class="path">server/skill_invoke.py</code>)</td><td>Runs the skill inline: the skill's text and the request are the tool result. A skill with <code>context: fork</code> starts an <code>Agent</code> of its <code>agent:</code> type, with the skill's text as the brief, and the result is the agent's report. The same function refuses a model call to a skill that only the user runs.</td></tr>
         <tr><td>Config &amp; interaction</td><td><code>Config.get</code>/<code>Config.set</code>, <code>AskUser</code>, <code>Notify</code></td><td><code>AskUser</code> emits <code>_pause</code>.</td></tr>
         <tr><td>SSE side-effects</td><td><code>Artifact.create</code>, <code>Artifact.edit</code>, <code>Plan</code>, <code>Visual.diagram</code>, <code>Visual.chart</code></td><td>Persist or emit a card; the chat sees only a compact confirmation. <code>Artifact.edit</code> emits the same card payload as <code>Artifact.create</code>, so the existing card updates in place. <code>Visual.diagram</code> submissions pass a geometry check first (one repair round per session for out-of-bounds or overlapping content).</td></tr>
         <tr><td>Artifact reads</td><td><code>Artifact.read</code></td><td>Returns the artifact's current HTML (or an outline and a line window for a large one) to the model, with no card and no side effect.</td></tr>
@@ -483,7 +483,7 @@
       access, so <code>ToolSearch</code> works inside agents and scheduled runs too.</p>
     <p>Sub-agents go through <code class="path">server/agents/tool_access.py</code>. The rules of
       what an agent may run are fixed when it starts: its own catalogue (the chat catalogue outside
-      ultracode plus the agent-only tools) through its type's filter, and the executor refuses every
+      ultracode plus <code>SendMessage.agent</code>, without <code>Agent</code> at the depth limit) through its type's filter, and the executor refuses every
       other name. A dispatcher call gets the same check on the tool that it names, so an agent
       cannot use <code>UseTool</code> to run a tool that it cannot call directly. The tools array of
       a run does not change. The catalogue those rules apply to is read again each round, so the
@@ -491,8 +491,8 @@
       under the same filter. A tool it may run
       that its round merely deferred still runs by name, as in chat. Three refused calls in a row
       (the executor's refusals and the loop guard's alike) make the agent's next round its last, with
-      no tools, so it answers with what it has. Two things differ from chat. An agent with an <code>allowed_tools</code> whitelist (the coordinator) is offered its whole
-      whitelist every round and gets no deferred index. Its whitelist does not contain
+      no tools, so it answers with what it has. Two things differ from chat. An agent with a tool whitelist (the <code>tools</code> list of
+      its agent file) gets its whole whitelist every round and no deferred index. Its whitelist does not contain
       <code>ToolSearch</code>, so the agent cannot load a deferred tool. Any other agent
       is offered the core set. Its index lists only the tools that it can run, and its
       <code>ToolSearch</code> searches only those tools. The agent calls a match with
@@ -508,7 +508,7 @@
       <dt><code class="path">server/executors/__init__.py</code></dt><dd>The <code>@register_executor</code> registry and safety metadata.</dd>
       <dt><code class="path">server/security/permissions.py</code></dt><dd><code>resolve_static_decision</code> and the mode definitions.</dd>
       <dt><code class="path">server/auto_mode.py</code></dt><dd>The Haiku classifier used by <code>auto</code> mode.</dd>
-      <dt><code class="path">server/agent_tools/</code></dt><dd>Config, skill, MCP-resource, tool-search, and agent/team tools.</dd>
+      <dt><code class="path">server/agent_tools/</code></dt><dd>Config, skill, MCP-resource, tool-search, and agent tools.</dd>
       <dt><code class="path">server/hooks/</code></dt><dd>The blocking-hooks engine: <code>engine.py</code> (<code>run_hooks</code>, <code>check_stop_hooks</code>), <code>schema.py</code>, <code>config_loader.py</code>, and <code>routes.py</code>.</dd>
       <dt><code class="path">server/chat/loop_guard.py</code></dt><dd>Repeated-call, repeated-failure and cycle refusals, plus the per-turn <code>tool_loop_caps</code>.</dd>
       <dt><code class="path">server/artifacts.py</code></dt><dd>Artifact version store and the <code>Artifact.read</code> / <code>Artifact.edit</code> executors.</dd>

@@ -126,7 +126,8 @@
       <tbody>
         <tr><td><code>dontAsk</code></td><td>Refused.</td></tr>
         <tr><td>Every other mode, <code>bypassPermissions</code> included</td><td>A person approves each read on a card. The classifier does not decide it, and a "Yes, all cli" answer does not include it.</td></tr>
-        <tr><td>Unattended runs (subagents, cron jobs)</td><td>Refused, because no person can answer the card.</td></tr>
+        <tr><td>A background agent that a chat started</td><td>The mode of that chat decides, as in the rows above. The card shows in that chat.</td></tr>
+        <tr><td>Other unattended runs (a foreground agent, cron jobs, headless runs)</td><td>Refused, because no person can answer the card.</td></tr>
       </tbody>
     </table></div>
     <p>A file read of a credential store raises a <code>secret_read</code> card (category
@@ -222,7 +223,8 @@
         folders, follows the mode table: <code>bypassPermissions</code> allows,
         <code>dontAsk</code> denies, <code>auto</code> asks the classifier, and every other mode
         asks. A session "Yes, all write" never covers these files. An unattended run is refused,
-        because no person can approve the change.</p></li>
+        because no person can approve the change. A background agent that a chat started is the
+        exception: it asks in that chat.</p></li>
       <li><h4>The app's own storage</h4><p>A write under <code class="path">~/.whisper</code>
         (rules, profile, scratch, memory, data) runs with no card in every mode. A delete there is
         silent only in <code>bypassPermissions</code>; other modes apply their normal delete
@@ -362,7 +364,42 @@
       <code>unattended=True</code>, which executes a <code>[WS_APPROVAL]</code> action inline
       automatically instead of waiting for a human who is not there. The payload is stamped
       <code>__agent__</code> so high-blast-radius executors (a worktree merge, MCP elicitation
-      answers) can still refuse to run unattended via <code>refuse_if_agent</code>.</p>
+      answers) can still refuse to run unattended via <code>refuse_if_agent</code>. A background
+      agent that a chat started is the exception: it asks a person (see the next section).</p>
+
+    <h3 id="agent-cards">Cards of background agents</h3>
+    <p>A background agent runs when no turn of its chat streams. Thus, its gated call cannot pause
+      a turn. A background agent that a chat started asks the person in that chat
+      (<code class="path">server/approval/agent_asks.py</code>). A background agent that a cron job or
+      a headless run starts does not ask. It is read-only unless it has a worktree, and it approves
+      its own gated calls.</p>
+    <ol class="steps">
+      <li><h4>Decide by the mode of the chat</h4><p>The gate reads the permission mode at the time
+        of the call, the mode that the composer shows. A call that the mode allows runs, and a call
+        that the mode refuses is refused. In <code>auto</code>, the classifier examines the call
+        before a card shows. The "Yes, all" answers of the chat do not apply to the agent.</p></li>
+      <li><h4>Send the card</h4><p>A call that needs a person gets a card under the session id of the
+        chat (<code class="path">server/approval/cards.py</code>). The session events stream sends an
+        <code>agent_approval</code> frame with the card fields, the <code>agent_id</code> and the
+        <code>agent_name</code>. The call waits. The time that it waits counts against the time
+        limit of the run.</p></li>
+      <li><h4>The person answers</h4><p>The card names the agent and offers only Yes and No. The
+        client sends <code>POST /api/approval/agent-answer</code> with
+        <code>{card_id, approved}</code>. The chat does not start a new turn.
+        <code>POST /api/approval/execute</code> refuses the card of an agent.</p></li>
+      <li><h4>The agent continues</h4><p>Yes runs the action, and its result is the tool result of
+        the call. The action is not stamped <code>__agent__</code>, because a person approved it.
+        No gives the call the result <code>[Denied] The user denied this ... call, so it did not
+        run</code>.</p></li>
+      <li><h4>Close the card</h4><p>An <code>agent_approval_closed</code> frame with
+        <code>reason: "answered"</code> removes the card from each window. When the run stops
+        while a card waits (Stop, its time limit), the frame has <code>reason: "stopped"</code>,
+        and nothing runs. A later answer to that card runs nothing.</p></li>
+    </ol>
+    <p>A window that opens after a card went out reads the cards that wait with
+      <code>GET /api/approval/agent-cards</code>. The client does this at each connection of the
+      event channel. A resumed agent asks in the chat again when its first run asked there, or when
+      the chat resumes it.</p>
 
     <h2 id="approval-specs">Approval specs</h2>
     <p>The server never hardcodes "what running this action means." Each approval-required tool declares
@@ -554,7 +591,8 @@
       <dt><code class="path">server/approval/executors.py</code></dt><dd>The executors the specs run, including <code>_do_save_to_path</code> and the approved-command path with its <code>_validate_command</code> gate.</dd>
       <dt><code class="path">server/approval/registry.py</code></dt><dd>The action-keyed registry.</dd>
       <dt><code class="path">server/approval/markers.py</code></dt><dd>The app markers, <code>AppRequest</code>, and the functions that make a request.</dd>
-      <dt><code class="path">server/approval/router.py</code></dt><dd>The single <code>POST /api/approval/execute</code> endpoint.</dd>
+      <dt><code class="path">server/approval/router.py</code></dt><dd><code>POST /api/approval/execute</code>, and the two routes of agent cards: <code>POST /api/approval/agent-answer</code> and <code>GET /api/approval/agent-cards</code>.</dd>
+      <dt><code class="path">server/approval/agent_asks.py</code></dt><dd>The cards of background agents: send a card to the chat, wait for the answer, and close the card.</dd>
       <dt><code class="path">server/security/explainer.py</code></dt><dd><code>explain_permission</code>, the time-capped Haiku risk explanation on cards.</dd>
       <dt><code class="path">server/security/command_validator.py</code></dt><dd>The shell-command deny-list that runs before a command starts.</dd>
     </div>

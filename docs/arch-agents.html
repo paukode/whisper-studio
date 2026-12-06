@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sub-agents &amp; the event bus - Whisper Studio Docs</title>
-  <meta name="description" content="The agent runtime, agent types, teams, the inter-agent mailbox, the budget readout on every turn_start event, and the per-session event bus that streams live agent progress to the chat as team_progress frames.">
+  <meta name="description" content="The agent runtime, agent types and agent files, fresh agents and forks, the agent inbox, approval cards of background agents, the SubagentStart and SubagentStop hooks, the budget readout, and the per-session event bus that streams live agent progress to the chat.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23c4841d'/%3E%3Cg stroke='white' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M7 16h1'/%3E%3Cpath d='M12 11v10'/%3E%3Cpath d='M16 7v18'/%3E%3Cpath d='M20 11v10'/%3E%3Cpath d='M24 16h1'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="stylesheet" href="assets/theme.css">
   <link rel="stylesheet" href="assets/site.css">
@@ -15,499 +15,561 @@
 <body>
   <main class="doc" data-page="arch-agents">
     <h1>Sub-agents &amp; the event bus</h1>
-    <p class="subtitle">The assistant can hand work to focused helper agents that run their own tool
-      loops in the background. This page covers the runtime that executes them, the agent types, how a
-      team is spawned, the mailbox agents talk through, and the per-session bus that streams their
-      progress back into your chat.</p>
+    <p class="subtitle">The assistant can give work to focused helper agents. Each agent runs its own
+      tool loop, in the foreground or in the background. This page describes the runtime, the agent
+      types, fresh agents and forks, and the inbox of an agent. It also describes the approval cards of
+      a background agent, and the per-session bus that sends the progress to your chat.</p>
 
-    <p>Sub-agents exist so a single turn can do several things at once, or delegate a narrow job to a
-      cheaper, more constrained worker. A sub-agent is not a separate service. It is a plain
-      <code>run_agent</code> call in <code class="path">server/agents/runtime.py</code> that reuses the
-      same tools, the same dispatch path, and the same session as the chat that spawned it. What makes
-      it feel live is the <b>event bus</b>: a per-session queue the runtime publishes to, which the
-      turn engine drains and forwards as <code>team_progress</code> frames.</p>
+    <p>With sub-agents, one turn can do two or more tasks at the same time, or give a narrow task to a
+      worker with fewer tools. A sub-agent is not a separate service. It is a
+      <code>run_agent</code> call in <code class="path">server/agents/runtime.py</code>. The call uses
+      the same tools, the same dispatch path, and the same session as the chat that started it.</p>
+    <p>The
+      <b>event bus</b> makes the progress live. The runtime publishes to a per-session queue. The turn
+      engine sends each event to the browser as a <code>team_progress</code> frame.</p>
 
-    <p>Everything a run leaves behind (its journal on disk, its report, the budget that reserves the
-      reporting round, and how a report reaches you when the turn that launched it is gone) is on
-      its own page: <a href="arch-agent-recorder.html">Agent flight recorder</a>. This page is the
-      runtime that produces those records.</p>
+    <p>The <code>Agent</code> tool is the only way that the model starts an agent. For parallel work, the
+      model makes two or more <code>Agent</code> calls in one reply, each with
+      <code>background: true</code>. The chat
+      coordinates: it gives the briefs, examines the reports, and writes the answer.</p>
 
-    <p><b>Click a box</b> in the map below to trace how a spawn flows out to the runtime and how its
-      progress finds its way back to the report card in the SPA.</p>
+    <p>The records of a run (its journal on disk, its report, the budget that keeps the last round for
+      the report, and how a report gets to you when its turn is gone) are on a separate page:
+      <a href="arch-agent-recorder.html">Agent flight recorder</a>. This page describes the runtime that
+      makes those records.</p>
+
+    <p><b>Click a box</b> in the map below. The map follows an agent from its start to the runtime, and
+      its progress back to the agent row in the SPA.</p>
 
     <figure class="diagram-figure wide">
       <div id="agents-diagram" class="diagram"></div>
-      <figcaption>An agent runs the same turn engine as chat, drains its mailbox once at run start
-        (afterwards it reads mail via <em>receive_messages</em>), and publishes
-        progress to the session event bus. The engine's SSE consumer re-emits those events as
-        <em>team_progress</em>.</figcaption>
+      <figcaption>An agent runs the same turn engine as the chat. It reads its inbox at the start of
+        each round, and publishes its progress to the session event bus. The SSE consumer of the
+        engine sends those events again as <em>team_progress</em>.</figcaption>
     </figure>
 
     <h2 id="the-runtime">The agent runtime</h2>
     <p><code>run_agent()</code> is the entry point. The agent loop <em>is</em> the unified turn
       engine: <code>_run_agent_loop</code> runs <code>run_turn</code>
-      (<code class="path">server/chat/engine/runner.py</code>) under a per-run
-      <code>TurnPolicy</code> (the Settings round and time limits,
-      <code>completion_gate=False</code> so a child can never trip the parent turn's goal gate,
-      <code>unattended=True</code>, and a <code>turn_scope_id</code> of
-      <code>agent:&lt;id&gt;</code>), and drains the engine's SSE frames into progress events.
-      Provider adapters are the chat engine's own (<code>AnthropicAdapter</code> or
-      <code>OpenAIResponsesAdapter</code>, chosen by the model's provider), so agents run on both
-      Anthropic-on-Bedrock and OpenAI GPT-on-Bedrock (the Responses API via bedrock-mantle).
-      <code class="path">server/agents/providers/</code> holds the one-shot structured-output
-      adapters (<code>_distill_structured</code>), <code>AGENT_CALL_CONCURRENCY</code> and
+      (<code class="path">server/chat/engine/runner.py</code>) under a <code>TurnPolicy</code> for
+      each run. The policy sets the round and time limits from Settings and
+      <code>completion_gate=False</code>, so a child never starts the goal gate of the parent turn. The
+      <code>TurnContext</code> sets <code>unattended=True</code> and a <code>turn_scope_id</code> of
+      <code>agent:&lt;id&gt;</code>. The provider adapters are the adapters of the chat engine
+      (<code>AnthropicAdapter</code> or <code>OpenAIResponsesAdapter</code>, by the provider of the
+      model).</p>
+    <p>Thus, agents run on Anthropic models on Bedrock and on OpenAI GPT models on Bedrock.
+      <code class="path">server/agents/providers/</code> holds the one-shot structured-output adapters
+      (<code>_distill_structured</code>), <code>AGENT_CALL_CONCURRENCY</code>, and
       <code>model_key_for_id</code>.</p>
     <p>A Claude agent uses prompt caching when the <code>prompt_caching</code> flag is on. The
-      runtime gives the whole agent system prompt to the adapter as its static block
+      runtime gives the full system prompt of the agent to the adapter as its static block
       (<code>agent_cache_args</code> in <code class="path">server/chat/caching.py</code>). Each
-      round puts checkpoints on the last tool, the system block and the last message. That is
-      three of the four breakpoints Bedrock allows. Round 2 sends the same prefix, so it reads the
-      earlier rounds from the cache. Headless runs use the same checkpoints. The structured-output
-      call sends no checkpoints. Its only tool is <code>emit_result</code>, so its prefix never
-      matches the agent loop cache. A cache write costs two times the input price, and only a
-      repair retry reads it back. A GPT agent sends one <code>prompt_cache_key</code> for its session. The cost
-      log records cache reads and writes for both providers. On calling
-      <code>run_agent</code>, the runtime:</p>
+      round puts checkpoints on the last tool, the system block, and the last message. That is
+      three of the four breakpoints that Bedrock permits.</p>
+    <p>Round 2 sends the same prefix, so it reads
+      the earlier rounds from the cache. Headless runs use the same checkpoints. The structured-output
+      call sends no checkpoints. A GPT agent sends one <code>prompt_cache_key</code> for its session.
+      The cost log records cache reads and writes for both providers.</p>
+    <p>A <code>run_agent</code> call does these steps:</p>
     <ol class="steps">
-      <li><h4>Guards recursion</h4><p>Depth is capped. An agent that spawns an agent that spawns an
-        agent stops at <code>MAX_DEPTH = 5</code> and returns a failed result rather than recursing
-        forever.</p></li>
-      <li><h4>Registers an id, a mailbox, and a journal</h4><p>A short random <code>agent_id</code> is
-        minted (a caller may pre-assign one so a run that never returns can still be found), a mailbox
-        is created on the <a href="#mailbox">message bus</a>, and the agent is recorded in the
-        <code class="path">server/agents/registry.py</code> registry so <code>ListAgents</code> and the
-        UI can see it. The on-disk <a href="arch-agent-recorder.html">journal</a> opens here too, before
-        the first model call, and with it a row in the unified task registry
-        (<code class="path">server/tasks/registry.py</code>, the <code>agent_tasks</code> table from
-        migration 007, kinds <code>shell|agent|workflow|ci</code>) pointing at the journal's event log.
-        That is what makes <code>Job.output</code> work for <em>any</em> agent, not just a detached
-        one, and what emits <code>task_event</code> lifecycle events through
-        <code class="path">server/tasks/events.py</code> into the header's task list (live only; the
-        registry row is the record, the chat shows nothing for it). The row and each
-        <code>task_event</code> also give the name of an agent that has a name, for example the label
-        of a workflow agent. The task list shows this name instead of the title, and the details of
-        the row show the start of the task.</p></li>
-      <li><h4>Resolves the model</h4><p>Agents <b>inherit the session-selected model</b> through a
-        <code>model_id_override</code> threaded from <code>/api/chat</code>. There is no hardcoded
-        per-type model. An <code>Agent</code> call can override it with a <code>chat_models</code>
-        key; an unknown key resolves through the family alias ("sonnet" to the newest configured
-        <code>sonnet*</code>), and an override that still cannot be honoured falls back to the session
-        model with a <code>model_warning</code> on the tool result rather than failing silently
-        (<code class="path">server/agents/model_resolve.py</code>). With no override at all it falls
-        back to your configured default chat model (then <code>sonnet5.5</code>, then the first configured
-        model). <b>On-device models are first-class here when they support tool calling</b>: those run
-        through the same <code>LocalAdapter</code> interactive chat uses, served with
-        <code>mark_busy</code> so a model switch cannot stop the server mid-run. A chat-only local model
-        is refused up front with a readable error, as is a structured-output schema on a local model,
-        and when no configured entry can drive an agent loop the run fails early instead of erroring at
-        the provider call.</p></li>
-      <li><h4>Builds its tool access</h4><p>What the agent may run is fixed at run start
-        (<code class="path">server/agents/tool_access.py</code>): the chat catalog outside ultracode
-        plus the agent-only tools (<code>SendMessage.agent</code>, <code>receive_messages</code>,
-        <code>ListAgents</code>, <code>complete_coordination</code>, and <code>Agent</code>
-        while below the depth ceiling), through the agent type's tool
-        filter (see below). A type with an <code>allowed_tools</code> whitelist is offered its whole
-        list every round and gets no deferred index. Any other type gets the same
-        <a href="arch-tools.html#progressive-disclosure">progressive tool disclosure</a> as chat: the
-        core set plus the session's activations and its own, with an index of the rest appended to its
-        system prompt. Its <code>ToolSearch</code> finds only tools it may run. The agent calls a
-        match in the same run with <code>UseTool</code>, and the executor does the scope check on
-        the tool that the call names. The tools array of a run does not change, and the parent
-        chat's tools do not change.</p></li>
-      <li><h4>Runs the loop</h4><p>Up to the round limit from Settings
-        (<code>config.max_turns</code> once resolved), bounded also by the time limit from Settings
-        (<code>deadline_seconds</code>, the primary "don't loop forever" brake) and by the session cost
-        cap. The mailbox is drained once at run start into the initial
-        user message; each round invokes the model, executes any <code>tool_use</code> blocks,
-        checkpoints the message list into the journal, and emits progress events. It ends on any stop
-        reason other than <code>tool_use</code>, at the round cap, at the deadline, or at the cost cap,
-        and each of those limits reserves one final no-tools round for the agent's report rather than
-        truncating mid-plan. The completion gate is deliberately off for agents. Whichever limit ended
-        the run is named in the result's <code>stop_reason</code>. See
-        <a href="arch-agent-recorder.html">Agent flight recorder</a>.</p></li>
+      <li><h4>Limits the depth</h4><p>Agents nest at most <code>MAX_AGENT_DEPTH = 3</code> levels
+        below the chat. The agent of the chat is level 1. A call at a deeper level returns a failed
+        result. An agent at level 3 does not get the <code>Agent</code> tool.</p></li>
+      <li><h4>Finds the type</h4><p><code>get_agent_config</code> finds the type in the agent files,
+        then in the built-in table. A name that neither has raises <code>UnknownAgentType</code>, and
+        the run fails. It does not start as a different type. A fork runs with the configuration of
+        <code>general</code> and the type name <code>fork</code>.</p></li>
+      <li><h4>Records an ID, an inbox, and a journal</h4><p>The <code>agent_id</code> names the agent
+        and its conversation. Each run of the agent gets a new <code>run_id</code>, with its own rounds
+        and its own deadline. A caller can give the agent ID first, so that the app can find a run
+        that does not return. The runtime opens a mailbox on the
+        <a href="#inbox">message bus</a> and records the agent in
+        <code class="path">server/agents/registry.py</code>.</p>
+        <p>The on-disk
+        <a href="arch-agent-recorder.html">journal</a> opens before the first model call. With it, the
+        runtime writes a row in the task registry (<code class="path">server/tasks/registry.py</code>,
+        the <code>agent_tasks</code> table). Thus, <code>Job</code> with the action
+        <code>output</code> works for each agent, and the header task list shows each agent live. The
+        row and each <code>task_event</code> also give the name of an agent that has a name.</p></li>
+      <li><h4>Uses the model of the chat</h4><p>The <code>Agent</code> tool has no model argument.
+        The chat gives its model as <code>model_id_override</code>, so all the agents of one chat use
+        one model, also nested agents. With no override, the runtime uses your default chat model.
+        </p>
+        <p><b>On-device models can run agents when they can call tools.</b> They use the same
+        <code>LocalAdapter</code> as the interactive chat. The app refuses a local model that cannot
+        call tools, and gives the reason. A workflow script is the only caller that can select a
+        different model (<code class="path">server/agents/model_resolve.py</code>).</p></li>
+      <li><h4>Gives the agent its own scope</h4><p>A fresh agent has its own working directory, its
+        own record of the files that it read, and its own task list
+        (<code class="path">server/agent_scope.py</code>). Thus, its <code>cd</code> does not move the
+        commands of other agents, and its <code>Tasks</code> call does not replace the task list of
+        the chat. A fork starts with a copy of the files that its caller read.</p></li>
+      <li><h4>Builds its tool access</h4><p>The run start sets the tools that the agent can run
+        (<code class="path">server/agents/tool_access.py</code>). The catalog is the chat catalog plus
+        the agent runtime tools: <code>SendMessage.agent</code>, and <code>Agent</code> below the depth
+        limit. The filter of the agent type then applies.</p>
+        <p>A type with an <code>allowed_tools</code> list
+        gets its full list each round and no deferred index. Each other type gets the same
+        <a href="arch-tools.html#progressive-disclosure">progressive tool disclosure</a> as the chat. Its
+        <code>ToolSearch</code> finds only tools that it can run. The agent calls a match with
+        <code>UseTool</code>, and the executor examines the scope of the tool that the call names. The
+        tools array of a run does not change, and the tools of the parent chat do not change.</p></li>
+      <li><h4>Runs the loop</h4><p>The loop runs to the round limit from Settings, the time limit from
+        Settings, or the session cost cap. At the start of each round, the agent reads its inbox. Each
+        round calls the model, runs the <code>tool_use</code> blocks, writes a checkpoint of the
+        messages to the journal, and sends progress events.</p>
+        <p>A
+        <a href="#agent-hooks"><code>SubagentStart</code> hook</a> can add context to the first message.
+        A <code>SubagentStop</code> hook can send the run back before it ends. Each limit keeps one last
+        round with no tools for the report. The <code>stop_reason</code> of the result names the limit
+        that ended the run.</p></li>
     </ol>
 
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg></span>
-      <div class="callout__body"><p>The Claude calls of agents (and on-device serving) run on a shared
-        16-worker <code>ThreadPoolExecutor</code>, off the request's event loop. Its size is taken from
-        the single <code>AGENT_CALL_CONCURRENCY</code> knob. GPT agent calls use an async client, so
-        this pool does not limit them. Running calls off-loop is why publishing progress must be
-        thread-safe (see <a href="#event-bus">the event bus</a>).</p></div>
+      <div class="callout__body"><p>The tool calls of agents run on a shared
+        <code>ThreadPoolExecutor</code> of 16 workers, off the event loop of the request. Its size comes
+        from the one <code>AGENT_CALL_CONCURRENCY</code> value. Each agent model call runs on a thread of
+        its own. Because work runs off the event loop, the publish of progress must be thread-safe
+        (refer to <a href="#event-bus">the event bus</a>).</p></div>
     </div>
 
-    <h3 id="fan-out-limits">Bounding the fan-out</h3>
-    <p>Two checks sit in front of every new agent, in
-      <code class="path">server/agent_tools/spawn.py</code>, and both apply to
-      <code>Team.create</code> members and blocking <code>Agent</code> calls alike:</p>
+    <h3 id="time-limit">The time limit</h3>
+    <p>The time limit counts only the work of the run. A call that waits on agents
+      (<code>Agent</code>, a skill with <code>context: fork</code>, <code>Job.wait</code>, and
+      <code>Workflow.wait</code>) adds its time to the <code>waited</code> total of the run. Each of
+      those agents has its own limits. The time limit has two steps:</p>
     <ul>
-      <li><b>A concurrency cap.</b> At most <code>MAX_CONCURRENT_AGENTS_PER_SESSION = 16</code> agents
-        run at once in one session. The slot is reserved with a deliberately <code>await</code>-free
-        check-then-increment, so a whole <code>asyncio.gather</code> of siblings cannot race past it,
-        and released in a <code>finally</code>. Over the cap, the agent is refused with a message
-        telling the model to wait or shrink the team. The number equals
-        <code>AGENT_CALL_CONCURRENCY</code>, the size of the agent model-call pool.</li>
-      <li><b>A pre-flight cost check.</b> The session and daily cost caps are checked
-        <em>before</em> dispatching each agent, not only inside its own round loop, so agent N+1 never
-        starts once the combined spend of agents 1 through N has already cleared a cap.</li>
+      <li>At 90% of the time (<code>SOFT_LIMIT_FRACTION</code>), the runner gives the run one last round
+        with no tools, so that it writes its report.</li>
+      <li>At 100% of the time, <code>watch_deadline</code>
+        (<code class="path">server/agents/run_clock.py</code>) cancels the run, also when a tool blocks.
+        <code>pair_interrupted</code> gives each open tool call the result "Interrupted" with the same
+        call ID. Thus, the stored messages stay a valid conversation, and a resume can send them.</li>
     </ul>
-    <p>Every agent runs on the one round limit and time limit in Settings &gt; Costs, in the Budgets card (<code>round_limit</code>, <code>time_limit_minutes</code>); see <a href="#agent-types">Agent
-      types</a>.</p>
+
+    <h3 id="fan-out-limits">Limits on the number of agents</h3>
+    <p>Before each new foreground agent, <code class="path">server/agent_tools/spawn.py</code> does two
+      checks:</p>
+    <ul>
+      <li><b>A concurrency cap.</b> At most <code>MAX_CONCURRENT_AGENTS_PER_SESSION = 16</code>
+        foreground agents run at the same time in one session, nested or not. The slot check has no
+        <code>await</code> between the check and the increment, so parallel calls cannot both get the last slot.
+        A <code>finally</code> releases the slot. Above the cap, the result tells the model to wait.
+        The number is equal to <code>AGENT_CALL_CONCURRENCY</code>.</li>
+      <li><b>A cost check before the start.</b> The app examines the session and daily cost caps
+        <em>before</em> each agent starts. Thus, agent N+1 does not start when agents 1 to N already
+        went above a cap.</li>
+    </ul>
+    <p>Background agents have their own limits. The app refuses a background start while
+      <code>DETACHED_PER_SESSION_CAP = 8</code> agent rows run in the session. A semaphore for the app,
+      <code>DETACHED_CONCURRENCY = 2</code>, sets how many background agents run at the same time. A
+      background agent that waits for a slot has the state <code>pending</code>.</p>
 
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></span>
-      <div class="callout__body"><p><b>Detached (background) agents.</b> The loop above runs inline and
-        blocks the turn. Passing <code>detach: true</code> to <code>Agent</code> (in
-        <code class="path">server/agent_tools/</code>) does not: it returns a <code>task_id</code>
-        immediately through <code>start_detached_agent</code> in
-        <code class="path">server/tasks/agents.py</code> and runs the agent in the background. A detached
-        agent runs <b>read-only by default</b>, since no human is present to clear the
-        <code>[WS_APPROVAL]</code> write gate, unless <code>isolation: 'worktree'</code> gives it its own
-        git worktree to write into. Its result is folded into a later turn by
-        <code class="path">server/agents/completion_inject.py</code> (<code>inject_completions</code>);
-        the model does not poll. It ends the turn or does other work, and the result wakes it. To wait in
-        the turn, it calls <code>Job.wait</code>, which blocks in one call until the agent ends. It
-        reads the output with <code>Job.output</code> and cancels with <code>Job.stop</code>. Two separate limits apply: a detached spawn is refused while
-        <code>DETACHED_PER_SESSION_CAP = 8</code> agent runs of any kind are running in the session,
-        and a server-wide semaphore, <code>DETACHED_CONCURRENCY = 2</code>, decides how many of those actually
-        run at a time, so fire-and-forget spawns cannot starve the shared model-call pool that blocking
-        spawns use. When the run finishes after its launching turn has ended, its report is delivered
-        into the session as an agent report row rather than lost (see
-        <a href="arch-agent-recorder.html">Agent flight recorder</a>).</p>
-      <p><b>Worktree harvest.</b> When a worktree-isolated agent finishes, its changes are
-        auto-applied <b>uncommitted</b> onto the spawning branch and the worktree is removed
+      <div class="callout__body"><p><b>Background agents.</b> A foreground agent stops the turn until
+        its report returns. <code>Agent</code> with <code>background: true</code> does not. It returns a
+        <code>task_id</code> immediately through <code>start_detached_agent</code> in
+        <code class="path">server/tasks/agents.py</code>, and the agent runs in the background. How the
+        agent writes depends on what started it:</p>
+        <ul>
+          <li>A chat turn that a person sends (<code>TurnContext.midturn_inbox</code>): the agent can
+            write, and it asks that chat through approval cards. Refer to
+            <a href="#background-approvals">Approval cards of a background agent</a>.</li>
+          <li>A scheduled job or a headless run: the agent approves its own gated calls. Thus, it runs
+            read-only, unless <code>isolation: 'worktree'</code> gives it its own Git worktree.</li>
+        </ul>
+        <p>A later turn receives the result through
+        <code class="path">server/agents/completion_inject.py</code> (<code>inject_completions</code>).
+        The model does not poll. It ends the turn or does other work, and the result wakes it. To wait
+        in the turn, it calls <code>Job</code> with the action <code>wait</code>. It reads the output with
+        the action <code>output</code> and stops the agent with the action <code>stop</code>. When the
+        run ends after its turn, the app writes the report into the session as an agent report row
+        (refer to <a href="arch-agent-recorder.html">Agent flight recorder</a>).</p>
+      <p><b>Worktree harvest.</b> When a worktree agent completes, the app applies its changes
+        <b>uncommitted</b> to the branch that started it and removes the worktree
         (<code>harvest_agent_worktree</code>, <code class="path">server/git/worktree_harvest.py</code>).
-        The harvest diffs against the branch-point base commit, so work the agent committed inside
-        its worktree is included, and it reports one of five statuses: <code>applied</code> (all
-        changes landed, worktree removed), <code>partial</code> (some landed, conflicts kept the
-        worktree), <code>clean</code> (nothing to bring back), <code>kept</code> (not applied: the
-        agent did not finish, or every file conflicts; worktree kept), or <code>error</code>.
-        Nothing is ever committed on your behalf; the changes show up in <code>git status</code>.</p></div>
+        The harvest compares with the base commit of the branch, so commits of the agent in its worktree
+        are included. It gives one of five statuses: <code>applied</code> (all changes, worktree
+        removed), <code>partial</code> (some changes, conflicts kept the worktree), <code>clean</code>
+        (no changes), <code>kept</code> (the agent did not complete, or each file conflicts), or
+        <code>error</code>. The app never commits for you. The changes show in
+        <code>git status</code>.</p></div>
     </div>
 
     <h2 id="the-brief">The brief</h2>
-    <p>An agent starts with no knowledge of the conversation. It reads only its brief, and the
-      caller gets only its final report. The <code>Agent</code> tool, a member of
-      <code>Team (action create)</code> and an agent that starts a child all take the same four
-      parts (<code class="path">server/agents/brief.py</code>):</p>
+    <p>A fresh agent starts with no data from the conversation. It reads only its brief, and the
+      caller gets only its final report. The <code>Agent</code> tool and an agent that starts a child
+      use the same four parts (<code class="path">server/agents/brief.py</code>):</p>
     <div class="spec">
-      <dt><code>task</code> (necessary)</dt><dd>Free text of any length: the goal, what it is for, and anything else the agent needs. No rule limits what an agent can be asked to do.</dd>
-      <dt><code>known</code></dt><dd>The facts the caller already has, what it ruled out, where to start, and the traps.</dd>
-      <dt><code>scope</code></dt><dd>What the agent may change and what it must not touch. Left out when there is no limit.</dd>
-      <dt><code>report</code> (necessary)</dt><dd>What the caller needs back, in the form it will use.</dd>
+      <dt><code>task</code> (necessary)</dt><dd>Free text of any length: the goal, its purpose, and all the data that the agent must have.</dd>
+      <dt><code>known</code></dt><dd>The facts that the caller has, what it ruled out, where to start, and the traps.</dd>
+      <dt><code>scope</code></dt><dd>What the agent can change and what it must not touch. Not given when there is no limit.</dd>
+      <dt><code>report</code> (necessary)</dt><dd>What the caller must get back, in the form that it will use.</dd>
     </div>
-    <p>The server builds one text from the parts: the task, then each part under its heading. The
-      text is the same for a Claude model, a GPT model and an on-device model. A call with an
-      empty <code>task</code> or an empty <code>report</code> starts no agent, and the result says
-      which part is missing. On its last round the agent gets the report template: it gives first
-      what the brief asked for, then findings, evidence, what it did not check, what it left as it
-      was, and problems it saw outside the task.</p>
+    <p>The server makes one text from the parts: the task, then each part under its heading. The
+      text is the same for a Claude model, a GPT model, and an on-device model. A call with an
+      empty <code>task</code> or an empty <code>report</code> starts no agent, and the result names
+      the missing part.</p>
+    <p>On its last round, the agent gets the report template. The report gives first what the
+      brief asked for. Then it gives the findings, the evidence, and what the agent did not examine or
+      change. It also gives problems outside the task.</p>
+
+    <h2 id="fresh-or-fork">Fresh agents and forks</h2>
+    <p>The <code>fork</code> argument of <code>Agent</code> selects how the agent starts
+      (<code class="path">server/agents/fork.py</code>):</p>
+    <dl class="spec">
+      <dt>Fresh (the default)</dt>
+      <dd>The first message is the preload of the skills that the agent file names, then the task. The
+        agent has its own scope (refer to <a href="#the-runtime">the runtime</a>).</dd>
+      <dt>Fork (<code>fork: true</code>)</dt>
+      <dd>The agent gets the request that the model of its caller answered. It has the same system
+        prompt, the same tools array, and the same messages, up to the reply with the
+        <code>Agent</code> call. Each tool call of that reply gets the same placeholder result. The brief
+        of the fork follows in the same user message. Thus, two forks of one reply send the same bytes up
+        to their briefs. Both read the prefix that the request of the caller wrote to the prompt
+        cache.</dd>
+    </dl>
+    <p>The tool phase of each round records the request in <code>fork_source</code> before the batch
+      starts. A call with no recorded request cannot fork.
+      The tools array of a fork is the array of its caller, so the scope check at execution decides
+      what the fork can run. The <code>Agent</code> tool refuses a fork with an
+      <code>agent_type</code>, and a fork that a fork starts. A resumed fork keeps its messages, and runs
+      with the prompt and the tools of a <code>general</code> agent.</p>
 
     <h2 id="the-loop">Inside one turn</h2>
-    <p>Each iteration of the loop is small and deliberate. Any mail waiting when the run starts is
-      drained into the initial user message; after that, an agent reads new messages by explicitly
-      calling the <code>receive_messages</code> tool. Each round the engine invokes the model
-      through its adapter, parses the returned content blocks into <code>text</code>,
-      <code>thinking</code>, and <code>tool_use</code>,
-      and acts on the stop reason:</p>
+    <p>At the start of each round, the agent reads its <a href="#inbox">inbox</a>. Then the engine
+      calls the model through its adapter. It divides the content blocks into <code>text</code>,
+      <code>thinking</code>, and <code>tool_use</code>, and acts on the stop reason:</p>
     <ul>
-      <li>If the stop reason is not <code>tool_use</code> (or there are no tool uses), the collected
-        text is the agent's final output and the loop returns a <b>completed</b> result.</li>
-      <li>Otherwise each tool use is executed and the results are appended as a user message, then the
-        loop runs again.</li>
+      <li>If the stop reason is not <code>tool_use</code>, the text is the final output of the agent,
+        and the loop returns a <b>completed</b> result. A <code>SubagentStop</code> hook can send the run
+        back first.</li>
+      <li>If not, the engine runs each tool use and adds the results as a user message. Then the loop
+        runs again.</li>
     </ul>
-    <p>Tool execution mirrors chat. Every tool routes through <code>route_tool()</code> in
-      <code class="path">server/tool_router.py</code> (the same dispatch the chat loop uses), so a
-      sub-agent reads files, greps, runs commands, and calls the web tools exactly as the assistant
-      does. The agent tools (<code>Agent</code>, <code>SendMessage.agent</code>,
-      <code>receive_messages</code>, <code>complete_coordination</code>, <code>ListAgents</code>)
-      dispatch through the router too, with the caller's id, depth, and team threaded via the
-      ambient <code>agent_nesting_ctx</code> context variable; <code>complete_coordination</code> is
-      a normal tool call whose summary is captured from the engine's frames rather than a hard
-      mid-round stop. Tool output has the same size limits as in chat
-      (<code class="path">server/chat/result_store.py</code>): a result over its limit goes to a
-      file, and the agent receives the path and a preview. Results that are themselves model prompts (prompt and folder
-      skills, <code>SummarizeTranscript</code>, <code>AnalyzeDocument</code>) are exempt, because
-      their instructions sit at the tail.</p>
+    <p>Tool calls go through <code>route_tool()</code> in
+      <code class="path">server/tool_router.py</code>, the same dispatch as the chat loop. Thus, a
+      sub-agent reads files, searches, runs commands, and calls the web tools as the assistant does. The
+      agent tools (<code>Agent</code> and <code>SendMessage.agent</code>) also go through the router.
+      </p>
+    <p>The context variable <code>agent_nesting_ctx</code> gives the ID, the depth, and the card of the
+      caller to the child. The agents of an agent run in the foreground, in the folder of the caller: a
+      nested <code>Agent</code> call with <code>background</code> or <code>isolation</code> is refused.
+      Tool output has the same size limits as in the chat
+      (<code class="path">server/chat/result_store.py</code>). A result above its limit goes to a file,
+      and the agent receives the path and a preview.</p>
 
     <div class="callout callout--warn">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01M10.3 3.3 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.3a2 2 0 0 0-3.4 0Z"/></svg></span>
-      <div class="callout__body"><p><b>Approvals auto-resolve inside an agent.</b> There is no user
-        present to click a card, so a <code>[WS_APPROVAL]</code> response is executed inline. A tool
-        that needs a workspace but finds none returns an explanatory error rather than pausing. Keep
-        this in mind when you choose which agent type does the work, and lean on read-only types when
-        you do not want unattended writes. See <a href="arch-approval.html">Approval &amp; permissions</a>
-        and <a href="arch-sandbox.html">Sandbox &amp; security</a>.</p></div>
+      <div class="callout__body"><p><b>Who approves the gated calls of an agent.</b> Each agent run is
+        <code>unattended</code>:</p>
+        <ul>
+          <li>A foreground agent and a background agent of a scheduled or headless run approve their own
+            <code>[WS_APPROVAL]</code> gates. The action runs inline, with no card.</li>
+          <li>A background agent that a chat started asks a person in that chat
+            (<code>TurnContext.ask_person</code>). Refer to
+            <a href="#background-approvals">Approval cards of a background agent</a>.</li>
+        </ul>
+        <p>A run with no person refuses three actions. It does not read the credential stores, run the
+          first script of a skill, or write to the grant and configuration files of the app. A tool that
+          must have a workspace and finds none returns an error. Use read-only types to prevent writes
+          without a person. Refer to <a href="arch-approval.html">Approval &amp; permissions</a> and
+          <a href="arch-sandbox.html">Sandbox &amp; security</a>.</p></div>
     </div>
 
+    <h2 id="background-approvals">Approval cards of a background agent</h2>
+    <p>A background agent runs while no turn of its chat streams. Thus, no turn can stop
+      for the card of a gated call. A background agent that the chat started asks in that chat
+      (<code class="path">server/approval/agent_asks.py</code>):</p>
+    <ol class="steps">
+      <li><h4>The start marks the agent</h4><p>The tool phase of a chat turn that a person sends sets
+        <code>started_from_chat</code>. The <code>Agent</code> handler reads it and starts the agent with
+        <code>asks_in_chat</code>. The journal keeps <code>asks_in_chat</code>, so a resume asks in the
+        same way. A resume that the chat starts also asks.</p></li>
+      <li><h4>The mode of the chat decides</h4><p>The approval gate reads the permission mode of the chat
+        at the time of the call (<code>get_mode()</code>). A call that the mode permits runs. A call that
+        the mode refuses does not run. The gate does not use the "Yes, all" memory of the chat.</p></li>
+      <li><h4>A card goes out</h4><p>A call that must have a decision from a person gets a card under the session ID of the
+        chat (<code class="path">server/approval/cards.py</code>). The event bus sends an
+        <code>agent_approval</code> event with the agent ID and the agent name, and
+        <code>/api/sessions/events</code> sends it to each window. The call waits. A window that opens
+        after the event gets the open cards from <code>GET /api/approval/agent-cards</code>.</p></li>
+      <li><h4>The person answers</h4><p><code>POST /api/approval/agent-answer</code> sends Yes or No.
+        Yes runs the action as the Yes of a chat card does, and its result is the tool result of the
+        call. No gives the call the result "[Denied] The user denied this ... call". The card offers only
+        Yes and No. <code>/api/approval/execute</code> refuses a card of an agent.</p></li>
+      <li><h4>The card closes</h4><p>An <code>agent_approval_closed</code> event removes the card from
+        each window, with the reason <code>answered</code> or <code>stopped</code>. A run that ends while
+        its card waits (Stop, the time limit) closes the card, and nothing runs. The time that a card
+        waits counts toward the time of the run.</p></li>
+    </ol>
+    <p>The SPA keeps these cards apart from the approval queue of a paused turn
+      (<code class="path">src/stores/agentApprovalStore.ts</code>). An answer resumes no turn, and a new
+      message does not close the card.</p>
+
     <h2 id="agent-types">Agent types</h2>
-    <p>Every type is a frozen <code>AgentConfig</code> in <code class="path">server/agents/config.py</code>.
-      A config sets the token budget per response and how the shared tool pool is filtered (a
-      whitelist and a read-only flag that strips the write tools). No type carries a round or time
-      limit of its own: <code>get_agent_config</code> fills both from the one round limit and time
-      limit in Settings &gt; Costs, Budgets card (<code>round_limit</code>, default 120, and
-      <code>time_limit_minutes</code>, default 15; <code class="path">server/infrastructure/run_limits.py</code>),
-      the way every model call takes its region from Settings. The time limit covers the agent's own
-      work: a call that waits on agents it started (<code>Agent</code>, <code>Team.create</code>,
-      <code>Skill.run</code>) adds its duration to the run's <code>waited</code> total, the runner
-      moves the deadline by it. The agent pane's clock shows wall time since the start, waits
-      included. Each of
-      those agents runs on its own limits, so a coordinator needs no larger one. The types the
-      assistant can spawn:</p>
+    <p>Each type is a frozen <code>AgentConfig</code> in <code class="path">server/agents/config.py</code>.
+      A configuration sets the token budget for each response. It also sets the filter of the shared
+      tool pool: an <code>allowed_tools</code> list, and a read-only flag that removes the write tools. No
+      type has its own round or time limit. <code>get_agent_config</code> gets both from Settings,
+      "Costs", Budgets card: <code>round_limit</code> (default 120) and <code>time_limit_minutes</code>
+      (default 15), in <code class="path">server/infrastructure/run_limits.py</code>. The built-in
+      types:</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Type</th><th>Tools</th><th>Purpose</th></tr></thead>
       <tbody>
-        <tr><td><code>general</code></td><td>Full pool</td><td>The default worker. Reads, writes, runs, and can itself spawn children.</td></tr>
-        <tr><td><code>explore</code></td><td>Read-only</td><td>Fast search-and-read to answer questions. Write tools are removed.</td></tr>
-        <tr><td><code>plan</code></td><td>Read-only</td><td>Analyzes the codebase and returns a structured, step-by-step implementation plan.</td></tr>
-        <tr><td><code>verify</code></td><td>Full pool</td><td>Runs tests and validates behavior, ending with a <code>VERDICT: PASS / FAIL / PARTIAL</code> line.</td></tr>
-        <tr><td><code>coordinator</code></td><td>Orchestration only</td><td>Spawns and messages other agents; has <b>no file access</b> at all.</td></tr>
+        <tr><td><code>general</code></td><td>Full pool</td><td>The default worker. It reads, writes, runs, and can start children.</td></tr>
+        <tr><td><code>explore</code></td><td>Read-only</td><td>A fast search and read to answer questions. The write tools are removed.</td></tr>
+        <tr><td><code>plan</code></td><td>Read-only</td><td>Examines the codebase and returns a step-by-step plan.</td></tr>
+        <tr><td><code>verify</code></td><td>Full pool</td><td>Runs tests and examines behavior. It ends with a <code>VERDICT: PASS / FAIL / PARTIAL</code> line.</td></tr>
       </tbody>
     </table></div>
-    <p>The coordinator's whitelist is exactly <code>Agent</code>, <code>SendMessage.agent</code>,
-      <code>ListAgents</code>, and <code>complete_coordination</code>. It cannot touch files by design.
-      The app has no internal agent types for memory: no background agent writes memory (see
-      <a href="arch-memory.html">Memory system</a>).</p>
-    <p>Each user-facing type shares a common working method appended to its system prompt: restate the
-      task, list steps, gather evidence per claim, then run a short self-check before the final answer.
-      That self-check is emitted as a <code>text</code> event, so it shows up in the live log.</p>
+    <p>The app has no internal agent types for memory: no background agent writes memory (refer to
+      <a href="arch-memory.html">Memory system</a>). Each type adds the same work method to its system
+      prompt. The agent states the task again, lists the steps, and finds evidence for each claim. Then
+      it does a short self-check before the final answer. The self-check is a <code>text</code> event, so it shows in
+      the live feed.</p>
 
     <h3 id="read-only-filter">How read-only is enforced</h3>
-    <p><code>filter_tools_for_agent()</code> applies two rules in order: an <code>allowed_tools</code>
-      whitelist first, then the <code>read_only</code> flag, applied <em>even when a whitelist is
-      set</em>, so a custom type cannot whitelist a write tool past its own read-only flag. With
-      <code>read_only</code> set, every tool in the <code>WRITE_TOOLS</code> set is removed. That set
-      covers the obvious writers (<code>Write.replace</code>, <code>Edit</code>,
-      <code>Bash</code>, <code>Worktree.merge</code>, <code>Config.set</code>, <code>Tasks</code>,
-      <code>Cron.create</code>, and more), and a registry backstop catches the rest: any native
-      executor registered <code>read_only=False</code> counts as a write even when absent from
-      <code>WRITE_TOOLS</code>. Delegation counts as a write too: <code>Agent</code>,
-      <code>Team.create</code> and <code>Skill.run</code> can start a <code>general</code> agent,
-      so a read-only agent does not get them.</p>
-    <p>The filter only decides what the agent is shown; the tool executor decides what runs. Every
-      call from an agent is checked against the run's entitlement (<code>TurnContext.tool_scope</code>),
-      and a name outside it gets a <code>[Refused]</code> result before hooks, approvals or the
-      handler see it, whatever name the model emits. Agents approve their own writes, so that check,
-      not the tools array, is what makes read-only hold: an <code>explore</code> or
-      <code>plan</code> agent cannot mutate your project. An agent runs read-only whatever its type
-      when it is started from a plan-mode turn or by a read-only agent (a resume through
-      <code>SendMessage.agent</code> included), and a detached one keeps it. When the app
-      is in plan mode, every other agent starts read-only (for example, the agents of a workflow
-      approved from its card). A read-only agent
-      runs an MCP tool only when it is marked read-only: by the server's <code>readOnlyHint</code>
-      annotation, or in <code>mcp_servers.json</code> (<code>"read_only": true</code> for a whole
-      server, <code>"read_only_tools"</code> for some of its tools, <code>"read_only": false</code> to
-      ignore the server's hints). Three refused calls in a row end a run: its next round is the last,
-      with no tools, and its report says it stopped after repeated refused calls (a worktree agent's
-      changes are then kept for inspection, not applied). Extend in the agent pane lets it go on.</p>
+    <p><code>filter_tools_for_agent()</code> applies two rules in this sequence: the
+      <code>allowed_tools</code> list first, then the <code>read_only</code> flag. The flag also applies
+      when a list is set, so a custom type cannot list a write tool past its own read-only flag. With
+      <code>read_only</code> set, the filter removes each tool in <code>WRITE_TOOLS</code>, for example
+      <code>Write.replace</code>, <code>Edit</code>, <code>Bash</code>, <code>Config.set</code>,
+      <code>Tasks</code>, and <code>Cron.create</code>. A registry backstop removes each native executor
+      that has <code>read_only=False</code>. Delegation is also a write: <code>Agent</code> and
+      <code>Skill.run</code> can start a <code>general</code> agent, so a read-only agent does not get
+      them.</p>
+    <p>The filter decides only what the agent receives. The tool executor decides what runs. The executor
+      examines each call against the entitlement of the run (<code>TurnContext.tool_scope</code>). A
+      name outside it gets a <code>[Refused]</code> result before hooks, approvals, or the handler see
+      it. Thus, an <code>explore</code> or <code>plan</code> agent cannot change your project.</p>
+    <p>An agent runs read-only, of each type, when a plan-mode turn or a read-only agent starts it.
+      A resume of that agent stays read-only. When the app is in plan mode, each other agent also starts
+      read-only (for example, the agents of a workflow that you approved from its card). </p>
+    <p>A read-only
+      agent runs an MCP tool only when the tool is marked read-only: by the <code>readOnlyHint</code> of
+      the server, or in <code>mcp_servers.json</code>. Three refused calls in a row make the next round
+      the last, with no tools. The report then says that the agent stopped after repeated refused calls.
+      "Extend" in the agent pane lets it continue.</p>
 
-    <h3 id="custom-types">Custom and ephemeral agent types</h3>
-    <p>The built-in table is not the whole story
-      (<code class="path">server/agents/custom_config.py</code>):</p>
+    <h3 id="custom-types">Agent files</h3>
+    <p>Types come only from files (<code class="path">server/agents/custom_config.py</code>). An agent
+      file is <code>&lt;name&gt;.md</code>: YAML frontmatter, and a Markdown body that is the system
+      prompt. The app loads the files from two folders:</p>
     <ul>
-      <li><b>Custom types</b> are persistent presets stored as
-        <code>.whisper/agents/&lt;name&gt;.md</code> files: YAML frontmatter over a markdown system
-        prompt. They load from two scopes, project
-        (<code>&lt;workspace&gt;/.whisper/agents/</code>) and user
-        (<code class="path">~/.whisper/agents/</code> in the Mac app, the checkout's own
-        <code>.whisper/agents/</code> in a source install), with project winning name collisions,
-        and they resolve before the built-in <code>AGENT_TYPES</code>, so a custom type can shadow a
-        built-in name. The app reads the frontmatter keys <code>name</code>,
-        <code>description</code>, <code>tools</code>, <code>read_only</code>, and
-        <code>model</code>. The markdown body is the system prompt. The
-        <code>model</code> key is stored but has no effect: the agent runs on the session model
-        unless the <code>Agent</code> call passes <code>model</code>. The round and time limits
-        come from Settings.</li>
-      <li><b>Ephemeral types</b> are built in-memory at spawn time from an inline
-        <code>agent_definition</code> object passed to <code>Agent</code> instead of a
-        registered type name; they are never written to disk.</li>
-      <li><b><code>PromoteAgentType</code></b> saves an ephemeral type used earlier in the session
-        out to a <code>.whisper/agents/</code> file, re-validating it through the same builder on the
-        way rather than trusting the stored definition. Its <code>scope</code> parameter picks
-        <code>project</code> (the default) or <code>user</code>.</li>
+      <li>The user folder: <code class="path">~/.whisper/agents/</code> in the Mac app, or
+        <code>.whisper/agents/</code> in the checkout for a source install.</li>
+      <li>The project folder: <code>&lt;workspace&gt;/.whisper/agents/</code>. The project file has
+        priority when two files have the same name.</li>
     </ul>
-    <p>Every custom or ephemeral config passes through the exact same <code>WRITE_TOOLS</code> plus
-      registry-backstop filtering as the built-in presets, so a file- or model-authored type cannot
-      grant itself write tools its <code>read_only</code> flag forbids.</p>
+    <p>Agent files resolve before the built-in <code>AGENT_TYPES</code>, so a file can replace a
+      built-in name. The app reads the keys <code>name</code>, <code>description</code>,
+      <code>tools</code>, <code>read_only</code>, <code>skills</code>, and <code>model</code>.
+      <code>skills</code> names skills that load into the first message of the agent
+      (<code>preload_text</code> in <code class="path">server/skill_invoke.py</code>). A skill that does
+      not load gets a note with the reason. The app keeps <code>model</code>, but it has no effect: the
+      agent runs on the model of the chat.</p>
+    <p>Each agent file goes through the same <code>WRITE_TOOLS</code> and registry-backstop filter as
+      the built-in types. Thus, a file cannot give itself write tools that its <code>read_only</code>
+      flag forbids.</p>
     <p>The composer shows each type as an <code>@agent-&lt;type&gt;</code> mention.
-      <code>spawnable_agent_types</code> in <code class="path">server/agents/config.py</code> makes
-      the list: the built-in presets that are not internal (<code>general</code>,
-      <code>explore</code>, <code>plan</code>, <code>verify</code>, <code>coordinator</code>), and
-      then the custom types of the user and of the connected workspace. A custom type with the name of a preset
-      replaces the preset. <code>GET /api/agents/types</code> returns the list with the
-      <code>description</code> of each type.</p>
-    <p>When the turn starts, <code class="path">server/chat/mentions.py</code> finds each mention of
-      a known type and keeps the mention in the text. Then <code>agent_hint</code> adds a line that
-      asks the model to call <code>Agent</code> with that <code>agent_type</code>. No provider
-      gets a forced <code>tool_choice</code>, and the model writes the task of the agent from the
-      message of the user.</p>
+      <code>spawnable_agent_types</code> in <code class="path">server/agents/config.py</code> makes the
+      list: the built-in types (<code>general</code>, <code>explore</code>, <code>plan</code>,
+      <code>verify</code>), then the agent files of the user and of the connected workspace.
+      <code>GET /api/agents/types</code> returns the list with the <code>description</code> of each
+      type. When the turn starts, <code class="path">server/chat/mentions.py</code> finds each mention
+      of a known type and keeps it in the text. Then <code>agent_hint</code> adds a line that asks the
+      model to call <code>Agent</code> with that <code>agent_type</code>. No provider gets a forced
+      <code>tool_choice</code>.</p>
 
-    <h2 id="teams">Teams</h2>
-    <p><code>Team.create</code> (in <code class="path">server/agent_tools/</code>) spawns several agents
-      <b>in parallel</b> in the same session, each with its own agent id, and aggregates the results.
-      The flow:</p>
-    <ol class="steps">
-      <li><h4>Announce the team</h4><p>A <code>team_started</code> event is published with a
-        <code>team_id</code>, the team name, and each member's name, task, and type. The SPA uses this
-        to draw the report card scaffold before any agent produces output.</p></li>
-      <li><h4>Run members concurrently</h4><p>Each member is a <code>run_agent</code> call, gathered
-        with <code>asyncio.gather</code>. Every member inherits the session model and is tagged with the
-        shared <code>team_id</code>, so its events land in the same card.</p></li>
-      <li><h4>Aggregate and finish</h4><p>When all members finish, a <code>team_completed</code> event is
-        published and the tool returns a JSON summary back to the model. That summary carries each
-        member's <b>full report</b> (bounded at 6,000 characters), never just a trailing slice, headed
-        by its status in words, its round count, and a <code>Job.output &lt;agent_id&gt;</code> pointer.
-        Ahead of the members sits the relay note, which states outright that the user has not seen any
-        of this.</p></li>
-    </ol>
-    <p>A running team can be stopped mid-flight: Stop in the task list or agent pane sends
-      <code>POST /api/background-tasks/{task_id}/stop</code>, which reaches <code>stop_team</code>
-      through <code>cancel_task</code>. That sets a stop
-      flag and cancels the gather task, and each member publishes a <code>stopped</code> event as its
-      loop is cancelled. The flag is what distinguishes the two ways a gather can be cancelled. With it
-      set, the model gets each member's salvage report in place of a bare "stopped by user". Without it
-      the <em>outer turn</em> was cancelled and nobody will read the tool result at all, so the members
-      are stopped, given a few seconds to write their salvage reports, and those reports are delivered
-      into the session as a row the next turn reads. Agents can also spawn their own children with
-      <code>Agent</code>; the child inherits the parent's <code>team_id</code> and event channel,
-      so "agents spawning agents" renders as badged child rows under the same card rather than
-      vanishing.</p>
+    <h2 id="parallel">Parallel work and the agent row</h2>
+    <p>The model starts parallel work with two or more <code>Agent</code> calls in one reply, each with
+      <code>background: true</code>. Each background agent has its own task row, its own journal, and
+      its own report.</p>
+    <p>A foreground <code>Agent</code> call gets a card of its own. The handler publishes a
+      <code>team_started</code> event with a card ID, and a <code>team_completed</code> event on each
+      exit. The frontend folds the events of the agent into one row by that card ID. The agents of an
+      agent use the card and the event channel of their parent, so they show as child rows under the
+      same card.</p>
+    <p>Stop in the task list or the agent pane sends
+      <code>POST /api/background-tasks/{task_id}/stop</code>. It gets to the run through
+      <code>cancel_task</code>, and for a foreground agent through <code>stop_live_run</code>. Then the
+      model gets the salvage report of the agent. If the <em>outer turn</em> was cancelled, nobody reads
+      the tool result. Then the app gives the agent 5 seconds to write its salvage report. It writes the
+      report into the session as a row for the next turn.</p>
 
-    <h2 id="mailbox">Inter-agent messaging</h2>
-    <p>Agents coordinate through a mailbox, not shared memory. The <code>MessageBus</code> in
-      <code class="path">server/agents/messaging.py</code> is a thread-safe dictionary of per-agent
-      message lists. It offers a small, deliberate API:</p>
+    <h2 id="inbox">The inbox of an agent</h2>
+    <p>Agents work together through messages, not shared memory. The <code>MessageBus</code> in
+      <code class="path">server/agents/messaging.py</code> is a thread-safe dictionary of message lists,
+      one for each agent:</p>
     <dl class="spec">
-      <dt><code>send(from_id, to_id, content)</code></dt><dd>Enqueue one message into a specific agent's mailbox.</dd>
-      <dt><code>broadcast(from_id, content, session_id)</code></dt><dd>Enqueue to every other mailbox <b>in the sender's own session</b>; returns the recipient count. Mailboxes are session-scoped: the bus records each <code>agent_id</code>'s owning session via <code>create_mailbox(agent_id, session_id=...)</code>, so a broadcast never crosses into another session.</dd>
-      <dt><code>receive(agent_id)</code></dt><dd>Drain and return all pending messages (clears the mailbox by default).</dd>
+      <dt><code>send(from_id, to_id, content)</code></dt><dd>Adds one message to the mailbox of one agent and returns it with its ID.</dd>
+      <dt><code>broadcast(from_id, content, session_id)</code></dt><dd>Adds the message to each other mailbox <b>of the same session</b>. A broadcast never goes to the agents of a different session.</dd>
+      <dt><code>receive(agent_id)</code></dt><dd>Removes and returns all the messages in the mailbox.</dd>
     </dl>
-    <p>The <code>SendMessage</code> tool with the action <code>agent</code> wraps <code>send</code> and <code>broadcast</code>: pass a
-      <code>to_agent_id</code> for a direct message, or set <code>broadcast=true</code> to reach every
-      other agent of the calling session (from the main chat too). Delivery is pull-based. Mail waiting when a run starts is
-      drained into the agent's initial user message; after that, a recipient sees a message only
-      when it calls the <code>receive_messages</code> tool, at which point the messages are injected
-      as a user turn. When an agent finishes, its mailbox is deleted in the runtime's
-      <code>finally</code> block.</p>
+    <p><code>SendMessage</code> with the action <code>agent</code> finds the agent by its ID, or by the
+      name that it started with. Each message gets an ID (<code>msg-...</code>):</p>
+    <ul>
+      <li><b>An agent that runs.</b> The message goes into its mailbox, and the reply says
+        <code>queued</code>. The agent reads the inbox at the start of each round
+        (<code class="path">server/agents/inbox.py</code>), as the chat turn reads its mid-turn inbox. The
+        message goes into the last user message, so the token prefix does not change between rounds.
+        The journal records a <code>message_read</code> event with the round and the time. The report
+        ends with a <code>[Messages]</code> list: each message that the agent read, and each message
+        that came after the last round, as not read.</li>
+      <li><b>An agent that does not run.</b> The message resumes the agent (refer to
+        <a href="arch-agent-recorder.html#resume-and-extend">Resume and extend</a>). The reply says
+        <code>queued</code> and <code>resumed</code>. With no stored record, the call fails, and no
+        message stays in the queue.</li>
+    </ul>
+    <p><code>Job</code> with the action <code>list</code> lists the jobs of the session, with the
+      name, the type, and the run ID of each agent. The mailbox of an agent is deleted when its run
+      ends.</p>
 
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/></svg></span>
       <div class="callout__body"><p>The mailbox (<code>MessageBus</code>) and the event bus
-        (<code>AgentEventBus</code>) are separate systems. The mailbox is <b>agent to agent</b>, drained
-        once at run start and then pulled explicitly with <code>receive_messages</code>. The event bus
-        is <b>agent to user</b>, one-way progress that streams live.</p></div>
+        (<code>AgentEventBus</code>) are separate systems. The mailbox goes <b>to an agent</b>, and the
+        agent reads it at the start of each round. The event bus goes <b>from an agent to the user</b>: it
+        sends progress in one direction, live.</p></div>
     </div>
 
+    <h2 id="agent-hooks">The SubagentStart and SubagentStop hooks</h2>
+    <p>Two shell hook events of the <a href="arch-hooks.html">hook engine</a> apply to agent runs
+      (<code class="path">server/agents/agent_hooks.py</code>). The matcher selects agent types, as a
+      tool matcher selects tools (<code>explore|general</code>, <code>*</code>). The stdin payload has
+      <code>agent_id</code>, <code>agent_type</code>, and <code>task</code>.</p>
+    <dl class="spec">
+      <dt><code>SubagentStart</code></dt>
+      <dd>Runs before the first round of a fresh run or a fork. Its context (JSON
+        <code>additionalContext</code>, or plain stdout) goes into the first message, before the task.
+        It cannot stop the run: the runtime records a deny in the log and ignores it.</dd>
+      <dt><code>SubagentStop</code></dt>
+      <dd>Runs immediately before the run ends with its report. The payload also has
+        <code>last_message</code> (the report) and <code>stop_hook_active</code> (a hook sent the run back
+        before). A deny (exit 2, or JSON <code>decision: deny</code>) sends the reason back to the agent
+        through <code>TurnContext.finish_check</code>, and the run continues. The maximum is
+        <code>goal_max_consecutive_blocks</code> (default 8) times. At the last round, no check runs and
+        the run ends.</dd>
+    </dl>
     <h2 id="event-bus">The event bus</h2>
     <p>The <code>AgentEventBus</code> in <code class="path">server/agents/event_bus.py</code> is a
-      per-session publish/subscribe queue. A subscriber calls <code>subscribe(session_id)</code> and
-      gets a bounded <code>asyncio.Queue</code> (max around <b>512</b> events); the runtime calls
-      <code>publish(session_id, event)</code> at every milestone. Multiple subscribers per session are
-      supported, and each event fans out to all of their queues.</p>
-    <p>Two properties matter:</p>
+      per-session publish and subscribe queue. A subscriber calls <code>subscribe(session_id)</code> and
+      gets a bounded <code>asyncio.Queue</code> (approximately <b>512</b> events). The runtime calls
+      <code>publish(session_id, event)</code> at each step. A session can have many subscribers, and
+      each event goes to all of their queues.</p>
+    <p>Two properties are important:</p>
     <ul>
-      <li><b>Thread-safe publishing.</b> Agent Bedrock calls run on a thread pool, so
-        <code>publish</code> must work off the subscriber's event loop. Each subscriber records the
-        loop it lives on; a cross-thread publish hops into that loop via
-        <code>loop.call_soon_threadsafe</code>, while a same-loop publish does a direct
-        <code>put_nowait</code>. (<a href="arch-cron.html">Cron</a> runs as an asyncio task on the
-        same loop as its subscribers, so it takes the same-loop path.)</li>
-      <li><b>Bounded and lossy on purpose.</b> If a subscriber falls behind and its queue is full, the
-        event is dropped with a log warning rather than blocking the producer. Progress is
-        best-effort; the aggregated result the tool returns is the source of truth.</li>
+      <li><b>Thread-safe publish.</b> Agent work runs on threads, so <code>publish</code> must work off
+        the event loop of the subscriber. Each subscriber records its loop. A publish from a different
+        thread goes into that loop through <code>loop.call_soon_threadsafe</code>. A publish from the same
+        loop does a direct <code>put_nowait</code>.</li>
+      <li><b>Bounded, and events can drop.</b> If the queue of a subscriber is full, the event drops with
+        a log warning. The producer does not stop. Progress is best effort. The result that the tool
+        returns is the source of truth.</li>
     </ul>
 
     <h3 id="phases">Event phases</h3>
-    <p>Runtime events are plain payloads (no <code>type</code> field) carrying an <code>agent_id</code>,
-      the agent's name and type, the optional <code>team_id</code> and <code>parent_agent_id</code>, and
-      a <code>phase</code>. Every event the runtime emits is journaled as well as published, so the
-      on-disk log and the live card see the same sequence; the publish is a no-op when a run has no
-      channel, the journal write always happens. The phases you will see over a run:</p>
+    <p>Runtime events are plain payloads with no <code>type</code> field. Each has an
+      <code>agent_id</code>, the name and the type of the agent, and a <code>phase</code>. It can also have
+      a <code>team_id</code> (the card ID) and a <code>parent_agent_id</code>. The runtime writes each
+      event to the journal and publishes it. Thus, the record on disk and the live row show the same
+      sequence. The phases of a
+      run:</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Phase</th><th>When</th></tr></thead>
       <tbody>
-        <tr><td><code>team_started</code></td><td>A team is announced with its member roster.</td></tr>
-        <tr><td><code>started</code></td><td>An agent begins; carries the task preview, the resolved model, <code>max_turns</code> and <code>deadline_s</code>.</td></tr>
-        <tr><td><code>turn_start</code></td><td>A new loop iteration starts, stamped with the budget readout below.</td></tr>
-        <tr><td><code>text</code></td><td>The agent produced text this turn (including its self-check). Buffered per round and flushed once, not once per streamed delta.</td></tr>
-        <tr><td><code>tool_call</code> / <code>tool_result</code></td><td>A tool was invoked, then returned. Each carries a short preview and a fuller one, so a row can expand to the whole input or output.</td></tr>
+        <tr><td><code>team_started</code></td><td>A foreground <code>Agent</code> call opens its card.</td></tr>
+        <tr><td><code>started</code></td><td>An agent starts. The event has the task preview, the model, <code>max_turns</code>, and <code>deadline_s</code>.</td></tr>
+        <tr><td><code>turn_start</code></td><td>A new round starts, with the budget readout below.</td></tr>
+        <tr><td><code>text</code></td><td>The agent wrote text in this round (also its self-check). The runtime sends it once for each round.</td></tr>
+        <tr><td><code>tool_call</code> / <code>tool_result</code></td><td>A tool started, then returned. Each has a short preview and a longer preview.</td></tr>
         <tr><td><code>completed</code></td><td>The agent completed its task.</td></tr>
-        <tr><td><code>stopped</code> / <code>failed</code></td><td>The agent stopped before the end of its task, or an error stopped the agent. A <code>stopped</code> phase has a <code>stop_reason</code>. The value is <code>cancelled</code> when a person or a shutdown stopped the agent. If not, the value is the limit that stopped the agent: <code>turn_limit</code>, <code>deadline</code>, <code>cost_cap</code>, or <code>refused_calls</code>. Old records can show a <code>turn_limit</code> phase for a limit stop.</td></tr>
-        <tr><td><code>team_completed</code></td><td>Every member of a team has finished.</td></tr>
+        <tr><td><code>killed</code></td><td>The run ended before the end of its task. Its <code>stop_reason</code> is <code>cancelled</code> (a person or a shutdown), or the limit: <code>round_limit</code>, <code>deadline</code>, <code>cost_cap</code>, or <code>refused_calls</code>.</td></tr>
+        <tr><td><code>failed</code></td><td>An error stopped the agent.</td></tr>
+        <tr><td><code>team_completed</code></td><td>The card of a foreground <code>Agent</code> call closes.</td></tr>
       </tbody>
     </table></div>
-    <p>Two more phases exist only in the journal, never on the bus: <code>resumed</code>, written when a
-      stopped agent is picked up again, and <code>finished</code>, the terminal record with the status,
-      stop reason and round count.</p>
+    <p>Three more phases are only in the journal, never on the bus: <code>resumed</code> (a new run of
+      a stopped agent starts), <code>message_read</code> (the agent read a message), and
+      <code>finished</code> (the last record, with the state, the stop reason, and the number of
+      rounds).</p>
 
     <h3 id="budget-readout">The budget readout on turn_start</h3>
-    <p>Every <code>turn_start</code> is stamped by <code>budget_readout</code>
-      (<code class="path">server/agents/runtime_support.py</code>), a pure function whose every input is
-      passed in, so a reloaded history gives the same readout:</p>
+    <p><code>budget_readout</code> (<code class="path">server/agents/runtime_support.py</code>) adds
+      these fields to each <code>turn_start</code>. It is a pure function, and the caller gives each
+      input. Thus, a history that you load again gives the same readout:</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Field</th><th>Value</th></tr></thead>
       <tbody>
-        <tr><td><code>max_turns</code></td><td>The round cap including any live extension granted by the Extend button.</td></tr>
-        <tr><td><code>elapsed_s</code></td><td>The run's own seconds, to one decimal, without the time spent waiting on agents it started.</td></tr>
-        <tr><td><code>deadline_s</code></td><td>The Settings time limit plus any extension. Always set.</td></tr>
-        <tr><td><code>cost_usd</code></td><td>Estimated spend so far from the run's own usage totals. Always a number ($0 for a model with no price entry).</td></tr>
-        <tr><td><code>budget_state</code></td><td><code>finishing</code> once the coming round is the last one (the cap, 90 percent of the time budget, a cost cap already tripped, or three refused calls in a row), else <code>working</code>.</td></tr>
+        <tr><td><code>max_turns</code></td><td>The round cap, with each live extension from the Extend button.</td></tr>
+        <tr><td><code>elapsed_s</code></td><td>The seconds of the run, to one decimal, without the time that it waited on agents.</td></tr>
+        <tr><td><code>deadline_s</code></td><td>The time limit from Settings, with each extension. Always set.</td></tr>
+        <tr><td><code>cost_usd</code></td><td>The estimated cost of the run. Always a number ($0 for a model with no price entry).</td></tr>
+        <tr><td><code>budget_state</code></td><td><code>finishing</code> when the next round is the last (the cap, 90 percent of the time, a cost cap, or three refused calls in a row). If not, <code>working</code>.</td></tr>
       </tbody>
     </table></div>
-    <p>The SPA reads exactly these fields for the agent pane's status line (rounds against the cap,
-      estimated cost, whether the run is finishing up) in
-      <code class="path">src/stores/agentFeedStore.ts</code>. The pane's elapsed time is wall time
-      from the browser's clock, not <code>elapsed_s</code>.</p>
+    <p>The SPA reads these fields for the status line of the agent pane in
+      <code class="path">src/stores/agentFeedStore.ts</code>. The elapsed time in the pane is wall time
+      from the clock of the browser, not <code>elapsed_s</code>.</p>
 
-    <h2 id="to-the-client">Getting to the client</h2>
-    <p>The event bus does not talk to the browser directly. While the chat turn runs the tool batch, the
-      engine (<code>run_tool_round</code> in <code class="path">server/chat/engine/tool_rounds.py</code>)
-      subscribes to the session channel and drains it in a tight loop, re-emitting each event as a <code>team_progress</code> SSE frame.
-      Draining happens <em>during</em> the batch, so a long-running <code>Team.create</code> streams
-      activity in real time instead of arriving in one burst when the tool finally returns.</p>
-    <p>Six event types are filtered out here (<code>_route_event</code>): <code>cron_event</code>,
-      <code>task_event</code>, <code>cron_progress</code>, <code>session_message</code>, <code>agent_report</code>, and <code>workflow_event</code> are skipped,
-      because a separate long-lived stream, <code>/api/sessions/events</code> (one multiplexed stream
-      that carries every session's frames with a <code>session_id</code> field), delivers those
-      (<code>task_event</code> is the unified background-task lifecycle frame, and a workflow run also has
-      its own per-run stream). The session stream also forwards agent runtime progress as
-      <code>agent_progress</code> for the dock's agent pane; the chat stream still folds the same events
-      into the turn's agent rows, and the client routes the two frames to those two consumers.
-      Skipping them prevents double delivery: a workflow's own events reach the UI through the run
-      card's stream and a <code>task_event</code>, never as this turn's agent team. On the client,
-      the SPA groups
-      <code>team_progress</code> frames by <code>team_id</code> and <code>agent_id</code> into the live
-      report card, badging spawned children under their parent. See
-      <a href="arch-chat-pipeline.html">Chat &amp; tool orchestration</a> for the wider SSE frame set
-      and <a href="arch-frontend.html">Frontend architecture</a> for how the card is rendered.</p>
+    <h2 id="to-the-client">How events get to the client</h2>
+    <p>The event bus does not send to the browser directly. While the chat turn runs the tool batch,
+      the engine (<code>run_tool_round</code> in <code class="path">server/chat/engine/tool_rounds.py</code>)
+      subscribes to the session channel and reads it in a loop. It sends each event again as a
+      <code>team_progress</code> SSE frame. This occurs <em>during</em> the batch, so a long foreground
+      <code>Agent</code> call shows its activity live.</p>
+    <p>Six event types do not go through this path (<code>_route_event</code>):
+      <code>cron_event</code>, <code>task_event</code>, <code>cron_progress</code>,
+      <code>session_message</code>, <code>agent_report</code>, and <code>workflow_event</code>. A separate
+      long-lived stream, <code>/api/sessions/events</code>, sends those. It is one stream that carries the
+      frames of each session with a <code>session_id</code> field. It also sends agent progress as
+      <code>agent_progress</code> for the agent pane, and the cards of background agents as
+      <code>agent_approval</code> and <code>agent_approval_closed</code>. </p>
+    <p>The client sends each frame to
+      one consumer, so nothing shows two times. The SPA groups <code>team_progress</code> frames by
+      <code>team_id</code> and <code>agent_id</code> into the live rows. Refer to
+      <a href="arch-chat-pipeline.html">Chat &amp; tool orchestration</a> for the full SSE frame set,
+      and to <a href="arch-frontend.html">Frontend architecture</a> for the rows.</p>
 
     <h2 id="key-files">Key files</h2>
     <div class="spec">
-      <dt><code class="path">server/agents/runtime.py</code></dt><dd><code>run_agent</code>: policy setup, model resolution, the <code>run_turn</code> drain loop, and progress events.</dd>
-      <dt><code class="path">server/agents/runtime_support.py</code></dt><dd>Worktree entry and harvest, the structured-output distillation, model resolution, and <code>budget_readout</code>.</dd>
-      <dt><code class="path">server/agents/brief.py</code></dt><dd>The parts of a brief, the guidance in the tool description, and <code>compose</code>, which builds the text the agent reads.</dd>
-      <dt><code class="path">server/agents/journal.py</code></dt><dd>The on-disk record of every run, its report template, and the relay note. See <a href="arch-agent-recorder.html">Agent flight recorder</a>.</dd>
-      <dt><code class="path">server/agents/config.py</code></dt><dd>Agent type presets, <code>with_run_limits</code> (each run's limits from Settings), the write-tool set, and <code>filter_tools_for_agent</code>.</dd>
-      <dt><code class="path">server/agents/custom_config.py</code></dt><dd>Custom <code>.whisper/agents/*.md</code> types and ephemeral <code>agent_definition</code> configs.</dd>
-      <dt><code class="path">server/agents/messaging.py</code></dt><dd>The inter-agent mailbox (<code>MessageBus</code>).</dd>
+      <dt><code class="path">server/agents/runtime.py</code></dt><dd><code>run_agent</code>: the policy, the model, the scope, the <code>run_turn</code> loop, the hooks, and the progress events.</dd>
+      <dt><code class="path">server/agents/runtime_support.py</code></dt><dd>Worktree entry and harvest, the structured-output step, model resolution, and <code>budget_readout</code>.</dd>
+      <dt><code class="path">server/agents/brief.py</code></dt><dd>The parts of a brief, and <code>compose</code>, which makes the text that the agent reads.</dd>
+      <dt><code class="path">server/agents/fork.py</code></dt><dd><code>fork_source</code> and the messages of a fork.</dd>
+      <dt><code class="path">server/agents/inbox.py</code></dt><dd>The inbox that a run reads each round, and the <code>[Messages]</code> note of the report.</dd>
+      <dt><code class="path">server/agents/run_clock.py</code></dt><dd>The hard end of the run (<code>watch_deadline</code>) and the interrupted results (<code>pair_interrupted</code>).</dd>
+      <dt><code class="path">server/agents/outcome.py</code></dt><dd>The job states and the stop reasons, in one vocabulary.</dd>
+      <dt><code class="path">server/agents/agent_hooks.py</code></dt><dd>The <code>SubagentStart</code> and <code>SubagentStop</code> hooks.</dd>
+      <dt><code class="path">server/approval/agent_asks.py</code></dt><dd>The approval cards of a background agent that a chat started.</dd>
+      <dt><code class="path">server/agents/journal.py</code></dt><dd>The on-disk record of each run, its report template, and the relay note. Refer to <a href="arch-agent-recorder.html">Agent flight recorder</a>.</dd>
+      <dt><code class="path">server/agents/config.py</code></dt><dd>The built-in types, <code>with_run_limits</code>, the write-tool set, <code>MAX_AGENT_DEPTH</code>, and <code>filter_tools_for_agent</code>.</dd>
+      <dt><code class="path">server/agents/custom_config.py</code></dt><dd>The agent files in <code>.whisper/agents/*.md</code>.</dd>
+      <dt><code class="path">server/agents/tool_access.py</code></dt><dd>What a run can run and what each round offers.</dd>
+      <dt><code class="path">server/agents/messaging.py</code></dt><dd>The message bus (<code>MessageBus</code>).</dd>
       <dt><code class="path">server/agents/event_bus.py</code></dt><dd>The per-session, thread-safe progress queue (<code>AgentEventBus</code>).</dd>
-      <dt><code class="path">server/agents/registry.py</code></dt><dd>Tracks active agents, their hierarchy, and status for <code>ListAgents</code> and the UI.</dd>
-      <dt><code class="path">server/agents/providers/</code></dt><dd>The one-shot structured-output adapters (<code>_distill_structured</code>), <code>AGENT_CALL_CONCURRENCY</code> and <code>model_key_for_id</code>; the main loop uses the chat engine's adapters.</dd>
-      <dt><code class="path">server/git/worktree_harvest.py</code></dt><dd><code>harvest_agent_worktree</code>: applies a worktree-isolated agent's changes uncommitted onto the spawning branch.</dd>
-      <dt><code class="path">server/agents/completion_inject.py</code></dt><dd><code>inject_completions</code>: folds a detached agent's result into a later turn.</dd>
-      <dt><code class="path">server/tasks/</code></dt><dd>The unified background-task package (<code>registry.py</code>, <code>agents.py</code>, <code>tools.py</code>, <code>events.py</code>) that backs detached agents.</dd>
-      <dt><code class="path">server/agent_tools/</code></dt><dd><code>execute_team_create</code> / <code>execute_team_delete</code>, the team schemas, and the <code>Agent</code> <code>detach</code> path.</dd>
+      <dt><code class="path">server/agents/registry.py</code></dt><dd>The active agents, their hierarchy, and their state.</dd>
+      <dt><code class="path">server/agent_tools/spawn.py</code></dt><dd>The <code>Agent</code> tool (foreground and background) and <code>SendMessage.agent</code>.</dd>
+      <dt><code class="path">server/git/worktree_harvest.py</code></dt><dd><code>harvest_agent_worktree</code>: applies the changes of a worktree agent uncommitted to the branch.</dd>
+      <dt><code class="path">server/agents/completion_inject.py</code></dt><dd><code>inject_completions</code>: puts the result of a background agent into a later turn.</dd>
+      <dt><code class="path">server/tasks/</code></dt><dd>The background-task package (<code>registry.py</code>, <code>agents.py</code>, <code>tools.py</code>, <code>events.py</code>): background agents, resume, and <code>Job</code>.</dd>
     </div>
 
     <div class="callout callout--tip">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
       <div class="callout__body"><p><b>Related:</b> <a href="arch-agent-recorder.html">Agent flight recorder</a>
-        for the journal, reports and budgets,
+        for the journal, the reports, and the limits. The
+        <a href="arch-ultracode.html">Ultracode workflow runtime</a> for workflow runs. The
+        <a href="tut-subagents.html">Sub-agents</a> tutorial. Also
         <a href="arch-chat-pipeline.html">Chat &amp; tool orchestration</a>,
         <a href="arch-tools.html">Tool dispatch &amp; executors</a>,
-        <a href="arch-cron.html">Cron / scheduled tasks</a>, the
-        <a href="arch-ultracode.html">Ultracode workflow runtime</a> that backs workflow runs,
-        and the hands-on <a href="tut-subagents.html">Sub-agents &amp; teams</a> tutorial.</p></div>
+        <a href="arch-hooks.html">Hooks</a>, and
+        <a href="arch-cron.html">Cron / scheduled tasks</a>.</p></div>
     </div>
   </main>
 

@@ -42,8 +42,8 @@
     <p>Progressive tool disclosure is on by default. Thus, the model does not get the full schema of each skill tool at the start. The model gets a short index of names and descriptions.</p>
     <p> The
       model gets the full definition of a skill with <code>ToolSearch</code> and calls the skill
-      in the same turn with <code>UseTool</code>. It can also use the
-      <code>Skill</code> tool, which is always available. A
+      by its name in the same turn. A GPT or on-device model calls it with <code>UseTool</code>.
+      The model can also use the <code>Skill</code> tool, which is always available. A
       skill is a tool. Thus, Claude reads the descriptions and calls the skill that matches.</p>
     <p>There are two types of skills:</p>
     <ul>
@@ -52,6 +52,48 @@
       <li><b>Executor skills.</b> The frontmatter names an <code>executor</code>. When the skill
         runs, backend code runs. The server code must register the executor.</li>
     </ul>
+
+    <h2 id="how-it-runs">How a skill runs</h2>
+    <p>A skill runs in one of two ways. The frontmatter of the skill selects the way:</p>
+    <ul>
+      <li><b>Inline</b>, the default. The text of the skill and your request come back as the tool
+        result. Claude obeys the instructions in this conversation. No agent starts.</li>
+      <li><b>In an agent</b>, with <code>context: fork</code>. The app starts an agent of the
+        <code>agent:</code> type, with the text of the skill as its brief. The default type is
+        <code>general</code>. The result of the skill is the report of the agent. The conversation
+        gets only the report, not the steps of the agent.</li>
+    </ul>
+    <p>Four more frontmatter keys control the skill. They use the names that Claude Code uses:</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Key</th><th>What it does</th></tr></thead>
+      <tbody>
+        <tr><td><code>context: fork</code></td><td>Runs the skill in an agent, as above. An executor skill cannot use it: the app refuses the call.</td></tr>
+        <tr><td><code>agent</code></td><td>The agent type for <code>context: fork</code>: a built-in type or the name of an agent file.</td></tr>
+        <tr><td><code>disable-model-invocation: true</code></td><td>Only you start the skill, with <code>/name</code>. When the model calls it in a different turn, the app refuses the call. The skill list, <code>ToolSearch</code> and <code>Skill</code> with no <code>skill_name</code> do not show the skill to the model.</td></tr>
+        <tr><td><code>user-invocable: false</code></td><td>The <code>/</code> menu does not show the skill, and the app refuses a <code>/name</code> request for it. The model can call it.</td></tr>
+        <tr><td><code>allowed-tools</code></td><td>A list of tools, for example <code>Read, Bash(git status:*)</code>. After the skill runs inline, these calls need no approval card until the turn ends. The list does not stop a different tool.</td></tr>
+      </tbody>
+    </table></div>
+    <p>An entry of <code>allowed-tools</code> names a tool as the model calls it
+      (<code>Bash</code>, <code>Write</code>), or by its ID (<code>Terminal.run</code>). Text in
+      parentheses limits the entry:</p>
+    <ul>
+      <li>For a command, <code>git status:*</code> matches each command that starts with
+        <code>git status</code>. A pattern with <code>*</code> matches as a glob. Other text must
+        be the full command.</li>
+      <li>For a file tool, the text is a glob for the path, for example
+        <code>Write(notes/*.md)</code>.</li>
+      <li>A command that contains <code>;</code>, <code>&amp;</code>, <code>|</code>,
+        <code>`</code>, <code>$(</code>, <code>&gt;</code>, <code>&lt;</code> or a new line never
+        matches. Thus, <code>git status; rm -rf ~</code> still shows a card.</li>
+    </ul>
+    <p>Some rules come before <code>allowed-tools</code>: the hard floors and the app's own grant and
+      configuration files. A read of a credential store, the first script of a skill and a "Block"
+      for the session also decide first.</p>
+    <p>An agent file can also load skills. List their names in the <code>skills:</code> key of the
+      agent file. The text of each skill goes into the first message of the agent, before its task.
+      A skill that is missing, off, or for the user only does not load, and the first message
+      gives the reason.</p>
 
     <h2 id="built-in">Built-in tools and skills</h2>
     <p>The core capabilities are <em>built-in tools</em>. Examples are web search, web fetch, Python scripts, shell commands, AWS operations, document analysis, and transcript summaries.
@@ -150,7 +192,8 @@ under Blockers even if it was not labelled that way. Keep it terse.</code></pre>
         skill, and then your text. For example, type <code>/standup_notes</code> and paste the
         notes after it. With no text, the skill runs on the current conversation. You can also ask Claude to use the skill
         by its name. Claude then calls <code>Skill</code> with the <code>skill_name</code> of the
-        skill and your <code>input</code>.</p></li>
+        skill and your <code>input</code>. A skill with <code>user-invocable: false</code> is not
+        in the <code>/</code> menu.</p></li>
     </ol>
 
     <div class="callout callout--tip">
@@ -166,8 +209,8 @@ under Blockers even if it was not labelled that way. Keep it terse.</code></pre>
       <code>Skill</code> tool has two jobs and no <code>action</code> argument: the input decides
       which job runs. Approval cards and activity labels show the ID of the job.</p>
     <div class="spec">
-      <dt><code>Skill</code> with no <code>skill_name</code> (ID <code>Skill.list</code>)</dt><dd>Returns each available skill with its description. Claude calls it to find the skills before it selects one.</dd>
-      <dt><code>Skill</code> with a <code>skill_name</code> (ID <code>Skill.run</code>)</dt><dd>Runs a skill. It receives a <code>skill_name</code> and an <code>input</code> text, and applies the skill to the input.</dd>
+      <dt><code>Skill</code> with no <code>skill_name</code> (ID <code>Skill.list</code>)</dt><dd>Returns each skill that the model can call, with its description. Claude calls it to find the skills before it selects one.</dd>
+      <dt><code>Skill</code> with a <code>skill_name</code> (ID <code>Skill.run</code>)</dt><dd>Runs a skill on an <code>input</code> text, inline or in an agent. Refer to <a href="#how-it-runs">How a skill runs</a>.</dd>
       <dt><code>SkillManage</code></dt><dd>Writes skills. It can read a skill and its file list, and make a skill. It can change text, add or remove a support file, and delete a skill that it made. Refer to <a href="#self-maintained">Skills that Claude writes</a>.</dd>
     </div>
     <p>Usually, you do not think of the <code>Skill</code> tool. Claude uses it when a request is not
@@ -180,8 +223,10 @@ under Blockers even if it was not labelled that way. Keep it terse.</code></pre>
     <p>You cannot edit a folder skill in the app. Edit its files on disk. The first time a skill runs a script
       from its own folder, the app shows an approval card in each permission mode except Bypass.
       When you select "Yes", the skill becomes <b>trusted</b>: the app approves its later scripts
-      automatically. In Bypass mode, the script runs with no card. In "Don't ask" mode and in a
-      run with no person (a scheduled job, a background agent), the app refuses the first script.
+      automatically. In Bypass mode, the script runs with no card. In "Don't ask" mode, the app
+      refuses the first script. A run with no person also refuses it: a scheduled job, a headless
+      run, or an agent in the foreground of a turn. A background agent that a chat started shows
+      the card in that chat.
       To remove the trust, use "Settings", "Skills".
       Refer to <a href="tut-permissions.html">Permissions &amp; approvals</a>.</p>
 

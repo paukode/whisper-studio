@@ -350,12 +350,11 @@
       <code>tool_loop_guard</code> feature flag) refuses a tool call that repeats the same arguments
       after two identical results, a call that has already failed three times unchanged, and a
       repeating cycle of calls. It also caps the tools that run away most: <code>WebSearch</code>
-      at 50 calls a turn, <code>Agent</code> at 50, <code>Team.create</code> at 20 and
-      <code>Sleep</code> at 10. From the third <code>Sleep</code> call in a turn, each result has a
+      at 50 calls a turn, <code>Agent</code> at 50 and <code>Sleep</code> at 10. From the third <code>Sleep</code> call in a turn, each result has a
       note. The note tells the model to use <code>Job.wait</code> or <code>Workflow.wait</code>. The
       <code>tool_loop_caps</code> object overlays those numbers by tool name, and a cap of
       <code>0</code> turns that tool's cap off:</p>
-    <div class="code-block"><pre><code>"tool_loop_caps": { "WebSearch": 10, "Team.create": 0 }</code></pre></div>
+    <div class="code-block"><pre><code>"tool_loop_caps": { "WebSearch": 10, "Agent": 0 }</code></pre></div>
     <p>Tools that repeat on purpose (<code>Job.status</code>, <code>Job.wait</code>,
       <code>Workflow.wait</code>, <code>Sleep</code> and similar tools) are exempt from the repeat checks. The caps still apply to them.</p>
 

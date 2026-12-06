@@ -160,8 +160,7 @@
     <p>These run work alongside the main conversation without derailing it.</p>
 
     <p>To give a task to one agent, use an <code>@agent-&lt;type&gt;</code> mention. Refer to
-      <a href="#agents">Agent mentions</a> and <a href="tut-subagents.html">Sub-agents &amp;
-      teams</a>.</p>
+      <a href="#agents">Agent mentions</a> and <a href="tut-subagents.html">Sub-agents</a>.</p>
 
     <h3 id="workflow">/workflow</h3>
     <p><code>/workflow &lt;saved-name&gt;</code> launches a <b>saved workflow</b> by name: a deterministic
@@ -187,6 +186,11 @@
       <code>/my-skill tidy these notes</code>. The skill runs on that text. With no text, the skill
       runs on the current conversation. The server adds a line that asks the model to call the
       skill.</p>
+    <p>The frontmatter of a skill controls the menu. A skill with
+      <code>user-invocable: false</code> is not in the menu, and the server refuses a
+      <code>/name</code> request for it. A skill with <code>disable-model-invocation: true</code> runs
+      only from <code>/name</code>: the model can call it only in the turn that you start with
+      <code>/name</code>. Refer to <a href="tut-skills.html#how-it-runs">How a skill runs</a>.</p>
     <p>You can also name a skill inside a sentence, for example
       <code>tidy these notes with /my-skill</code>. Type <code>/</code> after a space and the menu
       shows the skills. The model gets the full sentence. If a sentence names more than one skill,
@@ -274,8 +278,8 @@
 
     <h3 id="agents">Agent mentions</h3>
     <p><code>@agent-&lt;type&gt;</code> gives the task to an agent of that type. The types are
-      <code>general</code>, <code>explore</code>, <code>plan</code>, <code>verify</code>, and
-      <code>coordinator</code>, and your custom types. A custom type is a
+      <code>general</code>, <code>explore</code>, <code>plan</code> and <code>verify</code>, and
+      your custom types. A custom type is a
       <code>.whisper/agents/*.md</code> file in your user folder
       (<code class="path">~/.whisper/agents/</code>) or in the project. For each type, the menu shows
       the <code>description</code> from the frontmatter of the file. Refer to
