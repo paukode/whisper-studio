@@ -75,6 +75,17 @@ describe('AppConfigResponseSchema', () => {
       expect(result.data.effort_level).toBe('medium');
     }
   });
+
+  it('reads the Ultracode switch as a boolean that is off when absent', () => {
+    for (const on of [true, false]) {
+      const result = AppConfigResponseSchema.safeParse({ effort_level: 'low', ultracode: on });
+      expect(result.success && result.data.ultracode).toBe(on);
+    }
+    const absent = AppConfigResponseSchema.safeParse({});
+    expect(absent.success && absent.data.ultracode).toBe(false);
+    // The switch is a boolean, never a level name.
+    expect(AppConfigResponseSchema.safeParse({ ultracode: 'max' }).success).toBe(false);
+  });
 });
 
 // ── ModelsResponseSchema ──
@@ -88,6 +99,24 @@ describe('ModelsResponseSchema', () => {
       expect(result.data.models).toHaveLength(1);
       expect(result.data.default).toBe('opus');
     }
+  });
+
+  // The row is a plain z.object: a key it does not declare is dropped. The
+  // Ultracode switch is enabled by supports_ultracode, so losing the key here
+  // would disable the switch on every model with no error.
+  it('keeps supports_ultracode on each row, false when the server omits it', () => {
+    const rows = [
+      { key: 'opus', name: 'Opus', effort_levels: ['high', 'max'], supports_ultracode: true },
+      { key: 'haiku', name: 'Haiku', supports_ultracode: false },
+      { key: 'old', name: 'Old row' },
+    ];
+    const result = ModelsResponseSchema.safeParse({ models: rows, default: 'opus' });
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    const parsed = Object.fromEntries(result.data.models.map((m) => [m.key, m.supports_ultracode]));
+    expect(parsed).toEqual({ opus: true, haiku: false, old: false });
+    // The levels are passed through as sent; the capability is its own field.
+    expect(result.data.models[0].effort_levels).toEqual(rows[0].effort_levels);
   });
 });
 
@@ -242,23 +271,45 @@ describe('SSEEventDataSchema', () => {
   });
 
   // Same trap, same nested object: without effort_label in the schema the card
-  // posts no effort and the approved run reasons at the provider default while
-  // the composer still reads "Ultracode".
+  // posts no effort and the approved run reasons at the provider default,
+  // whatever thinking level the composer shows.
   it('keeps workflow_preview.effort_label so the approved run uses the session effort', () => {
     const input = {
       workflow_preview: {
         script: 'export const meta = {}',
         name: 'repo-review',
         model_id: 'global.anthropic.claude-sonnet-5',
-        effort_label: 'ultracode',
+        effort_label: 'max',
         budget_tokens: null,
       },
     };
     const result = SSEEventDataSchema.safeParse(input);
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data.workflow_preview?.effort_label).toBe('ultracode');
+      expect(result.data.workflow_preview?.effort_label).toBe(input.workflow_preview.effort_label);
     }
+  });
+
+  // And again in turn_downgrade: a turn that asked for Ultracode on a model
+  // that cannot orchestrate runs without it. If the key is not declared the
+  // nested object drops it and the toast has nothing to report.
+  it('keeps turn_downgrade.ultracode_dropped, and takes a frame without it', () => {
+    const frame = {
+      requested_model: 'sonnet5.5',
+      effective_model: 'sonnet5.5',
+      requested_effort: 'high',
+      effective_effort: 'high',
+      model_changed: false,
+      effort_changed: false,
+      reason: 'this model cannot run workflows',
+    };
+    const dropped = SSEEventDataSchema.safeParse({ turn_downgrade: { ...frame, ultracode_dropped: true } });
+    expect(dropped.success).toBe(true);
+    if (dropped.success) expect(dropped.data.turn_downgrade).toEqual({ ...frame, ultracode_dropped: true });
+
+    const plain = SSEEventDataSchema.safeParse({ turn_downgrade: frame });
+    expect(plain.success).toBe(true);
+    if (plain.success) expect(plain.data.turn_downgrade?.ultracode_dropped).toBeUndefined();
   });
 
   it('validates every goal_eval verdict, not_checked included', () => {

@@ -4,6 +4,8 @@ import { z } from 'zod';
 export const AppConfigResponseSchema = z.object({
   chat_models: z.record(z.string(), z.string()).optional().default({}),
   effort_level: z.string().optional().default('medium'),
+  // The Ultracode switch (workflow orchestration), saved next to the level.
+  ultracode: z.boolean().optional().default(false),
   permission_mode: z.string().optional().default('default'),
   transcription_backend: z.enum(['whisper', 'streaming']).optional().default('streaming'),
   // Where indexing/RAG capabilities run: cloud (Bedrock) | hybrid (per-capability) | local (on-device).
@@ -32,6 +34,9 @@ export const ModelsResponseSchema = z.object({
     // Per-model effort catalogue (empty ⇒ no effort, e.g. Haiku).
     effort_levels: z.array(z.string()).optional().default([]),
     default_effort: z.string().optional().default('medium'),
+    // The model can run workflow orchestration. This row is a plain z.object,
+    // so the key must stay declared: dropped, the default false would switch
+    // Ultracode off on every model with no error.
     supports_ultracode: z.boolean().optional().default(false),
   })).optional().default([]),
   // '' when the active mode can run nothing (never a hardcoded cloud stand-in).

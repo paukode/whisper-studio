@@ -3,19 +3,31 @@ import { fireEvent, render, screen } from '@testing-library/react';
 
 // settingsStore imports the api client; stub so rendering is inert.
 vi.mock('@/api/client', () => ({ get: vi.fn(), put: vi.fn(() => Promise.resolve({})), post: vi.fn(), del: vi.fn() }));
+// The Context row of an on-device model needs the theme provider; these tests
+// are about the rows around it.
+vi.mock('./LocalContextWindowSlider', () => ({ LocalContextWindowSlider: () => null }));
 
 import { PermissionGroup, ThinkGroup, WorkspaceGroup } from './ComposerGroups';
+import { put } from '@/api/client';
 import { getActiveChatStore } from '@/stores/sessionRuntimes';
 import { useSettingsStore } from '@/stores/settingsStore';
-import { EFFORT_NOTES } from '@/utils/effortNotes';
+import type { ModelEntry } from '@/types/settings';
+import { turnModelSettings } from '@/hooks/chatStream/turnSettings';
+import { EFFORT_NOTES, ULTRACODE_NOTE, ULTRACODE_UNAVAILABLE_NOTE } from '@/utils/effortNotes';
 
-const CLOUD_TIERS = ['low', 'medium', 'high', 'extra', 'max', 'ultracode'];
+const CLOUD_TIERS = ['low', 'medium', 'high', 'extra', 'max'];
+
+/** A cloud model that can orchestrate, one that cannot, and an on-device one. */
+const LUNA: ModelEntry = { key: 'luna', name: 'GPT-6 Luna', effort_levels: CLOUD_TIERS, supports_ultracode: true };
+const HAIKU: ModelEntry = { key: 'haiku', name: 'Haiku', effort_levels: ['low', 'high'], supports_ultracode: false };
+const GEMMA: ModelEntry = { key: 'gemma', name: 'Gemma 4', is_local: true, effort_levels: ['none', 'low', 'max'], supports_ultracode: false };
 
 function setCloudModel(effortLevel = 'max', tiers: string[] = CLOUD_TIERS) {
   useSettingsStore.setState({
-    models: [{ key: 'luna', name: 'GPT-6 Luna', effort_levels: tiers }] as never,
+    models: [{ ...LUNA, effort_levels: tiers }, HAIKU, GEMMA],
     selectedModel: 'luna',
     effortLevel,
+    ultracode: false,
   });
 }
 
@@ -85,6 +97,115 @@ describe('ThinkGroup capsule', () => {
     });
     renderThink(false);
     expect(screen.getByTitle('Thinking: Off')).toBeTruthy();
+  });
+
+  it('shows Ultracode beside the level only while it is active', () => {
+    const { rerender } = renderThink(false);
+    const capsule = () => screen.getByRole('button', { name: /^How it thinks:/ });
+    const again = () => rerender(
+      <ThinkGroup open={false} onToggle={vi.fn()} onClose={vi.fn()} modelOpen={false} onToggleModel={vi.fn()} onSelectModel={vi.fn()} />,
+    );
+    expect(screen.queryByTestId('ultracode-chip')).toBeNull();
+    expect(capsule().getAttribute('aria-label')).not.toMatch(/Ultracode/);
+
+    useSettingsStore.setState({ ultracode: true });
+    again();
+    // The level stays a real level; Ultracode is its own segment.
+    expect(screen.getByTitle('Thinking: Max')).toHaveTextContent('Max');
+    expect(screen.getByTestId('ultracode-chip')).toHaveTextContent('Ultracode');
+    expect(capsule().getAttribute('aria-label')).toMatch(/thinking Max, Ultracode on$/);
+
+    // The same stored choice on models that cannot orchestrate: not shown.
+    for (const key of [HAIKU.key, GEMMA.key]) {
+      useSettingsStore.setState({ selectedModel: key });
+      again();
+      expect(screen.queryByTestId('ultracode-chip'), key).toBeNull();
+      expect(capsule().getAttribute('aria-label'), key).not.toMatch(/Ultracode/);
+    }
+  });
+
+  it('keeps the Ultracode text out of the segment that a narrow composer hides', () => {
+    // static/style.css hides `.cg-think .cg-t` under 600px. The indication
+    // must not sit inside that segment, or a narrow composer would hide it.
+    useSettingsStore.setState({ ultracode: true });
+    renderThink(false);
+    expect(screen.getByTestId('ultracode-chip').closest('.cg-think')).toBeNull();
+  });
+});
+
+describe('ThinkGroup Ultracode switch', () => {
+  beforeEach(() => {
+    setCloudModel('high');
+    vi.mocked(put).mockClear();
+  });
+
+  const ultracodeSwitch = () => screen.getByRole('switch', { name: 'Ultracode' });
+
+  it('is the row directly under Thinking and says what it costs', () => {
+    renderThink();
+    const row = screen.getByTestId('ultracode-row');
+    expect(row.previousElementSibling).toHaveTextContent('Thinking');
+    expect(row.previousElementSibling).toContainElement(screen.getByRole('radiogroup', { name: 'Thinking level' }));
+    expect(row).toHaveTextContent('Ultracode');
+    expect(screen.getByTestId('ultracode-note')).toHaveTextContent(ULTRACODE_NOTE);
+    expect(ultracodeSwitch()).toBeEnabled();
+    expect(ultracodeSwitch()).not.toBeChecked();
+  });
+
+  it('turns the stored switch on and off and saves the config key each time', () => {
+    renderThink();
+    for (const on of [true, false]) {
+      fireEvent.click(ultracodeSwitch());
+      expect(useSettingsStore.getState().ultracode).toBe(on);
+      expect(vi.mocked(put)).toHaveBeenLastCalledWith('/api/config', { ultracode: on });
+      expect((ultracodeSwitch() as HTMLInputElement).checked).toBe(on);
+    }
+  });
+
+  it('is independent of the thinking level: neither control moves the other', () => {
+    renderThink();
+    fireEvent.click(ultracodeSwitch());
+    for (const level of CLOUD_TIERS) {
+      fireEvent.click(screen.getByTestId(`effort-option-${level}`));
+      expect(useSettingsStore.getState().ultracode, level).toBe(true);
+      // The turn carries the selected level and the switch, at every level.
+      expect(turnModelSettings(), level).toEqual({ model: LUNA.key, effort_level: level, ultracode: true });
+    }
+    fireEvent.click(ultracodeSwitch());
+    expect(useSettingsStore.getState().effortLevel).toBe(CLOUD_TIERS[CLOUD_TIERS.length - 1]);
+    expect(turnModelSettings().ultracode).toBe(false);
+  });
+
+  it.each([
+    ['a model that cannot run workflows', HAIKU],
+    ['an on-device model', GEMMA],
+  ])('stays visible but disabled, with the reason, for %s', (_name, model) => {
+    useSettingsStore.setState({ ultracode: true, selectedModel: model.key });
+    renderThink();
+    expect(screen.getByTestId('ultracode-row')).toBeVisible();
+    expect(ultracodeSwitch()).toBeDisabled();
+    expect(ultracodeSwitch()).not.toBeChecked();
+    expect(screen.getByTestId('ultracode-note')).toHaveTextContent(ULTRACODE_UNAVAILABLE_NOTE);
+    // The turn sends false, the stored choice is kept.
+    expect(turnModelSettings().ultracode).toBe(false);
+    expect(useSettingsStore.getState().ultracode).toBe(true);
+    expect(vi.mocked(put)).not.toHaveBeenCalled();
+  });
+
+  it('applies the stored choice again on a model that can orchestrate', () => {
+    useSettingsStore.setState({ ultracode: true });
+    const { rerender } = renderThink();
+    const again = () => rerender(
+      <ThinkGroup open onToggle={vi.fn()} onClose={vi.fn()} modelOpen={false} onToggleModel={vi.fn()} onSelectModel={vi.fn()} />,
+    );
+    useSettingsStore.getState().setSelectedModel(HAIKU.key);
+    again();
+    expect(ultracodeSwitch()).not.toBeChecked();
+    useSettingsStore.getState().setSelectedModel(LUNA.key);
+    again();
+    expect(ultracodeSwitch()).toBeChecked();
+    expect(ultracodeSwitch()).toBeEnabled();
+    expect(turnModelSettings().ultracode).toBe(true);
   });
 });
 

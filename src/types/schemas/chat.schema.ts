@@ -195,7 +195,7 @@ export const SSEEventDataSchema = z.object({
     model_id: z.string().optional(),
     // The session's effort, for exactly the same reason and with exactly the
     // same failure mode if it is left out: an approved run would launch with no
-    // effort at all while the composer still read "Ultracode".
+    // effort at all, whatever thinking level the composer showed.
     effort_label: z.string().optional(),
     // The resolved root every agent this run spawns will be pinned to — shown
     // so the user approves the actual folder, and echoed back on launch so a
@@ -272,8 +272,10 @@ export const SSEEventDataSchema = z.object({
     id: z.string().optional(),
   }).optional(),
   // This turn is not running what the composer shows: a budget fallback
-  // swapped the model, and/or the resolved model could not honour the
-  // requested effort. Both halves ride one event so the UI can say which.
+  // swapped the model, the resolved model could not honour the requested
+  // effort, and/or the turn asked for Ultracode on a model that cannot
+  // orchestrate. All parts ride one event so the UI can say which. A nested
+  // z.object drops undeclared keys, so each part is declared here.
   turn_downgrade: z.object({
     requested_model: z.string(),
     effective_model: z.string(),
@@ -281,6 +283,7 @@ export const SSEEventDataSchema = z.object({
     effective_effort: z.string(),
     model_changed: z.boolean(),
     effort_changed: z.boolean(),
+    ultracode_dropped: z.boolean().optional(),
     reason: z.string(),
   }).optional(),
 

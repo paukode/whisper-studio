@@ -17,10 +17,29 @@ function basePreview(overrides: Partial<Parameters<typeof WorkflowPreviewCard>[0
     phases: ['a'],
     budget_tokens: 600000,
     model_id: 'global.anthropic.claude-opus-5',
-    effort_label: 'ultracode',
+    effort_label: 'max',
     ...overrides,
   };
 }
+
+describe('WorkflowPreviewCard launch refusal', () => {
+  beforeEach(() => {
+    launchRunMock.mockClear();
+    useSessionStore.setState({ currentSessionId: 'sess-1' });
+    localStorage.clear();
+  });
+
+  it('shows the reason the server gave when it refuses the launch', async () => {
+    const reason = '"ultracode" is not a thinking level';
+    launchRunMock.mockRejectedValueOnce(new Error(reason));
+    render(<WorkflowPreviewCard preview={basePreview()} />);
+    await act(async () => {
+      fireEvent.click(screen.getByText('Approve & run'));
+      await Promise.resolve();
+    });
+    expect(screen.getByText((text) => text.includes(reason))).toBeTruthy();
+  });
+});
 
 describe('WorkflowPreviewCard workspace_path wiring', () => {
   beforeEach(() => {

@@ -2187,6 +2187,12 @@ input.segment-speaker {
 .cg-model { color: var(--text-heading); }
 .cg-model .cg-t { max-width: 180px; }
 .cg-think { color: var(--accent); }
+/* Ultracode is on: an active item (accent tint, accent text). The text stays
+   at every composer width, because the switch starts costly runs. */
+.cg-ultra {
+    flex-shrink: 0; margin-left: 2px; padding: 5px 9px;
+    background: var(--accent-dim); color: var(--accent);
+}
 .cg-ws .cg-t { max-width: 150px; }
 .cg-ws.on { color: var(--text-heading); }
 .cg-perm.tone-safe { color: var(--success); }
@@ -2197,10 +2203,18 @@ input.segment-speaker {
 @container composer (max-width: 600px) {
     .cg-ws .cg-t { max-width: 70px; }
     .cg-think .cg-t { display: none; }
+    /* The Ultracode chip takes its room from the workspace name, not from the model name. */
+    .composer-box:has(.cg-ultra) .cg-ws .cg-t { display: none; }
 }
 @container composer (max-width: 480px) {
     .cg-ws .cg-t, .cg-perm .cg-t { display: none; }
     .cg-model .cg-t { max-width: 64px; }
+    /* Ultracode keeps its word and gives its side room to the model name. */
+    .cg-ultra { margin-left: 0; padding: 5px 4px; }
+}
+/* No room for a readable model name next to the chip: the model keeps its icon and title. */
+@container composer (max-width: 440px) {
+    .composer-box:has(.cg-ultra) .cg-model .cg-t { display: none; }
 }
 
 .cg-panel {
@@ -2301,6 +2315,11 @@ input.segment-speaker {
 .cg-segctl button:hover { color: var(--text-heading); }
 .cg-segctl button.on { background: var(--bg-surface); color: var(--accent); box-shadow: var(--shadow-sm); }
 .cg-note, .cg-muted { font-size: var(--fs-caption); color: var(--text-muted); line-height: 1.45; }
+/* A switch row of a panel: the caption, then the switch at the row's end. */
+.cg-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+.cg-switch .cg-note { min-width: 0; }
+.cg-switch.off .toggle-slider { opacity: 0.5; cursor: not-allowed; }
+.cg-switch .toggle-switch input:focus-visible + .toggle-slider { box-shadow: 0 0 0 2px var(--accent-dim); border-color: var(--accent); }
 .cg-ws-current {
     font-family: var(--font-mono); font-size: var(--fs-caption); color: var(--text-secondary);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -6211,6 +6230,14 @@ button.ws-git-status-badge:hover {
     padding: 1px 6px;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border);
+}
+/* Ultracode is active for the selected model: an active item. */
+.asb-ultracode {
+    padding: 1px 6px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--accent);
+    background: var(--accent-dim);
+    color: var(--accent);
 }
 .asb-git {
     font-family: var(--font-mono);

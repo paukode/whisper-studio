@@ -34,6 +34,7 @@ import { toolMetaFromFrame } from './toolMeta';
 import { patchCommittedRows } from './committedRows';
 import { NOT_RUN_RESULT } from './notRun';
 import { activeMs } from './waitClock';
+import { turnDowngradeMessage } from './turnDowngrade';
 
 // Augment Window for SSE diagnostics access
 declare global {
@@ -794,18 +795,16 @@ export async function readSSEStream(
 
           // ── turn_downgrade (this turn isn't what the composer shows) ──
           // Emitted once by server/chat/routes.py when a budget fallback
-          // swapped the model and/or the resolved model couldn't honour the
-          // requested effort. Without this the turn silently runs cheaper
-          // and shallower while the chips still read what the user picked.
+          // swapped the model, the resolved model couldn't honour the
+          // requested effort, and/or the turn asked for Ultracode on a model
+          // that cannot orchestrate. Without this the turn silently runs
+          // cheaper and shallower while the chips still read what the user
+          // picked.
           if (parsed.turn_downgrade) {
-            const d = parsed.turn_downgrade;
-            const parts: string[] = [];
-            if (d.model_changed) parts.push(`model ${d.requested_model} → ${d.effective_model}`);
-            if (d.effort_changed) parts.push(`effort ${d.requested_effort} → ${d.effective_effort}`);
             useUIStore.getState().addToast({
               type: 'info',
               title: 'This turn was downgraded',
-              message: `${parts.join(', ')} (${d.reason}).`,
+              message: turnDowngradeMessage(parsed.turn_downgrade),
               duration: 8000,
               persist: false,
             });

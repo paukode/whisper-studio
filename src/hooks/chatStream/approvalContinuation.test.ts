@@ -13,7 +13,7 @@ function card(over: Partial<PendingApproval>): PendingApproval {
     payload: {},
     alwaysAsks: false,
     sessionId: 's1',
-    turnSettings: { model: 'm', effort_level: 'normal' },
+    turnSettings: { model: 'm', effort_level: 'normal', ultracode: false },
     ...over,
   };
 }

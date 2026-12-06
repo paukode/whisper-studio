@@ -29,6 +29,7 @@ import { useSessionStore } from '@/stores/sessionStore';
 const SETTINGS: TurnModelSettings = {
   model: 'test-model',
   effort_level: 'normal',
+  ultracode: false,
 };
 
 /** Build an SSE Response from a list of frame objects, terminated by [DONE]. */
@@ -81,6 +82,52 @@ describe('readSSEStream', () => {
     // duration 0 = persistent (no auto-dismiss timer).
     expect(toast!.duration).toBe(0);
     expect(toast!.message).toContain('limit of $0.50');
+  });
+
+  it('a turn_downgrade frame that only drops Ultracode still tells the user', async () => {
+    // The turn asked for Ultracode and the model it runs on cannot
+    // orchestrate: model and effort are unchanged, so the toast would have
+    // nothing to say if the frame's ultracode_dropped key were dropped on the
+    // way (the nested Zod object) or ignored by the text.
+    const frame = {
+      requested_model: 'sonnet5.5',
+      effective_model: 'sonnet5.5',
+      requested_effort: 'high',
+      effective_effort: 'high',
+      model_changed: false,
+      effort_changed: false,
+      ultracode_dropped: true,
+      reason: 'this model cannot run workflows',
+    };
+
+    await readSSEStream(sseResponse([{ turn_downgrade: frame }]), 'sess-uc-dropped', new AbortController().signal, SETTINGS);
+
+    const toast = useUIStore.getState().toasts.find((t) => t.title === 'This turn was downgraded');
+    expect(toast).toBeTruthy();
+    expect(toast!.message).toContain('Ultracode off');
+    expect(toast!.message).toContain(frame.reason);
+    // Nothing else changed, so nothing else is reported.
+    expect(toast!.message).not.toContain('model sonnet5.5');
+    expect(toast!.message).not.toContain('effort high');
+  });
+
+  it('a turn_downgrade frame without ultracode_dropped does not mention Ultracode', async () => {
+    const frame = {
+      requested_model: 'opus5.5',
+      effective_model: 'haiku',
+      requested_effort: 'max',
+      effective_effort: 'none',
+      model_changed: true,
+      effort_changed: true,
+      reason: 'model fallback',
+    };
+
+    await readSSEStream(sseResponse([{ turn_downgrade: frame }]), 'sess-downgrade', new AbortController().signal, SETTINGS);
+
+    const toast = useUIStore.getState().toasts.find((t) => t.title === 'This turn was downgraded');
+    expect(toast!.message).toContain(`${frame.requested_model} → ${frame.effective_model}`);
+    expect(toast!.message).toContain(`${frame.requested_effort} → ${frame.effective_effort}`);
+    expect(toast!.message).not.toContain('Ultracode');
   });
 
   it('usage frame prefers cumulative totals over per-round counts', async () => {
@@ -325,11 +372,12 @@ describe('sendApprovalContinuation', () => {
     payload: { command: 'git checkout -b docs/x' },
     sessionId: 'sess-resume',
     alwaysAsks: false,
-    turnSettings: { model: 'gpt5.6sol', effort_level: 'ultracode' },
+    turnSettings: { model: 'gpt5.6sol', effort_level: 'max', ultracode: true },
   };
 
   afterEach(() => {
     for (const id of useRuntimeIndex.getState().liveIds) dropRuntime(id);
+    useSettingsStore.setState({ models: [], ultracode: false });
     vi.restoreAllMocks();
   });
 
@@ -411,10 +459,12 @@ describe('sendApprovalContinuation', () => {
 
   it('resumes on the settings the paused turn ran on, not on the picker', async () => {
     // The picker is window-wide: another session picked a local model and a
-    // lower effort while this card waited. The resumed half must not follow.
+    // lower effort and switched Ultracode off while this card waited. The
+    // resumed half must not follow.
     useSettingsStore.setState({
       selectedModel: 'local_gemma',
       effortLevel: 'low',
+      ultracode: false,
     });
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
@@ -423,8 +473,33 @@ describe('sendApprovalContinuation', () => {
     await sendApprovalContinuation(approval, 'sess-resume', true, undefined, { ok: true });
 
     const body = JSON.parse(String(fetchSpy.mock.calls[0][1]!.body)) as Record<string, unknown>;
-    expect(body.model).toBe('gpt5.6sol');
-    expect(body.effort_level).toBe('ultracode');
+    expect(body.model).toBe(approval.turnSettings.model);
+    expect(body.effort_level).toBe(approval.turnSettings.effort_level);
+    expect(body.ultracode).toBe(true);
+  });
+
+  it('a turn that paused without Ultracode resumes without it when the picker now has it on', async () => {
+    // The reverse case: the switch went on (for a model that can orchestrate)
+    // while the card waited. The second half of the turn must not gain the
+    // Workflow tools, so the body says false and not nothing.
+    useSettingsStore.setState({
+      models: [{ key: 'gpt5.6sol', name: 'GPT', effort_levels: ['low', 'max'], supports_ultracode: true }],
+      selectedModel: 'gpt5.6sol',
+      effortLevel: 'max',
+      ultracode: true,
+    });
+    const paused: PendingApproval = {
+      ...approval,
+      turnSettings: { ...approval.turnSettings, ultracode: false },
+    };
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(sseResponse([{ text: 'branch created' }]));
+
+    await sendApprovalContinuation(paused, 'sess-resume', true, undefined, { ok: true });
+
+    const body = JSON.parse(String(fetchSpy.mock.calls[0][1]!.body)) as Record<string, unknown>;
+    expect(body).toHaveProperty('ultracode', false);
   });
 
   it('carries the conversation so a lost paused state still has context', async () => {
@@ -535,6 +610,7 @@ describe('readSSEStream approval_request', () => {
     const opened: TurnModelSettings = {
       model: 'cloud-sonnet',
       effort_level: 'high',
+      ultracode: true,
     };
     const res = sseResponse([
       {
@@ -551,7 +627,7 @@ describe('readSSEStream approval_request', () => {
 
     await readSSEStream(res, sid, new AbortController().signal, opened);
     // The picker moving afterwards changes nothing about what this card resumes on.
-    useSettingsStore.setState({ selectedModel: 'local_gemma', effortLevel: 'low' });
+    useSettingsStore.setState({ selectedModel: 'local_gemma', effortLevel: 'low', ultracode: false });
 
     expect(getChatStore(sid).getState().currentApproval?.turnSettings).toEqual(opened);
   });

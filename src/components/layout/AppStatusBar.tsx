@@ -1,5 +1,5 @@
 import React from 'react';
-import { activeEffortLevel, useSettingsStore } from '@/stores/settingsStore';
+import { activeEffortLevel, activeUltracode, useSettingsStore } from '@/stores/settingsStore';
 import { useUIStore } from '@/stores/uiStore';
 import { useBackgroundTaskStore } from '@/stores/backgroundTaskStore';
 import { useGitStatusBar } from '@/hooks/useGitStatusBar';
@@ -7,8 +7,9 @@ import { permissionModeLabel } from '@/utils/permissionModes';
 
 /**
  * Persistent bottom status strip for the workspace column — the glanceable
- * state a CLI status line shows: model, effort/mode, git branch + dirty +
- * sync, and a running background-task count that opens the tasks panel.
+ * state a CLI status line shows: model, effort/mode, Ultracode when it is
+ * on, git branch + dirty + sync, and a running background-task count that
+ * opens the tasks panel.
  *
  * Tokens, cost and the context meter deliberately live in ONE place, the
  * composer's TokenCounter, which is where the eye already is while typing.
@@ -23,6 +24,8 @@ export const AppStatusBar: React.FC = () => {
   // The level the selected model runs at: Thinking on an on-device model.
   const effortLevel = useSettingsStore(activeEffortLevel);
   const isLocal = useSettingsStore((s) => !!s.models.find((m) => m.key === s.selectedModel)?.is_local);
+  // The switch as a turn on the selected model would send it.
+  const ultracodeOn = useSettingsStore(activeUltracode);
   const permissionMode = useSettingsStore((s) => s.config.permissionMode);
   const wsConnected = useUIStore((s) => s.wsConnected);
 
@@ -43,6 +46,12 @@ export const AppStatusBar: React.FC = () => {
       {effortLevel && effortLevel !== 'none' && (
         <span className="asb-seg asb-effort" title={isLocal ? 'Thinking level' : 'Reasoning effort'}>
           {effortLevel}
+        </span>
+      )}
+
+      {ultracodeOn && (
+        <span className="asb-seg asb-ultracode" title="Ultracode is on: the work is split across parallel agents">
+          Ultracode
         </span>
       )}
 

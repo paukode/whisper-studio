@@ -496,8 +496,24 @@ describe('useChatStream', () => {
     ]);
   });
 
-  it('an approval card remembers the model and effort its turn was sent with', async () => {
-    useSettingsStore.setState({ selectedModel: 'cloud-opus', effortLevel: 'high' });
+  /** A list where the Ultracode switch means something: one model that can
+   *  orchestrate and one on-device model that cannot. Returns the restore. */
+  function primeOrchestratingModels(ultracode: boolean): () => void {
+    const before = useSettingsStore.getState();
+    useSettingsStore.setState({
+      models: [
+        { key: 'cloud-opus', name: 'Opus', effort_levels: ['low', 'high'], supports_ultracode: true },
+        { key: 'local_gemma', name: 'Gemma', is_local: true, effort_levels: ['none', 'low'] },
+      ],
+      selectedModel: 'cloud-opus',
+      effortLevel: 'high',
+      ultracode,
+    });
+    return () => useSettingsStore.setState({ models: before.models, ultracode: before.ultracode });
+  }
+
+  it.each([true, false])('an approval card remembers the model, effort and Ultracode switch (%s) its turn was sent with', async (ultracode) => {
+    const restore = primeOrchestratingModels(ultracode);
     chatStreamOf([
       {
         approval_request: {
@@ -517,25 +533,30 @@ describe('useChatStream', () => {
     });
     const sent = (globalThis.fetch as unknown as { mock: { calls: Array<[unknown, RequestInit]> } })
       .mock.calls.find((c) => String(c[0]).includes('/api/chat'))!;
-    const body = JSON.parse(String(sent[1].body)) as { model: string; effort_level: string };
+    const body = JSON.parse(String(sent[1].body)) as { model: string; effort_level: string; ultracode: boolean };
+    expect(body.ultracode).toBe(ultracode);
 
-    // Another session picks a different model while the card waits.
-    useSettingsStore.setState({ selectedModel: 'local_gemma', effortLevel: 'low' });
+    // Another session picks a different model and flips the switch while the
+    // card waits.
+    useSettingsStore.setState({ selectedModel: 'local_gemma', effortLevel: 'low', ultracode: !ultracode });
 
     const card = getActiveChatStore().getState().currentApproval;
     expect(card?.turnSettings.model).toBe(body.model);
     expect(card?.turnSettings.effort_level).toBe(body.effort_level);
+    expect(card?.turnSettings.ultracode).toBe(body.ultracode);
+    restore();
   });
 
   // Question and folder-prompt cards pause the turn the same way an approval
   // does, and their answer is the resumed half of it: it must not pick up a
   // model chosen elsewhere while the card waited.
   describe('an answered card resumes on its own turn\'s settings', () => {
-    function bodies(): Array<{ model: string; effort_level: string }> {
+    type Body = { model: string; effort_level: string; ultracode?: boolean };
+    function bodies(): Body[] {
       const mock = globalThis.fetch as unknown as { mock: { calls: Array<[unknown, RequestInit]> } };
       return mock.mock.calls
         .filter((c) => String(c[0]).includes('/api/chat'))
-        .map((c) => JSON.parse(String(c[1].body)) as { model: string; effort_level: string });
+        .map((c) => JSON.parse(String(c[1].body)) as Body);
     }
 
     it.each([
@@ -559,6 +580,37 @@ describe('useChatStream', () => {
       const [first, resumed] = bodies();
       expect(resumed.model).toBe(first.model);
       expect(resumed.effort_level).toBe(first.effort_level);
+    });
+
+    // The Ultracode switch is part of the same record: the answer replays the
+    // boolean the turn started with, in both directions, so one turn never
+    // gains or loses the Workflow tools halfway.
+    it.each([
+      ['a question, switch on then off', true, { user_question: { question: 'Which DB?', options: ['sqlite', 'pg'], tool_use_id: 'tu_card' } }],
+      ['a question, switch off then on', false, { user_question: { question: 'Which DB?', options: ['sqlite', 'pg'], tool_use_id: 'tu_card' } }],
+      ['a folder prompt, switch on then off', true, { ws_workspace_prompt: { reason: 'no_workspace', suggested: '', recent: [], tool_use_id: 'tu_card' } }],
+      ['a folder prompt, switch off then on', false, { ws_workspace_prompt: { reason: 'no_workspace', suggested: '', recent: [], tool_use_id: 'tu_card' } }],
+    ])('%s', async (_label, ultracode, frame) => {
+      useSessionStore.setState({ currentSessionId: 'card-uc-sess', liveSessions: {}, sessions: [] });
+      const restore = primeOrchestratingModels(ultracode);
+      chatStreamOf([frame]);
+      const { result } = renderHook(() => useChatStream());
+      await act(async () => {
+        await result.current.send('set it up');
+      });
+
+      // The picker's switch flips while the card waits (the model stays one
+      // that can orchestrate, so the picker alone would now send the opposite).
+      useSettingsStore.setState({ effortLevel: 'low', ultracode: !ultracode });
+      await act(async () => {
+        await result.current.send('', { approvedToolResult: [{ tool_use_id: 'tu_card', content: 'sqlite' }] });
+      });
+
+      const [first, resumed] = bodies();
+      expect(first.ultracode).toBe(ultracode);
+      expect(resumed).toHaveProperty('ultracode', first.ultracode);
+      expect(resumed.effort_level).toBe(first.effort_level);
+      restore();
     });
   });
 

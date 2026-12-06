@@ -49,7 +49,7 @@ export const BASE_SLASH_COMMANDS: SlashCommand[] = [
   { cmd: 'compact ', icon: 'layers', desc: 'Summarize the conversation so far (add a note to say what to keep)', category: 'ai' },
   { cmd: 'doctor ', icon: 'pulse', desc: 'Run diagnostics', category: 'debug' },
   { cmd: 'doctor context ', icon: 'ruler', desc: 'Rightsize the system prompt', category: 'debug' },
-  { cmd: 'effort ', icon: 'sliders', desc: 'Set thinking depth', options: ['low', 'medium', 'high', 'extra', 'max', 'ultracode'], category: 'ai' },
+  { cmd: 'effort ', icon: 'sliders', desc: 'Set thinking depth', options: ['low', 'medium', 'high', 'extra', 'max'], category: 'ai' },
   { cmd: 'export ', icon: 'arrowDown', desc: 'Export conversation as text', category: 'general' },
   { cmd: 'goal ', icon: 'flag', desc: 'Set a goal and start working toward it (clear to end, gate add <cmd> for a must-pass check)', category: 'ai', needsText: true },
   { cmd: 'help ', icon: 'info', desc: 'Show available commands', category: 'general' },
@@ -63,6 +63,7 @@ export const BASE_SLASH_COMMANDS: SlashCommand[] = [
   { cmd: 'settings ', icon: 'wrench', desc: 'Open settings', category: 'settings' },
   { cmd: 'skills ', icon: 'zap', desc: 'Open the Skills page in Settings', category: 'settings' },
   { cmd: 'theme ', icon: 'moon', desc: 'Switch theme', options: ['auto', 'light', 'dark'], category: 'settings' },
+  { cmd: 'ultracode ', icon: 'users', desc: 'Split the work across parallel agents (on/off/status)', options: ['on', 'off', 'status'], category: 'ai' },
   { cmd: 'workflow ', icon: 'graph', desc: 'Run a saved workflow by name', category: 'ai', needsText: true },
   { cmd: 'workspace ', icon: 'folder', desc: 'Connect workspace', category: 'workspace' },
 ];

@@ -2,9 +2,8 @@
  * means for speed, cost, and quality. Shown under the Thinking control in the
  * composer's "How it thinks" panel. */
 
-/** Accurate to server/infrastructure/effort.py: extra and ultracode both send
- *  xhigh, max is the deepest raw reasoning, ultracode adds parallel
- *  orchestration. */
+/** Accurate to server/infrastructure/effort.py: extra sends xhigh, max is the
+ *  deepest reasoning. */
 export const EFFORT_NOTES: Record<string, string> = {
   none: 'No thinking. Fastest and cheapest; quality drops on anything tricky.',
   low: 'Light reasoning. Fast and cheap; good for small, clear-cut tasks.',
@@ -12,8 +11,13 @@ export const EFFORT_NOTES: Record<string, string> = {
   high: 'Thorough reasoning; the default. Slower and costlier, reliable on hard tasks.',
   extra: 'Deep reasoning (xhigh). Noticeably slower and pricier; strong on complex work.',
   max: 'Deepest reasoning, no token cap. Slowest and most expensive; peak single-model quality.',
-  ultracode: 'Deep reasoning plus parallel subagents. Slowest overall; highest quality and cost, heavy token use.',
 };
+
+/** The caption of the Ultracode switch in the same panel: what the switch
+ *  does and what it costs, and why it is off limits on a model that cannot
+ *  orchestrate. */
+export const ULTRACODE_NOTE = 'Splits the work across parallel agents. Uses many more tokens.';
+export const ULTRACODE_UNAVAILABLE_NOTE = 'This model cannot run workflows.';
 
 /** Accurate to server/local/thinking.py: llama-server caps the thinking at
  *  these token counts, a model with its own levels (gpt-oss) gets the level

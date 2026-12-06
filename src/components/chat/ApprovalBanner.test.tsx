@@ -41,7 +41,7 @@ function approval(toolUseId: string): PendingApproval {
     explanation: null,
     sessionId: SID,
     alwaysAsks: false,
-    turnSettings: { model: 'm', effort_level: 'normal' },
+    turnSettings: { model: 'm', effort_level: 'normal', ultracode: false },
   };
 }
 

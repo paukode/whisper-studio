@@ -58,6 +58,10 @@ export interface SessionMessagePayload {
 export interface TurnModelSettings {
   model: string;
   effort_level: string;
+  /** Workflow orchestration for this turn. Required, so every continuation
+   *  of a paused turn replays the recorded value and one turn cannot change
+   *  mode halfway. */
+  ultracode: boolean;
 }
 
 /** A workspace file or folder picked from the composer's @ menu. It uploads
@@ -647,8 +651,9 @@ export interface SSEEventData {
    *  the persisted answer-sources id when passages were injected. */
   grounding?: { searched: number; passages: number; id?: string };
   /** Emitted at the head of a turn that is NOT running what the composer
-   *  shows — a budget fallback swapped the model, and/or the resolved model
-   *  could not honour the requested effort. */
+   *  shows: a budget fallback swapped the model, the resolved model could not
+   *  honour the requested effort, and/or the turn asked for Ultracode and the
+   *  model it runs on cannot orchestrate. */
   turn_downgrade?: {
     requested_model: string;
     effective_model: string;
@@ -656,6 +661,8 @@ export interface SSEEventData {
     effective_effort: string;
     model_changed: boolean;
     effort_changed: boolean;
+    /** True when the turn asked for Ultracode and runs without it. */
+    ultracode_dropped?: boolean;
     reason: string;
   };
 

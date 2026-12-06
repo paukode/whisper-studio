@@ -73,7 +73,7 @@ export interface PendingApproval {
    *  "Yes, all" / "Block", since the server would ignore that choice. */
   alwaysAsks: boolean;
   sessionId: string;
-  /** Model, effort and response length of the turn that paused here. The
+  /** Model, effort and Ultracode switch of the turn that paused here. The
    *  continuation resumes on exactly these, whatever the (window-wide)
    *  picker shows by the time the user answers. */
   turnSettings: TurnModelSettings;

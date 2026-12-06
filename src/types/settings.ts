@@ -41,6 +41,9 @@ export interface ModelEntry {
   /** Effort levels this model exposes (empty means no effort, e.g. Haiku). */
   effort_levels?: string[];
   default_effort?: string;
+  /** The model can run workflow orchestration (the server's can_orchestrate).
+   *  Gates the Ultracode switch; never read the stored switch without it
+   *  (settingsStore.activeUltracode). */
   supports_ultracode?: boolean;
 }
 

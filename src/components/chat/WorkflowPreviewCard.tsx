@@ -102,6 +102,9 @@ export const WorkflowPreviewCard: React.FC<{ preview: Preview }> = ({ preview })
   );
   const [runId, setRunId] = useState<string | null>(priorRun);
   const [showScript, setShowScript] = useState(false);
+  // Why the launch was refused, in the server's words (an old card can hold
+  // a thinking level that the app no longer has).
+  const [launchError, setLaunchError] = useState('');
   const [trustedAs, setTrustedAs] = useState<string | null>(null);
   const phases = (preview.phases ?? []).map(phaseTitle);
 
@@ -137,7 +140,8 @@ export const WorkflowPreviewCard: React.FC<{ preview: Preview }> = ({ preview })
         run_id: r.run_id, name: preview.name ?? '', status: 'running',
         agents_spawned: 0, tokens_in: 0, tokens_out: 0, cost_usd: 0, cap_reached: false, error: '',
       });
-    } catch {
+    } catch (e) {
+      setLaunchError(e instanceof Error ? e.message : '');
       setState('error');
     }
   };
@@ -187,7 +191,11 @@ export const WorkflowPreviewCard: React.FC<{ preview: Preview }> = ({ preview })
         </div>
       )}
       {state === 'denied' && <div className="workflow-card-meta">Denied, not run.</div>}
-      {state === 'error' && <div className="workflow-card-meta workflow-err">Failed to launch.</div>}
+      {state === 'error' && (
+        <div className="workflow-card-meta workflow-err">
+          {launchError ? `Failed to launch: ${launchError}` : 'Failed to launch.'}
+        </div>
+      )}
       {state === 'launched' && runId && <WorkflowRunCard runId={runId} name={preview.name} />}
     </div>
   );
