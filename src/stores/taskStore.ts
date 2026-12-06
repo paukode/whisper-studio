@@ -10,9 +10,8 @@ export interface SessionTask {
 
 interface TaskState {
   /** The authoritative task list per session, fed by the `todo_update` SSE
-   *  side-effect (live) and GET /api/tasks/{session} (restore). This is the
-   *  single source of truth — the conversation shows a compact row that opens
-   *  the tasks panel in the dock, so tasks no longer fragment across turns. */
+   *  side-effect (live) and GET /api/tasks/{session} (restore). The live
+   *  Tasks card in the chat reads it (TaskCard.tsx, LiveTaskCard). */
   tasksBySession: Record<string, SessionTask[]>;
   setTasks: (sessionId: string, tasks: SessionTask[]) => void;
 }
