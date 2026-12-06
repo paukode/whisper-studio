@@ -46,6 +46,22 @@ async function load() {
   return { runtimes, refresh, applyChange, hydrate, applyEvent };
 }
 
+/** The row a long turn leaves (server/chat/turn_end_compaction.py). */
+const SUMMARY_ROW = {
+  id: 'sum-1',
+  role: 'compact_summary',
+  content: '[Context summary of earlier conversation]\nShort.',
+  timestamp: '2026-12-06T10:00:08.123456+00:00',
+  compactSummary: {
+    note: '',
+    messages: 2,
+    before_chars: 400_000,
+    after_chars: 2_000,
+    background: true,
+    before_tokens: 312_000,
+  },
+};
+
 beforeEach(() => {
   FakeEventSource.instances = [];
   vi.stubGlobal('EventSource', FakeEventSource);
@@ -153,6 +169,39 @@ describe('background commands and the terminal on the event channel', () => {
     await vi.waitFor(() =>
       expect(useUIStore.getState().terminalShow).toMatchObject({ terminalId: 'p1', cwd: '/w' }),
     );
+  });
+
+  it('puts a background summary at its place, once, before a message sent since', async () => {
+    const { runtimes } = await load();
+    runtimes.openEventChannel();
+    const chat = runtimes.getChatStore('sess-c');
+    chat.getState().setHistory(
+      [
+        { id: 'u1', role: 'user', content: 'build', timestamp: '2026-12-06T10:00:00.000Z' },
+        { id: 'a1', role: 'assistant', content: 'done', timestamp: '2026-12-06T10:00:10.000Z' },
+        { id: 'u2', role: 'user', content: 'next', timestamp: '2026-12-06T10:00:12.000Z' },
+      ],
+      {},
+      2,
+    );
+    const frame = { session_id: 'sess-c', compact_summary: { row: SUMMARY_ROW, history_rev: 2 } };
+    FakeEventSource.instances[0].emit(frame);
+    FakeEventSource.instances[0].emit(frame);
+    expect(chat.getState().messages.map((m) => m.id)).toEqual(['u1', 'a1', 'sum-1', 'u2']);
+  });
+
+  it('does not add a background summary to a window that holds another revision', async () => {
+    const { runtimes } = await load();
+    runtimes.openEventChannel();
+    const chat = runtimes.getChatStore('sess-d');
+    const first = { id: 'u1', role: 'user' as const, content: 'build', timestamp: '2026-12-06T10:00:00.000Z' };
+    // An edit, a delete, a switch or a Clear came between.
+    chat.getState().setHistory([first], {}, 3);
+    FakeEventSource.instances[0].emit({
+      session_id: 'sess-d',
+      compact_summary: { row: SUMMARY_ROW, history_rev: 2 },
+    });
+    expect(chat.getState().messages.map((m) => m.id)).toEqual(['u1']);
   });
 
   it('loads the chat history again when another window changed its versions', async () => {

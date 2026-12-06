@@ -3,6 +3,7 @@ import type { ForksIndex } from '@/types/versions';
 import type { ChatMessage, ApprovalCategory, ToolUseEvent, PreviewKind, RiskHint, TeamProgressEvent, TeamReportData, TurnModelSettings } from '@/types/chat';
 import { foldTeamProgressIntoMap, foldTeamResultsInto } from '@/hooks/chatStream/teamProgress';
 import { activeMs, beginWait, endAllWaits, endWait, waitKindOfTool, type WaitSpan, type WaitKind } from '@/hooks/chatStream/waitClock';
+import { compactSummaryIndex } from '@/utils/compactSummaryPlace';
 
 /** One wait reason per tool row. An untagged frame's row carries the tool
  *  name as its id, so two parallel untagged sleeps share an id; the sequence
@@ -212,6 +213,10 @@ export interface ChatState {
 
   // Actions
   addMessage: (message: ChatMessage) => void;
+  /** Put a compact_summary row from the session channel at its place
+   *  (utils/compactSummaryPlace), once: a row already here with the same id,
+   *  or a summary with the same timestamp, is not added again. */
+  placeCompactSummary: (row: ChatMessage) => void;
   setMessages: (messages: ChatMessage[]) => void;
   appendStreamToken: (token: string) => void;
   appendThinkingToken: (token: string) => void;
@@ -423,6 +428,19 @@ export const createChatStore = () => createStore<ChatState>()((rawSet, get) => {
     set((state) => ({
       messages: [...state.messages, message],
     }));
+  },
+
+  placeCompactSummary: (row: ChatMessage) => {
+    set((state) => {
+      const known = state.messages.some(
+        (m) =>
+          (row.id !== undefined && m.id === row.id) ||
+          (m.role === 'compact_summary' && m.timestamp === row.timestamp),
+      );
+      if (known) return {};
+      const at = compactSummaryIndex(state.messages, row.timestamp);
+      return { messages: [...state.messages.slice(0, at), row, ...state.messages.slice(at)] };
+    });
   },
 
   setMessages: (messages: ChatMessage[]) => {

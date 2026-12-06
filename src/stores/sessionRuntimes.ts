@@ -275,6 +275,10 @@ interface SessionEventFrame {
   agent_report?: AgentReportPayload;
   agent_answer?: AgentAnswerPayload;
   session_message?: SessionMessagePayload;
+  /** The whole compact_summary row a long turn left behind it
+   *  (server/chat/turn_end_compaction.py), and the history_rev of the chat
+   *  it was stored in. */
+  compact_summary?: { row?: ChatMessage; history_rev?: number | null };
   task_report?: TaskReportPayload;
   task_wake?: { task_ids: string[] };
   terminal_show?: { terminal_id: string; cwd: string; opened: boolean };
@@ -416,6 +420,21 @@ export function openEventChannel(): void {
         timestamp: payload.timestamp ?? new Date().toISOString(),
         taskReport: payload,
       });
+      return;
+    }
+    if (parsed?.compact_summary) {
+      // A long turn was summarized in the background after it ended. The
+      // row is the note that it happened, and it stands in for every row
+      // above it, so it goes at its place, not at the end: the user may
+      // have sent the next message while the summary ran. A window that
+      // holds another revision of the chat (an edit, a delete, a switch or a
+      // Clear came between) does not add it: the stored chat decides, and
+      // the next load brings the row if the chat still has it.
+      const { row, history_rev: rev } = parsed.compact_summary;
+      const chat = entry.chat.getState();
+      if (row?.role === 'compact_summary' && row.timestamp && rev === chat.historyRev) {
+        chat.placeCompactSummary(row);
+      }
       return;
     }
     if (parsed?.task_wake) {

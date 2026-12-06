@@ -481,6 +481,72 @@ def _append_message_sync(session_id: str, message: dict) -> bool:
     return True
 
 
+def _row_time(row: dict) -> datetime | None:
+    """A row's timestamp as an aware datetime (a naive one is UTC), or None."""
+    value = row.get("timestamp")
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        at = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return at if at.tzinfo else at.replace(tzinfo=UTC)
+
+
+def place_compact_summary(history: list[dict], row: dict) -> list[dict]:
+    """The history with a compact_summary row at its place.
+
+    The row's timestamp is when the history it summarizes ended. It goes
+    before the first row after that time that is not an assistant row (the
+    reply of the summarized turn is an assistant row, written when its
+    stream ended), else at the end. A message or a report that came after
+    the summarized history therefore stays after the summary: the summary
+    stands in for every row before it (visible_chat_history), so a row
+    placed before it that it does not hold would be lost to the model.
+    The client places the row with the same rule
+    (src/utils/compactSummaryPlace.ts)."""
+    at = _row_time(row)
+    index = len(history)
+    if at is not None:
+        for i, message in enumerate(history):
+            when = _row_time(message)
+            if message.get("role") != "assistant" and when is not None and when > at:
+                index = i
+                break
+    return [*history[:index], row, *history[index:]]
+
+
+async def history_rev_of(session_id: str) -> int | None:
+    """The stored session's history_rev, or None when there is no session."""
+    session = await asyncio.to_thread(load_session, session_id)
+    return None if session is None else session.history_rev
+
+
+async def add_compact_summary(session_id: str, row: dict, *, history_rev: int) -> bool:
+    """Store a compact_summary row at its place in the session's history
+    (place_compact_summary). ``history_rev`` is the session's history_rev
+    when the summary's input was read. Returns False, and stores nothing,
+    when the session does not exist (a summary never makes a session again)
+    or when a versions operation changed the chat since (an edit, a delete,
+    a switch or a Clear, server/infrastructure/session_versions.py): the
+    summary can hold turns that are no longer in the chat."""
+    async with _lock_for(session_id):
+        return await asyncio.get_event_loop().run_in_executor(
+            None, _add_compact_summary_sync, session_id, row, history_rev
+        )
+
+
+def _add_compact_summary_sync(session_id: str, row: dict, history_rev: int) -> bool:
+    with session_store.locked(session_id):
+        session = load_session(session_id)
+        if session is None or session.history_rev != history_rev:
+            return False
+        session.chat_history = place_compact_summary(session.chat_history, row)
+        session.updated_at = datetime.now(UTC).isoformat()
+        store_session(session)
+    return True
+
+
 def get_session_meta(session_id: str) -> dict | None:
     """Lightweight {title, archived} lookup, or None if the session is gone.
 
@@ -608,17 +674,25 @@ def _upsert_session(
                 # Append all backend-owned rows that aren't already in
                 # the frontend payload (frontend will start including
                 # them once it re-hydrates). A row is the same row when it
-                # has the same id, or the same timestamp.
+                # has the same id, or the same timestamp. A compact_summary
+                # row goes to its place instead: it stands in for every row
+                # before it.
                 client_rows = [
                     m for m in chat_history_frontend if m.get("role") not in PROMPT_ROLES
                 ]
                 seen_ts = {m.get("timestamp") for m in client_rows if m.get("timestamp")}
                 seen_ids = {m.get("id") for m in client_rows if m.get("id")}
-                merged_history = list(chat_history_frontend) + [
+                missing = [
                     m
                     for m in backend_owned
                     if m.get("timestamp") not in seen_ts and m.get("id") not in seen_ids
                 ]
+                merged_history = list(chat_history_frontend) + [
+                    m for m in missing if m.get("role") != "compact_summary"
+                ]
+                for m in missing:
+                    if m.get("role") == "compact_summary":
+                        merged_history = place_compact_summary(merged_history, m)
         merged_history = _enforce_backend_row_caps(merged_history)
         written = {
             "title": title,

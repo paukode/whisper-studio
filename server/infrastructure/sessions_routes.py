@@ -168,6 +168,18 @@ def _session_event_frame(ev: dict) -> dict | None:
         # flight, so a message sent to an idle (but open) session must land
         # here or it never appears live.
         return {"session_message": ev.get("sessionMessage") or {}}
+    if kind == "compact_summary":
+        # The summary a long turn left behind it, made in the background
+        # after the turn ended (server/chat/turn_end_compaction.py). The
+        # whole row, which the client puts at its place in the chat, and the
+        # history_rev it was stored at: a window that holds another revision
+        # of the chat does not add it.
+        return {
+            "compact_summary": {
+                "row": ev.get("row") or {},
+                "history_rev": ev.get("history_rev"),
+            }
+        }
     if kind == "mcp_changed":
         # App-wide, published with no session id: the MCP server list
         # changed (server/mcp.py::_bump), so every window refetches it.

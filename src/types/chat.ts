@@ -412,7 +412,9 @@ export interface AgentAnswerPayload {
   timestamp?: string;
 }
 
-/** What a /compact run did (server/chat/compact_route.py). */
+/** What a /compact run (server/chat/compact_route.py) or a background
+ *  summary at the end of a long turn (server/chat/turn_end_compaction.py)
+ *  did. */
 export interface CompactSummaryPayload {
   /** What the user asked the summary to keep; '' when no note was given. */
   note: string;
@@ -420,6 +422,11 @@ export interface CompactSummaryPayload {
   messages: number;
   before_chars: number;
   after_chars: number;
+  /** True when the app made the summary on its own, after a turn that ended
+   *  above the turn-end limit. */
+  background?: boolean;
+  /** The real prompt size (tokens) of that turn's last model call. */
+  before_tokens?: number;
 }
 
 /** A finished background command's result (server/tasks/wake.py). */

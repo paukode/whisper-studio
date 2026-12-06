@@ -49,6 +49,47 @@ def test_a_summary_that_does_not_shrink_replaces_nothing(monkeypatch):
         asyncio.run(compaction.compact_on_request(history(2), "claude", "s1"))
 
 
+def test_the_compaction_record_names_the_trigger(monkeypatch):
+    """/compact is "manual"; the summary after a long turn is "turn-end"
+    (server/chat/turn_end_compaction.py)."""
+    monkeypatch.setattr(oneshot, "one_shot", lambda *a, **k: "Short summary.")
+    triggers = []
+    monkeypatch.setattr(
+        "server.chat.compaction_log.record_start",
+        lambda session_id, trigger, before_chars: triggers.append(trigger),
+    )
+    asyncio.run(compaction.compact_on_request(history(), "claude", "s1"))
+    asyncio.run(compaction.compact_on_request(history(), "claude", "s1", trigger="turn-end"))
+    assert triggers == ["manual", "turn-end"]
+
+
+def test_a_history_too_large_for_the_summary_model_is_summarized_without_tool_results(
+    monkeypatch,
+):
+    """One long turn can be larger than the summary model's window: its tool
+    results are cleared for the summary (the calls and every message stay)."""
+    summary = Mock(return_value="Short summary.")
+    monkeypatch.setattr(oneshot, "one_shot", summary)
+    big = "r" * 150_000  # over the 120K-char window the fixture gives
+    messages = [
+        {"role": "user", "content": "read the log"},
+        {
+            "role": "assistant",
+            "content": [{"type": "tool_use", "id": "t1", "name": "Read", "input": {"p": "a"}}],
+        },
+        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": big}]},
+        {"role": "assistant", "content": "the log says the disk is full"},
+    ]
+    text, before, after = asyncio.run(
+        compaction.compact_on_request(messages, "claude", "s1", trigger="turn-end")
+    )
+    prompt = summary.call_args.args[1]
+    assert big not in prompt
+    assert compaction.RESULT_CLEARED in prompt
+    assert "the log says the disk is full" in prompt
+    assert "Short summary." in text and after < before
+
+
 def test_the_route_appends_a_backend_owned_row(monkeypatch):
     monkeypatch.setattr(oneshot, "one_shot", lambda *a, **k: "Short summary.")
     appended = []
