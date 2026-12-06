@@ -123,8 +123,12 @@ _GENERIC_ENTITY_NAMES = {
 _SEMANTIC_MERGE_MAX = 4000
 
 _SCHEMA = """
+-- files.relations is the relationship engine that mapped the file's current
+-- text, '' when none did (mapping was off, or the pass was skipped). A build
+-- with mapping on maps the files that have '' and leaves the others alone.
 CREATE TABLE IF NOT EXISTS files (
-    path TEXT PRIMARY KEY, hash TEXT, size INTEGER, mtime REAL, n_chunks INTEGER
+    path TEXT PRIMARY KEY, hash TEXT, size INTEGER, mtime REAL, n_chunks INTEGER,
+    relations TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS chunks (
     id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT, start_line INTEGER,
@@ -175,7 +179,41 @@ def _connect(ws_path: str) -> sqlite3.Connection:
         "ulower", 1, lambda s: s.lower() if isinstance(s, str) else s, deterministic=True
     )
     conn.executescript(_SCHEMA)
+    _ensure_file_relations_column(conn)
     return conn
+
+
+# What an index made before ``files.relations`` records for a file that has
+# facts: an engine mapped it, and no build wrote down which one.
+UNRECORDED_RELATION_ENGINE = "unrecorded"
+
+
+def _ensure_file_relations_column(conn: sqlite3.Connection) -> None:
+    """Add ``files.relations`` to an index made before the column existed.
+
+    A file of that index that has facts was mapped, so it is recorded as
+    mapped. A file with no facts keeps '': nothing tells a file the pass found
+    nothing in from a file the pass never saw, and the next build with mapping
+    on maps it once."""
+
+    def _has_column() -> bool:
+        return any(r[1] == "relations" for r in conn.execute("PRAGMA table_info(files)"))
+
+    if _has_column():
+        return
+    # Under the write lock, so two connections never both add the column.
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        if not _has_column():
+            conn.execute("ALTER TABLE files ADD COLUMN relations TEXT NOT NULL DEFAULT ''")
+            conn.execute(
+                "UPDATE files SET relations=? WHERE path IN (SELECT path FROM relations2)",
+                (UNRECORDED_RELATION_ENGINE,),
+            )
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
 
 
 def _invalidate(ws_path: str) -> None:

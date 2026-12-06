@@ -152,6 +152,11 @@
           with no LLM. The
           LLM may only connect two names from the already-extracted entity list, so it cannot invent
           nodes, and each relation carries a 1 to 5 strength score.</p>
+        <p>The record of each file holds the engine that made its relations. When you set typed
+          relations to on for a folder that has an index, the next build makes the relations of
+          each file that has no engine in its record. That build uses the text that the index
+          holds. It does not read the file again and it does not make new vectors. A later build
+          does not do this work again.</p>
       </div>
     </div>
     <p>After the walk, <code>dedupe_entities</code> collapses case, spacing, and punctuation variants
@@ -349,6 +354,7 @@
       <dt><code class="path">server/index/embedder.py</code></dt><dd>Qwen3 / Cohere embeddings, batching, NaN guard.</dd>
       <dt><code class="path">server/index/extractor.py</code></dt><dd>GLiNER / Haiku entity extraction.</dd>
       <dt><code class="path">server/index/relations.py</code></dt><dd>Typed relation extraction (Haiku or an on-device model; GLiNER2 extracts natively).</dd>
+      <dt><code class="path">server/index/relpass.py</code></dt><dd>The relation pass of a build for one file, and the same pass for a file that the index already holds.</dd>
       <dt><code class="path">server/index/reranker.py</code></dt><dd>Qwen3 / Cohere cross-encoder reranking.</dd>
       <dt><code class="path">server/index/store/</code></dt><dd>SQLite storage, sqlite-vec, FTS5, the entity graph, dedup.</dd>
       <dt><code class="path">server/index/chunker.py</code></dt><dd>Structure-aware, token-budgeted chunking.</dd>
