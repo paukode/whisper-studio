@@ -34,6 +34,7 @@ from server.agents.messaging import message_bus
 from server.agents.outcome import RunStatus, hit_limit, run_status
 from server.agents.providers.base import AGENT_CALL_CONCURRENCY
 from server.agents.registry import agent_registry
+from server.agents.report_checks import with_report_check
 from server.agents.run_clock import pair_interrupted, watch_deadline, with_reply
 from server.agents.run_frames import RunFrames, preview
 from server.agents.runtime_support import (  # noqa: F401 - re-exported for callers/tests
@@ -688,14 +689,9 @@ async def _run_agent_loop(
             "If the task requires file access, explain that a workspace must be opened first."
         )
 
-    from server.agents.config import AGENT_METHOD
+    from server.agents.type_prompts import GENERAL
 
-    system = config.system_prompt or (
-        "You are a focused subagent. Complete the given task using the available tools. "
-        "Be concise and return results directly. "
-        "Do not use em dashes or en dashes; prefer commas, parentheses, a colon, or a short spaced hyphen."
-        + AGENT_METHOD
-    )
+    system = config.system_prompt or GENERAL
     if ws_note and fork is None:
         system += ws_note
 
@@ -941,7 +937,7 @@ async def _run_agent_loop(
         # whichever limit forces the final round.
         on_round=(journal.checkpoint if journal is not None else None),
         agent_inbox=inbox.read,
-        finish_check=agent_hooks.stop_check(**who),
+        finish_check=with_report_check(config.ends_with_verdict, agent_hooks.stop_check(**who)),
         ask_person=Asker(session_id, agent_id, agent_name or config.agent_type)
         if asks_in_chat
         else None,
@@ -1087,9 +1083,10 @@ async def _run_agent_loop(
     collected_text = "\n\n".join(all_text_parts)
     # The report is the final round's message (the agent's last word is its
     # return value); a terse last message keeps the tail of the earlier notes
-    # so a finding stated two rounds back is not lost either way.
+    # so a finding stated two rounds back is not lost either way. A report
+    # that must end with its verdict (report_checks.py) stands alone.
     report_text = last_round_text
-    if len(report_text.strip()) < 300 and len(all_text_parts) > 1:
+    if not config.ends_with_verdict and len(report_text.strip()) < 300 and len(all_text_parts) > 1:
         earlier = "\n\n".join(all_text_parts[:-1] if last_round_text else all_text_parts)
         if len(earlier) > 2500:
             earlier = "\u2026" + earlier[-2500:]

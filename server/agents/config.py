@@ -8,6 +8,7 @@ tool access, turn limits, and isolation behavior.
 import logging
 from dataclasses import dataclass, replace
 
+from server.agents import type_prompts
 from server.executors import EXECUTOR_META
 
 log = logging.getLogger("whisper-studio")
@@ -93,23 +94,16 @@ WRITE_TOOLS = frozenset(
     }
 )
 
+# The tools that run code, kept by a type that cannot edit (can_edit False):
+# verify runs the build, the tests and the changed program with them. They can
+# still write a file, so such a type is not read-only, and its commands run
+# with no sandbox profile (a test run writes caches); its prompt names that
+# limit. AwsRead stays for a check of AWS state: it makes only read calls.
+RUN_TOOLS = frozenset({"Bash", "Python", "Terminal.run", "AwsRead"})
+
 # Agents nest at most this many levels under the chat: the chat's agent is
 # level 1, its agent level 2, and an agent at this level starts none.
 MAX_AGENT_DEPTH = 3
-
-# Shared working method appended to every user-facing agent type's system
-# prompt. Two goals: structured step-by-step work, and an explicit
-# self-assessment BEFORE the final answer (the self-check surfaces in the
-# agent row's live log as a text event, so the user sees it happen).
-AGENT_METHOD = (
-    "\n\nMethod: first restate the task in one line and list the steps you "
-    "will take. Then work step by step, using tools to gather evidence for "
-    "every claim. Before returning, run a brief self-check: does the output "
-    "fully answer the task, is each claim backed by evidence (file paths, "
-    "line numbers, command output), and what gaps or uncertainty remain. "
-    "State the self-check result in one or two lines, then give your final "
-    "answer."
-)
 
 
 @dataclass(frozen=True)
@@ -128,8 +122,17 @@ class AgentConfig:
             WAITS_ON_AGENTS): each of those has its own limits.
         max_tokens: Max tokens per Bedrock response.
         read_only: If True, write tools are excluded from the tool pool.
+        can_edit: If False, every write tool except RUN_TOOLS is excluded:
+            the type runs commands and code but cannot edit a file through a
+            file tool, start an agent, or change app state. It is not
+            read-only: read_only_scope stays off, so no sandbox profile.
+        ends_with_verdict: If True, the report must end with a VERDICT line
+            that agrees with its checks, or the run is sent back once
+            (server/agents/report_checks.py). Only the built-in verify sets
+            it, so an agent file named verify is not held to it.
         allowed_tools: If set, ONLY these tools are available (whitelist).
-        system_prompt: Override system prompt. None = default subagent prompt.
+        system_prompt: The system prompt. None (a custom type whose file has no
+            body) takes the general prompt.
         model: Informational only (a custom type's file may name one, see
             server/agents/custom_config.py). Every built-in AGENT_TYPES entry
             leaves this None. NOT consulted by model resolution: the model is
@@ -150,6 +153,8 @@ class AgentConfig:
     deadline_seconds: float | None = None
     max_tokens: int = 16384
     read_only: bool = False
+    can_edit: bool = True
+    ends_with_verdict: bool = False
     allowed_tools: frozenset[str] | None = None
     system_prompt: str | None = None
     model: str | None = None
@@ -159,53 +164,35 @@ class AgentConfig:
 
 AGENT_TYPES: dict[str, AgentConfig] = {
     # Every type takes its round and time limits from Settings (see
-    # get_agent_config): no preset sets one.
+    # get_agent_config): no preset sets one. The prompts and their shared
+    # parts are in server/agents/type_prompts.py.
     "general": AgentConfig(
         agent_type="general",
         max_tokens=16384,
-        description="Full tool access, for implementation tasks",
+        description="All tools, for a change or task of several steps",
+        system_prompt=type_prompts.GENERAL,
     ),
     "explore": AgentConfig(
         agent_type="explore",
         max_tokens=8192,
         read_only=True,
-        description="Read-only, for code search and analysis",
-        system_prompt=(
-            "You are a fast exploration agent. Your job is to quickly search and read "
-            "code to answer questions. Use Read, Grep, Glob and LS "
-            "to find information. Be concise and direct in your findings. "
-            "Do not use em dashes or en dashes; prefer commas, parentheses, a colon, or a short spaced hyphen."
-        )
-        + AGENT_METHOD,
+        description="Read-only search: finds code and explains how it works",
+        system_prompt=type_prompts.EXPLORE,
     ),
     "plan": AgentConfig(
         agent_type="plan",
         max_tokens=16384,
         read_only=True,
-        description="Read-only, writes a step-by-step implementation plan",
-        system_prompt=(
-            "You are a planning agent. Analyze the codebase, understand the architecture, "
-            "and produce a step-by-step implementation plan. Read files to understand the "
-            "current state, identify dependencies, and outline changes needed. "
-            "Return a structured plan with files to modify and specific changes. "
-            "Do not use em dashes or en dashes; prefer commas, parentheses, a colon, or a short spaced hyphen."
-        )
-        + AGENT_METHOD,
+        description="Read-only, writes an implementation plan with ordered steps",
+        system_prompt=type_prompts.PLAN,
     ),
     "verify": AgentConfig(
         agent_type="verify",
         max_tokens=8192,
-        description="Runs tests and checks, and gives a PASS, FAIL or PARTIAL verdict",
-        system_prompt=(
-            "You are a verification agent. Check that the implementation is correct by "
-            "reading code, running tests, and validating behavior. "
-            "Do not use em dashes or en dashes; prefer commas, parentheses, a colon, or a short spaced hyphen. "
-            "End your response with exactly one of:\n"
-            "VERDICT: PASS, everything looks correct\n"
-            "VERDICT: FAIL, issues found (list them)\n"
-            "VERDICT: PARTIAL, some issues (list what passed and what failed)"
-        )
-        + AGENT_METHOD,
+        can_edit=False,
+        ends_with_verdict=True,
+        description="Runs the checks and the changed code, cannot edit, ends with a verdict",
+        system_prompt=type_prompts.VERIFY,
     ),
 }
 
@@ -318,6 +305,7 @@ def filter_tools_for_agent(all_tools: list[dict], config: AgentConfig) -> list[d
        stands for every job of that tool.
     2. read_only filter (removes any write/execute-capable tool — see
        _is_write_tool for the denylist + registry-backstop logic)
+    3. can_edit filter (False: the same removal, except RUN_TOOLS)
 
     The read_only filter is applied EVEN WHEN allowed_tools is set (not just
     in the "no whitelist" branch below): otherwise a read_only=True config
@@ -338,11 +326,10 @@ def filter_tools_for_agent(all_tools: list[dict], config: AgentConfig) -> list[d
             for t in tools
             if t["name"] in config.allowed_tools or name_of(t["name"]) in config.allowed_tools
         ]
-        if config.read_only:
-            tools = [t for t in tools if not _is_write_tool(t["name"])]
-        return tools
 
     if config.read_only:
         tools = [t for t in tools if not _is_write_tool(t["name"])]
+    elif not config.can_edit:
+        tools = [t for t in tools if t["name"] in RUN_TOOLS or not _is_write_tool(t["name"])]
 
     return tools

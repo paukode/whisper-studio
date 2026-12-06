@@ -26,7 +26,8 @@ BRIEF_PROPERTIES: dict = {
         "type": "string",
         "description": (
             "The brief, written for someone who has seen nothing of this conversation: "
-            "the goal and what it is for, and anything else the agent needs. Any length. "
+            "the goal, what it is for, what done looks like, and anything else the agent "
+            "needs. Any length. "
             "Say whether the agent must change things or only find out."
         ),
     },

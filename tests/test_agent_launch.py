@@ -98,13 +98,22 @@ def _turn(monkeypatch, models: _Models) -> str:
     return session_id
 
 
+def _reply(kind: str) -> str:
+    """The agent's report. verify's must end with a verdict its checks back
+    (server/agents/report_checks.py), or the run is sent back for it."""
+    text = f"The README names the Northwind Bank exporter ({kind})."
+    if kind != "verify":
+        return text
+    return f"CHECK: README title\nRAN: Read README.md\nRESULT: PASS\n{text}\nVERDICT: PASS"
+
+
 def test_each_built_in_type_launches_from_one_reply(monkeypatch, app_dirs):
     models = _Models(
         chat=[
             _agent_calls(*(_brief(t, agent_type=t) for t in BUILT_IN)),
             _text("All four agents reported."),
         ],
-        **{t: [_text(f"The README names the Northwind Bank exporter ({t}).")] for t in BUILT_IN},
+        **{t: [_text(_reply(t))] for t in BUILT_IN},
     )
 
     _turn(monkeypatch, models)
@@ -122,6 +131,9 @@ def test_each_built_in_type_launches_from_one_reply(monkeypatch, app_dirs):
     for read_only in ("explore", "plan"):
         assert "Write" not in _tools(models.requests[read_only][0]), read_only
     assert "Write" in _tools(models.requests["general"][0])
+    # verify runs commands but is not given a tool that edits a file.
+    assert "Bash" in _tools(models.requests["verify"][0])
+    assert not {"Write", "Edit", "Agent"} & _tools(models.requests["verify"][0])
     # One model for the whole tree: the agents ran on the chat's model.
     assert "model" not in results[0]
 

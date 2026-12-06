@@ -41,9 +41,11 @@ REPORT_CHARS = 6000
 
 # Appended to the final-round reminder of every agent so the last message is a
 # report the parent can act on, not the tail of a narration.
-REPORT_TEMPLATE = (
-    "<system-reminder>Write your final report now. Give first what the brief "
-    "asked you to report back, then this shape:\n"
+# The parts of every agent report after the answer to the brief. The system
+# prompt of each built-in type asks for the same parts
+# (server/agents/type_prompts.py), so a report has one shape whether the
+# agent ends on its own or a limit makes it end.
+REPORT_SHAPE = (
     "FINDINGS: what you established, most important first.\n"
     "EVIDENCE: where each finding comes from (file, URL, command output).\n"
     "NOT CHECKED: what remains open and why you stopped there.\n"
@@ -53,6 +55,13 @@ REPORT_TEMPLATE = (
     "CONFIDENCE: high, medium or low, with the reason in one line.\n"
     "TOUCHED: files written, artifacts created, branches or PRs.\n"
     "ONE LINE: the sentence the caller can quote to the user.\n"
+)
+
+REPORT_TEMPLATE = (
+    "<system-reminder>Write your final report now. Give first what the brief "
+    "asked you to report back, then this shape:\n"
+    + REPORT_SHAPE
+    + "If your instructions name a required last line, end with it. "
     "The caller has not seen anything you wrote before this message."
     "</system-reminder>"
 )
