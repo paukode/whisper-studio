@@ -769,7 +769,7 @@ async def _run_agent_loop(
     # The parent's effort was clamped to the PARENT's model. An agent can run on
     # a different one (opts.model, a config default, a per-agent-type pin), so
     # re-resolve against this model rather than forwarding a label it may not
-    # support: an ultracode parent used to hand a Sonnet child a raw reasoning
+    # support: an Opus parent at "extra" used to hand a Sonnet child a raw
     # value from Opus's ladder. resolve_effort keeps the level where it is when
     # the model does support it, drops to the nearest lower rung when it does
     # not, and returns None for models with no effort at all (Haiku).

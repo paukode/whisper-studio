@@ -70,6 +70,25 @@ def test_config_set_preserves_rich_shape_and_no_secret_on_disk(tmp_path, monkeyp
     config_mod._invalidate_cache()
 
 
+def test_config_set_writes_the_ultracode_switch_like_any_user_setting(tmp_path, monkeypatch):
+    """The switch is a key in DEFAULTS, so the gated write of a Config.set
+    (the approval card decides, as for every key) can save it. Left out of
+    DEFAULTS, both config writers would drop it without an error."""
+    cfg = tmp_path / "config.user.json"
+    cfg.write_text(json.dumps(RICH_CONFIG))
+    monkeypatch.setattr(config_mod, "USER_CONFIG_PATH", str(cfg))
+    config_mod._invalidate_cache()
+
+    out = json.loads(_apply_config_updates({"ultracode": True}))
+    assert out == {"updated": ["ultracode"], "ignored": []}
+    on_disk = json.loads(cfg.read_text())
+    assert on_disk["ultracode"] is True
+    # The level next to it is untouched: the two are separate settings.
+    assert on_disk["effort_level"] == RICH_CONFIG["effort_level"]
+    assert config_mod.load_config()["ultracode"] is True
+    config_mod._invalidate_cache()
+
+
 def test_config_set_ignores_unknown_keys(tmp_path, monkeypatch):
     cfg = tmp_path / "config.user.json"
     cfg.write_text(json.dumps(RICH_CONFIG))
@@ -112,4 +131,28 @@ def test_config_get_masks_tavily_on_list_all(tmp_path, monkeypatch):
     out = json.loads(execute_config_get({}))
     assert out["tavily_api_key"] == "tvly***"
     assert "tvly-SECRET-1234567890" not in json.dumps(out)
+    config_mod._invalidate_cache()
+
+
+def test_config_set_refuses_an_effort_level_that_is_not_a_level(tmp_path, monkeypatch):
+    """The gated write refuses a label the app does not know and says why, so
+    the model does not read a saved setting where the app then runs at the
+    default level."""
+    import asyncio
+
+    from server.agent_tools.config_tools import _do_config_set
+
+    cfg = tmp_path / "config.user.json"
+    cfg.write_text(json.dumps(RICH_CONFIG))
+    monkeypatch.setattr(config_mod, "USER_CONFIG_PATH", str(cfg))
+    config_mod._invalidate_cache()
+    before = cfg.read_text()
+
+    refused = asyncio.run(_do_config_set({"updates": {"effort_level": "ultracode"}}))
+    assert refused.ok is False and "not a thinking level" in refused.error
+    assert cfg.read_text() == before
+
+    saved = asyncio.run(_do_config_set({"updates": {"effort_level": "low"}}))
+    assert saved.ok is True
+    assert json.loads(cfg.read_text())["effort_level"] == "low"
     config_mod._invalidate_cache()

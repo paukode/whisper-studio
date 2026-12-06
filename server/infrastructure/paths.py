@@ -225,7 +225,9 @@ def bootstrap_home() -> None:
     # defaults into a new config.user.json on a fresh install (a home with only
     # an old config.json counts as fresh). It never copies the example (a full
     # copy shadowed shipped model updates) and never reads or changes an old
-    # config.json. After that, nothing at startup writes config.user.json.
+    # config.json. After that, nothing at startup writes config.user.json,
+    # with one named exception: a numbered migration that converts a retired
+    # value once (server/migrations/033).
     from server.infrastructure.config import seed_user_config
 
     seed_user_config()

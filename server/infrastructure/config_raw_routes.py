@@ -31,6 +31,7 @@ import time
 from fastapi import APIRouter, HTTPException, Request
 
 from server.infrastructure import config as config_mod
+from server.infrastructure.effort import unknown_effort_message
 
 log = logging.getLogger("whisper-studio")
 
@@ -132,6 +133,9 @@ def _validate_structure(data) -> list[str]:
         errors.append('"bedrock_region" must be a string (e.g. "us-east-1").')
     if "model_mode" in data and data["model_mode"] not in _VALID_MODEL_MODES:
         errors.append('"model_mode" must be one of "cloud", "hybrid" or "local".')
+    effort_refusal = unknown_effort_message(data.get("effort_level"))
+    if effort_refusal:
+        errors.append(effort_refusal)
     if "tavily_api_key" in data and not isinstance(data["tavily_api_key"], str):
         errors.append('"tavily_api_key" must be a string.')
 

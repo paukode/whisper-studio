@@ -28,16 +28,14 @@ def _agent_effort(opts: dict, run_effort: str | None) -> str | None:
     onto app labels so one vocabulary reaches both providers; run_agent then
     clamps whatever comes out to the child model's own ladder.
 
-    "ultracode" is deliberately NOT accepted from a script: it is the mode that
-    launched this run, and a child agent inside a workflow does not orchestrate
-    a second one. A script asking for it gets the run's level, which already
-    carries ultracode's reasoning depth.
+    A value that is not a thinking level (absent, misspelt, or the name of a
+    mode) inherits the run's level: a script never invents one.
     """
     from server.infrastructure.effort import known_effort_label
 
     label = known_effort_label(opts.get("effort"))
-    if label is None or label == "ultracode":
-        # Absent, misspelt, or ultracode — inherit rather than invent a level.
+    if label is None:
+        # Absent or not a level: inherit, do not invent one.
         return run_effort
     return label
 

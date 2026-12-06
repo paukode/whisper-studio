@@ -76,7 +76,11 @@ def test_the_migration_rewrites_rows_journals_and_saved_reports(storage):
     with open(session_file, "w") as f:
         f.write(json.dumps(report_row) + "\n" + json.dumps(model_row) + "\n")
 
-    assert runner.run_migrations() == 1
+    # The database is at version 31: the run applies each migration above it,
+    # this one among them (a later migration must not break this count).
+    pending = [m["version"] for m in runner._discover_migrations() if m["version"] > 31]
+    assert 32 in pending
+    assert runner.run_migrations() == len(pending)
 
     conn = sqlite3.connect(storage)
     rows = dict(conn.execute("SELECT task_id, status FROM agent_tasks").fetchall())

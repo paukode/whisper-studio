@@ -441,7 +441,7 @@ def test_sleep_gets_a_note_then_a_cap(monkeypatch):
     lg.reset_for_turn(scope)
 
 
-# 7. The ultracode directive.
+# 7. The Ultracode directive.
 
 
 def test_directive_states_live_limits_and_sizing(monkeypatch):
@@ -462,6 +462,31 @@ def test_directive_states_live_limits_and_sizing(monkeypatch):
     assert [i for i in MERGED_IDS if i in text] == []
     assert "Do not set `opts.model` unless the user asked" in text
     assert "\u2014" not in text and "{round_limit}" not in text
+
+
+def test_directive_is_not_tied_to_a_thinking_depth(monkeypatch):
+    """Ultracode is on at whatever level the chat shows, so the directive
+    names no depth of its own: agents think at the chat's thinking level
+    unless the script sets effort for one."""
+    from server.infrastructure.effort import EFFORT_TIERS
+    from server.prompts import ultracode
+
+    monkeypatch.setattr("server.workflows.store.list_scripts", lambda: [])
+    text = ultracode.build_ultracode_directive()
+    flat = " ".join(text.split())
+    assert "It does not change the thinking level" in flat
+    assert "unless the script sets `effort` for that agent" in flat
+    assert "omit it and the agent thinks at the chat's thinking level" in flat
+    # The effort option lists the rungs of the full ladder, and only those:
+    # "ultracode" is not a value a script can ask for.
+    option = flat.split("`effort` (", 1)[1].split(";", 1)[0]
+    assert [rung.strip() for rung in option.split("|")] == EFFORT_TIERS["full"]
+    # Nothing in it promises the deepest reasoning or unlimited spend.
+    for claim in ("token cost is not a constraint", "most thorough", "deepest", "top rung"):
+        assert claim not in flat
+    # The script contract and the API text are still there.
+    for kept in ("export const meta", "pipeline(items, ...stages)", "parallel(thunks)"):
+        assert kept in text
 
 
 # 8. The default agent model is the chat's selected model.

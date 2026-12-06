@@ -339,7 +339,7 @@ class WorkflowRun:
         from server.tool_inputs import ToolInputError, schemas_for_tools
 
         try:
-            # The ultracode catalog: it is the full one plus the workflow
+            # The catalog with Ultracode on: the full one plus the workflow
             # tools, so a script may read a workflow's status and list. A
             # script names a tool as a model does (server/tool_surface.py);
             # from here on the call has its id.

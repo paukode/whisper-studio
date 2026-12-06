@@ -111,7 +111,18 @@ async def launch_run(request: Request):
     # Same for the effort: the approval card and the /workflow slash command
     # both pass the session's level, so an approved run reasons exactly like an
     # auto-approved one. Omitted ⇒ start_run resolves the configured default.
-    effort_label = (body.get("effort_label") or "").strip() or None
+    # A label the app does not know is refused: start_run would run it at the
+    # default level without a word. A preview card stored before Ultracode
+    # became a switch can still hold the old label: it gets this refusal.
+    from server.infrastructure.effort import unknown_effort_message
+
+    raw_effort = body.get("effort_label")
+    if isinstance(raw_effort, str):
+        raw_effort = raw_effort.strip()
+    effort_refusal = unknown_effort_message(raw_effort)
+    if effort_refusal:
+        return JSONResponse({"error": effort_refusal}, status_code=400)
+    effort_label = raw_effort or None
     # And the workspace: the card echoes back the exact root it resolved and
     # showed at preview time — re-validated here (it must still exist) but
     # never swapped for a fresh snapshot, or the card would have shown the

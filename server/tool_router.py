@@ -46,10 +46,15 @@ async def route_tool(
     tool_use_id: str,
     origin: str = "chat",
     effort_label: str | None = None,
+    ultracode: bool = False,
     event_channel: str | None = None,
     tool_scope=None,
 ) -> tuple[str, list[dict]]:
     """Dispatch a tool call to its handler.
+
+    ``ultracode`` is the turn's Ultracode switch (TurnContext.ultracode). Only
+    ToolSearch reads it, to search the catalog the round's tools array was
+    built from.
 
     ``event_channel`` is where agent progress for this turn is published
     (None: the session id). A nested agent's own channel takes precedence.
@@ -375,16 +380,15 @@ async def route_tool(
     if tool_name == "ToolSearch":
         from server.agent_tools import execute_tool_search
         from server.chat.tool_pool import assemble_full_catalog
-        from server.infrastructure.effort import is_ultracode
 
         # The TRUE full catalog (pre-partition): every registered tool,
         # including the plan, preview, worktree and background-task tools.
         # A match comes back with its schema, to call through the dispatcher
         # (the executor resolves UseTool before this router is reached).
-        # ultracode rides along so the catalog matches the
-        # round's own: searching for "workflow" from an ultracode turn must not
-        # come back empty for tools the very same turn can call.
-        all_t = assemble_full_catalog(ultracode=is_ultracode(effort_label))
+        # The turn's Ultracode switch goes along so the catalog is the
+        # round's own: a search for "workflow" finds the Workflow tools
+        # when the turn can call them, and only then.
+        all_t = assemble_full_catalog(ultracode=ultracode)
         if tool_scope is not None:
             # An agent finds only what it may run (a read-only agent is never
             # handed a write tool's schema).
@@ -449,7 +453,7 @@ async def route_tool(
             return f"Notification sent to user: {message}", side_effects
         return "Notification sent to user.", side_effects
 
-    # --- Workflow tools (ultracode runtime) ---
+    # --- Workflow tools (the workflow runtime; in the catalog with Ultracode on) ---
     if tool_name == "Workflow.run":
         from server.workflows.tools import execute_workflow_run
 

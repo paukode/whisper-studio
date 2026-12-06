@@ -1,19 +1,27 @@
-"""The ultracode directive: teaches the workflow runtime (WS-D).
+"""The Ultracode directive: teaches the workflow runtime (WS-D).
 
-In ultracode mode the model authors a deterministic JS orchestration script and
-runs it with ``Workflow.run``. A locked-down Node harness executes it detached,
-proxying every ``agent()`` back through the provider adapter with 16-way
-concurrency, a 1000-agent cap, budgets, and a resumable journal.
+With the Ultracode switch on (TurnContext.ultracode) the model authors a
+deterministic JS orchestration script and runs it with ``Workflow.run``. A
+locked-down Node harness executes it detached, proxying every ``agent()`` back
+through the provider adapter with 16-way concurrency, a 1000-agent cap,
+budgets, and a resumable journal.
+
+The switch is independent of the thinking level, so this text names no depth:
+the chat and the agents of a run think at the level the user selected, unless
+a script sets ``effort`` for an agent.
 """
 
 from __future__ import annotations
 
 _BASE = """
 
-## Ultracode mode: the workflow runtime
+## Ultracode: the workflow runtime
 
-Ultracode is active: optimise for the most thorough, correct result; token cost
-is not a constraint. For substantive, multi-part, or long-horizon work, do not
+Ultracode is on: the user wants substantive work split across parallel agents
+and accepts that this uses many more tokens. It does not change the thinking
+level: you think at the level the user selected in the chat, and so does every
+agent a script starts, unless the script sets `effort` for that agent. For
+substantive, multi-part, or long-horizon work, do not
 grind sequentially in one context. Write a **workflow script** and run it with
 `Workflow (action run)`. It runs detached and you get a run_id back. Do not poll it: end
 the turn or do other work, and the run's completion wakes you. To block until
@@ -58,8 +66,10 @@ return { fixed: results.filter(r => r && r.status === "completed").length,
 - `agent(prompt, opts?) -> {text, output, usage, status, agent_id, stop_reason}`:
   spawn a subagent. `opts`: `label`, `phase`, `schema` (JSON Schema, then
   `output` is the validated object, else null), `effort` (low|medium|high|extra|
-  max; omit to inherit the session's level, which is the right default; any
-  value is clamped to what the agent's model supports), `isolation:"worktree"`
+  max; omit it and the agent thinks at the chat's thinking level, which is the
+  right default; set it only when one agent needs a different depth than the
+  chat; any value is clamped to what the agent's model supports),
+  `isolation:"worktree"`
   (an isolated git worktree for a writer), `agentType`, `model`. `status` is
   `"completed"` (finished), `"incomplete"` (a round, time or cost limit stopped
   it: `text` is partial and `stop_reason` names the limit) or `"failed"`. An

@@ -75,23 +75,28 @@ from .local_refusals import unknown_model_message  # noqa: E402
 log = logging.getLogger("whisper-studio")
 
 
-def _prepend_grounding_event(resp, meta):
+def _prepend_grounding_event(resp, meta, downgrade=None):
     """Emit one ``grounding`` SSE frame at the head of a local turn's stream so
     the UI can show "grounded in N folders / M passages". Wrapping the
     response's body iterator avoids threading the meta through the local stream
     function. ``meta`` is None on approval-resume turns (grounding isn't
-    recomputed there) and when nothing was searched, so the response passes
-    through untouched. The cloud path emits this frame from inside
-    ``guarded_stream`` instead. Either way the session's busy slot is released
-    by ``staged_stream``, which wraps both.
+    recomputed there) and when nothing was searched. ``downgrade`` is the
+    ``turn_downgrade`` frame of a local turn that asked for Ultracode (an
+    on-device model never orchestrates); None for every other local turn.
+    With neither, the response passes through untouched. The cloud path emits
+    both frames from inside ``guarded_stream`` instead. Either way the
+    session's busy slot is released by ``staged_stream``, which wraps both.
     """
-    if not meta:
+    if not meta and not downgrade:
         return resp
     inner = resp.body_iterator
 
     async def _gen():
         try:
-            yield f"data: {ndjson_dumps({'grounding': meta})}\n\n"
+            if meta:
+                yield f"data: {ndjson_dumps({'grounding': meta})}\n\n"
+            if downgrade:
+                yield f"data: {ndjson_dumps({'turn_downgrade': downgrade})}\n\n"
             async for chunk in inner:
                 yield chunk
         finally:
@@ -303,7 +308,11 @@ async def reset_chat_session(session_id: str):
 async def models_endpoint():
     from server.chat.infra import mode_chat_catalog
     from server.infrastructure.config import load_config
-    from server.infrastructure.effort import default_effort_for, effort_levels_for
+    from server.infrastructure.effort import (
+        can_orchestrate,
+        default_effort_for,
+        effort_levels_for,
+    )
     from server.model_browser import disk_sync
 
     # The picker lists local models from the config; match it to the disk
@@ -345,7 +354,9 @@ async def models_endpoint():
                 # command, and switch-time clamping from these.
                 "effort_levels": levels,
                 "default_effort": default_effort_for(m, k),
-                "supports_ultracode": "ultracode" in levels,
+                # Whether the Ultracode switch has an effect for this model
+                # (the same check the turn runs: effort.can_orchestrate).
+                "supports_ultracode": can_orchestrate(m, k),
             }
         )
     return {
@@ -844,6 +855,16 @@ async def generate_title_endpoint(request: Request):
 @router.post("/api/chat")
 async def chat_endpoint(request: Request):
     body = await request.json()
+    # An effort label the app does not know is refused here, before the turn
+    # claims the session: it would otherwise run at the default level without
+    # a word.
+    from server.infrastructure.effort import unknown_effort_message
+
+    _effort_refusal = unknown_effort_message(body.get("effort_level"))
+    if _effort_refusal:
+        return JSONResponse(
+            {"error": _effort_refusal, "error_code": "UNKNOWN_EFFORT_LEVEL"}, status_code=400
+        )
     question = body.get("question", "")
     transcript = body.get("transcript", "")
     chat_history = body.get("history", [])
@@ -1129,20 +1150,20 @@ async def chat_endpoint(request: Request):
         # change applies immediately), then clamped to what this model supports
         # using Claude Code's nearest-lower fallback. Adaptive-thinking models
         # honour it via output_config.effort; effort-less models (Haiku) send
-        # neither thinking nor effort. Ultracode additionally orchestrates — see
-        # build_system_prompt(ultracode=...).
+        # neither thinking nor effort. Ultracode is a separate switch, resolved
+        # below: it adds workflow orchestration at whatever level this is.
         from server.infrastructure.effort import (
+            can_orchestrate,
             clamp_effort,
             default_effort_for,
             effort_levels_for,
-            is_ultracode,
             normalize_effort,
         )
 
         # Read the metadata from the same catalog the model resolved against
         # (_turn_catalog): LATCHED first, since chat_model_meta is a latched field
         # and a model defined only in the workspace's .whisper/settings.json
-        # carries its own effort tier and ultracode capability there. Going back to
+        # carries its own effort tier and orchestration capability there. Going back to
         # the global config would resolve that model against metadata it does not
         # have and silently downgrade it. Keys the latch does not know (a local
         # model downloaded mid-session) come from the live workspace catalog.
@@ -1154,28 +1175,47 @@ async def chat_endpoint(request: Request):
             or default_effort_for(_model_meta, model_key)
         )
         effort_label = clamp_effort(_requested_effort, _allowed_effort)  # None ⇒ no effort
-        ultracode_active = is_ultracode(effort_label)
+
+        # The Ultracode switch. A key in the body wins, an explicit false
+        # included (never "body or config": false would fall through to a true
+        # in config); with no key the latched config value applies. Only the
+        # JSON value true is on. The switch then holds only for a model that
+        # can orchestrate, checked on the model the turn really runs on (after
+        # the budget fallback above): this is the one place the turn decides,
+        # and TurnContext.ultracode carries it to the engine.
+        _ultracode_requested = (
+            body.get("ultracode") if "ultracode" in body else session_config.get("ultracode")
+        ) is True
+        ultracode_active = _ultracode_requested and can_orchestrate(_model_meta, model_key)
 
         # A budget fallback swaps the model BEFORE effort is resolved, so the
-        # clamp above can quietly drop the turn's reasoning (ultracode → max, or
-        # away entirely on a model with no effort ladder) while the composer still
-        # shows what the user picked. Surface both halves as one event so the
-        # downgrade is visible rather than inferred from a cheaper-looking bill.
+        # clamp above can quietly drop the turn's reasoning (extra → high, or
+        # away entirely on a model with no effort ladder), and the capability
+        # check can switch Ultracode off, while the composer still shows what
+        # the user picked. Surface all of it as one event so the downgrade is
+        # visible rather than inferred from a cheaper-looking bill.
         _downgrade = None
-        if _requested_model_key != model_key or _requested_effort != (effort_label or ""):
+        _model_changed = _requested_model_key != model_key
+        _effort_changed = _requested_effort != (effort_label or "")
+        _ultracode_dropped = _ultracode_requested and not ultracode_active
+        if _model_changed or _effort_changed or _ultracode_dropped:
             _downgrade = {
                 "requested_model": _requested_model_key,
                 "effective_model": model_key,
                 "requested_effort": _requested_effort,
                 "effective_effort": effort_label or "none",
-                "model_changed": _requested_model_key != model_key,
-                "effort_changed": _requested_effort != (effort_label or ""),
+                "model_changed": _model_changed,
+                "effort_changed": _effort_changed,
                 "reason": (
                     "model fallback"
-                    if _requested_model_key != model_key
+                    if _model_changed
                     else "model does not support the requested effort"
+                    if _effort_changed
+                    else "model cannot run workflows"
                 ),
             }
+            if _ultracode_dropped:
+                _downgrade["ultracode_dropped"] = True
 
         # The project's instructions and rules from ~/.whisper/rules/<slug>/.
         whisper_md_context = get_whisper_md_context(ws_path)
@@ -1553,7 +1593,12 @@ async def chat_endpoint(request: Request):
             _local_resp.body_iterator = stream_slot.with_heartbeat(
                 _local_resp.body_iterator, _heartbeat
             )
-            return _prepend_grounding_event(_local_resp, grounding_meta)
+            # An on-device turn never orchestrates. When it asked for
+            # Ultracode, say so; its other differences are not reported on
+            # this path.
+            return _prepend_grounding_event(
+                _local_resp, grounding_meta, _downgrade if _ultracode_dropped else None
+            )
 
         # OpenAI models run on the SAME engine path as Claude below: the
         # provider split happens at adapter selection, and the compaction
@@ -1639,6 +1684,7 @@ async def chat_endpoint(request: Request):
         if _latched_turn and _latched_turn[1] == latch_key(
             model_key=model_key,
             effort_label=effort_label,
+            ultracode=ultracode_active,
             plan_mode=plan_mode,
             mode=mode,
             ws_path=ws_path,
@@ -1670,7 +1716,7 @@ async def chat_endpoint(request: Request):
                 cache_ttl=_cache_ttl,
                 effort_label=effort_label,
                 # The SAME metadata the effort was resolved from, so the label and the
-                # wire value cannot come from two different config snapshots.
+                # output limit cannot come from two different config snapshots.
                 meta=_model_meta,
             )
 
@@ -1689,6 +1735,7 @@ async def chat_endpoint(request: Request):
             ws_path=ws_path,
             ws_latch=ws_latch,
             effort_label=effort_label,
+            ultracode=ultracode_active,
             transcript=transcript,
             current_attachments=current_attachments,
             session_denials=session_denials,
@@ -1716,8 +1763,9 @@ async def chat_endpoint(request: Request):
                 if grounding_meta:
                     yield f"data: {ndjson_dumps({'grounding': grounding_meta})}\n\n"
                 # Tell the UI when this turn is NOT running what the composer
-                # shows: a budget fallback swapped the model, or the resolved
-                # model could not honour the requested effort. Emitted before the
+                # shows: a budget fallback swapped the model, the resolved model
+                # could not honour the requested effort, or it cannot run
+                # workflows while Ultracode was asked for. Emitted before the
                 # first token so the notice is visible while the turn runs.
                 if _downgrade:
                     yield f"data: {ndjson_dumps({'turn_downgrade': _downgrade})}\n\n"

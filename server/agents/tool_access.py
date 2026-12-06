@@ -10,9 +10,9 @@ it opened), and agents approve their own [WS_APPROVAL] gates, so a read-only
 agent could write. Field case: a run offered four tools ran ToolSearch,
 then tools it found there, and saved a file it was never meant to write.
 
-ENTITLED, fixed for the run: the agent's catalog (the chat catalog outside
-ultracode, plus the agent runtime tools, delegation stripped at the depth
-limit) through its own filters (allowed_tools, read_only). The tool executor
+ENTITLED, fixed for the run: the agent's catalog (the chat catalog with the
+Ultracode switch off, so never the Workflow tools, plus the agent runtime
+tools, delegation stripped at the depth limit) through its own filters (allowed_tools, read_only). The tool executor
 refuses every other name, and ToolSearch finds nothing outside it. A call to
 an entitled tool that is not offered yet still runs, as in chat: the boundary
 is the entitlement, not the loading step.

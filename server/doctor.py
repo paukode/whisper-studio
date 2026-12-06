@@ -238,6 +238,8 @@ async def doctor(model: str = None):
         else:
             # A Bedrock region means nothing in Local mode.
             region = "" if mode == "local" else f", region={cfg.get('bedrock_region', 'us-east-1')}"
+            if cfg.get("ultracode") is True:
+                effort = f"{effort}, ultracode=on"
             results.append(
                 {
                     "check": "Config",

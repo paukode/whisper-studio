@@ -326,8 +326,9 @@ async def _execute_cron_prompt(job_id: str) -> None:
             executor=_CRON_EXECUTOR,
             cost_source="cron",
             tool_exec_model_id=model_id,
-            # Agents this run spawns inherit the same level (and the ultracode
-            # directive with it, when that is what the app is configured to).
+            # Agents this run spawns inherit the same level. A scheduled run
+            # never orchestrates: it has no Workflow tools and no directive
+            # (TurnContext.ultracode stays off), whatever the Ultracode switch.
             effort_label=_effort_label,
             unattended=True,
             turn_scope_id=f"cron:{job_id}",

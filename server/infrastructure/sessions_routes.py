@@ -650,12 +650,31 @@ def _parse_session_export(raw: str) -> tuple[str, list, list, dict]:
         elif kind == "segment":
             segments.append({k: v for k, v in obj.items() if k != "type"})
         elif kind == "message":
-            chat_history.append({k: v for k, v in obj.items() if k != "type"})
+            row = {k: v for k, v in obj.items() if k != "type"}
+            if not _turn_settings_usable(row.get("turnSettings")):
+                # A paused turn then continues on the composer's settings.
+                row.pop("turnSettings", None)
+            chat_history.append(row)
     if not saw_meta:
         raise ValueError(
             "missing export_meta line: not a session export or a Claude Code transcript"
         )
     return title, segments, chat_history, speaker_names
+
+
+def _turn_settings_usable(settings) -> bool:
+    """Whether the turn settings of an imported row can be sent again as they
+    are: a thinking level the app knows and the Ultracode switch as a boolean.
+    An export from another version of the app can hold neither."""
+    from server.infrastructure.effort import known_effort_label
+
+    if settings is None:
+        return True
+    return (
+        isinstance(settings, dict)
+        and known_effort_label(settings.get("effort_level")) is not None
+        and isinstance(settings.get("ultracode"), bool)
+    )
 
 
 @router.post("/api/sessions/import-transcript")

@@ -172,9 +172,11 @@ async def run_tool_round(
             agent_model_id=ctx.agent_model_id,
             plan_mode=ctx.plan_mode,
             mode=ctx.mode,
-            # Subagents inherit the turn's clamped effort so an
-            # ultracode parent no longer fans out to plain children.
+            # Agents inherit the turn's clamped thinking level. The
+            # Ultracode switch goes along for ToolSearch only, so a search
+            # sees the same catalog as the round's tools array.
             effort_label=ctx.effort_label,
+            ultracode=ctx.ultracode,
             unattended=ctx.unattended,
             guard_scope=scope_id,
             event_channel=ctx.event_channel,
@@ -265,6 +267,7 @@ async def run_tool_round(
                     latch_key(
                         model_key=ctx.model_key,
                         effort_label=ctx.effort_label,
+                        ultracode=ctx.ultracode,
                         plan_mode=ctx.plan_mode,
                         mode=ctx.mode,
                         ws_path=ctx.ws_path,

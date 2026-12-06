@@ -60,7 +60,6 @@ _EFFORT_MAP = {
     "high": "high",
     "extra": "xhigh",
     "max": "max",
-    "ultracode": "max",
 }
 
 

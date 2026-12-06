@@ -371,6 +371,7 @@ async def execute_tool_batch(
     # (TurnContext.agent_model_id).
     agent_model_id: str | None = None,
     effort_label: str | None = None,
+    ultracode: bool = False,
     unattended: bool = False,
     guard_scope: str = "",
     event_channel: str | None = None,
@@ -628,6 +629,7 @@ async def execute_tool_batch(
                     model_id=model_id if agent_model_id is None else agent_model_id,
                     tool_use_id=state.tool_id,
                     effort_label=effort_label,
+                    ultracode=ultracode,
                     event_channel=event_channel,
                     tool_scope=tool_scope,
                 )

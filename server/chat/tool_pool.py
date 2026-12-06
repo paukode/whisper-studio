@@ -200,7 +200,8 @@ def assemble_definitions(*, ultracode: bool = False) -> list[dict]:
 
     builtin_tools += plugin_tools()
 
-    # The workflow runtime surfaces ONLY in ultracode mode.
+    # The workflow runtime surfaces ONLY with the Ultracode switch on
+    # (TurnContext.ultracode), at any thinking level.
     if ultracode:
         from server.workflows.tools import WORKFLOW_TOOLS
 

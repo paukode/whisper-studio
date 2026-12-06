@@ -165,22 +165,21 @@ def _assemble_round_tools(ctx: TurnContext) -> tuple[list, int | None]:
     (server/tool_dispatch.py) and never joins the array."""
     from server.chat.tool_partition import partition_pool
     from server.chat.tool_pool import assemble_full_catalog
-    from server.infrastructure.effort import is_ultracode
     from server.infrastructure.feature_flags import is_enabled
 
     catalog = assemble_full_catalog(
-        # The workflow runtime lives behind this one flag (the only
-        # ultracode gate in tool_pool). THIS catalog becomes the request's
-        # tools array, so omitting the flag here kept Workflow.run off the wire
-        # on every interactive round: an ultracode turn was handed a system
-        # prompt ordering it to "write a workflow script and run it with
-        # Workflow.run" (server/prompts/ultracode.py) while the tool itself was
-        # never advertised, leaving Agent as the only orchestration it
-        # could actually call. The route builds its own ultracode-aware pool,
-        # but only for the deferred index and the SSE counts, never for this.
-        # Callers that supply their own tool_catalog (cron, agents, headless)
-        # never reach here, so nested workflows stay impossible.
-        ultracode=is_ultracode(ctx.effort_label),
+        # The workflow runtime is behind this one flag (the only Ultracode
+        # gate in tool_pool), and the turn's switch (ctx.ultracode) is its
+        # one source, whatever the thinking level. THIS catalog becomes the
+        # request's tools array: a turn whose system prompt holds the
+        # directive (server/prompts/ultracode.py) must find the Workflow
+        # tool here, or Agent is the only orchestration it can call. The
+        # route builds its own pool from the same switch, but only for the
+        # deferred index and the SSE counts, never for this. Callers that
+        # supply their own tool_catalog (cron, agents, headless) never
+        # reach here, and the on-device route leaves the switch off, so
+        # none of them gets the Workflow tools.
+        ultracode=ctx.ultracode,
     )
     if is_enabled("progressive_tools"):
         tools, _, core_count = partition_pool(catalog)
@@ -507,6 +506,7 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
             tools=tools,
             messages=_snap_messages,
             effort_label=ctx.effort_label,
+            ultracode=ctx.ultracode,
             is_last_round=is_last_round,
         )
         if callable(getattr(type(ctx.adapter), "wire_request", None)):

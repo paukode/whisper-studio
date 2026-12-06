@@ -83,6 +83,11 @@ async def _do_config_set(payload: dict):
     updates = payload.get("updates") or {}
     if not isinstance(updates, dict):
         return ApprovalOutcome(ok=False, error="Config (action set) updates must be an object")
+    from server.infrastructure.effort import unknown_effort_message
+
+    effort_refusal = unknown_effort_message(updates.get("effort_level"))
+    if effort_refusal:
+        return ApprovalOutcome(ok=False, error=effort_refusal)
     return ApprovalOutcome(ok=True, output=_apply_config_updates(updates))
 
 

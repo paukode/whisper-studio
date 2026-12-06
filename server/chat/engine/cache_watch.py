@@ -608,12 +608,17 @@ def _state(key: tuple, session_id: str) -> _State:
     return state
 
 
-def latch_key(*, model_key, effort_label, plan_mode, mode, ws_path) -> tuple:
+def latch_key(*, model_key, effort_label, ultracode, plan_mode, mode, ws_path) -> tuple:
     """What must be the same for a turn that continues after an approval or
     a question to reuse the adapter it paused with: then the model id, the
     effort, the output limit and the system text of its earlier rounds go
-    out again byte for byte, and the cache those rounds wrote is read."""
-    return (model_key, effort_label, bool(plan_mode), mode, ws_path)
+    out again byte for byte, and the cache those rounds wrote is read.
+
+    The Ultracode switch is part of the key because the adapter's system
+    text holds (or lacks) the workflow directive, while the tools array of
+    the continuation is built from the continuation's own switch state. With
+    a different state the paused adapter is not reused."""
+    return (model_key, effort_label, bool(ultracode), bool(plan_mode), mode, ws_path)
 
 
 def reset_state() -> None:

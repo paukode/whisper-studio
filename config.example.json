@@ -61,6 +61,7 @@
   "model_mode": "cloud",
   "backends": {},
   "effort_level": "medium",
+  "ultracode": false,
   "auto_mode_allow": [],
   "auto_mode_soft_deny": [],
   "auto_mode_environment": [],

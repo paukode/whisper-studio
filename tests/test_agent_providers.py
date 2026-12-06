@@ -208,17 +208,27 @@ def test_anthropic_adapter_structured_call_lets_the_model_call_emit_result(anthr
     assert turn.tool_calls == []  # emit_result is consumed, not dispatched
 
 
-def test_openai_tier_offers_ultracode():
-    from server.infrastructure.effort import clamp_effort, effort_levels_for, is_ultracode
+def test_openai_tier_can_orchestrate_and_its_ladder_holds_real_rungs_only():
+    from server.infrastructure.effort import (
+        EFFORT_TIERS,
+        can_orchestrate,
+        clamp_effort,
+        effort_levels_for,
+    )
+    from server.openai_bedrock.runtime import _EFFORT_MAP
 
-    levels = effort_levels_for({"effort_tier": "openai6"}, "gpt6.2-astra")
-    assert "ultracode" in levels
-    assert clamp_effort("ultracode", levels) == "ultracode"
-    assert is_ultracode(clamp_effort("ultracode", levels))
-    # A model on the standard ladder that cannot orchestrate still clamps it away.
-    plain = effort_levels_for({"supports_ultracode": False}, "sonnet")
-    assert "ultracode" not in plain
-    assert clamp_effort("ultracode", plain) == "max"
+    gpt = {"effort_tier": "openai6"}
+    levels = effort_levels_for(gpt, "gpt6.2-astra")
+    # The capability is its own answer: it adds no rung to the ladder.
+    assert can_orchestrate(gpt, "gpt6.2-astra") is True
+    assert levels == EFFORT_TIERS["openai6"]
+    assert set(levels) <= set(_EFFORT_MAP)
+    # The top rung clamps to itself: nothing sits above it.
+    assert clamp_effort(levels[-1], levels) == levels[-1]
+    # A model whose entry says it cannot orchestrate keeps the same ladder.
+    muted = {**gpt, "supports_ultracode": False}
+    assert can_orchestrate(muted, "gpt6.2-astra") is False
+    assert effort_levels_for(muted, "gpt6.2-astra") == levels
 
 
 def test_run_agent_structured_schema_end_to_end(monkeypatch):

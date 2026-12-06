@@ -174,6 +174,8 @@ def local_chat_response(
                 tool_exec_model_id="",
                 # Agents run on the model this chat runs on.
                 agent_model_id=local_model_meta(model_key).get("id"),
+                # No ultracode: an on-device turn never orchestrates, so the
+                # field keeps its default and the Workflow tools stay out.
             )
             # The tools array of the first round is the array of every round
             # (the same rule as the cloud chat turn, server/chat/routes.py).

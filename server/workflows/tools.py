@@ -1,4 +1,4 @@
-"""Model-facing workflow tools (ultracode only).
+"""Model-facing workflow tools (in the catalog only with the Ultracode switch on).
 
 - Workflow.run: launch a run. A NEW inline script (or an untrusted saved one)
   returns a preview side-effect for the user to approve before it executes; a
@@ -38,7 +38,8 @@ WORKFLOW_TOOLS: list[dict] = [
         "name": "Workflow.run",
         "description": (
             "Launch a deterministic multi-agent workflow you author as a JS orchestration "
-            "script (see the ultracode directive for the script contract). A new script is "
+            "script (see the Ultracode section of your instructions for the script "
+            "contract). A new script is "
             "shown to the user for approval before it runs (or auto-launches when the "
             "user's workflow permission mode allows it within budget); a trusted saved "
             "workflow (by `name`) or a `resume_from_run_id` launches immediately. Runs "
@@ -158,8 +159,8 @@ def _model_key_for(model_id: str) -> str:
     key only labelled the run row, and the run still executed on the id it was
     given. It is not harmless now that the key also resolves the run's effort: a
     model that exists only in a workspace's .whisper/settings.json misses this
-    global lookup, and the run would silently drop from ultracode to Sonnet's
-    max. Callers must supply their own default (see _default_model_key).
+    global lookup, and the run's level would be clamped to Sonnet's ladder
+    without a word. Callers must supply their own default (see _default_model_key).
     """
     from server.agents.providers.base import model_key_for_id
 
@@ -169,7 +170,7 @@ def _model_key_for(model_id: str) -> str:
 def _default_model_key() -> str:
     """The configured default chat model key, the right fallback when an id
     cannot be reversed. Never "" (an empty key infers the standard ladder, which
-    would clamp ultracode away just as silently as the old "sonnet" did)."""
+    would clamp the run's level just as silently as the old "sonnet" did)."""
     from server.infrastructure.config import load_config
 
     # It names a chat_models entry whenever chat_models is not empty.

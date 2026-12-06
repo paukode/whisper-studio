@@ -44,6 +44,12 @@ class TurnContext:
     # that pin their own root) leaves tools unlatched.
     ws_latch: Any = None
     effort_label: str | None = None
+    # The Ultracode switch of this turn, after the capability check
+    # (effort.can_orchestrate): the Workflow tools are in the tools array and
+    # in ToolSearch only when it is on. Independent of effort_label. Only the
+    # cloud chat route sets it; an on-device turn, an agent, a cron run, a
+    # headless run and a wake turn keep the default and never orchestrate.
+    ultracode: bool = False
     transcript: str = ""
     current_attachments: dict = field(default_factory=dict)
     session_denials: dict = field(default_factory=dict)

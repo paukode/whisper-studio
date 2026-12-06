@@ -367,8 +367,10 @@ def _old_config_notice_list() -> list[tuple[str, str]]:
 def _report_old_config() -> None:
     """Say at startup that an old config file, key or value is ignored, instead
     of skipping it quietly: a log line on every start, and a bell notification
-    the first time only (record_notification_once). Startup never writes the
-    user's config.user.json; the user decides what to change."""
+    the first time only (record_notification_once). This report never writes
+    the user's config.user.json; the user decides what to change. (The one
+    startup write to that file for an old value is a numbered migration that
+    converts a retired value once: server/migrations/033.)"""
     from server.notifications import record_notification_once
 
     for title, message in _old_config_notice_list():
@@ -414,8 +416,10 @@ async def lifespan(app):
 
     reconcile_orphans()
     # Old settings (an old config.json, retired keys and values, small on-device
-    # models still set to call tools) are reported, never rewritten: startup
-    # leaves config.user.json exactly as the user saved it.
+    # models still set to call tools) are reported, never rewritten: apart
+    # from a numbered migration that converts a retired value once (033, run
+    # by run_migrations above), startup leaves config.user.json exactly as
+    # the user saved it.
     _report_old_config()
     init_skills()
     init_plugins(app)
