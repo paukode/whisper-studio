@@ -95,6 +95,20 @@ BACKGROUND_TASK_TOOLS: list[dict] = [
         },
     },
     {
+        "name": "Job.list",
+        "description": (
+            "List the jobs of this session, newest first: agents (running, finished or "
+            "stopped, each with its id and name, which SendMessage (action agent) takes), "
+            "background commands and workflow runs. kind limits the list to one kind."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string", "enum": ["agent", "shell", "workflow"]},
+            },
+        },
+    },
+    {
         "name": "Job.stop",
         "description": (
             "Stop a RUNNING background task (shell command, background agent, or "
@@ -171,6 +185,28 @@ def _ownership_error(task: dict, session_id: str) -> str | None:
             "can only inspect it via Job (action status)."
         )
     return None
+
+
+@register_executor("Job.list", read_only=True, concurrent_safe=True)
+def _exec_job_list(tool_input, transcript, current_attachments):
+    session_id = tool_input.pop("__session_id__", "")
+    kind = str(tool_input.get("kind") or "").strip() or None
+    rows = registry.list_tasks(session_id=session_id, kind=kind, limit=50) if session_id else []
+    if not rows:
+        return "No jobs in this session."
+    jobs = []
+    for row in rows:
+        meta = row.get("meta") or {}
+        job = {"id": row["task_id"], "kind": row["kind"], "status": row["status"]}
+        if meta.get("agent_name"):
+            job["name"] = meta["agent_name"]
+        if meta.get("agent_type"):
+            job["agent_type"] = meta["agent_type"]
+        if meta.get("run_id"):
+            job["run_id"] = meta["run_id"]
+        job["title"] = (row.get("title") or "")[:200]
+        jobs.append(job)
+    return json.dumps({"jobs": jobs, "count": len(jobs)}, indent=2)
 
 
 @register_executor("Job.output", read_only=True, concurrent_safe=True)

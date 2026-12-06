@@ -298,6 +298,8 @@ class AgentJournal:
         workflow_run_id: str | None = None,
         resumed: bool = False,
         run_id: str = "",
+        read_only: bool = False,
+        isolation: str = "none",
     ) -> AgentJournal | None:
         """Create (or reopen) the record and its registry row. Returns None
         when the disk is not writable; callers treat that as "no journal".
@@ -335,6 +337,10 @@ class AgentJournal:
             "workflow_run_id": prev.get("workflow_run_id") or workflow_run_id,
             "max_turns": max_turns,
             "deadline_seconds": deadline_seconds,
+            # How the run may act, so a resume runs the same way
+            # (server/tasks/agents.py resume_agent).
+            "read_only": bool(read_only),
+            "isolation": isolation or "none",
             "status": "running",
             "stop_reason": "",
             "runs": runs,

@@ -234,7 +234,7 @@ def triage_type(tmp_path, monkeypatch):
     (agents / "triage.md").write_text(
         "---\n"
         "description: Sorts the open agent work\n"
-        "tools: ListAgents, SendMessage.agent\n"
+        "tools: Job.list, SendMessage.agent\n"
         "---\n"
         "List the agents of this session and report which are stuck.\n"
     )
@@ -250,11 +250,11 @@ def test_whitelisted_agent_runs_its_list_and_nothing_else(monkeypatch, triage_ty
         monkeypatch,
         ("ToolSearch", {"query": "write list read"}),
         ("Write", {"path": "notes.md", "content": "x"}),
-        ("ListAgents", {}),
+        ("Job", {"action": "list"}),
     )
     _run(agent_type=triage_type)
 
-    assert "ListAgents" in _offered(fake)
+    assert "Job" in _offered(fake)
     assert "ToolSearch" not in _offered(fake)
     assert INDEX_HEADING not in _system(fake)
     assert _result(fake, 0).startswith("[Refused]") and "ToolSearch" in _result(fake, 0)

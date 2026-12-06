@@ -121,7 +121,7 @@ def test_its_own_work_still_runs_on_the_time_limit(monkeypatch):
     """The control: rounds that take its own time, with nothing to wait on,
     end the run at the limit."""
     result, started = _run_delegating_agent(
-        monkeypatch, _Model(name_of("ListAgents"), calls=20, round_minutes=5)
+        monkeypatch, _Model(name_of("Skill.list"), calls=20, round_minutes=5)
     )
 
     assert started == []

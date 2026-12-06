@@ -132,13 +132,12 @@ export const TOOL_ICON: Record<string, React.ReactNode> = {
   'Job.status': ICON.pulse,
   'Job.output': ICON.fileText,
   'Job.stop': ICON.x,
+  'Job.list': ICON.list,
 
   // Agents, teams, messaging
   Agent: ICON.users,
-  ListAgents: ICON.users,
   'SendMessage.agent': ICON.message,
   'SendMessage.session': ICON.message,
-  receive_messages: ICON.message,
   Notify: ICON.message,
   AskUser: ICON.message,
 

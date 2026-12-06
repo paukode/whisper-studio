@@ -2,7 +2,7 @@
  * AgentCard: inline grouping of consecutive agent-orchestration tool calls.
  *
  * Replaces a vertical stack of standalone per-call rows (Agent,
- * SendMessage.agent xN, ListAgents) with a single collapsible
+ * SendMessage.agent xN) with a single collapsible
  * card. The header shows the agents icon, "Agent · <task>", the step count
  * and a status mark. Body, when expanded, lists every step with its own
  * collapsible output.
@@ -31,7 +31,6 @@ import { ICON, iconFor } from '@/components/chat/activityIcons';
 const AGENT_GROUP_TOOLS = new Set<string>([
   'Agent',
   'SendMessage.agent',
-  'ListAgents',
 ]);
 
 function isAgentGroupTool(name: string): boolean {

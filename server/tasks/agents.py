@@ -118,6 +118,7 @@ async def _run_detached(
     resume_agent_id: str | None = None,
     agent_name: str | None = None,
     fork=None,
+    follow_up_queued: bool = False,
 ) -> None:
     from server.agents.event_bus import event_bus
     from server.agents.runtime import run_agent
@@ -140,7 +141,8 @@ async def _run_detached(
 
             from server.agents.config import get_agent_config
 
-            base = get_agent_config("general" if fork is not None else agent_type)
+            as_general = fork is not None or agent_type == FORK_TYPE
+            base = get_agent_config("general" if as_general else agent_type)
             config = dataclasses.replace(base, read_only=True)
         async with _semaphore():
             result = await run_agent(
@@ -158,6 +160,7 @@ async def _run_detached(
                 # Only the chat starts a background agent: the first level.
                 depth=1,
                 fork=fork,
+                follow_up_queued=follow_up_queued,
             )
         result_text = (result.output or "").strip()
         status = result.status
@@ -241,12 +244,19 @@ def _journal_record(agent_id: str, session_id: str) -> str:
         return ""
 
 
-def resume_agent(agent_id: str, message: str, *, session_id: str = "") -> str:
-    """Continue a finished or interrupted agent with its stored context.
+def resume_agent(agent_id: str, follow_up: str, *, session_id: str = "") -> str:
+    """Continue a finished or stopped agent with its stored context.
+    ``follow_up`` is the text of the message that is already in the agent's
+    inbox (SendMessage queued it with its id); the first round of the new run
+    reads it from there.
 
-    The agent keeps its id and its on-disk record; the run is detached (the
-    caller's turn does not wait) and its reply lands in the session as an
-    agent report. Must be called from the server event loop.
+    The run keeps the agent's id, its on-disk record, its type, its read-only
+    scope and its isolation (an isolated agent gets its kept worktree back,
+    or a new one): a read-only agent stays read-only. It gets a new run id
+    and a new budget. The run is detached (the caller's turn does not wait)
+    and its reply lands in the session as an agent report. Raises ValueError
+    when there is no stored record. Must be called from the server event
+    loop.
     """
     from server.agents import journal as journal_mod
 
@@ -257,11 +267,13 @@ def resume_agent(agent_id: str, message: str, *, session_id: str = "") -> str:
     sid = session_id or str(meta.get("session_id") or "")
     agent_type = str(meta.get("agent_type") or "general")
     model_id = str(meta.get("model") or "") or None
+    read_only = bool(meta.get("read_only"))
+    isolation = str(meta.get("isolation") or "none")
     registry.ensure_running_task(
         agent_id,
         kind="agent",
         session_id=sid,
-        title=str(meta.get("task") or message)[:200],
+        title=str(meta.get("task") or "")[:200],
         output_path=os.path.join(rec["dir"], "events.jsonl"),
         meta={"agent_type": agent_type, "model": model_id or "", "journal_dir": rec["dir"]},
     )
@@ -270,16 +282,17 @@ def resume_agent(agent_id: str, message: str, *, session_id: str = "") -> str:
             f"agent:{agent_id}",
             _run_detached(
                 agent_id,
-                message,
+                follow_up,
                 agent_type,
                 sid,
                 model_id,
                 None,
                 None,
-                False,
-                "none",
+                read_only,
+                isolation,
                 agent_id=agent_id,
                 resume_agent_id=agent_id,
+                follow_up_queued=True,
             ),
         ),
         name=f"resume-agent-{agent_id}",

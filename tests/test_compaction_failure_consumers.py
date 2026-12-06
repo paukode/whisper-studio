@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from server.agents.inbox import FOLLOW_UP_HEAD
 from server.chat import compaction
 from tests.golden_harness import FakeBedrockClient, msg_end, msg_start, text_block
 
@@ -123,12 +124,17 @@ def test_agent_compaction_failure_keeps_partial_report_and_journal(monkeypatch):
     assert result.status == "failed" and result.stop_reason == "failed"
     assert "Partial report" in result.output and "Context compaction failed" in result.output
     assert len(client.requests) == 1
-    assert history == original and seen[0][: len(original)] == original
+    # The caller's list is not changed. The request starts with the stored
+    # messages; the follow-up is added to their last user message, once.
+    *head, last = original
+    assert history == original and seen[0][: len(head)] == head
+    assert seen[0][len(head)]["content"][: len(last["content"])] == last["content"]
+    assert json.dumps(seen[0]).count(FOLLOW_UP_HEAD) == 1
     distill.assert_not_called()
     assert not any(event.get("phase") == "completed" for event in emitted)
     assert any(event.get("phase") == "failed" for event in emitted)
     record = load(aid, sid)
-    assert record["messages"][: len(original)] == original
+    assert record["messages"][: len(head)] == head
     assert "Partial report" in json.dumps(record)
     assert record["meta"]["status"] == "failed"
     assert record["meta"]["stop_reason"] == "failed"

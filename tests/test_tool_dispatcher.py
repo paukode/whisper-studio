@@ -119,8 +119,8 @@ def test_resolved_call_reads_a_dispatcher_call_as_the_tool_it_named():
         {"path": "a.txt"},
     )
     # No arguments: a tool that takes none.
-    block = {"name": DISPATCH_TOOL_NAME, "input": {"name": "ListAgents"}}
-    assert resolved_call(block) == ("ListAgents", {})
+    block = {"name": DISPATCH_TOOL_NAME, "input": {"name": "ListSessions"}}
+    assert resolved_call(block) == ("ListSessions", {})
     # Arguments sent as a JSON string are the same object.
     block = {"name": DISPATCH_TOOL_NAME, "input": {"name": "probe", "arguments": '{"path": "a"}'}}
     assert resolved_call(block) == ("probe", {"path": "a"})

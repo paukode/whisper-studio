@@ -48,7 +48,6 @@ _BUILTIN_CONCURRENT_SAFE = {
     "McpResources.list",
     "McpResources.read",
     "Config.get",
-    "ListAgents",
     "SessionSearch",
     "Artifact.read",
     # The preview tools that only read (server/preview/router.py runs them

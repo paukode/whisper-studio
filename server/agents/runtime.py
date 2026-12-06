@@ -8,6 +8,7 @@ hard end, server/agents/run_clock.py) or the session's cost cap.
 
 import asyncio
 import contextvars
+import copy
 import logging
 import threading
 import time
@@ -25,13 +26,14 @@ from server.agents.config import (
 )
 from server.agents.event_bus import event_bus
 from server.agents.fork import FORK_TYPE, ForkSource, fork_adapter, fork_messages
+from server.agents.inbox import AgentInbox
 from server.agents.journal import REPORT_TEMPLATE, AgentJournal, salvage_report
 from server.agents.journal import close_quietly as _close_journal
 from server.agents.messaging import message_bus
 from server.agents.outcome import RunStatus, hit_limit, run_status
 from server.agents.providers.base import AGENT_CALL_CONCURRENCY
 from server.agents.registry import agent_registry
-from server.agents.run_clock import pair_interrupted, watch_deadline
+from server.agents.run_clock import pair_interrupted, watch_deadline, with_reply
 from server.agents.run_frames import RunFrames, preview
 from server.agents.runtime_support import (  # noqa: F401 - re-exported for callers/tests
     _agent_finished,
@@ -57,7 +59,7 @@ log = logging.getLogger("whisper-studio")
 # its own (server/infrastructure/own_thread.py), so 16 answers in flight no
 # longer hold every worker while the agents' tools wait.
 _agent_executor = ThreadPoolExecutor(max_workers=AGENT_CALL_CONCURRENCY)
-# Ambient nesting context for an Agent/SendMessage.agent/receive_messages
+# Ambient nesting context for an Agent/SendMessage.agent
 # tool call dispatched from INSIDE this unattended
 # loop, as opposed to interactive chat. server.tool_router.route_tool reads
 # this so a nested call threads the CALLING agent's real id/depth/team/event-
@@ -141,6 +143,7 @@ async def run_agent(
     cost_source: str = "agent",
     workflow_run_id: str | None = None,
     fork: ForkSource | None = None,
+    follow_up_queued: bool = False,
 ) -> AgentResult:
     """Run an agent with full tool execution loop.
 
@@ -158,6 +161,8 @@ async def run_agent(
         fork: The caller's request (server/agents/fork.py): the agent starts
             with the caller's system prompt, tools and messages instead of a
             fresh conversation, as a general agent of the type "fork".
+        follow_up_queued: For a resume, the follow-up (``task``) is already in
+            the agent's inbox: SendMessage queued it with its id.
         workspace_path: Pin this agent's workspace to an explicit root instead
             of whatever is globally connected — a workflow run's frozen
             launch-time workspace (server.workflows.manager.
@@ -182,8 +187,9 @@ async def run_agent(
     # Resolve config; a config passed in takes the limits it leaves unset from
     # Settings too (with_run_limits).
     try:
-        if fork is not None:
-            # A fork is a general agent (a background one may come read-only).
+        if fork is not None or agent_type == FORK_TYPE:
+            # A fork is a general agent (a background one may come read-only);
+            # a resumed fork keeps the type with its stored messages.
             from dataclasses import replace as _dc_replace
 
             base = with_run_limits(config) if config is not None else get_agent_config("general")
@@ -336,6 +342,8 @@ async def run_agent(
         workflow_run_id=workflow_run_id,
         resumed=_resume is not None,
         run_id=run_id,
+        read_only=config.read_only,
+        isolation=isolation,
     )
     # Live budget grant (Extend on the card): rounds/seconds added to the cap
     # and deadline, read by the runner at every round start.
@@ -443,6 +451,7 @@ async def run_agent(
             resume_messages=_resume["messages"] if _resume else None,
             extension=_extension,
             fork=fork,
+            follow_up_queued=follow_up_queued,
         )
         result.run_id = run_id
         if _wt_session is not None:
@@ -488,7 +497,7 @@ async def run_agent(
         return result
     except asyncio.CancelledError:
         # The agent was stopped (Stop team button, user clicked Stop, or the
-        # SSE client disconnected). Mark it killed so ListAgents reflects it
+        # SSE client disconnected). Mark it killed so Job (action list) reflects it
         # and tell the UI so the card row flips to the killed state, then
         # re-raise so the cancellation propagates normally.
         log.info("Agent %s cancelled", agent_id)
@@ -624,6 +633,7 @@ async def _run_agent_loop(
     extension: dict | None = None,
     cost_source: str = "agent",
     fork: ForkSource | None = None,
+    follow_up_queued: bool = False,
 ) -> AgentResult:
     """Internal agent loop — the shared chat/engine turn loop
     (server.chat.engine.runner.run_turn) instead of a hand-rolled round loop.
@@ -680,23 +690,18 @@ async def _run_agent_loop(
     if ws_note and fork is None:
         system += ws_note
 
-    # Check for pending messages and inject if available
-    pending_msgs = message_bus.receive(agent_id)
-    msg_context = ""
-    if pending_msgs:
-        msg_parts = [f"[Message from {m.from_id}]: {m.content}" for m in pending_msgs]
-        msg_context = "\n".join(msg_parts) + "\n\n"
-
-    user_content = ""
-    if context:
-        user_content += f"{context}\n\n"
-    if msg_context:
-        user_content += msg_context
+    # Messages to this agent reach it through its inbox, read at the start of
+    # each round (server/agents/inbox.py).
+    inbox = AgentInbox(agent_id, record=journal.event if journal is not None else None)
+    user_content = f"{context}\n\n" if context else ""
     if resume_messages:
         # A stopped agent continued with its context intact: its stored
-        # messages first, then the caller's follow-up as the new user turn.
-        user_content += f"[Follow-up from the caller after this run stopped]\n{task}"
-        messages = [*resume_messages, {"role": "user", "content": user_content}]
+        # messages, an interrupted result for each call left open, then the
+        # follow-up, which the first round reads from the inbox, once.
+        stored = copy.deepcopy(resume_messages)  # the round adds to its last message
+        messages = pair_interrupted(stored, "the run stopped before it returned")
+        if not follow_up_queued:
+            message_bus.send("main", agent_id, task, follow_up=True)
     elif fork is not None:
         user_content += f"Task: {task}"
         messages = fork_messages(fork, user_content)
@@ -920,6 +925,7 @@ async def _run_agent_loop(
         # Round-start checkpoint into the journal, and the report template for
         # whichever limit forces the final round.
         on_round=(journal.checkpoint if journal is not None else None),
+        agent_inbox=inbox.read,
         final_round_hint=REPORT_TEMPLATE,
         budget_extension=extension,
         # The spawning turn's latch (latch_workspace inherits it): an unpinned
@@ -960,7 +966,7 @@ async def _run_agent_loop(
             "team_id": team_id,
             "event_channel": event_channel,
             # A fork cannot start a fork (server/agent_tools/spawn.py).
-            "fork": fork is not None,
+            "fork": config.agent_type == FORK_TYPE,
         }
     )
     drain = asyncio.ensure_future(run_owned(owner, _drain()))
@@ -1114,7 +1120,7 @@ async def _run_agent_loop(
                 turns_used=rounds_used,
                 agent_id=agent_id,
             )
-        final_output = f"{stop_note}\n\n{body_text}"
+        final_output = f"{stop_note}\n\n{body_text}{inbox.note()}"
         # A limit stop is "killed" (outcome.run_status): its work is partial.
         # The stop reason names the limit for the UI and the parent.
         _emit("killed", turns_used=rounds_used, status="killed", stop_reason=stop_reason)
@@ -1124,7 +1130,7 @@ async def _run_agent_loop(
             final_output,
             turns_used=rounds_used,
             usage=final_usage,
-            messages=ctx.messages,
+            messages=with_reply(ctx.messages, last_round_text),
         )
         return AgentResult(
             agent_id=agent_id,
@@ -1137,6 +1143,7 @@ async def _run_agent_loop(
             structured_output=structured,
         )
 
+    body_text += inbox.note()
     reason = "failed" if failed else "completed"
     status = run_status(reason)
     _emit(status, turn=rounds_used, turns_used=rounds_used, status=status, stop_reason=reason)
@@ -1146,7 +1153,7 @@ async def _run_agent_loop(
         body_text,
         turns_used=rounds_used,
         usage=final_usage,
-        messages=ctx.messages,
+        messages=with_reply(ctx.messages, last_round_text),
     )
     return AgentResult(
         agent_id=agent_id,

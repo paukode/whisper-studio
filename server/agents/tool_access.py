@@ -168,7 +168,7 @@ class AgentToolAccess:
         core = core_names(chat=False)
         # A name in both lists keeps the chat's schema when it is core
         # (Agent) and the runtime's otherwise
-        # (SendMessage.agent, ListAgents), as the agent pool always has.
+        # (SendMessage.agent), as the agent pool always has.
         runtime = [
             t
             for t in get_agent_runtime_tools(agent_id, depth)

@@ -74,6 +74,10 @@ class TurnContext:
     # runtime snapshots the message list to its on-disk journal here, so a
     # killed run can be resumed from its last round. Errors are swallowed.
     on_round: Callable[[int, list], None] | None = None
+    # An agent run's inbox (server/agents/inbox.py): called at every round
+    # start with the round number, it returns the texts of the messages sent
+    # to the agent since the last round, which the round adds as reminders.
+    agent_inbox: Callable[[int], list[str]] | None = None
     # Extra text appended to the reminder that forces the final round (turn
     # cap, deadline or cost cap): the agent runtime passes its report
     # template so the last message is a report, not the tail of a narration.

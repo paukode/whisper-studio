@@ -357,7 +357,9 @@ SEND_MESSAGE_TOOL = {
     "name": "SendMessage.agent",
     "description": (
         "Send a message to another agent by its ID or name, or broadcast to all agents. "
-        "Use ListAgents to find agent IDs."
+        "A running agent reads it at the start of its next round; an agent that ended "
+        "resumes with its context and reads it. The reply gives the message id; the "
+        "agent's report says when it read it. Job (action list) lists the agents."
     ),
     "input_schema": {
         "type": "object",
@@ -376,16 +378,6 @@ SEND_MESSAGE_TOOL = {
             },
         },
         "required": ["content"],
-    },
-}
-
-LIST_AGENTS_TOOL = {
-    "name": "ListAgents",
-    "description": "List all active agents in the current session with their IDs, types, and status.",
-    "input_schema": {
-        "type": "object",
-        "properties": {},
-        "required": [],
     },
 }
 
@@ -443,7 +435,6 @@ AGENT_TOOLS = [
     TOOL_SEARCH_TOOL,
     SPAWN_AGENT_TOOL,
     SEND_MESSAGE_TOOL,
-    LIST_AGENTS_TOOL,
     LIST_SESSIONS_TOOL,
     SEND_SESSION_MESSAGE_TOOL,
 ]

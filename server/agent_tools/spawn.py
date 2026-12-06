@@ -1,5 +1,5 @@
 """The one way to start an agent: the Agent tool (blocking or in the
-background), plus messages to agents and the active-agent listing.
+background), plus messages to agents (Job (action list) lists them).
 
 Parallel work is several Agent calls in one reply, each with background true.
 A running blocking agent is kept in ``_live_runs`` so Stop in the task list or
@@ -63,8 +63,8 @@ def _release_agent_slot(session_id: str) -> None:
 def _concurrency_limit_message() -> str:
     return (
         f"[Concurrency limit] {MAX_CONCURRENT_AGENTS_PER_SESSION} agents are "
-        "already running in this session. Wait for some to finish (Job (action status) "
-        "/ ListAgents) before starting more."
+        "already running in this session. Wait for some to finish (Job (action list) "
+        "shows them) before starting more."
     )
 
 
@@ -604,85 +604,81 @@ def _agent_id_for(target: str, session_id: str) -> str:
 
 
 def execute_send_message(tool_input: dict, session_id: str, from_id: str = "main") -> str:
-    """Send inter-agent message.
+    """Queue a message for an agent and reply with its id.
 
-    ``from_id`` defaults to "main" (interactive chat, i.e. no particular
-    agent is the sender). server.tool_router.route_tool passes the REAL
-    calling agent's id here when this call originates from inside an
-    agent's own turn (server.agents.runtime.agent_nesting_ctx), so a
-    receiving agent's mailbox shows the true sender instead of "main".
-    A broadcast reaches the agents of ``session_id`` (the calling turn's).
+    A running agent reads its inbox at the start of each round
+    (server/agents/inbox.py), so the message reaches it in its next round and
+    its report says when it was read. An agent that is not running is
+    resumed with its stored context (server/tasks/agents.py resume_agent)
+    and reads the message in its first round; with no stored record the call
+    fails and nothing stays queued.
+
+    ``from_id`` is "main" for the chat; server.tool_router.route_tool passes
+    the calling agent's id for a call from inside an agent's own turn
+    (server.agents.runtime.agent_nesting_ctx). A broadcast reaches the agents
+    of ``session_id`` (the calling turn's).
     """
     from server.agents.messaging import message_bus
 
     to_id = str(tool_input.get("to_agent_id") or "").strip()
-    content = tool_input.get("content", "")
-    is_broadcast = tool_input.get("broadcast", False)
-    if to_id and not is_broadcast:
-        to_id = _agent_id_for(to_id, session_id)
-
-    if is_broadcast:
-        count = message_bus.broadcast(from_id, content, session_id)
-        return json.dumps({"sent": True, "broadcast": True, "recipients": count})
-    elif to_id:
-        from server.agents.registry import agent_registry
-
-        info = agent_registry.get(to_id)
-        if info is None or info.status != "running":
-            # A finished or interrupted agent keeps its record; a message to it
-            # resumes the run with that context and the reply lands in the
-            # session as an agent report (Claude Code's SendMessage habit).
-            from server.agents import journal as _journal
-
-            if _journal.find_dir(to_id):
-                from server.tasks.agents import resume_agent
-
-                try:
-                    resume_agent(
-                        to_id,
-                        content,
-                        session_id=session_id or getattr(info, "session_id", "") or "",
-                    )
-                except Exception as e:  # noqa: BLE001 - report, never raise into the tool
-                    return json.dumps({"error": f"could not resume agent {to_id}: {e}"})
-                return json.dumps(
-                    {
-                        "sent": True,
-                        "to": to_id,
-                        "resumed": True,
-                        "note": (
-                            "The agent was not running. It has been resumed with its stored "
-                            "context; its reply lands in this session as an agent report "
-                            f"(Job (action output) {to_id} shows progress)."
-                        ),
-                    }
-                )
-            elif info is None:
-                return json.dumps({"error": f"no agent {to_id} is running or recorded"})
-        message_bus.send(from_id, to_id, content)
-        return json.dumps({"sent": True, "to": to_id})
-    else:
+    content = str(tool_input.get("content") or "")
+    if tool_input.get("broadcast", False):
+        sent = message_bus.broadcast(from_id, content, session_id)
+        return json.dumps(
+            {
+                "status": "queued",
+                "broadcast": True,
+                "recipients": len(sent),
+                "message_ids": [m.message_id for m in sent],
+            }
+        )
+    if not to_id:
         return json.dumps({"error": "specify to_agent_id or set broadcast=true"})
+    to_id = _agent_id_for(to_id, session_id)
 
-
-def execute_list_agents(session_id: str) -> str:
-    """List active agents."""
+    from server.agents import journal as _journal
     from server.agents.registry import agent_registry
 
-    agents = agent_registry.list_all(session_id)
+    info = agent_registry.get(to_id)
+    if info is not None and info.status == "running":
+        msg = message_bus.send(from_id, to_id, content)
+        return json.dumps(
+            {
+                "message_id": msg.message_id,
+                "to": to_id,
+                "status": "queued",
+                "note": (
+                    "The agent reads it at the start of its next round. Its report says "
+                    "when it read it, or that it ended first."
+                ),
+            }
+        )
+    if not _journal.find_dir(to_id):
+        from server.tasks import registry
+
+        if info is None and registry.get_task(to_id) is None:
+            return json.dumps({"error": f"no agent {to_id} is running or recorded"})
+        return json.dumps(
+            {"error": f"agent {to_id} is not running and has no stored record to resume"}
+        )
+    from server.tasks.agents import resume_agent
+
+    msg = message_bus.send(from_id, to_id, content, follow_up=True)
+    try:
+        resume_agent(to_id, content, session_id=session_id or getattr(info, "session_id", "") or "")
+    except Exception as e:  # noqa: BLE001 - report, never raise into the tool
+        message_bus.delete_mailbox(to_id)
+        return json.dumps({"error": f"could not resume agent {to_id}: {e}"})
     return json.dumps(
         {
-            "agents": [
-                {
-                    "agent_id": a.agent_id,
-                    "agent_type": a.agent_type,
-                    "status": a.status,
-                    "task": a.task[:200],
-                    "parent_id": a.parent_id,
-                    "model": a.model,
-                }
-                for a in agents
-            ],
-            "count": len(agents),
+            "message_id": msg.message_id,
+            "to": to_id,
+            "status": "queued",
+            "resumed": True,
+            "note": (
+                "The agent was not running. It resumes with its stored context and "
+                "reads this message in its first round; its reply lands in this session "
+                f"as an agent report (Job (action output) {to_id} shows progress)."
+            ),
         }
     )

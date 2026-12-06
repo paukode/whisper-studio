@@ -346,6 +346,10 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                     # below it, so the answer to it starts a reply of its own
                     # instead of running on in the same bubble.
                     yield f"data: {ndjson_dumps({'midturn_read': {'text': _entry.text}})}\n\n"
+        # An agent's messages, read the same way (server/agents/inbox.py).
+        if ctx.agent_inbox is not None:
+            for _text in ctx.agent_inbox(round_num):
+                _remind(messages, _text)
 
         # Wind-down: tell the model when the round cap is near so it
         # consolidates instead of getting cut off mid-plan. Persisted into

@@ -1,70 +1,23 @@
 """
-Agent-specific tool definitions — tools available inside the agent runtime.
-
-These tools are added to the agent's tool pool and handled inline by the runtime.
-They are NOT added to the main chat tool pool (except Agent and SendMessage.agent
-which are also exposed at the top level).
+The tools every agent run gets in addition to its catalog: SendMessage and,
+below the depth limit, Agent. Both are chat tools as well, with one schema.
 """
 
-# One Agent schema for the chat and for agents (server/agent_tools/schemas.py).
-from server.agent_tools.schemas import SPAWN_AGENT_TOOL
+# One Agent and one SendMessage schema for the chat and for agents
+# (server/agent_tools/schemas.py).
+from server.agent_tools.schemas import SEND_MESSAGE_TOOL, SPAWN_AGENT_TOOL
 from server.agents.config import MAX_AGENT_DEPTH
-
-SEND_MESSAGE_TOOL = {
-    "name": "SendMessage.agent",
-    "description": (
-        "Send a message to another agent by its ID or name. Use broadcast=true to send to all agents. "
-        "Messages are delivered to the agent's mailbox and read at the start of their next turn."
-    ),
-    "input_schema": {
-        "type": "object",
-        "properties": {
-            "to_agent_id": {
-                "type": "string",
-                "description": "Target agent: its ID (from ListAgents or an Agent result), or the name it was started with",
-            },
-            "content": {
-                "type": "string",
-                "description": "Message content",
-            },
-            "broadcast": {
-                "type": "boolean",
-                "description": "If true, send to all agents in the session",
-            },
-        },
-        "required": ["content"],
-    },
-}
-
-LIST_AGENTS_TOOL = {
-    "name": "ListAgents",
-    "description": "List all active agents in the current session with their IDs, types, and status.",
-    "input_schema": {
-        "type": "object",
-        "properties": {},
-        "required": [],
-    },
-}
-
-RECEIVE_MESSAGES_TOOL = {
-    "name": "receive_messages",
-    "description": "Check and retrieve pending messages from other agents.",
-    "input_schema": {
-        "type": "object",
-        "properties": {},
-        "required": [],
-    },
-}
 
 
 def get_agent_runtime_tools(agent_id: str, depth: int) -> list[dict]:
     """Get tools available inside the agent runtime.
 
-    These are injected into the agent's tool pool in addition to workspace/skill tools.
-    Agent is only available below MAX_AGENT_DEPTH: agents nest at most that
-    many levels under the chat.
+    Messages to an agent reach it through its inbox at the start of each
+    round (server/agents/inbox.py), so there is no tool to read them. Agent
+    is only available below MAX_AGENT_DEPTH: agents nest at most that many
+    levels under the chat.
     """
-    tools = [LIST_AGENTS_TOOL, RECEIVE_MESSAGES_TOOL, SEND_MESSAGE_TOOL]
+    tools = [SEND_MESSAGE_TOOL]
     if depth < MAX_AGENT_DEPTH:
         tools.append(SPAWN_AGENT_TOOL)
     return tools

@@ -475,14 +475,14 @@ async def route_tool(
         return execute_workflow_list(tool_input, session_id), side_effects
 
     # --- Agent tools ---
-    # Agent / SendMessage.agent / receive_messages
+    # Agent / SendMessage.agent
     # are dispatched from an agent's OWN turn too (server.agents.runtime's
     # unattended inner loop, ported onto this shared executor). Read the
     # ambient nesting context (None outside an agent's own loop, e.g.
     # interactive chat) so a nested call threads the calling agent's real
     # id/depth/team/event-channel through instead of behaving as a fresh,
     # unrelated top-level spawn every time.
-    if tool_name in ("Agent", "SendMessage.agent", "receive_messages"):
+    if tool_name in ("Agent", "SendMessage.agent"):
         from server.agents.runtime import agent_nesting_ctx
 
         _nesting = agent_nesting_ctx.get()
@@ -511,28 +511,6 @@ async def route_tool(
         output = execute_send_message(
             tool_input, session_id, from_id=_nesting["agent_id"] if _nesting else "main"
         )
-        return output, side_effects
-
-    if tool_name == "receive_messages":
-        # Agent-runtime-only tool (server.agents.tools.get_agent_runtime_tools):
-        # never advertised outside an agent's own loop, so _nesting is
-        # always set here in practice; degrade gracefully if it somehow isn't.
-        if _nesting is None:
-            return (
-                "Error: receive_messages is only available inside an agent's own turn.",
-                side_effects,
-            )
-        from server.agents.messaging import message_bus
-
-        msgs = message_bus.receive(_nesting["agent_id"])
-        if not msgs:
-            return "No pending messages.", side_effects
-        return "\n".join(f"[From {m.from_id}]: {m.content}" for m in msgs), side_effects
-
-    if tool_name == "ListAgents":
-        from server.agent_tools import execute_list_agents
-
-        output = execute_list_agents(session_id)
         return output, side_effects
 
     if tool_name == "ListSessions":

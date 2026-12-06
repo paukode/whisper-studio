@@ -6,9 +6,9 @@ tool family:
     skill_tools:   Skill.list
     mcp_tools:     McpResources.list / McpResources.read
     search_tools:  ToolSearch (progressive tool activation)
-    spawn:         Agent / SendMessage.agent / ListAgents
+    spawn:         Agent / SendMessage.agent
     cross_session: ListSessions / SendMessage.session (between sessions,
-                   not within one; see spawn's SendMessage.agent/ListAgents)
+                   not within one; see spawn's SendMessage.agent)
 
 The package exposes the executors server/tool_router.py dispatches to and
 the ``AGENT_TOOLS`` catalog list server/chat/tool_pool.py reads.
@@ -29,7 +29,6 @@ from .session_search_tool import execute_session_search  # noqa: F401
 from .skill_manager import execute_skill_manage  # noqa: F401
 from .skill_tools import execute_skill_list  # noqa: F401
 from .spawn import (  # noqa: F401
-    execute_list_agents,
     execute_send_message,
     execute_spawn_agent,
 )

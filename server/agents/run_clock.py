@@ -10,7 +10,10 @@ stands still: those agents have limits of their own.
 
 A cancelled run leaves tool calls with no result. ``pair_interrupted`` gives
 each one an interrupted result with the same call id, so the stored messages
-stay a valid conversation: a resume sends them to the model as they are.
+stay a valid conversation: a resume sends them to the model as they are. The
+turn loop keeps no final reply in its message list, so ``with_reply`` adds
+the run's last text to the stored messages: a resumed agent sees what it
+reported before it reads the follow-up.
 """
 
 from __future__ import annotations
@@ -112,3 +115,11 @@ def pair_interrupted(messages: list, why: str) -> list:
     else:
         out.append({"role": "user", "content": results})
     return out
+
+
+def with_reply(messages: list, text: str) -> list:
+    """``messages`` with the run's final reply ``text`` as the last assistant
+    message, when the list ends with a user message and there is text."""
+    if not text.strip() or not messages or messages[-1].get("role") != "user":
+        return messages
+    return [*messages, {"role": "assistant", "content": [{"type": "text", "text": text}]}]

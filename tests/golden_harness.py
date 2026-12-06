@@ -245,6 +245,17 @@ def run_chat_turn(monkeypatch, fake_client, body):
     monkeypatch.setattr(engine_anthropic_mod, "_get_bedrock_client", lambda: fake_client)
     # Keep the turn on the cloud Anthropic branch regardless of local config.
     monkeypatch.setattr(local_route, "local_chat_response", lambda **kw: None)
+    # A GPT call no script serves fails here instead of reaching a real model
+    # (an agent whose record names no model runs on the default chat model).
+    # A test that scripts a GPT client patches these itself first.
+    import server.openai_bedrock.runtime as oai_runtime
+
+    def _no_gpt(*_a, **_kw):
+        raise AssertionError("a GPT model call in a scripted turn")
+
+    for name in ("build_client", "build_sync_client"):
+        if getattr(getattr(oai_runtime, name), "__module__", "") == oai_runtime.__name__:
+            monkeypatch.setattr(oai_runtime, name, _no_gpt)
 
     # Hermetic: a fire-and-forget task (title generation) must not run: it
     # would build its own REAL bedrock client in the background. Closing the coroutine

@@ -233,7 +233,7 @@ MERGED: tuple[Actions | Routed | Steps, ...] = (
             "a workflow run (not the task list). In a chat a finished job reports back "
             "on its own, so do not poll it."
         ),
-        ("output", "status", "wait", "stop"),
+        ("output", "status", "wait", "stop", "list"),
     ),
     Actions(
         "Workflow",
