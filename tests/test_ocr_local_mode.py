@@ -116,7 +116,7 @@ def test_scanned_pdf_pages_reach_haiku_only_outside_local_mode(
     from server.extract import pdf
 
     set_mode(mode)
-    monkeypatch.setattr(pdf, "_render_pages", lambda content: ["page 1", "page 2"])
+    monkeypatch.setattr(pdf, "_render_pages", lambda content: (["page 1", "page 2"], 2))
     monkeypatch.setattr(ocr, "_ocr_with_apple_vision", lambda images: "")
     out = pdf.extract_pdf(b"%PDF-1.7", "")
     assert out.strip()

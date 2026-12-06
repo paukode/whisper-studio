@@ -14,7 +14,7 @@ cloud_guard.py): there an image Apple Vision cannot read stays unread, and
 ``local_mode_note`` gives the chat context a line saying so while the mode
 lasts (server/chat/attachment_context.py renders it; it is never stored as the
 image's text). This covers chat images, indexed images and scanned PDFs alike,
-since all of them come through ``ocr_images``.
+since all of them come through ``ocr_pages``.
 """
 
 import base64
@@ -35,7 +35,9 @@ _OCR_PROMPT = (
     "transcription, with no commentary or code fences."
 )
 # Claude accepts many images per request; stay well under the ceiling so a
-# scanned PDF goes out in a single invoke.
+# scanned PDF goes out in a single invoke. Haiku reads the first
+# _MAX_HAIKU_IMAGES images and no more: ``ocr_pages`` reports that count, so
+# the caller can name the pages that were left out.
 _MAX_HAIKU_IMAGES = 20
 
 
@@ -60,6 +62,7 @@ def _pil_to_png_b64(img) -> str:
 
 
 def _ocr_with_haiku(images) -> str:
+    """Transcribe ``images`` (at most _MAX_HAIKU_IMAGES) in one call."""
     from server.chat.infra import _get_bedrock_client, _get_chat_models
 
     model_id = _get_chat_models().get("haiku")
@@ -72,7 +75,7 @@ def _ocr_with_haiku(images) -> str:
             "type": "image",
             "source": {"type": "base64", "media_type": "image/png", "data": _pil_to_png_b64(img)},
         }
-        for img in images[:_MAX_HAIKU_IMAGES]
+        for img in images
     ]
     content.append({"type": "text", "text": _OCR_PROMPT})
 
@@ -120,7 +123,18 @@ def local_mode_note() -> str:
 
 
 def ocr_images(images) -> str:
-    """OCR a list of PIL images into Markdown text.
+    """OCR a list of PIL images into Markdown text (``ocr_pages`` without the
+    count, for a caller that holds one image)."""
+    return ocr_pages(images)[0]
+
+
+def ocr_pages(images) -> tuple[str, int]:
+    """OCR a list of PIL images: ``(Markdown text, images read)``.
+
+    The count is how many of ``images``, from the first, the text covers.
+    Apple Vision reads all of them. Haiku reads the first _MAX_HAIKU_IMAGES,
+    so its text covers fewer pages than a longer document has, and the caller
+    must say which (server/extract/pdf.py does).
 
     Apple Vision (native, on-device) runs first and is the default. Haiku is
     only tried as a fallback when Apple Vision fails or is unavailable, only
@@ -129,16 +143,16 @@ def ocr_images(images) -> str:
     frequently returns nothing for images that do contain text, so Haiku is a
     second reader (see
     tests/test_attachment_extraction.py::test_haiku_fallback_when_apple_vision_empty).
-    Returns an empty string if no path yields text.
+    The text is an empty string if no path yields text.
     """
     global _haiku_ocr_disabled
     if not images:
-        return ""
+        return "", 0
     # Apple Vision first: native macOS OCR, on-device, free, private.
     try:
         text = _ocr_with_apple_vision(images)
         if text:
-            return text
+            return text, len(images)
     except Exception as e:
         log.warning("Apple Vision OCR failed (%s); trying Haiku fallback", e)
     # Local mode: the image never leaves this Mac, whatever Apple Vision found.
@@ -147,11 +161,14 @@ def ocr_images(images) -> str:
 
     if not cloud_allowed():
         log.info("image OCR: Apple Vision found no text; Local mode skips the Haiku reader")
-        return ""
+        return "", len(images)
     # Fallback: Bedrock Haiku, only when credentials are present.
     if _aws_available():
+        sent = images[:_MAX_HAIKU_IMAGES]
         try:
-            return _ocr_with_haiku(images) or ""
+            text = _ocr_with_haiku(sent) or ""
+            if text:
+                return text, len(sent)
         except Exception as e:
             log.warning("Haiku OCR fallback failed: %s", e)
             from botocore.exceptions import ClientError, NoCredentialsError
@@ -164,4 +181,4 @@ def ocr_images(images) -> str:
             if denied:
                 # Credentials/permission won't fix themselves this run.
                 _haiku_ocr_disabled = True
-    return ""
+    return "", len(images)

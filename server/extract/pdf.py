@@ -12,35 +12,48 @@ _RENDER_SCALE = 2.0  # ~144 DPI: good OCR accuracy vs speed
 
 
 def extract_pdf(content: bytes, markitdown_text: str) -> str:
-    """Return ``markitdown_text`` when it's substantive, otherwise OCR the pages."""
+    """Return ``markitdown_text`` when it's substantive, otherwise OCR the pages.
+
+    The OCR text ends with a note when it does not cover the whole document:
+    the note names the exact pages that are not in the text, whether the
+    render limit here or a reader's own limit left them out."""
     stripped = "".join((markitdown_text or "").split())
     if len(stripped) >= _SCANNED_TEXT_THRESHOLD:
         return markitdown_text
 
-    images = _render_pages(content)
+    images, total = _render_pages(content)
     if not images:
         return markitdown_text or "[No content extracted]"
 
-    from server.extract.ocr import ocr_images
+    from server.extract.ocr import ocr_pages
 
-    text = ocr_images(images)
-    note = ""
-    if len(images) >= _MAX_OCR_PAGES:
-        note = f"\n\n[OCR limited to the first {_MAX_OCR_PAGES} pages.]"
-    return (text or "[No text recognized]") + note
+    text, read = ocr_pages(images)
+    return (text or "[No text recognized]") + _unread_note(read, total)
+
+
+def _unread_note(read: int, total: int) -> str:
+    """The line that names the pages after page ``read`` of a ``total``-page
+    document, '' when the text covers every page."""
+    if read >= total:
+        return ""
+    first = read + 1
+    left = f"page {total} is" if first == total else f"pages {first} to {total} are"
+    return f"\n\n[OCR read the first {read} of {total} pages: {left} not in this text.]"
 
 
 def _render_pages(content: bytes):
-    """Rasterize up to _MAX_OCR_PAGES pages. A corrupt or unsupported PDF
-    raises, so the caller reports the error instead of "no content"."""
+    """Rasterize up to _MAX_OCR_PAGES pages: ``(images, pages in the
+    document)``. A corrupt or unsupported PDF raises, so the caller reports
+    the error instead of "no content"."""
     import pypdfium2 as pdfium
 
     images = []
     pdf = pdfium.PdfDocument(content)
     try:
-        for i in range(min(len(pdf), _MAX_OCR_PAGES)):
+        total = len(pdf)
+        for i in range(min(total, _MAX_OCR_PAGES)):
             bitmap = pdf[i].render(scale=_RENDER_SCALE)
             images.append(bitmap.to_pil())
     finally:
         pdf.close()
-    return images
+    return images, total
