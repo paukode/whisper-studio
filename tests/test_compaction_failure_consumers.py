@@ -12,6 +12,14 @@ from server.chat import compaction
 from tests.golden_harness import FakeBedrockClient, msg_end, msg_start, text_block
 
 
+@pytest.fixture(autouse=True)
+def own_data_root(tmp_path, monkeypatch):
+    """Each case keeps its session files in a data root of its own. The
+    database fixture of the suite does not cover them: under one shared
+    WHISPER_DATA_DIR a second case read the rows of the first."""
+    monkeypatch.setenv("WHISPER_DATA_DIR", str(tmp_path / "data"))
+
+
 @pytest.mark.parametrize("partial", [False, True])
 def test_headless_compaction_failure_keeps_prompt_and_skips_distillation(monkeypatch, partial):
     from fastapi import FastAPI
@@ -36,7 +44,7 @@ def test_headless_compaction_failure_keeps_prompt_and_skips_distillation(monkeyp
 
     monkeypatch.setattr(compaction, "compact_messages_with_claude", fail)
     monkeypatch.setattr(compaction, "thresholds_for", lambda *_: (1, 2))
-    sid = "headless-compaction-failure"
+    sid = f"headless-compaction-failure-{'partial' if partial else 'rejected'}"
     events = asyncio.run(
         _collect(
             run_headless_turn(
