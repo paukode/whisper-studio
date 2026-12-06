@@ -72,3 +72,52 @@ describe('WorkspacePanel file search', () => {
     expect(screen.queryByText('alpha-only/budget.txt')).toBeNull();
   });
 });
+
+describe('WorkspacePanel dirty-tab diff control', () => {
+  const PATH = 'src/app.py';
+
+  function openEdited() {
+    const ws = useWorkspaceStore.getState();
+    ws.openTab(PATH, 'saved line\n', 'python');
+    ws.markDirty(PATH, 'edited line\n');
+  }
+
+  it('shows the saved text against the edited text, then the editor with the edits kept', () => {
+    openEdited();
+    renderPanel();
+    expect(screen.getByLabelText('editor')).toHaveValue('edited line\n');
+
+    fireEvent.click(screen.getByTitle('Show diff'));
+
+    expect(screen.queryByLabelText('editor')).toBeNull();
+    expect(screen.getByTestId('diff-saved').textContent).toBe('saved line\n');
+    expect(screen.getByTestId('diff-edited').textContent).toBe('edited line\n');
+
+    fireEvent.click(screen.getByTitle('Show source'));
+
+    expect(screen.queryByTestId('diff')).toBeNull();
+    expect(screen.getByLabelText('editor')).toHaveValue('edited line\n');
+    expect(useWorkspaceStore.getState().editorTabs[0]).toMatchObject({
+      content: 'edited line\n',
+      originalContent: 'saved line\n',
+      isDirty: true,
+    });
+  });
+
+  it('goes back to the editor when the tab has no unsaved text left', () => {
+    openEdited();
+    renderPanel();
+    fireEvent.click(screen.getByTitle('Show diff'));
+    expect(screen.getByTestId('diff')).toBeTruthy();
+
+    // The file on disk now holds the text of the tab (a save, or a re-read).
+    act(() => useWorkspaceStore.getState().refreshTabContent(PATH, 'edited line\n'));
+
+    expect(screen.queryByTestId('diff')).toBeNull();
+    expect(screen.getByLabelText('editor')).toHaveValue('edited line\n');
+    // A later edit opens in the editor, not in a diff the user left behind.
+    act(() => useWorkspaceStore.getState().markDirty(PATH, 'edited again\n'));
+    expect(screen.queryByTestId('diff')).toBeNull();
+    expect(screen.getByLabelText('editor')).toHaveValue('edited again\n');
+  });
+});

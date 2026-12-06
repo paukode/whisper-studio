@@ -260,6 +260,20 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({ onCollapse }) =>
       );
     }
 
+    // The tab's "Show diff" control: the saved text against the edited text,
+    // read-only. The edits stay in the tab, so "Show source" brings them back.
+    if (activeTab.diffMode && activeTab.isDirty) {
+      return (
+        <DiffViewer
+          key={`${activeTab.path}-unsaved`}
+          original={activeTab.originalContent}
+          modified={activeTab.content}
+          language={activeTab.language}
+          filePath={activeTab.path}
+        />
+      );
+    }
+
     if (vt === 'markdown') {
       return (
         <MarkdownPreview
