@@ -61,8 +61,12 @@
       <li><b>In an agent</b>, with <code>context: fork</code>. The app starts an agent of the
         <code>agent:</code> type, with the text of the skill as its brief. The default type is
         <code>general</code>. The result of the skill is the report of the agent. The conversation
-        gets only the report, not the steps of the agent.</li>
+        gets only the report, not the steps of the agent. The app saves a long report to a file
+        and shows Claude the start of it.</li>
     </ul>
+    <p>In the two ways, the skill gets the same request. If the skill declares a
+      <code>transcript</code>, <code>text</code> or <code>notes</code> field and a meeting
+      transcript is open, the app puts the transcript in that field when Claude does not.</p>
     <p>Four more frontmatter keys control the skill. They use the names that Claude Code uses:</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Key</th><th>What it does</th></tr></thead>

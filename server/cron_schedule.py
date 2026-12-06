@@ -179,12 +179,15 @@ def validate_schedule(raw: dict | None) -> dict:
         if not run_at_raw:
             raise ValueError("'at' schedule needs run_at")
         tz = (raw.get("tz") or "").strip() or _default_tz_name()
+        # The zone places a timestamp with no offset, and it is the zone the
+        # time is shown in, so it is checked for a timestamp with an offset too.
+        zone = _zone(tz)
         try:
             run_at = _parse_dt(run_at_raw)
         except Exception:
             raise ValueError(f"could not parse run_at '{run_at_raw}'") from None
         if run_at.tzinfo is None:
-            run_at = run_at.replace(tzinfo=_zone(tz))
+            run_at = run_at.replace(tzinfo=zone)
         if run_at <= datetime.now(UTC):
             raise ValueError("run_at is in the past")
         return {"type": "at", "run_at": run_at.isoformat(), "tz": tz}
@@ -295,21 +298,33 @@ def build_trigger(sch: dict, *, last_run_iso: str | None):
 
 
 def _most_recent_fire_before(trigger, now: datetime, floor: datetime):
-    """Walk ``trigger`` forward from ``floor`` and return the last fire time
-    strictly before ``now`` (or None if it never fires in ``[floor, now)``).
+    """The last fire time of ``trigger`` in ``[floor, now)``, or None when it
+    never fires there.
 
-    Bounded: the caller passes a ``floor`` no earlier than ``now - grace``, so
-    the loop steps at most once per scheduled fire inside the grace window.
+    A bisection, not a walk through the fires: the next fire at or after a
+    moment is before ``now`` for each moment up to the last fire, and for no
+    later one. Each step halves the span left, so a span of years costs a few
+    dozen questions to the trigger, however often the job fires.
     """
-    prev = None
-    cursor = floor
-    while cursor < now:
-        nxt = trigger.get_next_fire_time(None, cursor)
-        if nxt is None or nxt >= now:
-            break
-        prev = nxt
-        cursor = nxt + timedelta(seconds=1)
-    return prev
+
+    def _fire_from(moment: datetime):
+        nxt = trigger.get_next_fire_time(None, moment)
+        return nxt if nxt is not None and nxt < now else None
+
+    last = _fire_from(floor)
+    if last is None:
+        return None
+    # No fire lies in [end, now). A trigger fires on whole seconds, so the
+    # search is done when less than one second separates the two.
+    end = now
+    while end - last > timedelta(seconds=1):
+        middle = last + (end - last) / 2
+        later = _fire_from(middle)
+        if later is None:
+            end = middle
+        else:
+            last = later
+    return last
 
 
 def cron_catch_up_due(sch: dict, last_run_iso: str | None, grace_sec: int) -> bool:
@@ -346,11 +361,6 @@ def cron_catch_up_due(sch: dict, last_run_iso: str | None, grace_sec: int) -> bo
     return missed > last
 
 
-# How far back missed_fire looks for a recurring job's missed run: a cron job
-# fires at most once a minute, so the walk stays a few thousand steps.
-MISSED_LOOKBACK = timedelta(days=2)
-
-
 def missed_fire(sch: dict, last_run_iso: str | None, now: datetime | None = None):
     """The most recent fire of a recurring job that fell after its last run
     and before ``now``: a run missed while the app was closed. None when no
@@ -378,7 +388,9 @@ def missed_fire(sch: dict, last_run_iso: str | None, now: datetime | None = None
             return None
         steps = int((now - due).total_seconds() // seconds)
         return due + timedelta(seconds=steps * seconds)
-    floor = max(last + timedelta(seconds=1), now - MISSED_LOOKBACK)
+    # Every fire after the last run counts, however old: a weekly job whose
+    # day passed five days ago did miss its run.
+    floor = last + timedelta(seconds=1)
     return _most_recent_fire_before(build_trigger(sch, last_run_iso=None), now, floor)
 
 

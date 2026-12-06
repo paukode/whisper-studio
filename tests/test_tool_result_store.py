@@ -13,7 +13,7 @@ import server.executors.content  # noqa: F401 - registers the prompt executors
 import server.skills as skills_mod
 import server.workspace  # noqa: F401 - registers the workspace executors
 from server.chat import result_store
-from server.skills import produces_model_prompt
+from server.skills import ModelPrompt
 from server.tool_executor import process_tool_results
 
 SID = "session-demo"
@@ -198,12 +198,14 @@ def test_the_round_cap_never_saves_a_picture_or_an_exempt_result():
 class _State:
     """Mimics the tool-state shape process_tool_results consumes."""
 
-    def __init__(self, tool_id, tool_name, output):
+    def __init__(self, tool_id, tool_name, output, model_prompt=False):
         self.tool_id = tool_id
         self.tool_name = tool_name
         self.output = output
         self.side_effects = []
         self.status = "pending"
+        # The kind the gate read when the call returned (ToolState.model_prompt).
+        self.model_prompt = model_prompt
 
 
 def _run(states):
@@ -261,27 +263,77 @@ def prompt_skill(monkeypatch):
     return name
 
 
-def test_produces_model_prompt_predicate(prompt_skill):
-    assert produces_model_prompt(prompt_skill) is True
-    assert produces_model_prompt("SummarizeTranscript") is True
-    assert produces_model_prompt("AnalyzeDocument") is True
-    assert produces_model_prompt("Read") is False
-    assert produces_model_prompt("definitely_unknown_tool") is False
+def test_the_producer_sets_the_kind_of_a_result(prompt_skill, monkeypatch):
+    # A skill's instructions and the text of a prompt executor are model
+    # prompts. A data result, an error and an unknown tool are plain text.
+    talk = "Mara: the Northwind exporter ships on Friday."
+    assert isinstance(skills_mod.execute_tool(prompt_skill, {"input": "do it"}), ModelPrompt)
+    assert isinstance(
+        skills_mod.execute_tool("SummarizeTranscript", {"style": "brief"}, talk), ModelPrompt
+    )
+    monkeypatch.setitem(
+        skills_mod.SKILLS,
+        "wrapped_summary",
+        {"name": "wrapped_summary", "body": "x", "executor": "SummarizeTranscript"},
+    )
+    assert isinstance(
+        skills_mod.execute_tool("wrapped_summary", {"style": "brief"}, talk), ModelPrompt
+    )
+    assert not isinstance(skills_mod.execute_tool("Glob", {"pattern": "*.none"}), ModelPrompt)
+    # A request to the app from a prompt executor stays a request.
+    from server.approval.markers import APPROVAL, approval_request, is_app_request
+    from server.executors import EXECUTOR_META, EXECUTORS
+
+    monkeypatch.setitem(EXECUTORS, "AsksFirst", lambda *_: approval_request({"action": "Bash"}))
+    monkeypatch.setitem(EXECUTOR_META, "AsksFirst", {"emits_prompt": True})
+    assert is_app_request(skills_mod.execute_tool("AsksFirst", {}), APPROVAL)
+    monkeypatch.setitem(
+        skills_mod.SKILLS,
+        "lost_executor",
+        {"name": "lost_executor", "body": "x", "executor": "NoSuchExecutor"},
+    )
+    assert not isinstance(skills_mod.execute_tool("lost_executor", {}), ModelPrompt)
+    assert not isinstance(skills_mod.execute_tool("definitely_unknown_tool", {}), ModelPrompt)
 
 
-def test_a_prompt_skill_result_is_never_cut(prompt_skill):
+def test_a_model_prompt_is_never_cut(prompt_skill):
     # The instructions sit at the tail of the payload and must reach the model.
     payload = ("transcript line. " * 20000) + "\n\nSKILL INSTRUCTIONS:\nSENTINEL_INSTRUCTIONS"
     assert len(payload) > result_store.ROUND_CAP
-    tool_results, _, _, _ = _run([_State("s1", prompt_skill, payload)])
-    assert tool_results[0]["content"] == payload
+    # The name of the call does not count: the skill's own name, Skill, and
+    # a prompt executor all keep the whole text.
+    for tool_id, tool_name in (
+        ("s1", prompt_skill),
+        ("s2", "Skill.run"),
+        ("s3", "AnalyzeDocument"),
+    ):
+        tool_results, _, _, _ = _run([_State(tool_id, tool_name, payload, model_prompt=True)])
+        assert tool_results[0]["content"] == payload
 
 
-def test_a_prompt_executor_result_is_never_cut():
-    payload = ("document data " * 5000) + "\n\nANALYSIS QUESTION: SENTINEL_QUESTION"
+def test_a_data_result_is_cut_whatever_tool_name_it_has(prompt_skill):
+    # The report of a skill that ran in an agent is data, also when the call
+    # used the skill's own name.
+    payload = "report line\n" * 10000
     assert len(payload) > result_store.DEFAULT_CAP
-    tool_results, _, _, _ = _run([_State("s2", "AnalyzeDocument", payload)])
-    assert tool_results[0]["content"] == payload
+    for tool_id, tool_name in (("d1", prompt_skill), ("d2", "Skill.run")):
+        tool_results, _, _, _ = _run([_State(tool_id, tool_name, payload)])
+        assert tool_results[0]["content"].startswith(result_store.SAVED_PREFIX)
+
+
+def test_the_round_cap_keeps_a_model_prompt_whole():
+    prompt = ("transcript line. " * 12000) + "\n\nSKILL INSTRUCTIONS:\nSENTINEL_INSTRUCTIONS"
+    data = "d" * (result_store.DEFAULT_CAP - 10)
+    assert len(prompt) + len(data) > result_store.ROUND_CAP
+    tool_results, _, _, _ = _run(
+        [
+            _State("p1", "Skill.run", prompt, model_prompt=True),
+            _State("d1", "some_tool", data),
+        ]
+    )
+    sent = {r["tool_use_id"]: r["content"] for r in tool_results}
+    assert sent["p1"] == prompt
+    assert sent["d1"].startswith(result_store.SAVED_PREFIX)
 
 
 # ── A card's answer ─────────────────────────────────────────────────────────
@@ -306,7 +358,37 @@ def test_an_approved_actions_output_is_capped_when_the_turn_continues():
             ],
         },
     ]
-    result_store.cap_answers(SID, messages)
+    result_store.cap_answers(SID, messages, {"c1"})
     first, second = messages[-1]["content"]
     assert first["content"].startswith(result_store.SAVED_PREFIX)
     assert second["content"] == "Done."
+
+
+def test_a_continuation_leaves_the_results_the_gate_already_decided():
+    # A skill's instructions ran in the same round as the call that paused
+    # for a card. The gate kept them whole. The card's answer arrives: only
+    # the answer is measured, alone and against the round cap.
+    instructions = ("meeting line. " * 16000) + "\n\nSKILL INSTRUCTIONS:\nSENTINEL"
+    answer = "o" * (result_store.SHELL_CAP - 10)
+    assert len(instructions) + len(answer) > result_store.ROUND_CAP
+    messages = [
+        {"role": "user", "content": "run both"},
+        {
+            "role": "assistant",
+            "content": [
+                {"type": "tool_use", "id": "skill", "name": "Skill", "input": {}},
+                {"type": "tool_use", "id": "card", "name": "Bash", "input": {}},
+            ],
+        },
+        {
+            "role": "user",
+            "content": [
+                {"type": "tool_result", "tool_use_id": "skill", "content": instructions},
+                {"type": "tool_result", "tool_use_id": "card", "content": answer},
+            ],
+        },
+    ]
+    result_store.cap_answers(SID, messages, {"card"})
+    kept, answered = messages[-1]["content"]
+    assert kept["content"] == instructions
+    assert answered["content"].startswith(result_store.SAVED_PREFIX)

@@ -196,3 +196,79 @@ def test_a_restart_with_nothing_missed_says_nothing(boot):
 
     assert boot() == []
     assert _notices() == []
+
+
+def test_a_weekly_job_missed_three_days_ago_is_reported(boot):
+    now = datetime.now(UTC)
+    slot = now - timedelta(days=3)
+    weekday = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")[slot.weekday()]
+    _write_jobs(
+        [
+            _job(
+                "weekly",
+                "Weekly digest",
+                {
+                    "type": "cron",
+                    "minute": slot.minute,
+                    "hour": slot.hour,
+                    "day_of_week": weekday,
+                    "tz": "UTC",
+                },
+                last_run=_iso(now - timedelta(days=10)),
+            )
+        ]
+    )
+
+    # The fire is far outside the catch-up window: it is not run, and the
+    # notice still names it.
+    assert boot() == []
+    notices = _notices()
+    assert len(notices) == 1
+    text = notices[0]["message"]
+    assert "'Weekly digest' missed its run at " + slot.strftime("%Y-%m-%d %H:%M") in text
+    assert "is not made up" in text
+
+
+def _half_hourly(now: datetime) -> dict:
+    """A healthy job whose last fire is inside the catch-up window."""
+    return _job(
+        "halfhourly",
+        "Inbox sweep",
+        {"type": "cron", "minute": "*/30", "hour": "*", "tz": "UTC"},
+        last_run=_iso(now - timedelta(minutes=50)),
+    )
+
+
+def test_a_stored_job_with_a_bad_time_zone_does_not_stop_the_other_jobs(boot):
+    now = datetime.now(UTC)
+    overdue = (now - timedelta(hours=2)).isoformat()
+    _write_jobs(
+        [
+            # Stored before the zone of a timestamp with an offset was checked.
+            _job("badzone", "Call the bank", {"type": "at", "run_at": overdue, "tz": "Not/AZone"}),
+            _job(
+                "badcron",
+                "Water the plants",
+                {"type": "cron", "minute": 0, "hour": 9, "tz": "Not/AZone"},
+                last_run=_iso(now - timedelta(days=3)),
+            ),
+            _half_hourly(now),
+        ]
+    )
+
+    assert boot() == ["halfhourly"]
+    notices = _notices()
+    assert len(notices) == 1
+    assert "'Inbox sweep' missed its run" in notices[0]["message"]
+
+
+def test_a_failed_notice_does_not_stop_the_scheduler(boot, monkeypatch):
+    now = datetime.now(UTC)
+    _write_jobs([_half_hourly(now)])
+
+    def _broken(**_kwargs):
+        raise OSError("the notification store is not writable")
+
+    monkeypatch.setattr(notifications, "record_notification", _broken)
+
+    assert boot() == ["halfhourly"]

@@ -7,10 +7,12 @@ with Skill (``skill_name``), or by its own name once ToolSearch found it. A
 (server/chat/routes.py, ``force_skill``). Every call runs through ``run``:
 
 - Inline, the default: the skill's text, with the request, is the tool
-  result, so the procedure enters this conversation. No agent starts.
+  result, so the procedure enters this conversation. No agent starts. The
+  result is a skills.ModelPrompt, which the size cap never cuts.
 - ``context: fork``: the skill runs in an agent of its ``agent:`` type
   (general when none), started as the Agent tool starts one, with the
-  skill's text as the brief. The tool result is the agent's report.
+  skill's text as the brief. The tool result is the agent's report, a plain
+  text that gets the size cap of every other result.
 
 Who may call a skill is decided here, at execution. The tools array does not
 change:
@@ -262,6 +264,7 @@ async def run(
         return await _run_forked(
             skill,
             given,
+            transcript=transcript,
             session_id=session_id,
             model_id=model_id,
             effort_label=effort_label,
@@ -278,13 +281,17 @@ async def _run_forked(
     skill: dict,
     given: dict,
     *,
+    transcript: str,
     session_id: str,
     model_id: str,
     effort_label: str | None,
     event_channel: str | None,
 ) -> str:
     """Start an agent of the skill's type with the skill's text as the brief,
-    as the Agent tool starts one, and return its report."""
+    as the Agent tool starts one, and return its report. The brief holds the
+    same request as the inline result: the arguments pass through
+    skills.prepared_input, so a declared transcript field gets the meeting
+    text in scope."""
     from server import skills
     from server.agent_tools import execute_spawn_agent
     from server.agents.runtime import agent_nesting_ctx
@@ -297,7 +304,7 @@ async def _run_forked(
         )
     nesting = agent_nesting_ctx.get()
     brief = {
-        "task": skills.skill_prompt_text(name, given),
+        "task": skills.skill_prompt_text(name, skills.prepared_input(skill, given, transcript)),
         "report": FORK_REPORT,
         "agent_type": skill.get("agent") or "general",
         "name": f"{name} skill",

@@ -295,10 +295,15 @@
     <p>Three types of result have no file. A picture stays a picture. The result of
       <code>Read</code> has its own limit: the tool does not return a file of more than
       25,000 tokens (100,000 characters) or 256 KB without a range, and the error gives the size.
-      Outputs whose executor sets <code>emits_prompt</code>, read through
-      <code>produces_model_prompt</code> (folder and prompt skills,
-      <code>SummarizeTranscript</code>, <code>AnalyzeDocument</code>) stay complete, because
-      their instructions are at the end. A preview of each result goes to the SPA as a
+      A model prompt stays complete, because its instructions are at the end. The producer of
+      the result sets this kind: <code>execute_tool</code> returns a <code>ModelPrompt</code>
+      for the instructions of an inline skill and for an executor that sets
+      <code>emits_prompt</code> (<code>SummarizeTranscript</code>, <code>AnalyzeDocument</code>).
+      The gate keeps the kind with the call. The name of the call does not change it: the
+      instructions stay complete through <code>Skill</code> and through the name of the skill,
+      and the report of a skill that runs in an agent has the limit of each other result. When
+      a turn continues after a card, the gate measures only the answer of the card. A preview
+      of each result goes to the SPA as a
       <code>skill_result</code> event, and its <code>meta.truncated</code> field shows that the
       gate saved the output to a file.</p>
     <p>A second read of the same range of a file returns one sentence when the file did not change

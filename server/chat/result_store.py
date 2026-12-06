@@ -18,8 +18,12 @@ The caps, in characters:
 
 A tool declares its own cap with ``register_executor(result_cap=...)``;
 ``UNCAPPED`` exempts it (the file read tool, which has its own limit). A
-result that is a model prompt (server.skills.produces_model_prompt) and a
-result made of parts (a picture) are never saved.
+result that is a model prompt and a result made of parts (a picture) are
+never saved. What makes a result a model prompt is its kind, which its
+producer sets (server.skills.ModelPrompt) and the gate carries with the call,
+never the name of the tool: the report of a skill that ran in an agent is
+data, and the instructions of an inline skill are a prompt, by the skill's
+own name and through Skill alike.
 
 The files live under ``<data root>/tool-results/<session id>/``, one per tool
 call, named by the call id. An existing file is never overwritten. Deleting
@@ -35,6 +39,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+from collections.abc import Collection
 
 from server.tool_dispatch import resolved_name
 
@@ -108,9 +113,7 @@ def cap_for(tool_name: str) -> int:
 
 
 def _never_saved(tool_name: str) -> bool:
-    from server.skills import produces_model_prompt
-
-    return cap_for(tool_name) == UNCAPPED or produces_model_prompt(tool_name)
+    return cap_for(tool_name) == UNCAPPED
 
 
 def _safe(name: str | None, fallback: str) -> str:
@@ -199,10 +202,18 @@ def save_result(
     )
 
 
-def cap_result(session_id: str | None, tool_use_id: str, tool_name: str, text: str) -> str:
+def cap_result(
+    session_id: str | None, tool_use_id: str, tool_name: str, text: str, *, prompt: bool = False
+) -> str:
     """``text`` as it enters the history: itself when it is within the cap of
-    ``tool_name``, else the block of its saved copy."""
-    if not isinstance(text, str) or text.startswith(SAVED_PREFIX) or _never_saved(tool_name):
+    ``tool_name``, else the block of its saved copy. ``prompt`` says the text
+    is a model prompt (the call's own kind), which is never saved."""
+    if (
+        prompt
+        or not isinstance(text, str)
+        or text.startswith(SAVED_PREFIX)
+        or _never_saved(tool_name)
+    ):
         return text
     cap = cap_for(tool_name)
     if len(text) <= cap:
@@ -210,6 +221,18 @@ def cap_result(session_id: str | None, tool_use_id: str, tool_name: str, text: s
     return save_result(
         session_id, tool_use_id, tool_name, text, f"over the limit of {cap:,} for this tool"
     )
+
+
+def is_prompt(state) -> bool:
+    """Whether the result of a call of the tool gate (a ToolState) is a model
+    prompt: the kind the gate read when the call returned."""
+    return bool(getattr(state, "model_prompt", False))
+
+
+def cap_call(session_id: str | None, state, text: str) -> str:
+    """cap_result for a call of the tool gate: its id, its tool and the kind
+    of its result."""
+    return cap_result(session_id, state.tool_id, state.tool_name, text, prompt=is_prompt(state))
 
 
 def _size(content) -> int:
@@ -224,10 +247,17 @@ def _size(content) -> int:
     return 0
 
 
-def cap_round(session_id: str | None, tool_results: list[dict], names: dict[str, str]) -> set[str]:
+def cap_round(
+    session_id: str | None,
+    tool_results: list[dict],
+    names: dict[str, str],
+    keep: Collection[str] = (),
+) -> set[str]:
     """Keep the results of one round within ROUND_CAP together: the largest
     are saved first until the round fits. ``names`` maps a tool_use_id to its
-    tool. Changes the blocks in place and returns the ids it saved."""
+    tool. ``keep`` holds the ids of the results that stay whole: a model
+    prompt, and a result whose size was already decided. Changes the blocks
+    in place and returns the ids it saved."""
     saved: set[str] = set()
     total = sum(_size(r.get("content")) for r in tool_results)
     while total > ROUND_CAP:
@@ -237,6 +267,7 @@ def cap_round(session_id: str | None, tool_results: list[dict], names: dict[str,
             if isinstance(r.get("content"), str)
             and len(r["content"]) > 2 * PREVIEW_CHARS
             and not r["content"].startswith(SAVED_PREFIX)
+            and r.get("tool_use_id") not in keep
             and not _never_saved(names.get(r.get("tool_use_id"), ""))
         ]
         if not candidates:
@@ -256,10 +287,13 @@ def cap_round(session_id: str | None, tool_results: list[dict], names: dict[str,
     return saved
 
 
-def cap_answers(session_id: str | None, messages: list) -> None:
-    """Cap the results in the last message of ``messages``, the answers a
-    continuation just put there (an approved action's output comes back from
-    its card and never passed the gate's cap). Changes the blocks in place."""
+def cap_answers(session_id: str | None, messages: list, answered: Collection[str]) -> None:
+    """Cap the answers a continuation just put into the last message of
+    ``messages``: the results whose tool_use_id is in ``answered`` (an
+    approved action's output comes back from its card and never passed the
+    gate's cap). Every other result of that message passed the gate before
+    the pause, which decided its size with its kind, so it stays as it is.
+    Changes the blocks in place."""
     if not messages or not isinstance(messages[-1].get("content"), list):
         return
     names: dict[str, str] = {}
@@ -273,10 +307,13 @@ def cap_answers(session_id: str | None, messages: list) -> None:
     results = [
         b for b in messages[-1]["content"] if isinstance(b, dict) and b.get("type") == "tool_result"
     ]
+    decided: set[str] = set()
     for block in results:
         tool_use_id = str(block.get("tool_use_id") or "")
-        if isinstance(block.get("content"), str):
+        if tool_use_id not in answered:
+            decided.add(tool_use_id)
+        elif isinstance(block.get("content"), str):
             block["content"] = cap_result(
                 session_id, tool_use_id, names.get(tool_use_id, ""), block["content"]
             )
-    cap_round(session_id, results, names)
+    cap_round(session_id, results, names, keep=decided)

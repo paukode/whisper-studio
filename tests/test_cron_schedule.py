@@ -698,3 +698,60 @@ def test_an_unknown_timezone_is_refused_not_swapped_for_another():
         CS._zone("Not/AZone")
     with pytest.raises(ValueError, match="unknown timezone"):
         CS.validate_schedule({"type": "at", "run_at": "2099-01-01T09:00:00", "tz": "Not/AZone"})
+
+
+def test_a_one_shot_with_an_offset_still_needs_a_known_display_zone():
+    # The timestamp carries its own offset, so the zone is not needed to place
+    # the run. It is still the zone every later reader shows the time in.
+    with pytest.raises(ValueError, match="unknown timezone 'Not/AZone'"):
+        CS.validate_schedule(
+            {"type": "at", "run_at": "2099-01-01T09:00:00+02:00", "tz": "Not/AZone"}
+        )
+    ok = CS.validate_schedule(
+        {"type": "at", "run_at": "2099-01-01T09:00:00+02:00", "tz": "Europe/Paris"}
+    )
+    assert ok["tz"] == "Europe/Paris"
+
+
+def test_missed_fire_finds_a_weekly_run_older_than_two_days():
+    from datetime import datetime
+
+    # Mondays at 09:00. The last run was Monday 23 November; the app was
+    # closed on Monday 30 November and starts on Thursday 3 December.
+    sch = {"type": "cron", "hour": 9, "minute": 0, "day_of_week": "mon", "tz": "UTC"}
+    now = datetime(2026, 12, 3, 14, 0, tzinfo=UTC)
+    assert CS.missed_fire(sch, "2026-11-23T09:00:30Z", now) == datetime(
+        2026, 11, 30, 9, 0, tzinfo=UTC
+    )
+    # The run of 30 November happened: nothing was missed.
+    assert CS.missed_fire(sch, "2026-11-30T09:00:30Z", now) is None
+
+
+def test_missed_fire_does_not_step_through_every_fire(monkeypatch):
+    from datetime import datetime, timedelta
+
+    # An every-minute job that last ran a year ago has half a million fires
+    # behind it. The search for the last one asks the trigger a few times.
+    sch = {"type": "cron", "hour": "*", "minute": "*", "day_of_week": "*", "tz": "UTC"}
+    now = datetime(2026, 12, 3, 14, 0, 20, tzinfo=UTC)
+    asked = 0
+    real_build = CS.build_trigger
+
+    class _Counted:
+        def __init__(self, trigger):
+            self._trigger = trigger
+
+        def get_next_fire_time(self, previous, moment):
+            nonlocal asked
+            asked += 1
+            return self._trigger.get_next_fire_time(previous, moment)
+
+    def _counted(schedule, *, last_run_iso):
+        return _Counted(real_build(schedule, last_run_iso=last_run_iso))
+
+    monkeypatch.setattr(CS, "build_trigger", _counted)
+    last = now - timedelta(days=365)
+    fire = CS.missed_fire(sch, last.isoformat(), now)
+    assert fire == datetime(2026, 12, 3, 14, 0, tzinfo=UTC)
+    fires_in_the_span = 365 * 24 * 60
+    assert asked * 1000 < fires_in_the_span

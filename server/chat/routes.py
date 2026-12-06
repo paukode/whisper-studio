@@ -1399,7 +1399,9 @@ async def chat_endpoint(request: Request):
                 from server.chat import result_store
                 from server.chat.compaction import clear_idle_tool_results
 
-                result_store.cap_answers(session_id, messages)
+                result_store.cap_answers(
+                    session_id, messages, {str(a.get("tool_use_id") or "") for a in answers}
+                )
                 _before_clear = messages
                 messages = clear_idle_tool_results(
                     messages, time.time() - paused.get("paused_at", time.time())
