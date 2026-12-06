@@ -5511,13 +5511,11 @@ button.ws-git-status-badge:hover {
 /* ---- Tasks card (TaskCard.tsx) ----
    The whole task list, in the chat: one card per section of the chat (the
    rows between two user messages) that wrote a list. It sits outside the
-   turn's bubble, so the wrap aligns it with the bubble's text (2px). */
+   turn's bubble, and it is as wide as the chat column, like the composer. */
 .chat-msg-wrap.task-card-wrap { width: 100%; }
 
 .task-card {
     width: 100%;
-    max-width: 560px;
-    margin-left: 2px;
     background: var(--bg-surface);
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);

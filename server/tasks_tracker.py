@@ -31,6 +31,8 @@ _task_store: dict[str, list[dict]] = {}
 
 TASK_STATUSES = ("pending", "in_progress", "completed")
 MAX_ITEMS = 100
+# The words of one item: a step is a short line of the Tasks card.
+MAX_ITEM_WORDS = 7
 TASKS_FILE = "tasks.json"
 
 
@@ -106,6 +108,12 @@ def _checked(items) -> list[tuple[str, str]]:
             raise TaskListError(
                 f"Item {number} has the status {status!r}. Use one of: {', '.join(TASK_STATUSES)}."
             )
+        words = len(content.split())
+        if words > MAX_ITEM_WORDS:
+            raise TaskListError(
+                f"Item {number} has {words} words. Write each item in {MAX_ITEM_WORDS} words "
+                "or fewer (e.g. 'Read the config file'). The list was not changed."
+            )
         pairs.append((content.strip(), status))
     active = [n for n, (_, status) in enumerate(pairs, start=1) if status == "in_progress"]
     if len(active) > 1:
@@ -166,7 +174,8 @@ TASK_TOOLS = [
             "Write the task list the user sees for a multi-step request. One call "
             "sends the WHOLE list and replaces your list: to change "
             "one status, send every item again with the new status. At most one item "
-            "is in_progress. Send the call in the same round as the tool call that "
+            f"is in_progress. Each item has at most {MAX_ITEM_WORDS} words. Send the call "
+            "in the same round as the tool call that "
             "does the next piece of work, never in a round of its own. The current "
             "list is shown to you in every round, so there is nothing to read back. "
             "An empty list clears it."
@@ -183,7 +192,8 @@ TASK_TOOLS = [
                             "content": {
                                 "type": "string",
                                 "description": (
-                                    "Short step in imperative form (e.g. 'Read the config file')."
+                                    f"A step in the imperative form, {MAX_ITEM_WORDS} words "
+                                    "maximum (e.g. 'Read the config file')."
                                 ),
                             },
                             "status": {

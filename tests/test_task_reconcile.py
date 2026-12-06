@@ -48,6 +48,23 @@ def test_two_items_in_progress_are_refused_and_nothing_changes(sid):
     assert _view(tt.get_session_tasks(sid)) == [("A", "in_progress"), ("B", "pending")]
 
 
+def test_an_item_with_too_many_words_is_refused_and_the_limit_is_in_the_tool(sid):
+    tt.set_session_tasks(sid, _items(("kept", "pending")))
+    at_limit = " ".join(["word"] * tt.MAX_ITEM_WORDS)
+
+    text = tt.execute_task_tool({"items": _items((at_limit + " more", "pending"))}, sid)
+
+    assert text.startswith("Error:") and str(tt.MAX_ITEM_WORDS) in text
+    assert _view(tt.get_session_tasks(sid)) == [("kept", "pending")]
+    # The same number is what the model reads before it writes a list.
+    tool = tt.TASK_TOOLS[0]
+    item = tool["input_schema"]["properties"]["items"]["items"]["properties"]["content"]
+    assert f"{tt.MAX_ITEM_WORDS} words" in tool["description"]
+    assert f"{tt.MAX_ITEM_WORDS} words" in item["description"]
+    tt.set_session_tasks(sid, _items((at_limit, "pending")))
+    assert _view(tt.get_session_tasks(sid)) == [(at_limit, "pending")]
+
+
 @pytest.mark.parametrize(
     "items",
     [
