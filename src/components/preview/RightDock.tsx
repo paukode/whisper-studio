@@ -6,14 +6,12 @@ import { PlanPanel } from './PlanPanel';
 import { FilePanel } from './FilePanel';
 import { DocsPanel } from './DocsPanel';
 import { AgentPanel, AgentStopButton } from './AgentPanel';
-import { TasksPanel } from '@/components/tasks/TasksPanel';
 
 const MIN_FRAC = 0.12;
 
 const KIND_COLOR: Record<DockKind, string> = {
   live: 'var(--accent-live)',
   plan: 'var(--warning)',
-  tasks: 'var(--success)',
   file: 'var(--text-secondary)',
   docs: 'var(--accent)',
   agent: 'var(--accent-live)',
@@ -128,7 +126,6 @@ export const RightDock: React.FC = () => {
                 owner={(p.meta?.owner as string | null | undefined) ?? null}
               />
             )}
-            {p.kind === 'tasks' && <TasksPanel />}
             {p.kind === 'agent' && <AgentPanel agentId={String(p.meta?.agentId ?? '')} />}
             {p.kind === 'plan' && <PlanPanel planId={String(p.meta?.planId ?? p.id)} />}
             {p.kind === 'docs' && (

@@ -81,10 +81,10 @@
     <p>The right-side dock is a stack of panels rather than a fixed inspector. <code>AppShell</code>
       owns only its outer width; the panel list lives in
       <code class="path">src/stores/dockStore.ts</code> and the chrome in
-      <code class="path">src/components/preview/RightDock.tsx</code>. Six kinds of panel can be
+      <code class="path">src/components/preview/RightDock.tsx</code>. Five kinds of panel can be
       open: a <b>live preview</b> of a running dev server (titled <code>Live &middot; &lt;name&gt;</code>, or
       <b>Live preview</b> when a localhost link in the chat routed into it), a <b>plan</b>, a
-      workspace <b>file</b> opened from a citation link, <b>Tasks</b>, <b>Documentation</b>, and an
+      workspace <b>file</b> opened from a citation link, <b>Documentation</b>, and an
       <b>agent</b> pane (<code class="path">src/components/preview/AgentPanel.tsx</code>).
       Panels stack vertically with their own drag handles, each header carries a colored dot for its
       kind and a close button, and closing the live panel leaves a <b>Live preview</b> chip in the
@@ -321,7 +321,7 @@
         <tr><td><code>cron_event</code></td><td>Appends a live cron card that renders identically to the persisted, resumed one.</td></tr>
         <tr><td><code>session_message</code></td><td>Appends a live <code>SessionMessageCard</code> for a message pushed in from another session while this one is streaming; renders identically to the persisted, resumed row.</td></tr>
         <tr><td><code>notify</code></td><td>Surfaces the declared status of a <code>Notify</code> call (success / warning / error) as a toast, alongside the durable row it also writes to the notification log.</td></tr>
-        <tr><td><code>todo_update</code></td><td>Replaces the session's task list wholesale in <code>taskStore</code>, so the Tasks pane and the in-chat task row stay a single live source of truth.</td></tr>
+        <tr><td><code>todo_update</code></td><td>Replaces the task list of the session in <code>taskStore</code>. The live Tasks card in the chat reads the list from <code>taskStore</code>.</td></tr>
         <tr><td><code>plan_generated</code> / <code>plan_blocked</code></td><td>Opens a plan in the dock as <code>Plan</code> saves it, or renders a card explaining why plan mode blocked the turn.</td></tr>
         <tr><td><code>program_artifact</code></td><td>Stashes a generated mini-app/report so it attaches to the bottom of the settled assistant message as an artifact card.</td></tr>
         <tr><td><code>auto_mode_breaker</code></td><td>Raises a persistent banner (not a toast) when auto mode's rolling-denial circuit breaker trips and falls back to asking, with a one-click resume.</td></tr>
@@ -394,7 +394,7 @@
 
     <h2 id="readable-transcript">A readable transcript</h2>
     <p>A long agentic turn can produce dozens of tool calls. Rendered one bubble per step, the
-      answer disappears into the machinery, so three rules shape what you actually see.</p>
+      answer disappears into the machinery, so four rules shape what you actually see.</p>
     <div class="spec">
       <dt>Tool steps collapse into one activity row</dt><dd><code>groupForActivity</code> puts a
         sequence of tool calls into one <code>ActivityRow</code>
@@ -429,8 +429,8 @@
         failed</b> (<code class="path">src/components/chat/activityLabel.ts</code>).</dd>
       <dt>One bubble for each assistant turn</dt><dd>Text that the model writes <em>before</em> a
         tool call is a complete thought, so the stream commits it as a row of its own. The store keeps
-        these rows separate, because their indices control edit, delete, regenerate, the task
-        checkpoints, and the deliveries. <code class="path">src/components/chat/turnEntries.ts</code>
+        these rows separate, because their indices control edit, delete, regenerate, and the
+        deliveries. <code class="path">src/components/chat/turnEntries.ts</code>
         puts each run of consecutive assistant rows into one turn, and <code>TurnBubble</code>
         (<code class="path">src/components/chat/TurnBubble.tsx</code>) shows the turn in one bubble.
         Each row shows as a <code>TurnSegment</code>. When a row has no text after its tool calls,
@@ -454,6 +454,19 @@
         the part of the agent is longer than 4,000 characters, the row shows maximum 4,000
         characters. The text that follows is in a second closed section. See
         <a href="arch-agent-recorder.html">the agent flight recorder</a>.</dd>
+      <dt>The task list is one card at the end of a section</dt><dd>The user messages divide the
+        chat into sections. A section in which the model wrote a task list with <code>Tasks</code>
+        gets one Tasks card (<code class="path">src/components/chat/TaskCard.tsx</code>). The card
+        shows all the tasks, each with a status icon. A <code>Tasks</code> call does not show in the
+        activity rows. <code>placeTaskCards</code> puts the card of each closed section directly
+        above the user message that closed it. That card shows the list as it was at the end of its
+        section.</dd>
+      <dd>The open section has the live card (<code>LiveTaskCard</code>). The live card shows below
+        the turn that runs, and above an approval card. It reads the list from
+        <code>taskStore</code>. When all tasks are complete, or when the model sends an empty list,
+        the card stays and shows the last list of its section. A message that the user sends into a
+        turn that runs also closes the section. A change to the list after that message adds a new
+        card at the end of the chat.</dd>
     </div>
     <p><code class="path">src/components/chat/ChatMessage.tsx</code> shows the user bubble and
       five card roles that do not use the normal bubble: <code>cron_event</code>,
@@ -558,6 +571,7 @@
       <dt><code class="path">src/components/chat/ChatMessage.tsx</code></dt><dd>The user bubble and the card roles.</dd>
       <dt><code class="path">src/components/chat/turnEntries.ts</code></dt><dd>The display fold: each run of consecutive assistant rows becomes one turn, and <code>traceRuns</code> finds the rows whose tool calls show as one list.</dd>
       <dt><code class="path">src/components/chat/TurnBubble.tsx</code></dt><dd>One bubble for each assistant turn: the rows of the turn, then the Verified chips, the timestamp, and the actions.</dd>
+      <dt><code class="path">src/components/chat/TaskCard.tsx</code></dt><dd>The Tasks card. Each section of the chat in which the model wrote a task list gets one card with all the tasks.</dd>
       <dt><code class="path">src/components/chat/TurnSegment.tsx</code></dt><dd>One set of rows in the bubble of their turn: the thinking, the tool groups of all the rows as one list, the prose, and the cards.</dd>
       <dt><code class="path">src/components/chat/ActivityRow.tsx</code></dt><dd>The activity row: the group label, the chips, one line for each call, and the output of each call.</dd>
       <dt><code class="path">src/components/chat/AgentRows.tsx</code></dt><dd>One row per agent in the chat, with Open for the dock's agent pane.</dd>

@@ -12,7 +12,6 @@ import { TurnBubble } from './TurnBubble';
 import { getActiveChatStore } from '@/stores/sessionRuntimes';
 import { useUIStore } from '@/stores/uiStore';
 import { stubExecCommand } from '@/test/clipboardCopy';
-import type { SessionTask } from '@/stores/taskStore';
 import type { ChatMessage, ToolUseEvent } from '@/types/chat';
 import { resendUserMessage } from '@/hooks/chatStream/resend';
 
@@ -150,8 +149,7 @@ describe('TurnBubble', () => {
     expect(bubble.querySelector('.msg-actions')).toBeNull();
   });
 
-  it('gives each row its own task checkpoint', () => {
-    const tasks = (status: string): SessionTask[] => [{ id: '1', subject: 'Write the fold', status }];
+  it('draws no Tasks call inside the bubble: the Tasks card after the section shows the list', () => {
     const created: ChatMessage = {
       role: 'assistant', content: 'Planning.', timestamp: at(1),
       toolUse: [{ toolId: 'tu_c', toolName: 'Tasks', input: { items: [{ content: 'Write the fold', status: 'pending' }] }, status: 'complete' }],
@@ -160,21 +158,11 @@ describe('TurnBubble', () => {
       role: 'assistant', content: 'Done with it.', timestamp: at(2),
       toolUse: [{ toolId: 'tu_u', toolName: 'Tasks', input: { items: [{ content: 'Write the fold', status: 'completed' }] }, status: 'complete' }],
     };
-    const { container } = render(
-      <TurnBubble
-        rows={[created, updated]}
-        indices={[1, 2]}
-        taskCheckpoints={new Map([[1, tasks('pending')], [2, tasks('completed')]])}
-        liveCheckpointIdx={2}
-      />,
-    );
-    const counts = [...container.querySelectorAll('.task-row-count')].map((c) => c.textContent);
-    expect(counts).toEqual(['0/1', '1/1']);
-    // Each Tasks row sits in its own row's place: the second after "Planning.".
-    const taskRows = container.querySelectorAll('.task-row');
-    const planning = container.querySelector('.markdown-content')!;
-    expect(planning.compareDocumentPosition(taskRows[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(taskRows[0].compareDocumentPosition(planning) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const { container } = render(<TurnBubble rows={[created, updated]} indices={[1, 2]} />);
+    expect(container.querySelector('.task-card')).toBeNull();
+    // A row whose only calls are Tasks calls leaves no empty trace list.
+    expect(container.querySelectorAll('.skill-traces')).toHaveLength(0);
+    expect([...container.querySelectorAll('.markdown-content')].map((p) => p.textContent?.trim())).toEqual(['Planning.', 'Done with it.']);
   });
 
   it('answers a question card on its own row, with its own tool_use_id', () => {
@@ -254,8 +242,7 @@ describe('TurnBubble', () => {
     expect(text(groups[2], 'tail')).toBe('Stopped by you');
   });
 
-  it('reads a group label and a Tasks checkpoint from the row that holds the call', () => {
-    const tasks: SessionTask[] = [{ id: '1', subject: 'Write the fold', status: 'in_progress' }];
+  it('reads a group label from the row that holds the call, past a Tasks-only row', () => {
     const looked: ChatMessage = {
       role: 'assistant', content: '', timestamp: at(2),
       toolUse: [read('/repo/src/reducer.ts', 'tu_r')],
@@ -264,12 +251,10 @@ describe('TurnBubble', () => {
       role: 'assistant', content: '', timestamp: at(3),
       toolUse: [{ toolId: 'tu_c', toolName: 'Tasks', input: { items: [{ content: 'Write the fold', status: 'pending' }] }, status: 'complete' }],
     };
-    const { container } = render(
-      <TurnBubble rows={[looked, planned]} indices={[1, 2]} taskCheckpoints={new Map([[2, tasks]])} liveCheckpointIdx={2} />,
-    );
+    const { container } = render(<TurnBubble rows={[looked, planned]} indices={[1, 2]} />);
     expect(container.querySelectorAll('.skill-traces')).toHaveLength(1);
     expect(container.querySelector('.activity-label')?.textContent).toBe('Read reducer.ts');
-    expect([...container.querySelectorAll('.task-row-count')].map((c) => c.textContent)).toEqual(['0/1']);
+    expect(container.querySelector('.task-card')).toBeNull();
   });
 
   it('resumes a workspace prompt card with its own tool_use_id, on the row the store holds', async () => {

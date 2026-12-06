@@ -4,10 +4,9 @@ import { MarkdownRenderer } from '@/components/markdown/MarkdownRenderer';
 import { ProgramArtifactCard } from '@/components/chat/ProgramArtifactCard';
 import { VizCard } from '@/components/chat/VizCard';
 import { WorkspacePromptCard } from '@/components/chat/WorkspacePromptCard';
-import { AgentCard, groupAgentTools, groupForActivity, isActivityEntry, isTasksEntry, ACTIVITY_MIN_RUN } from '@/components/chat/AgentCard';
-import { TaskCard } from '@/components/chat/TaskCard';
+import { AgentCard, groupAgentTools, groupForActivity, isActivityEntry, ACTIVITY_MIN_RUN } from '@/components/chat/AgentCard';
+import { isTaskTool } from '@/components/chat/TaskCard';
 import { PlanCard } from '@/components/chat/PlanCard';
-import type { SessionTask } from '@/stores/taskStore';
 import { ActivityRow } from '@/components/chat/ActivityRow';
 import { ICON } from '@/components/chat/activityIcons';
 import { TeamAgentRows } from '@/components/chat/AgentRows';
@@ -40,16 +39,6 @@ export interface TurnSegmentProps {
    *  copies, so a card answers and a picture saves its size on exactly the
    *  row that holds it. */
   rows: ChatMessage[];
-  /** The store index of each row. */
-  indices: number[];
-  /** Task checkpoints by store index (resolveTaskCheckpoints): the
-   *  cumulative list a row's Tasks entry shows, absent when the entry is
-   *  suppressed (state unchanged since the previous task row). */
-  taskCheckpoints: ReadonlyMap<number, SessionTask[]>;
-  /** The store index whose Tasks entry is the current one (the most-recent
-   *  checkpoint, bound to the task store), or -1. All other checkpoints are
-   *  historical snapshots that must not show a live "in progress" spinner. */
-  liveCheckpointIdx: number;
 }
 
 /**
@@ -63,14 +52,17 @@ export interface TurnSegmentProps {
  * around it, the timestamp and the actions belong to the turn (TurnBubble). A fragment, so prose and rows of neighbouring segments
  * are siblings and share one spacing rule.
  */
-const TurnSegmentView: React.FC<TurnSegmentProps> = ({ rows, indices, taskCheckpoints, liveCheckpointIdx }) => {
+const TurnSegmentView: React.FC<TurnSegmentProps> = ({ rows }) => {
   const head = rows[0];
   const tail = rows[rows.length - 1];
-  // Each call's own row: labels, picture sizes and task checkpoints are kept
-  // per row, so a group drawn across rows still reads them from there.
+  // Each call's own row: labels and picture sizes are kept per row, so a
+  // group drawn across rows still reads them from there.
   const owner = new Map<ToolUseEvent, number>();
   rows.forEach((r, k) => r.toolUse?.forEach((t) => owner.set(t, k)));
-  const toolUse = rows.length === 1 ? (head.toolUse ?? []) : rows.flatMap((r) => r.toolUse ?? []);
+  // Tasks calls draw nothing here: the Tasks card after the section shows
+  // the list (ChatPanel, placeTaskCards).
+  const toolUse = (rows.length === 1 ? (head.toolUse ?? []) : rows.flatMap((r) => r.toolUse ?? []))
+    .filter((t) => !isTaskTool(t));
   const teamReports = rows.length === 1
     ? head.teamReports
     : rows.reduce<ChatMessage['teamReports']>(
@@ -88,18 +80,6 @@ const TurnSegmentView: React.FC<TurnSegmentProps> = ({ rows, indices, taskCheckp
       size: row.mediaSizes?.[key],
       onResize: (size: Parameters<typeof saveMediaSize>[2]) => saveMediaSize(row, key, size),
     };
-  };
-  // A Tasks entry shows the checkpoint of the rows that hold its calls: the
-  // last one they carry, live when one of them is the live row.
-  const checkpointOf = (tools: ToolUseEvent[]) => {
-    let tasks: SessionTask[] | null = null;
-    let live = false;
-    for (const k of new Set(tools.map((t) => owner.get(t) ?? 0))) {
-      const i = indices[k];
-      tasks = taskCheckpoints.get(i) ?? tasks;
-      live = live || i === liveCheckpointIdx;
-    }
-    return { tasks, live };
   };
 
   return (
@@ -166,16 +146,6 @@ const TurnSegmentView: React.FC<TurnSegmentProps> = ({ rows, indices, taskCheckp
                 ));
               }
               return <AgentCard key={`agent-group-${idx}`} tools={entry} />;
-            }
-            // Task-management run: render the compact Tasks row only at a
-            // checkpoint where the cumulative state changed (taskCheckpoint
-            // non-null); otherwise suppress it so the same "N/M done" row
-            // doesn't repeat on every turn. The full list is in the drawer.
-            if (isTasksEntry(entry)) {
-              const checkpoint = checkpointOf(entry.tools);
-              return checkpoint.tasks && checkpoint.tasks.length > 0
-                ? <TaskCard key={`tasks-${idx}`} tasks={checkpoint.tasks} historical={!checkpoint.live} />
-                : null;
             }
             // Activity bundle: a run of consecutive non-special tools.
             if (isActivityEntry(entry)) {
@@ -284,22 +254,25 @@ const TurnSegmentView: React.FC<TurnSegmentProps> = ({ rows, indices, taskCheckp
 };
 
 /** Two renders of a run of rows draw the same thing when they hold the same
- *  row objects at the same store indices with the same task checkpoints. The
- *  display fold builds new arrays on every store change, so identity of the
- *  arrays themselves says nothing: rows are immutable store objects, and a
- *  turn that grows by one row re-renders only the run that row joins. */
+ *  row objects at the same store indices. The display fold builds new arrays
+ *  on every store change, so identity of the arrays themselves says nothing:
+ *  rows are immutable store objects, and a turn that grows by one row
+ *  re-renders only the run that row joins. TurnBubble compares its turn with
+ *  it (its actions address the rows by index). */
 export function sameRows(
-  a: Pick<TurnSegmentProps, 'rows' | 'indices' | 'taskCheckpoints' | 'liveCheckpointIdx'>,
-  b: Pick<TurnSegmentProps, 'rows' | 'indices' | 'taskCheckpoints' | 'liveCheckpointIdx'>,
+  a: { rows: ChatMessage[]; indices: number[] },
+  b: { rows: ChatMessage[]; indices: number[] },
 ): boolean {
   if (a.rows.length !== b.rows.length) return false;
   for (let k = 0; k < a.rows.length; k += 1) {
-    const i = a.indices[k];
-    if (a.rows[k] !== b.rows[k] || i !== b.indices[k]) return false;
-    if (a.taskCheckpoints.get(i) !== b.taskCheckpoints.get(i)) return false;
-    if ((i === a.liveCheckpointIdx) !== (i === b.liveCheckpointIdx)) return false;
+    if (a.rows[k] !== b.rows[k] || a.indices[k] !== b.indices[k]) return false;
   }
   return true;
 }
 
-export const TurnSegment = React.memo(TurnSegmentView, sameRows);
+/** A run draws the same thing while it holds the same row objects. */
+function sameRun(a: TurnSegmentProps, b: TurnSegmentProps): boolean {
+  return a.rows.length === b.rows.length && a.rows.every((r, k) => r === b.rows[k]);
+}
+
+export const TurnSegment = React.memo(TurnSegmentView, sameRun);
