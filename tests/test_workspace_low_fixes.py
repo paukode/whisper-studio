@@ -282,6 +282,6 @@ def test_create_worktree_refuses_a_folder_outside_any_repository(tmp_path, monke
 
 def test_diff_worktree_reports_a_git_failure(tmp_path, monkeypatch):
     monkeypatch.setattr(executors, "get_workspace_path", lambda: str(tmp_path))
-    monkeypatch.setitem(executors._WORKTREES, "gone", {"branch": "whisper/gone"})
+    monkeypatch.setattr(executors, "find_worktree", lambda ws, name: {"branch": "whisper/gone"})
     out = executors._exec_diff_worktree({"name": "gone"}, "", None)
     assert out.startswith("Diff error: ") and out != "Diff error: "

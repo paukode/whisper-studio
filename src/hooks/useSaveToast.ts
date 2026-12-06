@@ -8,9 +8,9 @@ export interface SaveToastMessages {
 }
 
 /**
- * Toast-based sibling of {@link useSaveStatus} for save actions whose inline
- * indicator would unmount on success (e.g. an editor that closes after saving,
- * or a list row that refetches). Runs the async op and confirms the outcome
+ * Toast feedback for save actions whose inline indicator would unmount on
+ * success (e.g. an editor that closes after saving, or a list row that
+ * refetches). Runs the async op and confirms the outcome
  * with a success / error toast, swallowing the rejection so callers get
  * feedback without their own try/catch. Resolves `true` on success.
  */

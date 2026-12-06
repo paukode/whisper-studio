@@ -8,7 +8,6 @@ Also home to:
 - execute_open_folder: the bridge tool_router.py calls
 - _normalize_quotes + _replace_with_normalization: quote-tolerant matching
   used by Edit
-- _WORKTREES: in-memory worktree registry, cleared on a workspace switch
 
 Bash asks read_only._is_read_only_command whether a command may skip
 the approval card.
@@ -56,6 +55,7 @@ from .state import (
     scratch_work_root,
     workspace_lost_message,
 )
+from .worktree_lookup import find_worktree
 
 log = logging.getLogger("whisper-studio")
 
@@ -966,8 +966,6 @@ def _background_started_message(
 # Feature 8: Git Worktree Isolation
 # =============================================================================
 
-_WORKTREES: dict[str, dict] = {}  # name -> {"branch": its whisper/<name> branch}
-
 
 @register_executor("Worktree.create", read_only=False, concurrent_safe=False)
 def _exec_create_worktree(tool_input, transcript, current_attachments):
@@ -1013,7 +1011,6 @@ def _exec_create_worktree(tool_input, transcript, current_attachments):
         )
         if result.returncode != 0:
             return f"Failed to create worktree: {result.stderr.strip()}"
-        _WORKTREES[name] = {"branch": branch}
         return json.dumps({"created": True, "name": name, "branch": branch, "path": worktree_path})
     except Exception as e:
         return f"Worktree error: {e}"
@@ -1025,7 +1022,7 @@ def _exec_diff_worktree(tool_input, transcript, current_attachments):
     if not ws:
         return "No workspace connected."
     name = tool_input.get("name", "")
-    info = _WORKTREES.get(name)
+    info = find_worktree(ws, name)
     if not info:
         return f"Worktree '{name}' not found."
     try:
@@ -1077,7 +1074,7 @@ def _exec_merge_worktree(tool_input, transcript, current_attachments):
     if not ws:
         return "No workspace connected."
     name = tool_input.get("name", "")
-    info = _WORKTREES.get(name)
+    info = find_worktree(ws, name)
     if not info:
         return f"Worktree '{name}' not found."
     target, err = _current_branch(ws)
@@ -1095,9 +1092,8 @@ def _exec_merge_worktree(tool_input, transcript, current_attachments):
 
 
 def do_merge_worktree(payload: dict) -> tuple[bool, str]:
-    """Run an allowed worktree merge. The branch comes from the worktree
-    registry, not the payload, and the merge runs only into the branch the
-    card named."""
+    """Run an allowed worktree merge. The branch comes from git, not the
+    payload, and the merge runs only into the branch the card named."""
     from server.approval.spec import refuse_if_agent
 
     refusal = refuse_if_agent(payload, what="A worktree merge")
@@ -1107,7 +1103,7 @@ def do_merge_worktree(payload: dict) -> tuple[bool, str]:
     if not ws:
         return False, "No workspace connected."
     name = payload.get("name", "")
-    info = _WORKTREES.get(name)
+    info = find_worktree(ws, name)
     if not info:
         return False, f"Worktree '{name}' not found."
     branch = info["branch"]

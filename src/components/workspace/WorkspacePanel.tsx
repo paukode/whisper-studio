@@ -1,9 +1,15 @@
 import React, { useCallback, useRef, useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { eventPath, inConnectedRoot, useWorkspaceStore } from '@/stores/workspaceStore';
+import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { useUIStore } from '@/stores/uiStore';
-import { indexStatus, openInDefaultApp, queryFile, type BinaryFileInfo } from '@/api/workspace';
-import { getLangForPath } from '@/utils/languageDetection';
+import { indexStatus, openInDefaultApp } from '@/api/workspace';
+import {
+  CSV_EXTS,
+  MARKDOWN_EXTS,
+  getExtension,
+  openWorkspaceFile,
+  refreshOpenTabs,
+} from '@/services/workspaceFiles';
 import { FileTree } from './FileTree';
 import { EditorTabs } from './EditorTabs';
 import { MonacoEditor } from './MonacoEditor';
@@ -23,21 +29,6 @@ import { disconnectWorkspace } from '@/services/workspaceConnection';
 import { toError } from '@/utils/toError';
 import { get } from '@/api/client';
 
-/** Extensions handled as CSV/TSV table view */
-const CSV_EXTS = new Set(['.csv', '.tsv']);
-
-/** Extensions handled as notebook */
-const NOTEBOOK_EXTS = new Set(['.ipynb']);
-
-/** Extensions handled as markdown preview */
-const MARKDOWN_EXTS = new Set(['.md', '.mdx']);
-
-function getExtension(path: string): string {
-  const name = (path.split('/').pop() ?? '').toLowerCase();
-  const dotIdx = name.lastIndexOf('.');
-  return dotIdx === -1 ? '' : name.slice(dotIdx);
-}
-
 export interface WorkspacePanelProps {
   onCollapse?: () => void;
 }
@@ -50,7 +41,6 @@ export interface WorkspacePanelProps {
 export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({ onCollapse }) => {
   const editorTabs = useWorkspaceStore((s) => s.editorTabs);
   const activeTabPath = useWorkspaceStore((s) => s.activeTabPath);
-  const openTab = useWorkspaceStore((s) => s.openTab);
   const confirmCloseTab = useWorkspaceStore((s) => s.confirmCloseTab);
   const markDirty = useWorkspaceStore((s) => s.markDirty);
   const saveTab = useWorkspaceStore((s) => s.saveTab);
@@ -75,27 +65,7 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({ onCollapse }) =>
     const handler = (e: Event) => {
       // The watcher names the files whose content changed; a request naming
       // none (the header button, an AI write) re-reads every open tab.
-      const files = ((e as CustomEvent).detail as { files?: string[] | null } | null)?.files;
-      const named = files == null ? null : new Set(files);
-      const ws = useWorkspaceStore.getState();
-      for (const tab of ws.editorTabs) {
-        if (named && !named.has(eventPath(tab.path))) continue;
-        if (tab.isDirty) continue; // Don't overwrite user edits
-        // A tab kept from another root is not this workspace's file of that path.
-        if (!inConnectedRoot(tab)) continue;
-        if (tab.viewerType === 'image' || tab.viewerType === 'pdf' || tab.viewerType === 'binary' || tab.viewerType === 'diff') continue;
-        queryFile(tab.path)
-          .then((data) => {
-            if ('content' in data && typeof data.content === 'string') {
-              // Only update if content actually changed
-              const current = useWorkspaceStore.getState().editorTabs.find(t => t.path === tab.path);
-              if (current && !current.isDirty && inConnectedRoot(current) && current.originalContent !== data.content) {
-                useWorkspaceStore.getState().refreshTabContent(tab.path, data.content);
-              }
-            }
-          })
-          .catch(() => { /* file may have been deleted */ });
-      }
+      refreshOpenTabs(((e as CustomEvent).detail as { files?: string[] | null } | null)?.files);
     };
     window.addEventListener('whisper-workspace-refresh', handler);
     return () => window.removeEventListener('whisper-workspace-refresh', handler);
@@ -121,10 +91,14 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({ onCollapse }) =>
     return () => clearTimeout(t);
   }, [searchQuery]);
 
-  // File search via react-query, keyed on the debounced query. Disabled (and so
-  // not run) while the query is empty.
+  const wsPath = useUIStore((s) => s.wsPath);
+
+  // File search via react-query, keyed on the connected root and the debounced
+  // query: the server searches the folder connected now, so the same query in
+  // another folder is another search. Disabled (and so not run) while the
+  // query is empty.
   const { data: searchData, error: searchError } = useQuery({
-    queryKey: ['file-search', debouncedQuery],
+    queryKey: ['file-search', wsPath, debouncedQuery],
     queryFn: async (): Promise<Array<{ path: string }>> => {
       const data = await get<{ results: Array<{ path: string }> }>(
         `/api/workspace/search-files?q=${encodeURIComponent(debouncedQuery)}&limit=100`,
@@ -141,7 +115,6 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({ onCollapse }) =>
   // The Explore button only makes sense once this folder has an index. While a
   // build is running, poll until it lands so the button appears without a
   // reload; otherwise refresh on the panel regaining focus (react-query default).
-  const wsPath = useUIStore((s) => s.wsPath);
   const { data: wsIndexStatus } = useQuery({
     queryKey: ['index-status', wsPath],
     queryFn: () => indexStatus(wsPath),
@@ -151,76 +124,8 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({ onCollapse }) =>
   });
   const wsIndexed = !!wsIndexStatus?.indexed;
 
-  /**
-   * File open handler:
-   * 1. Query backend for file metadata (binary detection)
-   * 2. Route to appropriate viewer based on type
-   */
-  const handleFileSelect = useCallback(
-    async (path: string) => {
-      // Check if already open. A tab of the same path kept from another root
-      // is a different file: openTab replaces it, or keeps it when it holds
-      // unsaved edits and says why.
-      const existing = useWorkspaceStore.getState().editorTabs.find((t) => t.path === path);
-      if (existing && (inConnectedRoot(existing) || existing.isDirty)) {
-        useWorkspaceStore.getState().openTab(path, existing.content, existing.language);
-        return;
-      }
-
-      try {
-        const data = await queryFile(path);
-
-        // Binary file — route by type
-        if ('binary' in data && data.binary) {
-          const info = data as BinaryFileInfo;
-          switch (info.type) {
-            case 'image':
-              openTab(path, '', 'plaintext', 'image');
-              return;
-            case 'pdf':
-              openTab(path, '', 'plaintext', 'pdf');
-              return;
-            case 'spreadsheet':
-              openTab(path, '', 'plaintext', 'spreadsheet');
-              return;
-            case 'word':
-              openTab(path, '', 'plaintext', 'word');
-              return;
-            default:
-              // Generic binary — show info message
-              openTab(path, `(Binary file, ${info.size} bytes)`, 'plaintext', 'binary');
-              return;
-          }
-        }
-
-        // Text file — check for special viewers
-        const content = 'content' in data ? (data.content as string) : '';
-        const ext = getExtension(path);
-        const language = getLangForPath(path);
-
-        if (CSV_EXTS.has(ext)) {
-          openTab(path, content, language, 'csv');
-          return;
-        }
-
-        if (NOTEBOOK_EXTS.has(ext)) {
-          openTab(path, content, language, 'notebook');
-          return;
-        }
-
-        if (MARKDOWN_EXTS.has(ext)) {
-          openTab(path, content, language, 'markdown');
-          return;
-        }
-
-        // Default: open in Monaco editor
-        openTab(path, content, language);
-      } catch {
-        useUIStore.getState().addToast({ type: 'error', message: `Failed to open ${path.split('/').pop()}` });
-      }
-    },
-    [openTab],
-  );
+  /** File open handler (services/workspaceFiles.ts routes the file to its viewer). */
+  const handleFileSelect = useCallback((path: string) => openWorkspaceFile(path), []);
 
   const handleContentChange = useCallback(
     (content: string) => {
@@ -349,6 +254,20 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({ onCollapse }) =>
           key={activeTab.path}
           original={activeTab.content}
           modified={activeTab.compareContent ?? ''}
+          language={activeTab.language}
+          filePath={activeTab.path}
+        />
+      );
+    }
+
+    // The tab's "Show diff" control: the saved text against the edited text,
+    // read-only. The edits stay in the tab, so "Show source" brings them back.
+    if (activeTab.diffMode && activeTab.isDirty) {
+      return (
+        <DiffViewer
+          key={`${activeTab.path}-unsaved`}
+          original={activeTab.originalContent}
+          modified={activeTab.content}
           language={activeTab.language}
           filePath={activeTab.path}
         />

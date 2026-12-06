@@ -384,7 +384,6 @@ def test_a_subagent_spawned_by_a_released_turn_cannot_touch_the_new_workspace(
     then read B's files; an isolated one forked a worktree of B."""
     import server.agents.runtime as rt
     from server.approval.bootstrap import register_defaults
-    from server.workspace.executors import _WORKTREES
 
     register_defaults()
     forked = []
@@ -408,10 +407,7 @@ def test_a_subagent_spawned_by_a_released_turn_cannot_touch_the_new_workspace(
         finally:
             state.reset_turn_latch(token)
 
-    try:
-        asyncio.run(spawn_from_the_parents_batch())
-    finally:
-        _WORKTREES.clear()
+    asyncio.run(spawn_from_the_parents_batch())
 
     replayed = _replayed_result(fake_bedrock)
     assert "ws_b original" not in replayed, "the subagent read B's file"

@@ -26,6 +26,7 @@ WORKSPACE_EXPORTS = [
     "_ws_path_allowed",
     "_atomic_write_text",
     "_atomic_write_bytes",
+    "_create_new_text",
     "_normalize_lf",
     "own_scratch_dir",
 ]

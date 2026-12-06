@@ -199,7 +199,10 @@
       argv-built <code>git merge --no-ff</code> command, the worktree branch, and the target branch.
       It also refuses an unattended run (a subagent or a scheduled
       task). A Yes after
-      the current branch changed merges nothing. The
+      the current branch changed merges nothing.
+      <code>Worktree.diff</code> and <code>Worktree.merge</code> keep no list in memory: they ask
+      git for the worktree and its branch in the repository that is connected now
+      (<code class="path">server/workspace/worktree_lookup.py</code>). The
       tool is always in the catalog. Without a connected workspace they answer "No workspace
       connected", and in a folder that is not a git repository <code>Worktree.create</code> answers
       "Workspace is not a git repository".</p>
