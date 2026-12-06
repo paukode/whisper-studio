@@ -15,6 +15,8 @@ or a stored task list.
   not report the agent's result again: the chat read it as the tool result.
 - A fresh agent knows no file the chat read; a fork starts knowing them.
 - A fork cannot start a fork.
+- The project instructions (the project WHISPER.md and AGENTS.md) reach a
+  fresh agent once, in its own system prompt, and a fork once, in the chat's.
 """
 
 from __future__ import annotations
@@ -252,3 +254,42 @@ def test_a_fork_cannot_start_a_fork(monkeypatch, project):
     assert len(fork_requests) == 2
     refused = tool_results(fork_requests[1])[0]
     assert refused.startswith("Error: a fork cannot start a fork"), refused
+
+
+def test_the_project_instructions_reach_a_fresh_agent_and_a_fork_once(monkeypatch, project):
+    """A fresh agent must know the test command and the conventions that the
+    user wrote for the project, as the chat does. A fork sends the chat's
+    system prompt, which holds them already, so it gets no second copy."""
+    profile = "Run the tests with: make check-northwind"
+    agents_md = "Keep each export function under 40 lines."
+    with open(session_paths.project_profile_path(str(project)), "w") as f:
+        f.write(profile)
+    (project / "AGENTS.md").write_text(agents_md)
+    # The chat route reads the folder through its own import of the function.
+    monkeypatch.setattr("server.chat.routes.get_workspace_path", lambda: str(project))
+    chat_requests: list[dict] = []
+    fork_requests: list[dict] = []
+
+    def chat(request: dict, n: int) -> list[dict]:
+        if _is_fork(request):
+            fork_requests.append(request)
+            return text_round("FORK REPORT: done.")
+        chat_requests.append(request)
+        if len(chat_requests) == 1:
+            return tool_round(
+                _agent("call-fresh", "Run the checks [fresh]"),
+                _agent("call-fork", "Run the checks", fork=True),
+            )
+        return text_round("Both agents reported.")
+
+    models = ModelRouter(chat=chat, fresh=[text_round("FRESH REPORT: done.")])
+
+    _turn(monkeypatch, models, _session(), "Check the Northwind export [chat]")
+
+    fresh_system = json.dumps(models.requests["fresh"][0]["system"])
+    assert fresh_system.count(profile) == 1
+    assert fresh_system.count(agents_md) == 1
+    assert "## Project instructions" in fresh_system
+    [fork] = fork_requests
+    assert fork["system"] == chat_requests[0]["system"]
+    assert json.dumps(fork["system"]).count(profile) == 1

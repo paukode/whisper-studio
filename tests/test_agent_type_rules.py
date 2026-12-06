@@ -11,6 +11,7 @@ the model is scripted.
 from __future__ import annotations
 
 import asyncio
+import os
 import re
 import uuid
 
@@ -325,3 +326,33 @@ def test_the_prompt_names_the_project_folder_the_tools_resolve_against(
 
     assert f"The project folder is {workspace}." in _system(fake.requests[0])
     assert "marker.txt" in _result(fake, 0), "LS lists that same folder"
+
+
+def test_an_agent_in_a_worktree_reads_the_instructions_of_its_project(monkeypatch, workspace):
+    """An agent worktree lives in its project (.whisper/worktrees/<name>). Its
+    instructions are the project's, and no project record is made for the
+    worktree itself."""
+    from server.agents.system_prompt import project_root
+    from server.infrastructure import session_paths
+
+    with open(session_paths.project_profile_path(str(workspace)), "w") as f:
+        f.write("Run the tests with: make check")
+    worktree = workspace / ".whisper" / "worktrees" / "agent-1"
+    worktree.mkdir(parents=True)
+    fake = _script(monkeypatch, "Done.")
+    asyncio.run(
+        run_agent(
+            "Run the checks",
+            agent_type="explore",
+            model_id_override="test-model",
+            session_id="s-wt",
+            workspace_path=str(worktree),
+        )
+    )
+
+    system = _system(fake.requests[0])
+    assert f"The project folder is {worktree}." in system
+    assert "Run the tests with: make check" in system
+    assert project_root(str(worktree)) == str(workspace)
+    assert project_root(str(workspace)) == str(workspace)
+    assert os.listdir(session_paths.projects_root()) == [session_paths.project_name(str(workspace))]

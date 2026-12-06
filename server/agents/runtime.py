@@ -679,23 +679,16 @@ async def _run_agent_loop(
         await asyncio.to_thread(load_session_attachments, session_id) if session_id else {}
     )
 
-    # Build system prompt: the project folder the run's tools resolve against
-    # (its worktree, a pinned root, or the connected folder), since tools give
-    # paths relative to it and a report gives absolute ones; else a warning.
+    # The folder the run's tools resolve against: its worktree, a pinned root,
+    # or the connected folder. The system prompt names it and adds the project
+    # instructions (server/agents/system_prompt.py); a fork keeps its caller's.
     ws_path = get_workspace_path()
-    ws_note = f"\n\nThe project folder is {ws_path}." if ws_path else ""
-    if not ws_path and config.agent_type in ("explore", "plan", "verify", "general"):
-        ws_note = (
-            "\n\nIMPORTANT: No workspace folder is currently open. File tools (Read, "
-            "Grep, Glob, etc.) are not available. You can only use non-workspace tools. "
-            "If the task requires file access, explain that a workspace must be opened first."
-        )
-
+    from server.agents import system_prompt
     from server.agents.type_prompts import GENERAL
 
-    system = config.system_prompt or GENERAL
-    if ws_note and fork is None:
-        system += ws_note
+    system = (
+        system_prompt.build(config, ws_path) if fork is None else (config.system_prompt or GENERAL)
+    )
 
     # Messages to this agent reach it through its inbox, read at the start of
     # each round (server/agents/inbox.py).
