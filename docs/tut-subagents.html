@@ -135,9 +135,9 @@
       <thead><tr><th>Type</th><th>Tools</th><th>Use</th></tr></thead>
       <tbody>
         <tr><td><code>general</code></td><td>All tools</td><td>All work: read, edit, run, and commit.</td></tr>
-        <tr><td><code>explore</code></td><td>Read-only</td><td>A fast search to answer a question. Short findings, with no changes.</td></tr>
-        <tr><td><code>plan</code></td><td>Read-only</td><td>Examines the codebase and returns a plan with steps and the files to change.</td></tr>
-        <tr><td><code>verify</code></td><td>All tools</td><td>Examines work, reads code, and runs tests. Ends with <code>VERDICT: PASS</code>, <code>FAIL</code>, or <code>PARTIAL</code>.</td></tr>
+        <tr><td><code>explore</code></td><td>Read-only</td><td>Finds code and tells how it works, with no changes. The brief gives the depth: quick, medium, or very thorough.</td></tr>
+        <tr><td><code>plan</code></td><td>Read-only</td><td>Examines the codebase and returns a plan: ordered steps, risks, checks, and the critical files.</td></tr>
+        <tr><td><code>verify</code></td><td>Runs commands, no edits</td><td>Runs the build, the tests, and the changed code. It cannot edit a file or start an agent. Ends with <code>VERDICT: PASS</code>, <code>FAIL</code>, or <code>PARTIAL</code>.</td></tr>
       </tbody>
     </table></div>
     <p>An agent file adds a type. Refer to <a href="#custom-types">Custom agent types</a>. The app
@@ -158,6 +158,12 @@
       <code>Bash</code> (thus also git commits), <code>Config.set</code>, and
       <code>Agent</code>, because a new agent can write. If the model calls a removed tool, the app
       refuses the call.</p>
+    <p>The app also removes the edit tools and <code>Agent</code> from a <code>verify</code> agent.
+      It keeps <code>Bash</code>, <code>Python</code>, and <code>Terminal.run</code>, because the agent
+      must run the checks. A command can still write a file, so the instructions of
+      <code>verify</code> tell it not to change the project. The report of <code>verify</code> must
+      end with a verdict line that agrees with its checks. If it does not, the app sends the report
+      back to the agent one time, with the reason.</p>
 
     <div class="callout callout--tip">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1h6c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2Z"/></svg></span>
@@ -286,10 +292,11 @@
 
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M3 9h6"/></svg></span>
-      <div class="callout__body"><p>The feed also shows the <b>self-check</b> of each agent. The
-        instructions of each agent type tell the agent to state the task again and work step by step.
-        The agent then examines its result before the final answer. The feed shows this text. Thus,
-        you can see if the agent examined its own work.</p></div>
+      <div class="callout__body"><p>Each report tells you how much to trust it. The instructions
+        of each agent type tell the agent to base each claim on a tool result of its run. Before the
+        final message, the agent removes each claim that has no tool result as evidence, or puts it under
+        <b>NOT CHECKED</b>. The <b>CONFIDENCE</b> line gives high, medium, or low, with the
+        reason.</p></div>
     </div>
 
     <h2 id="how-it-streams">How the progress gets to you</h2>

@@ -216,6 +216,13 @@
     <p>On its last round, the agent gets the report template. The report gives first what the
       brief asked for. Then it gives the findings, the evidence, and what the agent did not examine or
       change. It also gives problems outside the task.</p>
+    <p>The report of <code>verify</code> must end with one line: <code>VERDICT: PASS</code>,
+      <code>VERDICT: FAIL</code>, or <code>VERDICT: PARTIAL</code>. A PASS must agree with the checks of
+      the report: no <code>RESULT: FAIL</code> line, and at least one <code>RESULT: PASS</code> line. If
+      the report does not obey, the app sends it back to the agent one time, with the reason
+      (<code class="path">server/agents/report_checks.py</code>). Then the run ends with the next
+      report. The app adds no earlier notes after a <code>verify</code> report, so the verdict stays
+      on the last line. An agent file with the name <code>verify</code> does not get this check.</p>
 
     <h2 id="fresh-or-fork">Fresh agents and forks</h2>
     <p>The <code>fork</code> argument of <code>Agent</code> selects how the agent starts
@@ -322,16 +329,20 @@
       <thead><tr><th>Type</th><th>Tools</th><th>Purpose</th></tr></thead>
       <tbody>
         <tr><td><code>general</code></td><td>Full pool</td><td>The default worker. It reads, writes, runs, and can start children.</td></tr>
-        <tr><td><code>explore</code></td><td>Read-only</td><td>A fast search and read to answer questions. The write tools are removed.</td></tr>
-        <tr><td><code>plan</code></td><td>Read-only</td><td>Examines the codebase and returns a step-by-step plan.</td></tr>
-        <tr><td><code>verify</code></td><td>Full pool</td><td>Runs tests and examines behavior. It ends with a <code>VERDICT: PASS / FAIL / PARTIAL</code> line.</td></tr>
+        <tr><td><code>explore</code></td><td>Read-only</td><td>Finds code and tells how it works. The brief gives the depth: quick, medium, or very thorough.</td></tr>
+        <tr><td><code>plan</code></td><td>Read-only</td><td>Examines the codebase and returns a plan: ordered steps, risks, checks, and the critical files.</td></tr>
+        <tr><td><code>verify</code></td><td>Runs commands, no edits</td><td>Runs the build, the tests, and the changed code. It ends with a <code>VERDICT: PASS / FAIL / PARTIAL</code> line.</td></tr>
       </tbody>
     </table></div>
     <p>The app has no internal agent types for memory: no background agent writes memory (refer to
-      <a href="arch-memory.html">Memory system</a>). Each type adds the same work method to its system
-      prompt. The agent states the task again, lists the steps, and finds evidence for each claim. Then
-      it does a short self-check before the final answer. The self-check is a <code>text</code> event, so it shows in
-      the live feed.</p>
+      <a href="arch-memory.html">Memory system</a>). The prompts are in
+      <code class="path">server/agents/type_prompts.py</code>. Each prompt has five parts: the
+      role, the enforced limits, the method of the type, the shared work rules, and the report shape.
+      The work rules tell the agent to base each claim on a tool result of the run. They also tell it
+      to stop when it can answer the brief. The report shape is the same as the shape of the report
+      template (<code>REPORT_SHAPE</code>). Thus, a report has one shape when the agent stops on its
+      own and when a limit stops it. A prompt names a tool in backticks only when its type can run
+      that tool. A test examines each name against the tools of the type.</p>
 
     <h3 id="read-only-filter">How read-only is enforced</h3>
     <p><code>filter_tools_for_agent()</code> applies two rules in this sequence: the
@@ -343,6 +354,13 @@
       that has <code>read_only=False</code>. Delegation is also a write: <code>Agent</code> and
       <code>Skill.run</code> can start a <code>general</code> agent, so a read-only agent does not get
       them.</p>
+    <p>The <code>verify</code> type has <code>can_edit=False</code>. The filter removes the same tools
+      as for a read-only agent, but it keeps the tools in <code>RUN_TOOLS</code>: <code>Bash</code>,
+      <code>Python</code>, <code>Terminal.run</code>, and <code>AwsRead</code>. Thus,
+      <code>verify</code> can run the build and the tests, but it cannot edit a file with a file tool
+      or start an agent. It is not read-only, so its commands run with no sandbox profile. A command
+      can still write a file. The prompt of <code>verify</code> tells it not to change the
+      project.</p>
     <p>The filter decides only what the agent receives. The tool executor decides what runs. The executor
       examines each call against the entitlement of the run (<code>TurnContext.tool_scope</code>). A
       name outside it gets a <code>[Refused]</code> result before hooks, approvals, or the handler see
@@ -486,7 +504,7 @@
         <tr><td><code>team_started</code></td><td>A foreground <code>Agent</code> call opens its card.</td></tr>
         <tr><td><code>started</code></td><td>An agent starts. The event has the task preview, the model, <code>max_turns</code>, and <code>deadline_s</code>.</td></tr>
         <tr><td><code>turn_start</code></td><td>A new round starts, with the budget readout below.</td></tr>
-        <tr><td><code>text</code></td><td>The agent wrote text in this round (also its self-check). The runtime sends it once for each round.</td></tr>
+        <tr><td><code>text</code></td><td>The agent wrote text in this round. The runtime sends it once for each round.</td></tr>
         <tr><td><code>tool_call</code> / <code>tool_result</code></td><td>A tool started, then returned. Each has a short preview and a longer preview.</td></tr>
         <tr><td><code>completed</code></td><td>The agent completed its task.</td></tr>
         <tr><td><code>killed</code></td><td>The run ended before the end of its task. Its <code>stop_reason</code> is <code>cancelled</code> (a person or a shutdown), or the limit: <code>round_limit</code>, <code>deadline</code>, <code>cost_cap</code>, or <code>refused_calls</code>.</td></tr>

@@ -295,8 +295,9 @@
       tools for your other chats: list them, send a message to one, and search what each chat
       contains.</p>
     <p>The built-in agent types are <code>general</code> (all tools), <code>explore</code>
-      (read-only, code search and analysis), <code>plan</code> (read-only, a plan of steps) and
-      <code>verify</code> (runs tests, ends with a PASS, FAIL or PARTIAL verdict). An agent file
+      (read-only, finds code and tells how it works), <code>plan</code> (read-only, an implementation
+      plan) and <code>verify</code> (runs the checks and the changed code, cannot edit files, ends with
+      a PASS, FAIL or PARTIAL verdict). An agent file
       adds a type: <code class="path">~/.whisper/agents/&lt;name&gt;.md</code> for all projects, or
       <code class="path">.whisper/agents/&lt;name&gt;.md</code> in the project. A project file wins
       over a user file of the same name, and a file wins over a built-in type. The app refuses a
