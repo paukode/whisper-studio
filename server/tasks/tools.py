@@ -15,6 +15,7 @@ for agents — deliberate containment.
 import json
 import logging
 
+from server.agents.outcome import is_active
 from server.executors import register_executor
 from server.tasks import registry
 
@@ -249,7 +250,7 @@ def _exec_task_cancel(tool_input, transcript, current_attachments):
     denied = _ownership_error(task, session_id)
     if denied:
         return denied
-    if task["status"] != "running":
+    if not is_active(task["status"]):
         return f"Task {task_id} is not running (status: {task['status']})."
     from server.tasks.stop import stop_row_from_thread
 

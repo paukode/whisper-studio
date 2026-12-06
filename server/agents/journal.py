@@ -387,7 +387,7 @@ class AgentJournal:
             from server.tasks import registry
             from server.tasks.events import emit_task_event
 
-            registry.ensure_running_task(
+            registry.ensure_active_task(
                 agent_id,
                 kind="agent",
                 session_id=session_id,

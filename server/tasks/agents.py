@@ -57,10 +57,15 @@ def start_detached_agent(
     (server/approval/agent_asks.py).
 
     The row is 'pending' until a slot of DETACHED_CONCURRENCY frees; the run's
-    journal then moves it to 'running' (server/agents/journal.py).
+    journal then moves it to 'running' (server/agents/journal.py). A pending
+    job is active (server.agents.outcome.is_active): a wait holds for it, a
+    Stop cancels it before its model is called, and a message to it waits in
+    its inbox for its first round.
 
     Must be called from the server event loop (route handlers, tool dispatch).
     """
+    from server.agents.registry import agent_registry
+
     task_id = registry.create_task(
         "agent",
         session_id=session_id,
@@ -78,6 +83,7 @@ def start_detached_agent(
     row = registry.get_task(task_id)
     if row:
         emit_task_event(session_id, "task_started", row)
+    agent_registry.schedule(task_id, agent_type, task, session_id=session_id)
 
     aio_task = asyncio.create_task(
         # Its own commands: a chat Stop in the session never reaches them.
@@ -102,9 +108,20 @@ def start_detached_agent(
         ),
         name=f"detached-agent-{task_id}",
     )
-    _running[task_id] = aio_task
-    aio_task.add_done_callback(lambda _t: _running.pop(task_id, None))
+    _keep_handle(task_id, aio_task)
     return task_id
+
+
+def _keep_handle(task_id: str, aio_task: asyncio.Task) -> None:
+    """Keep the coroutine of a scheduled run for Stop, until it ends. A later
+    run of the same agent has a handle of its own, which this one leaves."""
+    _running[task_id] = aio_task
+
+    def forget(done: asyncio.Task) -> None:
+        if _running.get(task_id) is done:
+            del _running[task_id]
+
+    aio_task.add_done_callback(forget)
 
 
 async def _run_detached(
@@ -126,6 +143,7 @@ async def _run_detached(
     asks_in_chat: bool = False,
 ) -> None:
     from server.agents.event_bus import event_bus
+    from server.agents.registry import agent_registry
     from server.agents.runtime import run_agent
 
     channel = f"task-events:{task_id}"
@@ -184,6 +202,9 @@ async def _run_detached(
         result_text = f"[Agent Error] {e}"
         log.error("detached agent %s failed: %s", task_id, e)
     finally:
+        # A run that ended before it registered (a Stop while it waited for a
+        # slot, a failure before it started) gives up its claim.
+        agent_registry.unschedule(task_id, status)
         # Orderly pump shutdown: cancelling immediately dropped whatever was
         # still queued, including the agent's FINAL completed or killed event,
         # so the output file ended mid-run. Publish a stop sentinel so the pump
@@ -251,11 +272,16 @@ def _journal_record(agent_id: str, session_id: str) -> str:
         return ""
 
 
-def resume_agent(agent_id: str, follow_up: str, *, session_id: str = "") -> str:
+def resume_agent(agent_id: str, follow_up: str, *, session_id: str = "") -> bool:
     """Continue a finished or stopped agent with its stored context.
     ``follow_up`` is the text of the message that is already in the agent's
     inbox (SendMessage queued it with its id); the first round of the new run
     reads it from there.
+
+    Returns True when this call scheduled the run. False when a run of the
+    agent is already scheduled or running (the live registry's claim,
+    server/agents/registry.py): the message stays in the inbox for that run,
+    and no second run starts. The row is 'pending' until a slot frees.
 
     The run keeps the agent's id, its on-disk record, its type, its read-only
     scope, its isolation (an isolated agent gets its kept worktree back,
@@ -281,14 +307,22 @@ def resume_agent(agent_id: str, follow_up: str, *, session_id: str = "") -> str:
     from server.approval.agent_asks import started_from_chat
 
     asks_in_chat = bool(meta.get("asks_in_chat")) or started_from_chat.get()
-    registry.ensure_running_task(
+    from server.agents.registry import agent_registry
+
+    if not agent_registry.schedule(agent_id, agent_type, follow_up, session_id=sid):
+        return False
+    registry.ensure_active_task(
         agent_id,
         kind="agent",
         session_id=sid,
         title=str(meta.get("task") or "")[:200],
         output_path=os.path.join(rec["dir"], "events.jsonl"),
         meta={"agent_type": agent_type, "model": model_id or "", "journal_dir": rec["dir"]},
+        pending=True,
     )
+    row = registry.get_task(agent_id)
+    if row:
+        emit_task_event(sid, "task_started", row)
     aio_task = asyncio.create_task(
         run_owned(
             f"agent:{agent_id}",
@@ -312,9 +346,8 @@ def resume_agent(agent_id: str, follow_up: str, *, session_id: str = "") -> str:
         ),
         name=f"resume-agent-{agent_id}",
     )
-    _running[agent_id] = aio_task
-    aio_task.add_done_callback(lambda _t: _running.pop(agent_id, None))
-    return agent_id
+    _keep_handle(agent_id, aio_task)
+    return True
 
 
 async def _pump_events(queue: asyncio.Queue, session_id: str, task_id: str, out_path: str) -> None:

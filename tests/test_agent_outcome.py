@@ -74,7 +74,7 @@ def test_a_resumed_row_is_owned_by_this_process(monkeypatch):
         conn.execute("UPDATE agent_tasks SET owner_pid=1 WHERE task_id=?", (tid,))
     monkeypatch.setattr(registry.os, "getpid", lambda: 4242)
 
-    registry.ensure_running_task(tid, kind="agent", session_id="s-own", title="t")
+    registry.ensure_active_task(tid, kind="agent", session_id="s-own", title="t")
 
     row = registry.get_task(tid)
     assert row["status"] == "running"

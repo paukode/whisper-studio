@@ -11,6 +11,7 @@ import json
 from fastapi import APIRouter
 from fastapi.responses import Response
 
+from server.agents.outcome import is_active
 from server.tasks import registry
 
 router = APIRouter(prefix="/api/background-tasks", tags=["background-tasks"])
@@ -52,12 +53,13 @@ async def background_task_output(task_id: str, tail_lines: int = OUTPUT_TAIL_LIN
 
 @router.post("/{task_id}/stop")
 async def stop_background_task(task_id: str):
-    """Stop a running row of any kind: a shell command by its process group,
-    an agent by its coroutine or its team, and a workflow by its run."""
+    """Stop a row of any kind that has not ended (a pending one too): a shell
+    command by its process group, an agent by its coroutine or its team, and
+    a workflow by its run."""
     task = registry.get_task(task_id)
     if not task:
         return _err(404, f"no background task {task_id}")
-    if task["status"] != "running":
+    if not is_active(task["status"]):
         return {"stopped": False, "status": task["status"]}
     from server.tasks.stop import stop_row
 
