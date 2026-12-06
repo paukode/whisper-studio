@@ -166,9 +166,13 @@
       records one bell notice, "Missed scheduled runs", that names each job and what the boot
       does with it: an interval job runs once after boot, a wall-clock job runs once or waits
       (by the grace window), a one-shot waits for the user. <code>missed_fire()</code> in
-      <code class="path">server/cron_schedule.py</code> finds the missed fire and looks back at
-      most two days. A one-shot gets <code>missed_noticed_at</code>, so the next boot does not
-      list it again.</p>
+      <code class="path">server/cron_schedule.py</code> finds the last fire after
+      <code>last_run</code>, however old it is: a weekly job that missed its day three days
+      ago is in the notice. The search halves the time span at each step, so it does not go
+      through each fire. A one-shot gets <code>missed_noticed_at</code>, so the next boot does
+      not list it again. A stored job that the sweep cannot read (for example, a job with an
+      unknown time zone) is written to the log and left out. It does not stop the notice, the
+      other jobs or the boot.</p>
 
     <h2 id="unified-engine">One engine for chat, cron, agents, and headless</h2>
     <p><code class="path">server/cron_runner.py</code> runs the job on the shared turn engine (<code>server.chat.engine.runner.run_turn</code>) that interactive

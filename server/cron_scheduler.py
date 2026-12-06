@@ -411,7 +411,11 @@ async def init_scheduler():
     _report_old_jobs(jobs)
     from server.cron_missed import report_missed_runs
 
-    report_missed_runs(jobs)
+    try:
+        report_missed_runs(jobs)
+    except Exception as exc:
+        # The notice is a report: a failure to write it never stops the jobs.
+        log.warning("cron: missed-run notice failed: %s", exc)
     from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
     _scheduler = AsyncIOScheduler()
