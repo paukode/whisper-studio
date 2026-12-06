@@ -290,7 +290,7 @@ interface SessionEventFrame {
   terminal_show?: { terminal_id: string; cwd: string; opened: boolean };
   team_progress?: TeamProgressEvent;
   agent_approval?: AgentApprovalWire;
-  agent_approval_closed?: { card_id: string; agent_id: string; reason: 'answered' | 'stopped' };
+  agent_approval_closed?: { card_id: string; agent_id: string; reason: 'answered' | 'stopped' | 'reset' };
   /** A versions operation changed the session's chat history
    *  (server/infrastructure/session_versions_routes.py). */
   versions_changed?: { history_rev: number };

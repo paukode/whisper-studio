@@ -325,8 +325,9 @@
         call. No gives the call the result "[Denied] The user denied this ... call". The card offers only
         Yes and No. <code>/api/approval/execute</code> refuses a card of an agent.</p></li>
       <li><h4>The card closes</h4><p>An <code>agent_approval_closed</code> event removes the card from
-        each window, with the reason <code>answered</code> or <code>stopped</code>. A run that ends while
-        its card waits (Stop, the time limit) closes the card, and nothing runs. The time that a card
+        each window, with the reason <code>answered</code>, <code>stopped</code> or <code>reset</code>. A run that ends while
+        its card waits (Stop, the time limit) closes the card, and nothing runs. A reset of the chat
+        closes its cards, and each call that waits gets a <code>[Denied]</code> result. The time that a card
         waits counts toward the time of the run.</p></li>
     </ol>
     <p>The SPA keeps these cards apart from the approval queue of a paused turn

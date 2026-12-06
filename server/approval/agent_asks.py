@@ -15,6 +15,9 @@ asks in that chat (server/tool_approvals.py):
   "Yes, all": the agent run does not read the chat's session memory.
 - A run that ends while a card waits (Stop, its time limit) closes the card
   (``agent_approval_closed``). The time a card waits counts toward the run.
+- A reset of the chat (server/chat/session_reset.py) settles the chat's
+  waiting calls with a refusal and closes their cards: a card the reset
+  forgot can no longer be answered, so no call waits on one.
 
 Cron and headless runs keep their rules: a background agent that one of them
 starts reads only, unless it has a worktree, and approves its own gated
@@ -50,11 +53,30 @@ class Asker:
     agent_name: str
 
 
+@dataclass(frozen=True)
+class Answer:
+    """What a waiting call gets back: Yes, or the text of why it did not run.
+    ``closed`` is the reason its ``agent_approval_closed`` frame carries."""
+
+    approved: bool
+    refusal: str = ""
+    closed: str = "answered"
+
+
 @dataclass
 class _Wait:
     future: asyncio.Future
     loop: asyncio.AbstractEventLoop
     event: dict
+
+    def settle(self, answer: Answer) -> None:
+        """Give the waiting call its answer, from any thread."""
+
+        def _deliver() -> None:
+            if not self.future.done():
+                self.future.set_result(answer)
+
+        self.loop.call_soon_threadsafe(_deliver)
 
 
 _waits: dict[str, _Wait] = {}
@@ -68,6 +90,13 @@ def denied_text(tool: str, summary: str) -> str:
     return f"[Denied] The user denied this {tool} call, so it did not run: {summary}"
 
 
+def reset_text(tool: str, summary: str) -> str:
+    return (
+        f"[Denied] The chat was reset before the card of this {tool} call was "
+        f"answered, so it did not run: {summary}"
+    )
+
+
 def _publish(session_id: str, kind: str, key: str, payload: dict) -> None:
     from server.agents.event_bus import event_bus
 
@@ -77,10 +106,11 @@ def _publish(session_id: str, kind: str, key: str, payload: dict) -> None:
         log.warning("agent approval %s: publish failed: %s", kind, exc)
 
 
-async def ask(asker: Asker, card_id: str, request: dict) -> bool:
+async def ask(asker: Asker, card_id: str, request: dict) -> Answer:
     """Show the card ``card_id`` (its approval_request fields ``request``) in
-    the agent's chat and wait for the answer: True for Yes, False for No. A
-    cancelled run closes the card and raises CancelledError."""
+    the agent's chat and wait for the answer: approved for Yes, else the
+    refusal the call gets (No, or a reset of the chat). A cancelled run
+    closes the card and raises CancelledError."""
     loop = asyncio.get_running_loop()
     event = {
         **request,
@@ -94,7 +124,9 @@ async def ask(asker: Asker, card_id: str, request: dict) -> bool:
     _publish(asker.session_id, "agent_approval", "agentApproval", event)
     closed = "answered"
     try:
-        return await wait.future
+        answer: Answer = await wait.future
+        closed = answer.closed
+        return answer
     except asyncio.CancelledError:
         closed = "stopped"
         raise
@@ -126,13 +158,23 @@ def answer(card_id: str, approved: bool) -> str | None:
     if wait is None:
         cards.finish(card_id)
         return STOPPED
-
-    def _deliver() -> None:
-        if not wait.future.done():
-            wait.future.set_result(approved)
-
-    wait.loop.call_soon_threadsafe(_deliver)
+    refusal = "" if approved else denied_text(wait.event["tool"], wait.event["summary"])
+    wait.settle(Answer(approved, refusal))
     return None
+
+
+def settle_session(session_id: str) -> int:
+    """The chat ``session_id`` was reset: every call that waits on one of its
+    cards gets a refusal now, and the card leaves ``pending`` at once.
+    Returns how many calls waited."""
+    with _lock:
+        waits = [w for w in _waits.values() if w.event["session_id"] == session_id]
+        for wait in waits:
+            del _waits[wait.event["card_id"]]
+    for wait in waits:
+        refusal = reset_text(wait.event["tool"], wait.event["summary"])
+        wait.settle(Answer(False, refusal, closed="reset"))
+    return len(waits)
 
 
 def pending(session_id: str | None = None) -> list[dict]:
