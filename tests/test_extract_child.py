@@ -54,3 +54,54 @@ def test_a_child_that_fails_gives_the_error_marker(monkeypatch):
     text = asyncio.run(child.convert_in_child(b"%PDF", ".pdf", "big.pdf", _never_gone()))
 
     assert text == "[Error extracting big.pdf: the conversion exited with code 3]"
+
+
+def test_a_cancelled_conversion_leaves_no_copy_of_the_document(monkeypatch, tmp_path):
+    """The worker makes its own copy of the document for the converter. The
+    upload is cancelled while the converter has that copy open: the copy and
+    the staged file are both gone when the call returns."""
+    opened = tmp_path / "opened"
+    # The real worker, with a converter that reports the file it was given
+    # and then does nothing.
+    script = f"""
+import sys, time, types
+
+class MarkItDown:
+    def convert(self, path):
+        with open(path, "rb") as doc:
+            doc.read()
+            with open({str(opened) + ".part"!r}, "w") as f:
+                f.write(path)
+            __import__("os").replace({str(opened) + ".part"!r}, {str(opened)!r})
+            time.sleep(60)
+
+stub = types.ModuleType("markitdown")
+stub.MarkItDown = MarkItDown
+sys.modules["markitdown"] = stub
+
+from server.extract import worker
+
+sys.exit(worker.main(sys.argv[1:]))
+"""
+    staged: list[str] = []
+
+    def cmd(src: str, ext: str, filename: str, out: str) -> list[str]:
+        staged.append(src)
+        return [sys.executable, "-c", script, src, ext, filename, out]
+
+    monkeypatch.setattr(child, "_worker_cmd", cmd)
+
+    async def gone_once_opened() -> None:
+        while not opened.exists():
+            await asyncio.sleep(0.05)
+
+    result = asyncio.run(
+        child.convert_in_child(b"%PDF-1.7 invented", ".pdf", "scan.pdf", gone_once_opened())
+    )
+
+    assert result is None
+    copy = opened.read_text()
+    left = [p for p in (copy, staged[0]) if os.path.exists(p)]
+    for p in left:  # do not leave it behind for the next run either
+        os.unlink(p)
+    assert left == []
