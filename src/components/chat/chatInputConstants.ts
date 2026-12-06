@@ -53,6 +53,7 @@ export const BASE_SLASH_COMMANDS: SlashCommand[] = [
   { cmd: 'export ', icon: 'arrowDown', desc: 'Export conversation as text', category: 'general' },
   { cmd: 'goal ', icon: 'flag', desc: 'Set a goal and start working toward it (clear to end, gate add <cmd> for a must-pass check)', category: 'ai', needsText: true },
   { cmd: 'help ', icon: 'info', desc: 'Show available commands', category: 'general' },
+  { cmd: 'init ', icon: 'fileText', desc: 'Study the project and write its instructions file (WHISPER.md)', category: 'workspace' },
   { cmd: 'mcp ', icon: 'link', desc: 'Open the MCP servers page in Settings', category: 'settings' },
   { cmd: 'memory ', icon: 'database', desc: 'Toggle memory (on/off/status)', options: ['on', 'off', 'status'], category: 'ai' },
   { cmd: 'model ', icon: 'sparkle', desc: 'Switch chat model', category: 'ai' },

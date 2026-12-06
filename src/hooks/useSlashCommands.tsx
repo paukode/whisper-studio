@@ -2,6 +2,7 @@ import React, { useCallback } from 'react';
 import { get } from '@/api/client';
 import { getChatStore } from '@/stores/sessionRuntimes';
 import { runCompact } from '@/hooks/compactCommand';
+import { runInit } from '@/hooks/initCommand';
 import { clearConversation } from '@/hooks/chatStream/clearConversation';
 import { useUIStore, type UIState } from '@/stores/uiStore';
 import { useSessionStore } from '@/stores/sessionStore';
@@ -426,6 +427,10 @@ export function useSlashCommands(opts: UseSlashCommandsOptions): UseSlashCommand
           const note = input.trim().slice('/compact'.length).trim();
           void runCompact(sessionId, note, selectedModel, addToast);
         }
+        return true;
+      }
+      case 'init': {
+        void runInit(sessionId, input, chatStream.send, addToast);
         return true;
       }
       case 'clear': {
