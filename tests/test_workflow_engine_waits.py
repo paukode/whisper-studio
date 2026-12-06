@@ -139,8 +139,8 @@ def test_incomplete_agents_are_counted_journaled_and_never_replayed(tmp_path):
 
 
 def test_status_view_and_result_text_name_incomplete_agents():
-    from server.workflows.manager import _task_result_text
-    from server.workflows.tools import _status_view
+    from server.workflows.manager import _task_result_text, agent_call_rows
+    from server.workflows.readback import status_view
 
     journal = [
         {"type": "agent_call", "seq": 0, "status": "completed", "label": "ok"},
@@ -152,8 +152,11 @@ def test_status_view_and_result_text_name_incomplete_agents():
             "stop_reason": "deadline",
         },
     ]
-    view = _status_view({"run_id": "r", "status": "done", "journal": journal})
-    assert [a["label"] for a in view["incomplete_agents"]] == ["cut"]
+    run = {"run_id": "r", "status": "done", "agent_calls": agent_call_rows(journal)}
+    view = status_view("s1", run)
+    marked = [line for line in view["agents"] if "incomplete" in line]
+    assert len(marked) == 1 and "cut" in marked[0] and "deadline" in marked[0]
+    assert "partial" in view["incomplete_note"]
     text = _task_result_text("done", {"agents_spawned": 2, "agents_incomplete": 1})
     assert "incomplete" in text and "partial" in text
 

@@ -250,7 +250,7 @@ return { confirmed: results.flat().filter(f =&gt; f.verdict?.isReal) }</code></p
       <code>{ text, output, usage, status, agent_id, stop_reason, stopped_early, model_warning }</code>.
       <code>run_agent</code> keeps <code>status: 'completed'</code> for an agent that a limit stopped, so
       the adapter reads <code>stopped_early</code> and reports <code>'incomplete'</code>. The journal
-      records the <code>stop_reason</code>, <code>Workflow.status</code> lists the incomplete agents, and
+      records the <code>stop_reason</code>, <code>Workflow.status</code> marks the incomplete agents in its agent lines, and
       the run's result text counts them. Because it rides the
       <a href="arch-backends.html">provider-agnostic runtime</a>, a workflow launched from a GPT-on-Bedrock
       session spawns GPT subagents, and one launched from a Claude session spawns Claude subagents -
@@ -297,6 +297,13 @@ return { confirmed: results.flat().filter(f =&gt; f.verdict?.isReal) }</code></p
       next round reads it. The loop
       guard caps <code>Sleep</code> at 10 calls a turn, and from the third call it points at the wait
       tools.</p>
+    <p>A read of a run has a size limit (<code class="path">server/workflows/readback.py</code>).
+      <code>Workflow.status</code> and <code>Workflow.wait</code> return the state, the spend, one line
+      for each of the last 100 agents, and the return value of the script. They do not return the
+      journal or the transcript of an agent. A return value above 20,000 characters goes through the
+      result store: the app saves it one time to a file that has the run id in its name, and each
+      read gives the path and a preview. <code>Job.output</code> on the task of a run returns the
+      same return value by the same path.</p>
     <p>While a run is live, <code>Workflow.status</code> reads the counters (agents, tokens, cost) from
       the running ledger. The table row holds them only from the run's end. A tool script may call
       <code>Workflow.status</code>, <code>Workflow.list</code>, <code>Job.status</code>,

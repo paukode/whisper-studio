@@ -3,7 +3,8 @@
 - Workflow.run: launch a run. A NEW inline script (or an untrusted saved one)
   returns a preview side-effect for the user to approve before it executes; a
   TRUSTED saved workflow or a resume launches immediately.
-- Workflow.status: phase tree + journal tail + spend for a run (or the list).
+- Workflow.status: the state, spend, one line per agent and the return value
+  of a run (or the list). The answer is bounded (server/workflows/readback.py).
 - Workflow.wait: block until the given runs end (any or all), bounded, then
   return their status. It replaces sleep-and-poll loops.
 - Workflow.save: persist a named workflow (untrusted until approved).
@@ -21,7 +22,7 @@ import logging
 import os
 
 from server.security.permissions import bypass_now
-from server.workflows import manager, store
+from server.workflows import manager, readback, store
 from server.workflows.journal import run_dir
 from server.workflows.launch_policy import is_session_granted, launch_decision
 from server.workflows.runtime import (
@@ -88,7 +89,11 @@ WORKFLOW_TOOLS: list[dict] = [
     },
     {
         "name": "Workflow.status",
-        "description": "Get a workflow run's status, phase/agent journal tail, and spend. Omit run_id to list this session's runs.",
+        "description": (
+            "Get a workflow run's state, spend, one line per agent and its return value. "
+            "A large return value is saved to a file, and the answer gives the path and a "
+            "preview. Omit run_id to list this session's runs."
+        ),
         "input_schema": {
             "type": "object",
             "properties": {"run_id": {"type": "string"}},
@@ -431,7 +436,8 @@ def execute_workflow_status(tool_input, session_id) -> str:
         if not run:
             return f"No workflow run '{run_id}'."
         _chat_read(tool_input, session_id, [run])
-        return json.dumps(_status_view(run), indent=2)
+        view = readback.status_view(session_id, run)
+        return json.dumps(view, indent=2, ensure_ascii=False, default=str)
     runs = manager.list_runs(session_id, limit=15)
     if not runs:
         return "No workflow runs for this session yet."
@@ -459,44 +465,11 @@ def _brief(run: dict) -> dict:
     }
 
 
-def _incomplete_agents(journal: list[dict]) -> list[dict]:
-    """The agents a limit stopped before they finished, from the journal."""
-    return [
-        {
-            "seq": e.get("seq"),
-            "label": e.get("label", ""),
-            "stop_reason": e.get("stop_reason", ""),
-            "agent_id": e.get("agent_id", ""),
-        }
-        for e in journal
-        if e.get("type") == "agent_call" and e.get("status") == "incomplete"
-    ]
-
-
-def _status_view(run: dict) -> dict:
-    journal = run.get("journal", [])
-    view = {
-        **_brief(run),
-        "result": run.get("result"),
-        "error": run.get("error", ""),
-        "journal_tail": journal[-30:],
-    }
-    incomplete = _incomplete_agents(journal)
-    if incomplete:
-        view["incomplete_agents"] = incomplete
-        view["incomplete_note"] = (
-            "These agents stopped at a round, time or cost limit before they "
-            "finished. Treat their results as partial and re-run the remainder."
-        )
-    return view
-
-
-def _wait_view(run_id: str) -> dict:
-    run = manager.get_run(run_id, journal_tail=500)
+def _wait_view(run_id: str, session_id: str = "") -> dict:
+    run = manager.get_run(run_id)
     if not run:
         return {"run_id": run_id, "status": "not_found", "finished": True}
-    view = _status_view(run)
-    view.pop("journal_tail", None)
+    view = readback.status_view(session_id, run)
     view["finished"] = run.get("status") in manager.TERMINAL_STATUSES
     return view
 
@@ -515,13 +488,13 @@ async def execute_workflow_wait(tool_input, session_id) -> str:
         return "Error: run_ids must list at least one workflow run id."
     result = await wait_for(
         ids,
-        _wait_view,
+        lambda run_id: _wait_view(run_id, session_id),
         mode=str(tool_input.get("mode") or "all"),
         timeout=bounded_timeout(wait_seconds(tool_input.get("timeout_seconds")), True),
         interrupted=user_message_waiting(),
     )
     _chat_read(tool_input, session_id, result["items"])
-    return json.dumps(result, indent=2, default=str)
+    return json.dumps(result, indent=2, ensure_ascii=False, default=str)
 
 
 async def execute_workflow_save(tool_input, session_id: str = "") -> str:

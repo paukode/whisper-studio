@@ -240,13 +240,26 @@ def _exec_task_output(tool_input, transcript, current_attachments):
 
     text = registry.tail_lines_of_file(task.get("output_path"), tail_lines)
     if not text:
-        text = task.get("result_text") or "(no output yet)"
+        text = _workflow_output(task, session_id) or task.get("result_text") or "(no output yet)"
     header = f"[{task['kind']} task {task_id} — {task['status']}"
     if task.get("exit_code") is not None:
         header += f", exit {task['exit_code']}"
     header += "]\n"
     _chat_read(tool_input, session_id, task_id)
     return header + text
+
+
+def _workflow_output(task: dict, session_id: str) -> str:
+    """The output of a workflow run's task: the run's whole return value,
+    through the result store when it is large (server/workflows/readback.py).
+    The row's own result text is an excerpt for the task list."""
+    run_id = (task.get("meta") or {}).get("run_id") if task.get("kind") == "workflow" else ""
+    if not run_id:
+        return ""
+    from server.workflows import manager, readback
+
+    run = manager.get_run(run_id)
+    return readback.output_text(session_id, run) if run else ""
 
 
 @register_executor("Job.stop", read_only=False, concurrent_safe=False)
