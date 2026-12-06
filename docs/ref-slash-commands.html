@@ -330,6 +330,9 @@
       The earlier messages stay on the screen and in the saved session. If the summary fails, or it
       is not smaller than the conversation, nothing changes and an error tells you why. You cannot
       run <code>/compact</code> while a reply streams.</p>
+    <p>The app also writes a summary when a turn ends above 250,000 prompt tokens. It does this in
+      the background, after the reply. The chat shows that row as "Compacted in the background".
+      The row has the same effect as the row of <code>/compact</code>, but it has no note.</p>
 
     <h3 id="rename">/rename</h3>
     <p><code>/rename &lt;new title&gt;</code> sets a custom title for the current session and marks it as
