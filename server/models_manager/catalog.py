@@ -111,7 +111,8 @@ def _static_entries() -> tuple[ModelEntry, ...]:
             bundled=True,
             repo_id="speechbrain/lang-id-voxlingua107-ecapa",
             dir_name="lang-id-voxlingua107-ecapa",
-            # Mirrors lid._ensure_model's presence check.
+            # The first file of lid._ensure_model's check; is_installed
+            # asks for the weights too.
             sentinel_rel="hyperparams.yaml",
             ensure_module="server.asr.lid",
             ensure_func="_ensure_model",
@@ -161,7 +162,8 @@ def _static_entries() -> tuple[ModelEntry, ...]:
             bundled=True,
             repo_id=speaker_embedder.ECAPA_REPO_ID,
             dir_name=rel(speaker_embedder.ECAPA_MODEL_DIR, speaker_embedder.MODELS_DIR),
-            # Mirrors embedder._ensure_ecapa_files' hyperparams check.
+            # The first file of embedder._ensure_ecapa_files' check;
+            # is_installed asks for the weights too.
             sentinel_rel="hyperparams.yaml",
             ensure_module="server.diarization.embedder",
             ensure_func="_ensure_ecapa_files",
@@ -266,7 +268,12 @@ def model_dir(entry: ModelEntry) -> str:
 
 
 def is_installed(entry: ModelEntry) -> bool:
-    return os.path.exists(os.path.join(model_dir(entry), entry.sentinel_rel))
+    """The sentinel file is there, and for a speech snapshot so is every file
+    its loader reads (a download that stopped early leaves the YAML alone)."""
+    from server.infrastructure.speech_snapshots import missing_files
+
+    folder = model_dir(entry)
+    return os.path.exists(os.path.join(folder, entry.sentinel_rel)) and not missing_files(folder)
 
 
 def gguf_paths(entry: ModelEntry) -> list[str]:

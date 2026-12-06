@@ -239,7 +239,10 @@ bash setup.sh</code></pre></div>
       <li><h4>Fetches the always-on speech models</h4><p>About 190 MB: the language-ID model
         (VoxLingua107) and the two speaker encoders (ReDimNet2, the default, and ECAPA, the one you can select instead).
         Every transcription path needs them and the Mac app ships the same three inside its bundle, so a
-        source install matches. The step is idempotent, and a failed fetch stops the script.</p></li>
+        source install matches. The step is idempotent, and a failed fetch stops the script. A copy
+        of the language-ID model or of ECAPA is complete only when it has its weight files. The
+        step downloads an incomplete copy again. The Mac build does the same check before it
+        puts these models into the bundle.</p></li>
       <li><h4>Starts the backend and opens the app</h4><p>It uses port 41430 (or the nearest free
         port within 5 either way, and stops with an error if all are taken), starts
         <code>python -m server.main</code>, waits up to 90 seconds for <code>/health</code>, prints the

@@ -439,8 +439,9 @@ fi
 # are bundled infrastructure (~190MB total): every transcription path needs
 # them, they are hidden from the Settings model lists, and the Mac app ships
 # them inside the bundle (build_app.sh stages the same three and stops when one
-# fails). Idempotent: the ensure functions check their sentinel files and
-# return at once when the models are already on disk.
+# fails). Idempotent: the ensure functions return at once when every file a
+# model loads is on disk, and download a copy that has its YAML but no weights
+# (server/infrastructure/speech_snapshots.py; build_app.sh asks the same check).
 run_quiet "Fetching the always-on speech models (language ID + speaker encoders, ~190MB)" \
     python -c "
 from server.asr.lid import _ensure_model

@@ -49,18 +49,11 @@ class ClassifierUnavailable(RuntimeError):
 
 
 def _ensure_model() -> str:
-    """Download the LID model into models/ if absent (idempotent)."""
-    hyperparams = os.path.join(LID_MODEL_DIR, "hyperparams.yaml")
-    if not os.path.exists(hyperparams):
-        from huggingface_hub import snapshot_download
+    """Download the LID model into models/ unless the copy there has every
+    file the classifier loads (idempotent)."""
+    from server.infrastructure.speech_snapshots import ensure_snapshot
 
-        log.info("Downloading language-ID model %s ...", LID_REPO_ID)
-        snapshot_download(
-            repo_id=LID_REPO_ID,
-            local_dir=LID_MODEL_DIR,
-        )
-        log.info("Language-ID model download complete.")
-    return os.path.abspath(LID_MODEL_DIR)
+    return ensure_snapshot(LID_REPO_ID, LID_MODEL_DIR)
 
 
 def _get_classifier():
