@@ -34,8 +34,9 @@ export function createSession(session: Partial<Session>): Promise<{ ok: boolean 
  *  this window holds, another window wrote rows this window never got, or
  *  the save changed a row from an old copy of it. The caller loads the
  *  history again.
- *  `revs`: the new version of each stored row this save changed, by row id.
- *  The next change of the row is sent with it (ChatMessage.rev). */
+ *  `revs`: the stored version of each row this save changed, or sent as
+ *  stored with another version (a retry of a save whose answer was lost),
+ *  by row id. The next change of the row is sent with it (ChatMessage.rev). */
 export interface SaveAnswer {
   ok: boolean;
   stale?: boolean;
