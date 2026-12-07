@@ -112,9 +112,9 @@ def test_a_page_cannot_close_its_frame_early():
 def test_the_same_result_keeps_its_frame_so_the_loop_guard_sees_a_repeat():
     assert oc.frame("same", DOCS, None) == oc.frame("same", DOCS, None)
     assert oc.frame("same", DOCS, None) != oc.frame("other", DOCS, None)
-    # A frame is not framed again.
+    # A frame is not framed again for its own source.
     framed = oc.frame("same", DOCS, None)
-    assert oc.frame(framed, "https://else.example/", None) == framed
+    assert oc.frame(framed, DOCS, None) == framed
 
 
 def test_webfetch_frames_the_page_and_names_its_url(serve):
@@ -169,7 +169,7 @@ def test_an_mcp_servers_result_is_framed_and_an_error_still_reads_as_one(tmp_pat
         "original_name": "query",
     }
     mgr._sessions["srv"] = {"status": "connected", "session": _Session(), "config": {}}
-    out = asyncio.run(mgr.execute_approved_tool_call("mcp__srv__query", {"__session_id__": CHAT}))
+    out = asyncio.run(mgr.execute_approved_tool_call("mcp__srv__query", {}, session_id=CHAT))
     assert out.startswith("<outside-content") and 'source="MCP server srv"' in out
     assert oc.read_outside(CHAT) == ["MCP server srv"]
     # What reads a result's first line reads through the frame.

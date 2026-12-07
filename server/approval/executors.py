@@ -720,7 +720,13 @@ async def _do_mcp_tool_call(payload: dict) -> ApprovalOutcome:
     arguments = payload.get("arguments") or {}
     if not tool_key:
         return ApprovalOutcome(ok=False, error="tool_key is required")
-    output = await mcp_manager.execute_approved_tool_call(tool_key, arguments)
+    session_id = payload.get("session_id")
+    output = await mcp_manager.execute_approved_tool_call(
+        tool_key,
+        arguments,
+        session_id=str(session_id) if session_id else None,
+        agent=bool(payload.get("__agent__")),
+    )
     from server.security.outside_content import unframe
 
     if isinstance(output, str) and unframe(output).startswith("[MCP Error]"):

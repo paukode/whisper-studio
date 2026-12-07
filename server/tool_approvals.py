@@ -132,7 +132,9 @@ def inline_result_text(action: str, outcome: ApprovalOutcome) -> str:
     if outcome.ok:
         return outcome.output or f"[OK] {action}"
     # A command that ran and failed carries its output next to the exit code.
-    error = f"Error: {outcome.error or 'unknown error'}"
+    # The frame of an outside error stays first, so the history shows it as
+    # the app's frame (server/security/outside_content.py).
+    error = outside_content.prefixed("Error: ", outcome.error or "unknown error")
     return f"{error}\n\n{outcome.output}" if outcome.output else error
 
 

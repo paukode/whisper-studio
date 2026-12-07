@@ -550,7 +550,7 @@ def register_defaults() -> None:
             summary=_mcp_tool_call_summary,
             executor=_do_mcp_tool_call,
             risk_hint="medium",
-            payload_fields=["tool_key", "arguments", "server", "tool_name"],
+            payload_fields=["tool_key", "arguments", "server", "tool_name", "session_id"],
         ),
     )
 
