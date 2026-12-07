@@ -32,6 +32,7 @@ import { ComposerEditor, type ComposerHandle, type ComposerKeyContext } from './
 import { fetchAgentTypes, type AgentTypeInfo } from '@/api/agents';
 import { runMcpPrompt } from '@/api/mcp';
 import { sendWithWorkspaceRefs } from '@/hooks/chatStream/workspaceFileTurn';
+import { awaitRecovery } from '@/stores/reconnectRecovery';
 import { MoreMenu, type MoreSection } from './MoreMenu';
 import { reportConnectWarnings, settleWorkspaceOps } from '@/services/workspaceConnection';
 
@@ -529,6 +530,9 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
       const currentAttachmentNames = uploaded.map(a => a.filename);
       // No text and every upload failed to settle: there is nothing to send.
       if (!trimmed && uploaded.length === 0 && refs.length === 0) return;
+      // The chat must hold what the event channel missed while it was down
+      // before the text leaves the composer: a refusal keeps it here.
+      if (!(await awaitRecovery(sessionId))) return;
       inputTextRef.current = '';
       setText('');
       setAttachments([]);
@@ -553,8 +557,14 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
       };
       if (refs.length > 0) {
         sendWithWorkspaceRefs(sessionId, messageToSend, { refs, ...send });
-      } else {
-        await chatStream.send(messageToSend, send);
+      } else if ((await chatStream.send(messageToSend, send)) === false
+        && !inputTextRef.current && !attachmentsRef.current.length) {
+        // Refused before the server ran it (consent declined, the parallel
+        // ceiling, a busy session, a failed recovery): nothing was sent, so
+        // the text and files come back, unless the user typed anew meanwhile.
+        inputTextRef.current = raw;
+        setText(raw);
+        setAttachments(settled);
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- inputTextRef/stopMic are stable (refs/callback from useDictationInput)

@@ -20,7 +20,8 @@ import { create, useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 import { createChatStore, type ChatState } from './chatStore';
 import { createTranscriptionStore, type TranscriptionState } from './transcriptionStore';
-import { applyStoredRows, reconcileSummaries, reloadHistory, useSessionStore } from './sessionStore';
+import { applyStoredRows, reloadHistory, useSessionStore } from './sessionStore';
+import { markChannelDown, recoverOnReconnect } from './reconnectRecovery';
 import { useRecordingStore } from './recordingStore';
 import { useCronUnreadStore } from './cronUnreadStore';
 import { agentApprovalFromWire, useAgentApprovalStore } from './agentApprovalStore';
@@ -311,13 +312,11 @@ export function openEventChannel(): void {
       useBackgroundTaskStore.getState().hydrate(),
     );
     void useAgentApprovalStore.getState().hydrate();
-    // A summary a long turn left while the channel was down: each open chat
-    // reads the stored ones again (a chat still loading gets them with its
-    // history).
-    for (const [sid, entry] of runtimes) {
-      if (sid === DRAFT_SESSION || !entry.hydrated) continue;
-      reconcileSummaries(sid).catch((err) => console.warn('Failed to read the stored summaries:', err));
-    }
+    // Rows the server sent while the channel was down (a turn-end summary,
+    // reports, session messages): each open chat loads its history again,
+    // and a fresh send waits for that (./reconnectRecovery). A chat still
+    // loading gets them with its history.
+    recoverOnReconnect(hydratedSessionIds());
   };
   es.onmessage = (event) => {
     if (!event.data) return;
@@ -522,11 +521,12 @@ export function openEventChannel(): void {
       addStored(msg);
     }
   };
-  // The stream reconnects on transient errors, as EventSource does; missed
-  // events are durable in chat_history and replay on the next hydrate. On a
-  // hard CLOSED (the server refused it) drop our reference so the stream is
+  // The stream reconnects on transient errors, as EventSource does. Missed
+  // events are durable in chat_history: each open chat needs a recovery now,
+  // which runs on the next open (./reconnectRecovery). On a hard CLOSED (the server refused it) drop our reference so the stream is
   // recreated on the next recycle.
   es.onerror = () => {
+    if (sharedEvents === es) markChannelDown(hydratedSessionIds());
     if (es.readyState === SocketEventSource.CLOSED && sharedEvents === es) {
       sharedEvents = null;
     }
@@ -534,8 +534,14 @@ export function openEventChannel(): void {
   sharedEvents = es;
 }
 
+/** The chats open in this window whose history has loaded. */
+function hydratedSessionIds(): string[] {
+  return [...runtimes].filter(([sid, entry]) => sid !== DRAFT_SESSION && entry.hydrated).map(([sid]) => sid);
+}
+
 function closeSharedEventStream(): void {
   if (!sharedEvents) return;
+  markChannelDown(hydratedSessionIds());
   try { sharedEvents.close(); } catch { /* already closed */ }
   sharedEvents = null;
 }

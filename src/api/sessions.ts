@@ -1,5 +1,4 @@
 import { get, post, put, del, patch, readErrorBody } from './client';
-import type { ChatMessage } from '@/types/chat';
 import type { Session } from '@/types/session';
 import type { VersionOp, VersionsOpBody, VersionsOpResult, VersionsPreview } from '@/types/versions';
 import {
@@ -45,16 +44,6 @@ export interface SaveAnswer {
 
 export function updateSession(id: string, data: Partial<Session>): Promise<SaveAnswer> {
   return put<SaveAnswer>(`/api/sessions/${encodeURIComponent(id)}`, data);
-}
-
-/** The stored compact_summary rows of a session and the history_rev of its
- *  chat, never its other rows. An open chat reads this when the event
- *  channel connects again: a summary stored while the channel was down has
- *  no event left. */
-export function getSummaries(id: string): Promise<{ history_rev: number; rows: ChatMessage[] }> {
-  return get<{ history_rev: number; rows: ChatMessage[] }>(
-    `/api/sessions/${encodeURIComponent(id)}/summaries`,
-  );
 }
 
 /** End the server side of a session's turn: its stream slot, the paused turn

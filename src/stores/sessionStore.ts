@@ -253,29 +253,6 @@ export function applyStoredRows(id: string, apply: () => void): void {
   if (after) serverCopies.set(id, after);
 }
 
-/**
- * Read the session's stored summaries again and add each one this chat does
- * not hold, at its place. The event channel sends a summary one time, so a
- * chat that was open while the channel was down reads them when it connects
- * again. The server's history_rev decides: a higher one means a versions
- * operation was missed too, so the whole history loads; a summary of
- * another revision is not added.
- */
-export async function reconcileSummaries(id: string): Promise<void> {
-  const chat = () => getChatStore(id).getState();
-  const { history_rev: rev, rows } = await sessionsApi.getSummaries(id);
-  if (rev > chat().historyRev) {
-    await reloadHistory(id);
-    return;
-  }
-  if (rev !== chat().historyRev) return;
-  applyStoredRows(id, () => {
-    for (const row of rows) {
-      if (row.role === 'compact_summary') chat().placeCompactSummary(row);
-    }
-  });
-}
-
 /** The version this window knows the server to hold of a row. */
 function knownRev(id: string, row: ChatMessage): number {
   return Math.max((row.id && savedRevs.get(id)?.get(row.id)) || 0, row.rev ?? 0);

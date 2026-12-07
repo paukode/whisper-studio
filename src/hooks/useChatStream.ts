@@ -21,6 +21,7 @@ import {
   getTranscriptionStore,
 } from '@/stores/sessionRuntimes';
 import { reloadHistory, useSessionStore } from '@/stores/sessionStore';
+import { awaitRecovery } from '@/stores/reconnectRecovery';
 import { newRowId } from '@/stores/chatStore';
 import { refreshSessionUsage } from '@/stores/sessionUsage';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -213,6 +214,14 @@ function refuseSend(sessionId: string | null | undefined, leg: number | undefine
  */
 export async function sendChatTurn(question: string, opts?: SendOptions): Promise<boolean> {
   const sessionStore = useSessionStore.getState;
+
+  // A fresh send waits until its chat holds the rows the event channel
+  // missed while it was down (stores/reconnectRecovery). A continuation and
+  // a wake do not wait. On a failure the recovery says why in a toast.
+  if (!opts?.approvedToolResult && !opts?.runtimeWake
+    && !(await awaitRecovery(opts?.sessionId ?? sessionStore().currentSessionId))) {
+    return refuseSend(opts?.sessionId ?? sessionStore().currentSessionId, opts?.leg);
+  }
   const settings = useSettingsStore.getState();
 
   // Resolve the owning session ONCE, at call time: every store access below

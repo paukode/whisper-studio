@@ -7,8 +7,8 @@
  * other window's turn.
  *
  * A summary stored while the channel was down has no event left. A chat
- * that is open when the channel connects again reads the stored summaries
- * and adds the ones it does not hold, with no save.
+ * that is open when the channel connects again loads its stored history
+ * again (stores/reconnectRecovery), with no save.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatMessage } from '@/types/chat';
@@ -17,7 +17,6 @@ import type { Session } from '@/types/session';
 vi.mock('@/api/sessions', () => ({
   getSessions: vi.fn(),
   getSession: vi.fn(),
-  getSummaries: vi.fn(),
   createSession: vi.fn(),
   updateSession: vi.fn(),
   deleteSession: vi.fn(),
@@ -153,49 +152,43 @@ describe('a row the server stored and then sent', () => {
 });
 
 describe('a summary stored while the event channel was down', () => {
-  it('is added at its place when the channel connects again, one time and with no save', async () => {
+  /** The stored chat as GET /api/sessions/{id} returns it. */
+  const stored = (rows: ChatMessage[], historyRev = 2) =>
+    ({ ...live, chatHistory: rows, forks: {}, historyRev }) as Session;
+
+  it('is added at its place when the channel connects again, with no save', async () => {
     const { api, chat, isSaved, events } = await idleWindow();
-    vi.mocked(api.getSummaries).mockResolvedValue({ history_rev: 2, rows: [SUMMARY] });
+    vi.mocked(api.getSession).mockResolvedValue(stored([...LOADED, SUMMARY]));
+    events.onerror?.();
     events.open();
     await vi.waitFor(() => expect(chat().messages.map((m) => m.id)).toEqual(['u1', 'a1', 'sum-1']));
-    expect(api.getSummaries).toHaveBeenCalledWith(SID);
-    // The channel connects again later: the chat holds the row by its id.
+    expect(api.getSession).toHaveBeenCalledWith(SID);
+    // The channel connects again later: the chat holds the row one time.
     events.open();
-    await vi.waitFor(() => expect(api.getSummaries).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(api.getSession).toHaveBeenCalledTimes(2));
     await pastTheSaveDelay();
     expect(chat().messages.map((m) => m.id)).toEqual(['u1', 'a1', 'sum-1']);
     expect(isSaved()).toBe(true);
     expect(api.updateSession).not.toHaveBeenCalled();
-    expect(api.getSession).not.toHaveBeenCalled();
   });
 
   it('goes above a message this window got after the summarized turn', async () => {
     const { api, chat, events } = await idleWindow();
-    events.emit({
-      session_id: SID,
-      row_id: 'msg-1',
-      session_message: { from_title: 'Other chat', content: 'the port is 8123', timestamp: at(30) },
-    });
-    vi.mocked(api.getSummaries).mockResolvedValue({ history_rev: 2, rows: [SUMMARY] });
+    const message: ChatMessage = {
+      id: 'msg-1', role: 'session_message', content: '', timestamp: at(30),
+      sessionMessage: { from_session_id: 'other', from_title: 'Other chat', content: 'the port is 8123', timestamp: at(30) },
+    };
+    events.emit({ session_id: SID, row_id: 'msg-1', session_message: message.sessionMessage });
+    vi.mocked(api.getSession).mockResolvedValue(stored([...LOADED, SUMMARY, message]));
+    events.onerror?.();
     events.open();
     await vi.waitFor(() =>
       expect(chat().messages.map((m) => m.id)).toEqual(['u1', 'a1', 'sum-1', 'msg-1']));
   });
 
-  it('is not added to a chat of a newer revision', async () => {
-    const { api, chat, events } = await idleWindow();
-    vi.mocked(api.getSummaries).mockResolvedValue({ history_rev: 1, rows: [SUMMARY] });
-    events.open();
-    await vi.waitFor(() => expect(api.getSummaries).toHaveBeenCalled());
-    await pastTheSaveDelay();
-    expect(chat().messages.map((m) => m.id)).toEqual(['u1', 'a1']);
-  });
-
   it('loads the whole history when the stored chat is a newer revision', async () => {
     const { api, chat, events } = await idleWindow();
-    const cleared = { ...live, chatHistory: [row('u9', 'user', 55)], forks: {}, historyRev: 3 } as Session;
-    vi.mocked(api.getSummaries).mockResolvedValue({ history_rev: 3, rows: [] });
-    vi.mocked(api.getSession).mockResolvedValue(cleared);
+    vi.mocked(api.getSession).mockResolvedValue(stored([row('u9', 'user', 55)], 3));
     events.open();
     await vi.waitFor(() => expect(chat().historyRev).toBe(3));
     expect(chat().messages.map((m) => m.id)).toEqual(['u9']);
@@ -209,6 +202,6 @@ describe('a summary stored while the event channel was down', () => {
     runtimes.getRuntime(SID).hydrated = false;
     events.open();
     await pastTheSaveDelay();
-    expect(api.getSummaries).not.toHaveBeenCalled();
+    expect(api.getSession).not.toHaveBeenCalled();
   });
 });
