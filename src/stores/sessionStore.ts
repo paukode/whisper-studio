@@ -134,6 +134,9 @@ interface SaveSources {
  *  kept alive. */
 const serverCopies = new Map<string, SaveSources>();
 
+/** Only the latest outstanding read of a session can replace its history. */
+const historyReads = new Map<string, symbol>();
+
 /** Per session and row id, the stored version of a row this window
  *  changed: the answer to the save that changed it gave the version (see
  *  saveBody). Newer than the `rev` on the row's own object, which is the
@@ -231,6 +234,8 @@ function saveBody({ live, messages, historyRev, segments, speakerNames }: SaveSo
  *  next save sends nothing until something changes. Each row has its stored
  *  version on it, so the versions from earlier saves go. */
 export function noteServerHolds(id: string): void {
+  // A versions operation can start and finish while a GET is on its way.
+  historyReads.delete(id);
   savedRevs.delete(id);
   const sources = saveSources(id);
   if (sources) serverCopies.set(id, sources);
@@ -310,17 +315,21 @@ function withLocalChanges(
  * withLocalChanges). The window is then not saved: the next save sends it.
  *
  * Resolves true when the stored history was applied, false when the load
- * was skipped because an operation or a turn was running.
+ * was superseded or an operation or a turn was running.
  */
 export async function reloadHistory(id: string): Promise<boolean> {
   const chat = () => getChatStore(id).getState();
   if (chat().versionsBusy || chat().isStreaming) return false;
   const before = chat().messages;
+  const read = Symbol();
+  historyReads.set(id, read);
   const session = await sessionsApi.getSession(id);
-  if (chat().versionsBusy || chat().isStreaming) return false;
+  if (historyReads.get(id) !== read) return false;
+  const historyRev = session.historyRev ?? 0;
+  if (chat().versionsBusy || chat().isStreaming || historyRev < chat().historyRev) return false;
   const stored = normalizeSession(session).chatHistory;
   const merged = withLocalChanges(id, before, chat().messages, stored);
-  chat().setHistory(stored, session.forks ?? {}, session.historyRev ?? 0);
+  chat().setHistory(stored, session.forks ?? {}, historyRev);
   noteServerHolds(id);
   if (!merged) return true;
   chat().setMessages(merged);
@@ -877,6 +886,7 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
   },
 
   dropLiveSession: (id: string) => {
+    historyReads.delete(id);
     serverCopies.delete(id);
     savedRevs.delete(id);
     savesInFlight.delete(id);

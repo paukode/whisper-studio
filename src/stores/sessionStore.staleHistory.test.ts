@@ -21,7 +21,7 @@ import * as sessionsApi from '@/api/sessions';
 import type { ChatMessage } from '@/types/chat';
 import type { Session } from '@/types/session';
 import { dropRuntime, getChatStore, useRuntimeIndex } from './sessionRuntimes';
-import { reloadHistory, useSessionStore } from './sessionStore';
+import { noteServerHolds, reloadHistory, useSessionStore } from './sessionStore';
 
 const SID = 'sess-stale';
 const chat = () => getChatStore(SID).getState();
@@ -38,6 +38,13 @@ const serverCopy = {
   forks: { u2: { pos: 2, count: 2, siblings: ['u2b', 'u2'] } },
   historyRev: 2,
 } as Session;
+
+function pendingReload() {
+  let respond!: (session: Session) => void;
+  vi.mocked(sessionsApi.getSession).mockReturnValueOnce(new Promise((resolve) => { respond = resolve; }));
+  const done = reloadHistory(SID);
+  return { respond, done };
+}
 
 beforeEach(() => {
   useSessionStore.setState({ currentSessionId: SID, liveSessions: { [SID]: live } });
@@ -88,6 +95,49 @@ describe('a stale copy of the chat history', () => {
     await Promise.resolve();
     expect(sessionsApi.getSession).not.toHaveBeenCalled();
     expect(useSessionStore.getState().isSaved(SID)).toBe(true);
+  });
+
+  it('ignores an older reload that arrives after a newer answer at the same history revision', async () => {
+    const older = pendingReload();
+    const newer = pendingReload();
+    const answered = { ...row('a1', 'assistant'), content: 'north', rev: 2 };
+    newer.respond({ ...serverCopy, chatHistory: [answered] });
+    expect(await newer.done).toBe(true);
+    older.respond({ ...serverCopy, chatHistory: [{ ...answered, content: 'unanswered', rev: 1 }] });
+    await older.done;
+
+    expect(chat().messages).toEqual([answered]);
+    expect(useSessionStore.getState().isSaved(SID)).toBe(true);
+  });
+
+  it('does not save rows from an overlapping reload into a cleared chat', async () => {
+    const older = pendingReload();
+    const cleared = pendingReload();
+    older.respond({ ...serverCopy, chatHistory: [row('pre-clear', 'user')] });
+    await older.done;
+    cleared.respond({ ...serverCopy, chatHistory: [], forks: {}, historyRev: 3 });
+    await cleared.done;
+
+    chat().addMessage(row('post-clear', 'user'));
+    vi.mocked(sessionsApi.updateSession).mockResolvedValue({ ok: true });
+    await useSessionStore.getState().saveSession(SID);
+    expect(sessionsApi.updateSession).toHaveBeenCalledWith(SID, expect.objectContaining({
+      historyRev: 3, chatHistory: [row('post-clear', 'user')],
+    }));
+  });
+
+  it('keeps a versions operation that finished while the reload was in flight', async () => {
+    const pending = pendingReload();
+    chat().setVersionsBusy(true);
+    chat().setHistory([], {}, 3);
+    noteServerHolds(SID);
+    chat().setVersionsBusy(false);
+    pending.respond(serverCopy);
+    await pending.done;
+
+    expect(chat().historyRev).toBe(3);
+    expect(chat().forks).toEqual({});
+    expect(chat().messages).toEqual([]);
   });
 
   it('waits while this window runs an operation or streams a turn', async () => {
