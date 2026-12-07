@@ -148,3 +148,78 @@ describe('a hydration that returns after live frames', () => {
     expect(ids(store)).toEqual(['b']);
   });
 });
+
+// Two reloads in flight at once (two quick reconnects): the list of the
+// newer one wins, whatever order the answers land in. A failed reload does
+// not count.
+describe('overlapping hydrations with no live frames', () => {
+  it('keeps a card the newer list holds when the older empty list lands last', async () => {
+    const release = deferredSnapshots();
+    const { store } = await load();
+
+    const first = store.getState().hydrate();
+    const second = store.getState().hydrate();
+    release[1]([wire('x')]);
+    await second;
+    release[0]([]);
+    await first;
+
+    expect(ids(store)).toEqual(['x']);
+  });
+
+  it('does not bring back a card the newer list dropped', async () => {
+    const release = deferredSnapshots();
+    const { store } = await load();
+
+    const first = store.getState().hydrate();
+    const second = store.getState().hydrate();
+    release[1]([]);
+    await second;
+    release[0]([wire('x')]);
+    await first;
+
+    expect(ids(store)).toEqual([]);
+  });
+
+  it('applies the older list first and the newer one after it, in order', async () => {
+    const release = deferredSnapshots();
+    const { store } = await load();
+
+    const first = store.getState().hydrate();
+    const second = store.getState().hydrate();
+    release[0]([wire('old')]);
+    await first;
+    expect(ids(store)).toEqual(['old']);
+    release[1]([wire('new')]);
+    await second;
+
+    expect(ids(store)).toEqual(['new']);
+  });
+
+  it('still applies the older list when the newer request fails', async () => {
+    let call = 0;
+    const releaseOld: Array<() => void> = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => {
+      call += 1;
+      if (call === 2) return Promise.reject(new Error('offline'));
+      return new Promise<Response>((resolve) => {
+        releaseOld.push(() =>
+          resolve(
+            new Response(JSON.stringify({ cards: [wire('x')] }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          ),
+        );
+      });
+    });
+    const { store } = await load();
+
+    const first = store.getState().hydrate();
+    await store.getState().hydrate();
+    releaseOld[0]();
+    await first;
+
+    expect(ids(store)).toEqual(['x']);
+  });
+});
