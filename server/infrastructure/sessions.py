@@ -523,18 +523,52 @@ def _summary_limit(row: dict) -> tuple[datetime | None, frozenset]:
     return through, frozenset(ids)
 
 
+def _after_through(message: dict, through: datetime | None) -> bool:
+    """A row the summary does not hold by its time: not an assistant row,
+    and after the time the summarized history ended."""
+    when = _row_time(message)
+    return (
+        through is not None
+        and message.get("role") != "assistant"
+        and when is not None
+        and when > through
+    )
+
+
 def _summary_index(history: list[dict], row: dict) -> int:
     through, unread = _summary_limit(row)
     for i, message in enumerate(history):
-        when = _row_time(message)
-        if message.get("id") in unread or (
-            through is not None
-            and message.get("role") != "assistant"
-            and when is not None
-            and when > through
-        ):
+        if message.get("id") in unread or _after_through(message, through):
             return i
     return len(history)
+
+
+def _held_rows(history: list[dict], index: int, row: dict) -> list[str]:
+    """The ids of the rows below a compact_summary row stored at ``index``
+    that it holds all the same.
+
+    The row goes before the first row it names as unread, so a row the
+    summarized turn read (a result it took from its inbox, its own reply)
+    can come after an unread one. Each row from ``index`` on, up to the
+    first row after the time its history ended (_after_through), is held,
+    unless the row names it as unread. The next request leaves out each row
+    the summary names as held (src/hooks/chatStream/history.ts), and the
+    next summary does not name it as unread (turn_end_compaction.unread_rows),
+    so the model does not get it twice."""
+    through, unread = _summary_limit(row)
+    held = []
+    for message in history[index:]:
+        if _after_through(message, through):
+            break
+        row_id = message.get("id")
+        if (
+            isinstance(row_id, str)
+            and row_id
+            and row_id not in unread
+            and message.get("role") != "compact_summary"
+        ):
+            held.append(row_id)
+    return held
 
 
 def place_compact_summary(history: list[dict], row: dict) -> list[dict]:
@@ -582,7 +616,8 @@ async def add_compact_summary(
     ``history_rev`` is the revision of the chat the turn's history came
     from. ``unread_of`` gets the stored history and returns the ids of the
     rows the turn did not read (turn_end_compaction.unread_rows): the stored
-    row names them and has the time of its position (_time_at).
+    row names them, names the rows below it that it holds (_held_rows), and
+    has the time of its position (_time_at).
 
     Returns None, and stores nothing, when the session does not exist (a
     summary never makes a session again) or when a versions operation
@@ -607,6 +642,7 @@ def _add_compact_summary_sync(
         info["unread"] = unread_of(history)
         row = {**row, "compactSummary": info}
         index = _summary_index(history, row)
+        info["held"] = _held_rows(history, index, row)
         now = datetime.now(UTC)
         row["timestamp"] = _time_at(history, index, now)
         session.chat_history = [*history[:index], row, *history[index:]]

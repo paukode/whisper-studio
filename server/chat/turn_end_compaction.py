@@ -36,6 +36,11 @@ The row goes before the first row the summary does not hold
   not read (the row names them as ``unread``, unread_rows), so the next
   prompt still holds it, one time.
 
+A row the turn read can come after an unread one, so it is below the
+summary too. The row names each row below it that it holds as ``held``
+(sessions._held_rows), and the next request leaves those out by id: the
+model does not get a result it read, or the turn's own reply, a second time.
+
 What a turn read is a record, not a guess from the time a row came: the ids
 of the rows in the history its request carried (the source's ``sent``), the
 ids of the rows it took from its inbox, and the tasks whose result it read
@@ -155,17 +160,21 @@ def unread_rows(
     after the client built its request and before the server got it is
     older than the turn and was not read.
 
-    A row before the last stored summary is held by that summary. A row
-    before the oldest stored row of the request is outside the history
-    window of the turn and stays where it is, unless the last stored
-    summary names it as unread: then it is still unread."""
+    A row before the last stored summary, or a row below it that it names
+    as held, is held by that summary. A row before the oldest stored row of
+    the request is outside the history window of the turn and stays where
+    it is, unless the last stored summary names it as unread: then it is
+    still unread."""
     from server.tasks.delivery import reported_ids
 
     last = max(
         (i for i, row in enumerate(history) if row.get("role") == "compact_summary"), default=-1
     )
-    carried = (history[last].get("compactSummary") or {}).get("unread") if last >= 0 else None
+    info = (history[last].get("compactSummary") or {}) if last >= 0 else {}
+    carried = info.get("unread")
     carried = set(carried) if isinstance(carried, list) else set()
+    held = info.get("held")
+    held = set(held) if isinstance(held, list) else set()
     window = next(
         (i for i, row in enumerate(history) if i > last and row.get("id") in sent), last + 1
     )
@@ -173,6 +182,8 @@ def unread_rows(
     for i, row in enumerate(history):
         row_id = row.get("id")
         if i <= last or row.get("role") not in MODEL_REPORT_ROLES or not row_id:
+            continue
+        if row_id in held:
             continue
         if row_id in sent or row_id in read or (i < window and row_id not in carried):
             continue
