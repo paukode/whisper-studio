@@ -45,7 +45,10 @@ function sentChatBodies(): Array<Record<string, unknown>> {
 }
 
 beforeEach(() => {
-  for (const id of useRuntimeIndex.getState().liveIds) dropRuntime(id);
+  for (const id of useRuntimeIndex.getState().liveIds) {
+    dropRuntime(id);
+    useSessionStore.getState().dropLiveSession(id);
+  }
   useSessionStore.setState({ currentSessionId: SID, liveSessions: {}, sessions: [] });
   vi.spyOn(globalThis, 'fetch').mockImplementation(async () => sseDone());
 });
@@ -198,10 +201,15 @@ describe('a message sent while a card waits', () => {
   });
 
   it('skips only the replacement card after a refused skip and a history refresh', async () => {
-    chat().setHistory([ask, question('old')], {}, 0);
-    const declined = question('declined', { answered: true, answer: 'No thanks' });
+    // Successive session GETs return the same stored row IDs. Without them
+    // the chat legitimately assigns new IDs and the fixture describes two turns.
+    const originalAsk = { ...ask, id: 'first-user' };
+    const oldQuestion = { ...question('old'), id: 'first-card' };
+    chat().setHistory([originalAsk, oldQuestion], {}, 0);
+    const declined = { ...question('declined', { answered: true, answer: 'No thanks' }), id: 'declined-card' };
     // The old row may still be visible, above the replacement turn.
-    const stored = [ask, question('old', { skipped: true }), { ...ask, content: 'New plan' }, declined, question('current')];
+    const stored = [originalAsk, { ...question('old', { skipped: true }), id: oldQuestion.id },
+      { ...ask, id: 'replacement-user', content: 'New plan' }, declined, { ...question('current'), id: 'replacement-card' }];
     vi.mocked(globalThis.fetch).mockImplementation(async (url, init) => {
       if (String(url) === `/api/sessions/${SID}`) {
         return Response.json({ id: SID, chatHistory: stored, historyRev: 0 });
