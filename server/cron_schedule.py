@@ -458,8 +458,10 @@ def missed_fire(sch: dict, last_run_iso: str | None, now: datetime | None = None
         steps = int((now - due).total_seconds() // seconds)
         return due + timedelta(seconds=steps * seconds)
     # Every fire after the last run counts, however old: a weekly job whose
-    # day passed five days ago did miss its run.
-    floor = last + timedelta(seconds=1)
+    # day passed five days ago did miss its run. Fires fall on whole seconds,
+    # so the first one after a run that started at 09:00:59.5 is 09:01:00
+    # (the same "fire > last" as cron_catch_up_due).
+    floor = last.replace(microsecond=0) + timedelta(seconds=1)
     return _most_recent_fire_before(build_trigger(sch, last_run_iso=None), now, floor)
 
 

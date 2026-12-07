@@ -205,16 +205,29 @@ def load_folder_skill(dir_path: str) -> dict | None:
     }
 
 
-def discover_folder_skills(skills_dir: str) -> dict[str, dict]:
-    """Find every folder skill directly under ``skills_dir``."""
+def discover_folder_skills(
+    skills_dir: str, reserved: frozenset[str] | None = None
+) -> dict[str, dict]:
+    """Find every folder skill directly under ``skills_dir``. A skill named
+    after a built-in tool is skipped with a warning (server/skills.py,
+    is_reserved_name); ``reserved`` is a set from reserved_names()."""
+    from server.skills import RESERVED_NAME_RULE, is_reserved_name, reserved_names
+
     out: dict[str, dict] = {}
     if not os.path.isdir(skills_dir):
         return out
+    if reserved is None:
+        reserved = reserved_names()
     for entry in sorted(os.listdir(skills_dir)):
         dpath = os.path.join(skills_dir, entry)
         if not is_folder_skill(dpath):
             continue
         skill = load_folder_skill(dpath)
+        if skill and is_reserved_name(skill["name"], reserved):
+            log.warning(
+                "Skipping folder skill %s: %s (%s)", dpath, RESERVED_NAME_RULE, skill["name"]
+            )
+            continue
         if skill:
             out[skill["name"]] = skill
             log.info("Loaded folder skill: %s (scripts=%s)", skill["name"], skill["has_scripts"])

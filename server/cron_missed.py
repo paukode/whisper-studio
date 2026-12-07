@@ -109,23 +109,28 @@ def report_missed_runs(jobs: list[dict]) -> None:
             one_shots.append(job.get("id", ""))
         else:
             reported_fires[job.get("id", "")] = fire_iso
-    if one_shots or reported_fires:
-        stamp = _utc_now_iso()
+    if not lines:
+        return
+    from server.notifications import record_notification
 
-        def _mark(stored):
-            for j in stored:
-                if j.get("id") in one_shots:
-                    j["missed_noticed_at"] = stamp
-                elif j.get("id") in reported_fires:
-                    j["missed_noticed_fire"] = reported_fires[j["id"]]
+    # The notice first: a job is marked as reported only when the notice was
+    # written, so a failed write is retried at the next startup. A marker
+    # that fails to save after the notice can repeat the notice once.
+    row = record_notification(
+        source="cron",
+        title=MISSED_NOTICE_TITLE,
+        message="While Whisper Studio was closed:\n" + "\n".join(f"- {ln}" for ln in lines),
+        status="warning",
+    )
+    if row is None:
+        return
+    stamp = _utc_now_iso()
 
-        _mutate_jobs(_mark)
-    if lines:
-        from server.notifications import record_notification
+    def _mark(stored):
+        for j in stored:
+            if j.get("id") in one_shots:
+                j["missed_noticed_at"] = stamp
+            elif j.get("id") in reported_fires:
+                j["missed_noticed_fire"] = reported_fires[j["id"]]
 
-        record_notification(
-            source="cron",
-            title=MISSED_NOTICE_TITLE,
-            message="While Whisper Studio was closed:\n" + "\n".join(f"- {ln}" for ln in lines),
-            status="warning",
-        )
+    _mutate_jobs(_mark)

@@ -179,14 +179,16 @@ def test_overlapping_calls_each_remove_their_own_entry(isolated_mcp):
         session.gates = {"chat": asyncio.Event(), "agent": asyncio.Event()}
         chat = asyncio.create_task(
             mgr.execute_approved_tool_call(
-                "mcp__srv__slow_query", {"who": "chat", "__session_id__": "chat-1"}
+                "mcp__srv__slow_query", {"who": "chat"}, session_id="chat-1"
             )
         )
         await asyncio.sleep(0.01)
         agent = asyncio.create_task(
             mgr.execute_approved_tool_call(
                 "mcp__srv__slow_query",
-                {"who": "agent", "__session_id__": "agent-run", "__agent__": True},
+                {"who": "agent"},
+                session_id="agent-run",
+                agent=True,
             )
         )
         await asyncio.sleep(0.01)

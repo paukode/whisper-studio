@@ -276,6 +276,68 @@ def test_a_missed_recurring_run_is_reported_once(boot, monkeypatch):
     assert _jobs()["weekly"]["missed_noticed_fire"] == slot.isoformat()
 
 
+def _weekly_two_minutes(now: datetime) -> tuple[dict, datetime]:
+    """A job at two minutes in a row, three days ago, whose first run started
+    59.5 s late. Returns the job and the second fire, which it missed."""
+    slot = (now - timedelta(days=3)).replace(second=0, microsecond=0)
+    if slot.minute == 59:
+        slot -= timedelta(minutes=1)
+    weekday = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")[slot.weekday()]
+    schedule = {
+        "type": "cron",
+        "minute": f"{slot.minute},{slot.minute + 1}",
+        "hour": slot.hour,
+        "day_of_week": weekday,
+        "tz": "UTC",
+    }
+    late = (slot + timedelta(seconds=59, microseconds=500_000)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    return _job("weekly", "Weekly digest", schedule, last_run=late), slot + timedelta(minutes=1)
+
+
+def test_the_fire_a_minute_after_a_late_run_is_reported_and_not_replayed(boot):
+    job, second = _weekly_two_minutes(datetime.now(UTC))
+    _write_jobs([job])
+
+    assert boot() == []
+    assert len(_notices()) == 1
+    assert _jobs()["weekly"]["missed_noticed_fire"] == second.isoformat()
+
+
+def test_a_notice_that_was_not_written_is_retried_at_the_next_start(boot, monkeypatch):
+    recorded: list[str] = []
+    real = notifications.record_notification
+    fail = {"on": True}
+
+    def _record(**kwargs):
+        if fail["on"]:
+            return None
+        recorded.append(kwargs["message"])
+        return real(**kwargs)
+
+    monkeypatch.setattr(notifications, "record_notification", _record)
+    now = datetime.now(UTC)
+    job, second = _weekly_two_minutes(now)
+    oneshot = _job(
+        "oneshot", "Renew the domain", {"type": "at", "run_at": _iso(now - timedelta(hours=6))}
+    )
+    _write_jobs([job, oneshot])
+
+    assert boot() == []
+    jobs = _jobs()
+    assert "missed_noticed_fire" not in jobs["weekly"]
+    assert "missed_noticed_at" not in jobs["oneshot"]
+
+    fail["on"] = False
+    assert boot() == []
+    assert len(recorded) == 1
+    jobs = _jobs()
+    assert jobs["weekly"]["missed_noticed_fire"] == second.isoformat()
+    assert jobs["oneshot"]["missed_noticed_at"]
+
+    assert boot() == []
+    assert len(recorded) == 1
+
+
 def _half_hourly(now: datetime) -> dict:
     """A healthy job whose last fire is inside the catch-up window."""
     return _job(

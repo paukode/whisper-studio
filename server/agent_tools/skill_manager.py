@@ -78,9 +78,7 @@ def _validate_name(name: str) -> str | None:
     """Return an error string, or None when the name is acceptable."""
     if not _sk.valid_skill_name(name) or len(name) > 64:
         return f"{_sk.SKILL_NAME_RULE} (64 characters at most)"
-    from server.skills_import import _is_reserved
-
-    if _is_reserved(name.replace("-", "_")):
+    if _sk.is_reserved_name(name):
         return f"'{name}' collides with a built-in tool name; pick another"
     root = os.path.realpath(_sk.SKILLS_DIR)
     real = os.path.realpath(os.path.join(_sk.SKILLS_DIR, name))

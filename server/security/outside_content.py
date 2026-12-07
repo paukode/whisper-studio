@@ -53,6 +53,9 @@ import os
 import re
 import secrets
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from urllib.parse import urljoin, urlsplit
 
@@ -95,6 +98,13 @@ class _Record:
 
 _SESSIONS: dict[str, _Record] = {}
 _LOCK = threading.Lock()
+
+# The sources one run read (``collect_sources``), rereads included. A
+# ContextVar, so the tasks and the worker threads of the run add to it, and
+# the other work of the chat (its background agents) does not.
+_RUN_SOURCES: ContextVar[list[str] | None] = ContextVar("outside_run_sources", default=None)
+# How many sources a label names before "and N more".
+_LABEL_SOURCES = 3
 
 
 # ── URLs ──────────────────────────────────────────────────────────────────────
@@ -145,6 +155,9 @@ def _urls_in(text: str, base: str = "") -> set[str]:
 
 
 def _record(session_id: str | None, source: str, text: str) -> None:
+    collected = _RUN_SOURCES.get()
+    if collected is not None:
+        collected.append(source)
     if not session_id:
         return
     base = source if url_key(source) else ""
@@ -201,13 +214,30 @@ def observe(session_id: str, messages: list, *, person_wrote: bool) -> None:
     """Bring the record up to date with ``messages``, the history a turn
     starts from: the frames in it, and, when ``person_wrote``, the URLs of
     the text of its user messages (a chat or a scheduled prompt; an agent's
-    brief is a model's text, so it adds none)."""
+    brief is a model's text, so it adds none).
+
+    The key of the frame ids changes at every start, so a frame in history
+    cannot be checked. Only a frame that opens the result of a tool that
+    always frames its own result names a source and adds URLs. Frame lines
+    anywhere else (a file that was read, a person's text, a frame inside a
+    frame) name no source and add no URL; where the app can have put a real
+    frame (a result that opens with one, the app's text in a user message)
+    they mark the chat as one that read outside content."""
     if not session_id:
         return
+    calls: dict[str, tuple[str, dict]] = {}
     for message in messages:
-        if not isinstance(message, dict) or message.get("role") != "user":
+        if not isinstance(message, dict):
             continue
         content = message.get("content")
+        if message.get("role") == "assistant":
+            if isinstance(content, list):
+                for block in content:
+                    if isinstance(block, dict) and block.get("type") == "tool_use":
+                        calls[str(block.get("id") or "")] = _call_of(block)
+            continue
+        if message.get("role") != "user":
+            continue
         if isinstance(content, str):
             _observe_text(session_id, content, person_wrote)
             continue
@@ -219,8 +249,18 @@ def observe(session_id: str, messages: list, *, person_wrote: bool) -> None:
             if block.get("type") == "text":
                 _observe_text(session_id, block.get("text") or "", person_wrote)
             elif block.get("type") == "tool_result":
-                for text in _result_texts(block.get("content")):
-                    _observe_frames(session_id, text)
+                call = calls.get(str(block.get("tool_use_id") or ""), ("", {}))
+                texts = _result_texts(block.get("content"))
+                if texts:
+                    _observe_result(session_id, call, texts[0])
+
+
+def _call_of(block: dict) -> tuple[str, dict]:
+    """The handler name and input of a stored tool call (invariant 11)."""
+    from server.tool_dispatch import resolved_call
+
+    name, given = resolved_call(block)
+    return name, given if isinstance(given, dict) else {}
 
 
 def _result_texts(content) -> list[str]:
@@ -231,6 +271,29 @@ def _result_texts(content) -> list[str]:
     return []
 
 
+# The tools that frame every result whose text is not the app's own, so a
+# frame that opens their result is one the app made. A Bash command frames
+# its output only when it fetches an address outside this Mac
+# (``_command_source``). A tool that frames only some results (an agent, a
+# tool script, a Browser page) is not here: a result that opens with a frame
+# line marks the chat, and names no source.
+_FRAMING_TOOLS = frozenset({"WebFetch", "WebSearch", "McpResources.read"})
+_MCP_PREFIX = "mcp__"
+
+# What the approval gate put before an error it ran inline, before the frame
+# went first (server/tool_approvals.py, inline_result_text).
+_GATE_ERROR = "Error: "
+
+# The source of a mark for frame lines whose source cannot be known.
+UNKNOWN_SOURCE = "text that looks like outside content"
+
+
+def _frames_its_result(name: str, given: dict) -> bool:
+    if name in _FRAMING_TOOLS or name.startswith(_MCP_PREFIX):
+        return True
+    return name == "Bash" and _command_source(str(given.get("command") or "")) is not None
+
+
 # How the app's own text in a user message opens: the reports of background
 # agents and commands (server/tasks/wake.py, server/chat/engine/runner.py,
 # server/agents/completion_inject.py). Their URLs are no person's words.
@@ -239,30 +302,50 @@ _APP_TEXT = ("<system-reminder>", "[Runtime wake", "[Background command finished
 
 def _observe_text(session_id: str, text: str, person_wrote: bool) -> None:
     if _OPEN_RE.search(text):
-        _observe_frames(session_id, text)
+        # The report of an agent that read outside content can carry its
+        # frame, and so can a person's paste: a mark, never a source or URLs.
+        _mark(session_id)
     elif person_wrote and not text.lstrip().startswith(_APP_TEXT):
         _note_urls(session_id, text)
 
 
-def _observe_frames(session_id: str, text: str) -> None:
-    for match in _OPEN_RE.finditer(text):
-        frame_id, source = match.group(1), match.group(2)
-        end = text.find(_CLOSE.format(id=frame_id), match.end())
-        body = text[match.end() : end if end >= 0 else len(text)]
-        with _LOCK:
-            rec = _SESSIONS.get(session_id)
-            known = rec is not None and source in rec.sources
-        if known:
-            # The source is recorded: add only its URLs, not another read.
-            base = source if url_key(source) else ""
-            urls = _urls_in(body, base)
-            with _LOCK:
-                rec = _SESSIONS[session_id]
-                room = _MAX_URLS - len(rec.urls)
-                if room > 0:
-                    rec.urls.update(list(urls)[:room])
-        else:
-            _record(session_id, source, body)
+def _observe_result(session_id: str, call: tuple[str, dict], text: str) -> None:
+    opened = text[len(_GATE_ERROR) :] if text.startswith(_GATE_ERROR) else text
+    match = _OPEN_RE.match(opened)
+    if match is None:
+        # A tool that read a file or ran a local command: its frame lines are
+        # data, as they were when it ran (frame() never saw them).
+        return
+    if opened is not text or not _frames_its_result(*call):
+        _mark(session_id)
+        return
+    frame_id, source = match.group(1), match.group(2)
+    end = opened.rfind(_CLOSE.format(id=frame_id))
+    body = opened[match.end() : end if end > match.end() else len(opened)]
+    with _LOCK:
+        rec = _SESSIONS.get(session_id)
+        known = rec is not None and source in rec.sources
+    if not known:
+        _record(session_id, source, body)
+        return
+    # The source is recorded: add only its URLs, not another read.
+    base = source if url_key(source) else ""
+    urls = _urls_in(body, base)
+    with _LOCK:
+        rec = _SESSIONS[session_id]
+        room = _MAX_URLS - len(rec.urls)
+        if room > 0:
+            rec.urls.update(list(urls)[:room])
+
+
+def _mark(session_id: str) -> None:
+    """Mark the chat as one that read outside content whose source is not
+    known: one read the first time, no URLs."""
+    with _LOCK:
+        rec = _SESSIONS.get(session_id)
+        if rec is not None and UNKNOWN_SOURCE in rec.sources:
+            return
+    _record(session_id, UNKNOWN_SOURCE, "")
 
 
 # ── The frame ─────────────────────────────────────────────────────────────────
@@ -308,16 +391,31 @@ def frame_lines(text: str, source: str, session_id: str | None) -> tuple[str, st
 def frame(text: str, source: str, session_id: str | None) -> str:
     """``text`` in an outside-content frame, and the read from ``source``
     recorded for ``session_id``. A text that is one whole frame that the app
-    made comes back as it is, and the read is recorded the same. Text that
-    only looks like a frame is framed as any other text."""
+    made for the same source comes back as it is, and the read is recorded
+    the same. A frame for another source (an MCP server that gives back a
+    fetched page) is framed again, so the outer frame names the source that
+    answered. Text that only looks like a frame is framed as any other text."""
     if not isinstance(text, str):
         text = str(text)
     own = _own_frame(text)
-    if own is not None and not own[2]:
-        _record(session_id, _clean_source(source), own[1])
+    if own is not None and not own[2] and own[0] == _clean_source(source):
+        _record(session_id, own[0], own[1])
         return text
     head, tail = frame_lines(text, source, session_id)
     return f"{head}\n{text}\n{tail}"
+
+
+def prefixed(prefix: str, text: str) -> str:
+    """``prefix`` before ``text``, inside the frame when the app made the
+    frame of ``text``, so the frame still opens the result (the gate's
+    "Error: " before an approved call's error). The read was recorded when
+    the frame was made, so none is recorded here."""
+    own = _own_frame(text) if isinstance(text, str) else None
+    if own is None:
+        return f"{prefix}{text}"
+    source, body, after = own
+    head, tail = frame_lines(prefix + body, source, None)
+    return f"{head}\n{prefix}{body}\n{tail}{after}"
 
 
 def data(text):
@@ -362,6 +460,31 @@ def frame_nested(text, tool_name: str, session_id: str, reads_before: int):
     sources = read_outside(session_id)
     latest = sources[-1] if sources else "outside the app"
     return frame(text, f"{tool_name} result that used {latest}", session_id)
+
+
+@contextmanager
+def collect_sources() -> Iterator[list[str]]:
+    """The sources of every read inside the block, in order, rereads
+    included: what one tool script run read, and nothing that other work of
+    the chat read at the same time."""
+    found: list[str] = []
+    token = _RUN_SOURCES.set(found)
+    try:
+        yield found
+    finally:
+        _RUN_SOURCES.reset(token)
+
+
+def frame_collected(text, tool_name: str, session_id: str, sources: list[str]):
+    """The result of a run that read ``sources`` (collect_sources), framed
+    with a label that names them; as it is when the run read none."""
+    if not isinstance(text, str) or not sources:
+        return text
+    unique = list(dict.fromkeys(sources))
+    named = ", ".join(unique[:_LABEL_SOURCES])
+    if len(unique) > _LABEL_SOURCES:
+        named += f" and {len(unique) - _LABEL_SOURCES} more"
+    return frame(text, f"{tool_name} result that used {named}", session_id)
 
 
 # ── Commands ──────────────────────────────────────────────────────────────────
@@ -456,13 +579,22 @@ def frame_command(command: str, text, session_id: str | None):
     wget on an address that is not on this Mac. A command whose only
     addresses are local (a dev server) is the person's own, as a local
     preview page is."""
-    if not isinstance(text, str) or not text or not _runs_a_fetch(command or ""):
+    if not isinstance(text, str) or not text:
         return text
+    source = _command_source(command or "")
+    return text if source is None else frame(text, source, session_id)
+
+
+def _command_source(command: str) -> str | None:
+    """The source of the output of ``command`` when it runs curl or wget on
+    an address that is not on this Mac, else None."""
+    if not _runs_a_fetch(command):
+        return None
     urls = [u.rstrip(_TRAILING) for u in _URL_RE.findall(command)]
     outside = [u for u in urls if not is_local_url(u)]
     if not outside and (urls or _LOCAL_HOST.search(command)):
-        return text
-    return frame(text, outside[0] if outside else f"command: {command[:80]}", session_id)
+        return None
+    return outside[0] if outside else f"command: {command[:80]}"
 
 
 # ── Browser pages ─────────────────────────────────────────────────────────────

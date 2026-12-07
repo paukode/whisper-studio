@@ -340,10 +340,17 @@ def _safe_skill_filepath(name: str) -> str | None:
 
 
 def _bad_name(names: list[str]) -> Response | None:
-    """A 400 when one of ``names`` breaks the rule for a skill name."""
+    """A 400 when one of ``names`` breaks the rule for a skill name or is the
+    name of a built-in tool (the skill would hide that tool)."""
+    reserved = None
     for candidate in names:
-        if candidate and not _sk.valid_skill_name(candidate):
+        if not candidate:
+            continue
+        if not _sk.valid_skill_name(candidate):
             return _json_error(f"{_sk.SKILL_NAME_RULE} ('{candidate}' is not accepted)", 400)
+        reserved = reserved if reserved is not None else _sk.reserved_names()
+        if _sk.is_reserved_name(candidate, reserved):
+            return _json_error(f"{_sk.RESERVED_NAME_RULE} ('{candidate}' is not accepted)", 400)
     return None
 
 
