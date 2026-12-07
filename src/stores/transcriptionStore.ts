@@ -217,6 +217,16 @@ export const createTranscriptionStore = () => createStore<TranscriptionState>()(
       segments: state.segments.flatMap((seg) => {
         if (!seg.chunks?.length) return [seg];
         const labels = seg.chunks.map((c) => bySpeakerChunk.get(c.id) ?? seg.speaker);
+        // The chunks a manual edit replaced are one span: their old offsets
+        // mean nothing in the corrected text. It moves to a new speaker only
+        // when all of them agree on one; otherwise it keeps its label.
+        const spanLabels = labels.filter((_, i) => seg.chunks![i].edited);
+        if (spanLabels.length > 0) {
+          const agreed = spanLabels.every((l) => l === spanLabels[0]) ? spanLabels[0] : seg.speaker;
+          seg.chunks.forEach((c, i) => {
+            if (c.edited) labels[i] = agreed;
+          });
+        }
         if (labels.every((l) => l === seg.speaker)) return [seg];
 
         // Group consecutive chunks that share a (possibly corrected) label.
@@ -346,9 +356,16 @@ export const createTranscriptionStore = () => createStore<TranscriptionState>()(
       // The corrected text outdates every machine line of the old text,
       // whether or not a re-translation follows.
       supersededChunks: supersede(state, segmentId),
+      // Every chunk the edit replaced becomes part of one span at the start
+      // of the corrected text; chunks appended later get real offsets.
       segments: state.segments.map((seg) =>
         seg.id === segmentId
-          ? { ...seg, text: newText, edited: true }
+          ? {
+              ...seg,
+              text: newText,
+              edited: true,
+              chunks: seg.chunks?.map((c) => ({ ...c, start: 0, edited: true as const })),
+            }
           : seg,
       ),
     }));

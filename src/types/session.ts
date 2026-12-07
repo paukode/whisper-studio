@@ -36,8 +36,10 @@ export interface TranscriptSegment {
   // `speaker_update` (diarization re-clustering correction) relabel or split
   // a merged segment retroactively, and gives each split-off part the time
   // its own first words arrived. Meaningless for historic segments:
-  // chunk_ids are scoped to one live recording.
-  chunks?: { id: number; start: number; at?: number }[];
+  // chunk_ids are scoped to one live recording. `edited` marks a chunk whose
+  // text a manual edit replaced: the chunks of an edit form one span at the
+  // start of the segment (start 0), and no label may cut inside it.
+  chunks?: { id: number; start: number; at?: number; edited?: true }[];
   // Translation companion lines, one per source chunk, kept in chunk order
   // (chunk ids are monotonic). `target` is the translation's language code
   // (absent = 'en', the historical default). Persisted with the segment so

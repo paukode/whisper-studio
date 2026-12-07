@@ -125,3 +125,69 @@ describe('splitChunk after a manual correction', () => {
     ]);
   });
 });
+
+describe('late speaker labels after a manual correction', () => {
+  /** Two chunks merged into one row, then corrected to "Wednesday". The old
+   *  offset of chunk 1 (3) falls inside the corrected word. */
+  function mergedAndEdited() {
+    const store = createTranscriptionStore();
+    const s = store.getState();
+    s.addSegment({
+      id: 'seg', speaker: 'Speaker 1', text: 'OK', timestamp: 1, edited: false,
+      chunks: [{ id: 0, start: 0 }],
+    });
+    s.appendSegmentText('seg', 'Tuesday then', 1);
+    store.getState().editSegmentText('seg', 'Wednesday');
+    return store;
+  }
+  const rows = (store: ReturnType<typeof createTranscriptionStore>) =>
+    store.getState().segments.map((seg) => [seg.speaker, seg.text]);
+
+  it('a different opening speaker for the second old chunk keeps the edit in one row', () => {
+    const store = mergedAndEdited();
+    store.getState().splitChunk(1, [
+      { chunk_id: 1, text: 'Tuesday', speaker: 'Speaker 2' },
+      { chunk_id: 7, text: 'then', speaker: 'Speaker 1' },
+    ]);
+    expect(rows(store)).toEqual([['Speaker 1', 'Wednesday']]);
+    expect(store.getState().segments[0].id).toBe('seg');
+  });
+
+  it('a plain speaker correction for one old chunk does not slice the edit', () => {
+    const store = mergedAndEdited();
+    store.getState().applySpeakerUpdates([{ chunk_id: 1, speaker: 'Speaker 2' }]);
+    expect(rows(store)).toEqual([['Speaker 1', 'Wednesday']]);
+  });
+
+  it('relabels the edit when every old chunk moves to the same speaker', () => {
+    const store = mergedAndEdited();
+    store.getState().applySpeakerUpdates([
+      { chunk_id: 0, speaker: 'Speaker 2' },
+      { chunk_id: 1, speaker: 'Speaker 2' },
+    ]);
+    expect(rows(store)).toEqual([['Speaker 2', 'Wednesday']]);
+  });
+
+  it('a chunk appended after the edit still splits at its own boundary', () => {
+    const store = mergedAndEdited();
+    store.getState().appendSegmentText('seg', 'See you there.', 2);
+    store.getState().applySpeakerUpdates([
+      { chunk_id: 1, speaker: 'Speaker 2' },
+      { chunk_id: 2, speaker: 'Speaker 3' },
+    ]);
+    expect(rows(store)).toEqual([
+      ['Speaker 1', 'Wednesday'],
+      ['Speaker 3', 'See you there.'],
+    ]);
+    // The appended chunk splits again on a later turn change.
+    store.getState().splitChunk(2, [
+      { chunk_id: 2, text: 'See you', speaker: 'Speaker 3' },
+      { chunk_id: 8, text: 'there.', speaker: 'Speaker 4' },
+    ]);
+    expect(rows(store)).toEqual([
+      ['Speaker 1', 'Wednesday'],
+      ['Speaker 3', 'See you'],
+      ['Speaker 4', 'there.'],
+    ]);
+  });
+});
