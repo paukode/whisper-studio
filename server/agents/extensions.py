@@ -31,9 +31,12 @@ def register(agent_id: str, extension: dict) -> None:
         _live[agent_id] = extension
 
 
-def unregister(agent_id: str) -> None:
+def unregister(agent_id: str, extension: dict | None = None) -> None:
+    """Drop the agent's grant. With ``extension``, only when it is still that
+    run's own dict: a later run of the same agent id keeps its grant."""
     with _lock:
-        _live.pop(agent_id, None)
+        if extension is None or _live.get(agent_id) is extension:
+            _live.pop(agent_id, None)
 
 
 def extend(agent_id: str, *, rounds: int = 0, seconds: float = 0.0) -> dict | None:

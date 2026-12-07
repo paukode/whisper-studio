@@ -116,6 +116,7 @@ async def run_agent(
     fork: ForkSource | None = None,
     follow_up_queued: bool = False,
     asks_in_chat: bool = False,
+    generation: int = 0,
 ) -> AgentResult:
     """Run an agent with full tool execution loop.
 
@@ -139,6 +140,8 @@ async def run_agent(
             passed (asks_in_chat_scope).
         follow_up_queued: For a resume, the follow-up (``task``) is already in
             the agent's inbox: SendMessage queued it with its id.
+        generation: The run's claim from agent_registry.schedule (a
+            background or resumed run); 0 gives the run a new one.
         workspace_path: Pin this agent's workspace to an explicit root instead
             of whatever is globally connected — a workflow run's frozen
             launch-time workspace (server.workflows.manager.
@@ -327,7 +330,7 @@ async def run_agent(
         agent_id = agent_id or uuid.uuid4().hex[:10]
     message_bus.create_mailbox(agent_id, session_id=session_id)
 
-    agent_registry.register(
+    _registered = agent_registry.register(
         agent_id,
         config.agent_type,
         task,
@@ -336,7 +339,12 @@ async def run_agent(
         # event carries a real model id.
         model=model_id,
         session_id=session_id,
+        generation=generation,
     )
+    # This run's claim on the agent id: a resume that claims the id while
+    # this run tidies up gets a generation of its own, and the teardown
+    # below leaves its claim, inbox and grant alone.
+    generation = getattr(_registered, "generation", generation)
     # The on-disk record (and its task registry row) exists from this moment,
     # so a run that is cancelled, crashes or outlives the parent turn still
     # leaves its transcript, checkpoints and a report behind. The agent id
@@ -512,7 +520,7 @@ async def run_agent(
             # (incl. structured_output for workflow callers).
             except BaseException as e:  # noqa: BLE001 — never lose a finished result
                 log.warning("worktree harvest interrupted for %s: %s", agent_id, e)
-        agent_registry.update_status(agent_id, result.status)
+        agent_registry.update_status(agent_id, result.status, generation)
         return result
     except asyncio.CancelledError:
         # The agent was stopped (Stop team button, user clicked Stop, or the
@@ -520,7 +528,7 @@ async def run_agent(
         # and tell the UI so the card row flips to the killed state, then
         # re-raise so the cancellation propagates normally.
         log.info("Agent %s cancelled", agent_id)
-        agent_registry.update_status(agent_id, "killed")
+        agent_registry.update_status(agent_id, "killed", generation)
         _close_journal(journal, "cancelled", "[Agent cancelled before it started working]")
         stop_channel = event_channel or session_id
         if stop_channel:
@@ -539,7 +547,7 @@ async def run_agent(
         raise
     except Exception as e:
         log.error("Agent %s failed: %s", agent_id, e, exc_info=True)
-        agent_registry.update_status(agent_id, "failed")
+        agent_registry.update_status(agent_id, "failed", generation)
         _close_journal(journal, "failed", f"[Agent Error] {e}")
         fail_channel = event_channel or session_id
         if fail_channel:
@@ -616,8 +624,10 @@ async def run_agent(
                     )
             except BaseException as e:  # noqa: BLE001 - incl. CancelledError mid-teardown
                 log.warning("agent %s teardown: worktree tidy failed: %r", agent_id, e)
-        message_bus.delete_mailbox(agent_id)
-        budget_extensions.unregister(agent_id)
+        # A later run of this agent id reads the messages left in the inbox.
+        if agent_registry.owns(agent_id, generation):
+            message_bus.delete_mailbox(agent_id)
+        budget_extensions.unregister(agent_id, _extension)
         # Prune the live registry of agents that ended over an hour ago. Every
         # run does it, at any depth: chat and background agents start at depth
         # one, so a sweep only at depth zero never ran for them.

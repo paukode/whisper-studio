@@ -252,20 +252,11 @@ def _start_background(
     name: str,
     fork=None,
 ) -> str:
-    from server.tasks import registry
-    from server.tasks.agents import start_detached_agent
+    from server.tasks.agents import admission_refusal, start_detached_agent
 
-    outstanding = registry.list_tasks(session_id=session_id, active=True, kind="agent")
-    if len(outstanding) >= DETACHED_PER_SESSION_CAP:
-        return json.dumps(
-            {
-                "error": (
-                    f"background-agent cap reached ({DETACHED_PER_SESSION_CAP} pending or "
-                    "running). Wait for one to end (Job (action wait)) or stop one "
-                    "(Job (action stop))."
-                )
-            }
-        )
+    refusal = admission_refusal(session_id)
+    if refusal:
+        return json.dumps({"error": refusal})
     # Started from the chat a person sends: the agent asks in that chat
     # through approval cards, by the chat's permission mode
     # (server/approval/agent_asks.py). Started from a run nobody attends
@@ -655,7 +646,9 @@ def execute_send_message(tool_input: dict, session_id: str, from_id: str = "main
     reads it in the first round of that run: no second run starts. An agent
     with no run is resumed with its stored context (server/tasks/agents.py
     resume_agent) and reads the message in its first round; with no stored
-    record the call fails and nothing stays queued.
+    record the call fails and nothing stays queued. A resume is one more job
+    of the session: at DETACHED_PER_SESSION_CAP it is refused before its
+    message is queued, and messages already in the inbox stay.
 
     ``from_id`` is "main" for the chat; server.tool_router.route_tool passes
     the calling agent's id for a call from inside an agent's own turn
@@ -708,15 +701,21 @@ def execute_send_message(tool_input: dict, session_id: str, from_id: str = "main
         return json.dumps(
             {"error": f"agent {to_id} is not running and has no stored record to resume"}
         )
-    from server.tasks.agents import resume_agent
+    from server.tasks.agents import admission_refusal, resume_agent
 
+    # A resume is one more job of the session: refused at the cap before the
+    # message is queued, so a refusal leaves the inbox as it was.
+    refusal = admission_refusal(session_id)
+    if refusal:
+        return json.dumps({"error": f"could not resume agent {to_id}: {refusal}"})
     msg = message_bus.send(from_id, to_id, content, follow_up=True)
     try:
         # The caller's own session: the record must name it as its owner
         # (server/agents/runtime_support.py saved_run).
         scheduled = resume_agent(to_id, content, session_id=session_id)
     except Exception as e:  # noqa: BLE001 - report, never raise into the tool
-        message_bus.delete_mailbox(to_id)
+        # Only this message goes: others queued for the agent stay.
+        message_bus.discard(to_id, msg.message_id)
         return json.dumps({"error": f"could not resume agent {to_id}: {e}"})
     if not scheduled:
         # Another caller claimed the run first: this message is in its inbox.
