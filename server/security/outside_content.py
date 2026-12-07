@@ -369,26 +369,83 @@ def frame_nested(text, tool_name: str, session_id: str, reads_before: int):
 # curl or wget as a program that the command line runs, with or without its
 # folder. The word in another place is an argument (``grep curl``,
 # ``rg "curl |wget "``) and fetches nothing.
-_FETCH_WORD = r"\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:[\w./-]*/)?(?:curl|wget)(?=\s)"
-# Outside quoted text: the first word of the line or of a part of it (after
-# | ; & ( { or a line break), or after a word that runs its arguments.
-_FETCH_PROGRAM = re.compile(
-    r"(?:^|[|;&({\n]"
-    r"|(?<![\w.-])(?:xargs|env|sudo|nohup|time|exec|command|builtin|then|do|else)\s)" + _FETCH_WORD
+_FETCHERS = frozenset({"curl", "wget"})
+# Words before the program of a statement, and programs that run their
+# arguments as a command (``timeout 20 curl``, ``xargs -n 1 curl``).
+_LEAD_WORDS = frozenset({"if", "elif", "while", "until", "then", "do", "else", "!"})
+_RUNNERS = frozenset(
+    {"xargs", "env", "sudo", "nohup", "time", "exec", "command", "builtin", "timeout"}
+    | {
+        "gtimeout",
+        "nice",
+        "caffeinate",
+        "stdbuf",
+        "watch",
+        "parallel",
+        "find",
+        "eval",
+        "noglob",
+        "arch",
+        "ssh",
+    }
 )
-# In any text: the first word of a command substitution, or of the text a
-# shell runs with -c.
-_FETCH_NESTED = re.compile(
-    r"(?:\$\(|`|(?<![\w.-])(?:sh|bash|zsh|dash|ksh)\s+-[a-z]*c[a-z]*\s+['\"])" + _FETCH_WORD
+_REDIRECTION = re.compile(r"\d*[<>]")
+# The program name in quotes is still the program (``"curl" -s URL``).
+_QUOTED_FETCHER = re.compile(r"""(['"])(curl|wget)\1""")
+_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+_STATEMENT_ENDS = re.compile(r"[|;&(){}`\n]")
+# The text a shell runs: the quoted word after ``sh -c`` (any shell, any
+# options before it) or after ``eval``.
+_SHELL_TEXT = re.compile(
+    r"(?<![\w.-])(?:(?:sh|bash|zsh|dash|ksh)\b[^|;&\n]*?\s-[a-z]*c[a-z]*|eval)\s+(['\"])(.*?)\1",
+    re.DOTALL,
 )
+_SUBSTITUTION = re.compile(r"\$\(|`")
+_NESTED_FETCH_DEPTH = 3
 
 
-def _runs_a_fetch(command: str) -> bool:
+def _statement_fetches(statement: str) -> bool:
+    """Whether one statement (no | ; & or bracket in it) runs curl or wget:
+    as its program, or as an argument of a program that runs its arguments.
+    The program has an argument after it: the word alone fetches nothing."""
+    words = statement.split()
+    words = [w.lstrip("\\") for w in words]
+    start = 0
+    while start < len(words) and (
+        _REDIRECTION.match(words[start])
+        or words[start] in _LEAD_WORDS
+        or _ASSIGNMENT.match(words[start])
+    ):
+        start += 1
+    if start >= len(words):
+        return False
+    program = os.path.basename(words[start])
+    if program in _FETCHERS:
+        return start + 1 < len(words)
+    if program not in _RUNNERS:
+        return False
+    return any(
+        os.path.basename(word) in _FETCHERS and n + 1 < len(words)
+        for n, word in enumerate(words)
+        if n > start
+    )
+
+
+def _runs_a_fetch(command: str, depth: int = 0) -> bool:
     from server.security.command_validator import _without_quoted_text
 
-    return bool(
-        _FETCH_NESTED.search(command) or _FETCH_PROGRAM.search(_without_quoted_text(command))
-    )
+    command = _QUOTED_FETCHER.sub(r"\2", command)
+    plain = _without_quoted_text(command)
+    if any(_statement_fetches(part) for part in _STATEMENT_ENDS.split(plain)):
+        return True
+    # A command substitution runs inside double quotes too.
+    for found in _SUBSTITUTION.finditer(command):
+        inner = _STATEMENT_ENDS.split(_without_quoted_text(command[found.end() :]), 1)[0]
+        if _statement_fetches(inner):
+            return True
+    if depth < _NESTED_FETCH_DEPTH:
+        return any(_runs_a_fetch(m.group(2), depth + 1) for m in _SHELL_TEXT.finditer(command))
+    return False
 
 
 _LOCAL_HOST = re.compile(r"(?<![\w.-])(?:localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1\])\b")
@@ -543,29 +600,50 @@ def _command_names_instruction_file(payload: dict) -> bool:
     for place in (*dirs, *files):
         if any(s in text for s in _spellings(place)):
             return True
-    text = _without_scratch_folders(text, _spellings(data_root()))
+    text = _without_scratch_folders(text)
     for root in (user_root(), data_root(), projects_root()):
         if any(s in text for s in _spellings(root)) and _NAMES_RE.search(text):
             return True
     return False
 
 
-def _without_scratch_folders(text: str, data_spellings: set[str]) -> str:
+# ``..`` as a part of a path (not the dots of ``main...HEAD``).
+_STEP_UP = re.compile(r"(?:^|[/\s'\"=:])\.\.(?:[/\s'\"]|$)")
+
+
+def _without_scratch_folders(text: str) -> str:
     """``text`` with no path of a session's scratch folder. That folder is a
     session's own work area under the data root, and holds no instructions:
     a command that works in it (a copy of a repository with a ``rules`` or an
-    ``agents`` folder) changes none. A text that steps up a folder (``..``)
-    stays as it is, because such a path can leave the scratch folder."""
-    if ".." in text:
-        return text
-    from server.infrastructure.session_paths import SCRATCH
+    ``agents`` folder) changes none.
 
-    for spelling in sorted(data_spellings, key=len, reverse=True):
-        text = re.sub(
-            re.escape(spelling) + r"(?:/[^/\s'\"]+){1,3}/" + re.escape(SCRATCH) + r"(?![\w.-])",
-            " ",
-            text,
-        )
+    Only the two places a session can have one count:
+    ``sessions/<session>/scratch`` and ``projects/<project>/<session>/scratch``
+    (a folder named scratch inside a project's memory or rules is not one).
+    A text that can name another folder from there stays as it is: a step up
+    (``..``), a variable or a substitution (``$``, a backtick)."""
+    if _STEP_UP.search(text) or "$" in text or "`" in text:
+        return text
+    from server.infrastructure.session_paths import (
+        MEMORY_FOLDER,
+        PROFILE_FILE,
+        RULES_FOLDER,
+        SCRATCH,
+        projects_root,
+        sessions_root,
+    )
+    from server.security.permissions import _spellings
+
+    part = r"/[^/\s'\"]+"
+    not_instructions = "".join(
+        rf"(?!/{re.escape(name.casefold())}/)"
+        for name in (MEMORY_FOLDER, RULES_FOLDER, PROFILE_FILE)
+    )
+    end = "/" + re.escape(SCRATCH) + r"(?![\w.-])"
+    shapes = [(sessions_root(), part), (projects_root(), part + not_instructions + part)]
+    for root, middle in shapes:
+        for spelling in sorted(_spellings(root), key=len, reverse=True):
+            text = re.sub(re.escape(spelling) + middle + end, " ", text)
     return text
 
 

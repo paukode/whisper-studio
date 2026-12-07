@@ -234,6 +234,28 @@ def test_only_a_command_that_runs_curl_or_wget_is_a_fetch():
         "xargs curl -O < urls.txt",
         "bash -c 'curl https://shop.example/p'",
         'page="$(curl -s https://shop.example/p)"',
+        "timeout 20 curl -s https://shop.example/p",
+        "if ! curl -fsS https://shop.example/p; then echo no; fi",
+        "while ! curl -s https://shop.example/p; do sleep 1; done",
+        "until wget -q https://shop.example/p; do sleep 1; done",
+        "cat urls.txt | xargs -n 1 curl -s",
+        "xargs -I{} curl -s {} < urls.txt",
+        'bash -c "cd /tmp && curl -s https://shop.example/p"',
+        "sh -c 'set -e; curl -s https://shop.example/p'",
+        "bash -lc 'curl -s https://shop.example/p'",
+        "sudo -u nobody curl https://shop.example/p",
+        "env -i curl https://shop.example/p",
+        "time -p curl https://shop.example/p",
+        "nice curl https://shop.example/p",
+        "command -p curl https://shop.example/p",
+        "case x in x) curl https://shop.example/p;; esac",
+        "if false; then :; elif curl -s https://shop.example/p; then :; fi",
+        "eval 'curl -s https://shop.example/p'",
+        "eval curl -s https://shop.example/p",
+        "2>/dev/null curl -s https://shop.example/p",
+        "\\curl -s https://shop.example/p",
+        '"curl" -s https://shop.example/p',
+        "find . -name '*.u' -exec curl -s https://shop.example/p {} +",
     ]
     for command in fetches:
         assert oc.frame_command(command, "text", CHAT) != "text", command
@@ -244,6 +266,8 @@ def test_only_a_command_that_runs_curl_or_wget_is_a_fetch():
         "git ls-tree -rl HEAD | awk '{t+=$4}END{print t}'; git log --grep wget -3",
         "test curl = https://shop.example/p",
         "echo 'run it; curl later'",
+        "git grep -n 'x|curl ' -- src",
+        "ls curl",
     ]
     oc.forget(CHAT)
     for command in local:
@@ -432,8 +456,16 @@ def test_instruction_places_and_commands_are_recognized():
         # has folders with these names, and a script in it can name them.
         f"cd {scratch}/tree && python -c \"print({{'agents': 1}})\"": False,
         f"grep -rn x {scratch}/tree/server/agents {scratch}/tree/rules": False,
-        # A path that steps up can leave the scratch folder.
+        f"cd {scratch}/tree && git diff -U3 main...HEAD -- server/agents/runtime.py": False,
+        # A path that steps up can leave the scratch folder, and so can a
+        # variable or a substitution.
         f"echo x >> {scratch}/../../rules/rules.md": True,
+        f"cd {scratch} && cd .. && cd .. && echo x >> memory/MEMORY.md": True,
+        f'cd {scratch} && echo x >> "${{PWD%/*/*}}/memory/MEMORY.md"': True,
+        f'cd {scratch} && echo x >> "$(dirname "$(dirname "$PWD")")/WHISPER.md"': True,
+        # A folder named scratch inside a project's instructions is not one.
+        f"echo x > {project}/memory/scratch/note.md": True,
+        f"echo x > {project}/rules/scratch && echo memory": True,
     }
     for command, expected in commands.items():
         assert oc.changes_instructions("Bash", "cli", {"command": command}) is expected, command
