@@ -264,8 +264,8 @@ function knownRev(id: string, row: ChatMessage): number {
 }
 
 /**
- * The stored rows with the rows this window changed or added while the
- * load was on its way (`before` is the chat when it started). A row changed
+ * The stored rows with the rows this window changed or added since its
+ * last acknowledged copy of the same history revision. A row changed
  * here goes in place of the stored row with the stored version, so the next
  * save stores the change, but only when the stored row has the version this
  * window changed: a stored row another window changed stays, as the server
@@ -311,8 +311,9 @@ function withLocalChanges(
  * operation (its answer brings the history) or streams a turn (its next save
  * comes back stale again, once the turn ended).
  *
- * A row the user changed or added while the load was on its way stays (see
- * withLocalChanges). The window is then not saved: the next save sends it.
+ * Keep unsaved changes from the same revision (see withLocalChanges), even
+ * a reply that finished before the GET started. A newer revision replaces
+ * the whole path: sending a local row across a Clear would resurrect it.
  *
  * Resolves true when the stored history was applied, false when the load
  * was superseded or an operation or a turn was running.
@@ -320,7 +321,7 @@ function withLocalChanges(
 export async function reloadHistory(id: string): Promise<boolean> {
   const chat = () => getChatStore(id).getState();
   if (chat().versionsBusy || chat().isStreaming) return false;
-  const before = chat().messages;
+  const base = serverCopies.get(id);
   const read = Symbol();
   historyReads.set(id, read);
   const session = await sessionsApi.getSession(id);
@@ -328,7 +329,9 @@ export async function reloadHistory(id: string): Promise<boolean> {
   const historyRev = session.historyRev ?? 0;
   if (chat().versionsBusy || chat().isStreaming || historyRev < chat().historyRev) return false;
   const stored = normalizeSession(session).chatHistory;
-  const merged = withLocalChanges(id, before, chat().messages, stored);
+  const merged = historyRev === chat().historyRev
+    ? withLocalChanges(id, base?.historyRev === historyRev ? base.messages : [], chat().messages, stored)
+    : null;
   chat().setHistory(stored, session.forks ?? {}, historyRev);
   noteServerHolds(id);
   if (!merged) return true;

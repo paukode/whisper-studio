@@ -172,6 +172,42 @@ describe('a summary stored while the event channel was down', () => {
     expect(api.updateSession).not.toHaveBeenCalled();
   });
 
+  it('keeps a finished question and reply when the channel opens before their first save', async () => {
+    const { api, chat, isSaved, events } = await idleWindow();
+    events.onerror?.();
+    chat().addMessage(row('u2', 'user', 50));
+    chat().startTurn('streaming');
+    chat().finishStream(row('a2', 'assistant', 51));
+    expect(api.updateSession).not.toHaveBeenCalled();
+
+    vi.mocked(api.getSession).mockResolvedValue(stored([...LOADED, SUMMARY]));
+    events.open();
+    await vi.waitFor(() => expect(chat().messages).toContain(SUMMARY));
+    expect(chat().messages.map((m) => m.id)).toEqual(['u1', 'a1', 'sum-1', 'u2', 'a2']);
+    expect(isSaved()).toBe(false);
+    await pastTheSaveDelay();
+    expect(api.updateSession).toHaveBeenCalledWith(SID, expect.objectContaining({
+      chatHistory: chat().messages, historyRev: 2,
+    }));
+  });
+
+  it('does not carry a local reply into a new revision cleared by another window', async () => {
+    const { api, chat, isSaved, events } = await idleWindow();
+    let reply!: (session: Session) => void;
+    vi.mocked(api.getSession).mockReturnValueOnce(new Promise((resolve) => { reply = resolve; }));
+    chat().addMessage(row('u2', 'user', 50));
+    events.open();
+    await vi.waitFor(() => expect(api.getSession).toHaveBeenCalledWith(SID));
+    chat().addMessage(row('a2', 'assistant', 51));
+    reply(stored([], 3));
+
+    await vi.waitFor(() => expect(chat().historyRev).toBe(3));
+    expect(chat().messages).toEqual([]);
+    expect(isSaved()).toBe(true);
+    await pastTheSaveDelay();
+    expect(api.updateSession).not.toHaveBeenCalled();
+  });
+
   it('goes above a message this window got after the summarized turn', async () => {
     const { api, chat, events } = await idleWindow();
     const message: ChatMessage = {

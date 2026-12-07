@@ -223,6 +223,23 @@ describe('a load of the chat after a stale save', () => {
     return { ...win, load: (rows: ChatMessage[]) => load({ ...live, chatHistory: rows, historyRev: 0 }) };
   }
 
+  it('keeps an unsaved card answer given before a reload, without overwriting a newer stored answer', async () => {
+    const { api, store, chat, changeCard, save, sentCard } = await windowWith([ASKED, card(2)]);
+    changeCard({ userQuestions: card().userQuestions?.map((q) => ({ ...q, answered: true, answer: 'north' })) });
+    vi.mocked(api.getSession).mockResolvedValueOnce({ ...live, chatHistory: [ASKED, card(2)] });
+    await store.reloadHistory(SID);
+    expect(chat().messages[1].userQuestions?.[0]).toMatchObject({ answer: 'north' });
+    await save();
+    expect(sentCard(0)?.userQuestions?.[0]).toMatchObject({ answer: 'north' });
+    expect(sentCard(0)?.rev).toBe(2);
+
+    changeCard({ content: 'mine' });
+    vi.mocked(api.getSession).mockResolvedValueOnce({ ...live, chatHistory: [ASKED, { ...card(4), content: 'theirs' }] });
+    await store.reloadHistory(SID);
+    expect(chat().messages[1]).toMatchObject({ content: 'theirs', rev: 4 });
+    expect(store.useSessionStore.getState().isSaved(SID)).toBe(true);
+  });
+
   it('keeps a card answer given while the load was on its way, and the next save stores it', async () => {
     const { api, store, chat, changeCard, save, sentCard, load } =
       await staleSaveWithPendingLoad([ASKED, card(2)]);
