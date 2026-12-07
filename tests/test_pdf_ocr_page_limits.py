@@ -3,7 +3,9 @@
 Two limits bound the OCR of a scan: the extractor renders a fixed number of
 pages, and the cloud reader takes fewer pictures in one call than that. The
 text names every page of the document that no reader read, whichever limit
-left it out, and has no such note when the text covers every page.
+left it out, and has no such note when the text covers every page. A reader
+that fails or answers empty covers no page. Pages that Apple Vision examined
+and found blank count as read.
 """
 
 from __future__ import annotations
@@ -145,3 +147,77 @@ def test_no_text_on_the_rendered_pages_still_names_the_pages_not_rendered(reader
 
     assert _pages_in(text) == []
     assert f"pages {RENDER_LIMIT + 1} to {total}" in _note(text)
+
+
+def _no_vision(monkeypatch):
+    """Apple Vision does not complete (not installed, or it raised)."""
+
+    def broken(images):
+        raise RuntimeError("ocrmac is not installed")
+
+    monkeypatch.setattr(ocr, "_ocr_with_apple_vision", broken)
+
+
+def _range_in(note: str) -> tuple[int, int]:
+    first, last = re.search(r"pages (\d+) to (\d+) are not in this text", note).groups()
+    return int(first), int(last)
+
+
+@pytest.mark.parametrize("total", [RENDER_LIMIT - 1, RENDER_LIMIT + 3])
+@pytest.mark.parametrize("answer", ["empty", "raises"])
+def test_a_cloud_reader_that_finds_nothing_leaves_every_page_unread(
+    readers, monkeypatch, total, answer
+):
+    """No reader covered a page: the note names all of them, the pages sent
+    and not answered, the rendered pages not sent and the pages not rendered."""
+    state = readers("cloud")
+    _no_vision(monkeypatch)
+    import server.costs.calls as calls
+
+    def invoke(client, *, model_id, body, source, **kwargs):
+        content = json.loads(body)["messages"][0]["content"]
+        state["sent"].append(len([b for b in content if b["type"] == "image"]))
+        if answer == "raises":
+            # Not an access error: that would turn the reader off for the process.
+            raise RuntimeError("the model stream stopped")
+        return {"content": [{"type": "text", "text": ""}]}
+
+    monkeypatch.setattr(calls, "invoke_claude", invoke)
+
+    text = convert_document(_scan(total), ".pdf", "scan.pdf")
+
+    assert state["sent"] == [CLOUD_LIMIT]  # the limit of one call is kept
+    assert _pages_in(text) == []
+    assert text.startswith("[No text recognized]")
+    assert _range_in(_note(text)) == (1, total)
+
+
+def test_no_reader_used_names_every_page(readers, monkeypatch):
+    total = RENDER_LIMIT + 2
+    readers("cloud")
+    _no_vision(monkeypatch)
+    monkeypatch.setattr(ocr, "_aws_available", lambda: False)  # no credentials
+
+    text = convert_document(_scan(total), ".pdf", "scan.pdf")
+
+    assert _pages_in(text) == []
+    assert _range_in(_note(text)) == (1, total)
+
+
+def test_pages_apple_vision_examined_and_found_blank_count_as_read(readers, monkeypatch):
+    """Apple Vision completed on every rendered page and found no text, and the
+    cloud reader found none either: the pages were read, so no note."""
+    total = RENDER_LIMIT - 1
+    state = readers("cloud")
+    import server.costs.calls as calls
+
+    def empty(client, *, model_id, body, source, **kwargs):
+        state["sent"].append(1)
+        return {"content": [{"type": "text", "text": ""}]}
+
+    monkeypatch.setattr(calls, "invoke_claude", empty)
+
+    text = convert_document(_scan(total), ".pdf", "scan.pdf")
+
+    assert state["sent"] == [1]
+    assert text == "[No text recognized]"

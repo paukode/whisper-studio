@@ -16,7 +16,11 @@ def extract_pdf(content: bytes, markitdown_text: str) -> str:
 
     The OCR text ends with a note when it does not cover the whole document:
     the note names the exact pages that are not in the text, whether the
-    render limit here or a reader's own limit left them out."""
+    render limit here, a reader's own limit, or a reader that failed or was
+    not used left them out. One range covers them all: the pages after the
+    ones ``ocr_pages`` reports as covered (see there for how a page that
+    Apple Vision examined and found blank counts) are either rendered and
+    not covered, or not rendered."""
     stripped = "".join((markitdown_text or "").split())
     if len(stripped) >= _SCANNED_TEXT_THRESHOLD:
         return markitdown_text
@@ -27,8 +31,8 @@ def extract_pdf(content: bytes, markitdown_text: str) -> str:
 
     from server.extract.ocr import ocr_pages
 
-    text, read = ocr_pages(images)
-    return (text or "[No text recognized]") + _unread_note(read, total)
+    text, covered = ocr_pages(images)
+    return (text or "[No text recognized]") + _unread_note(covered, total)
 
 
 def _unread_note(read: int, total: int) -> str:
@@ -38,6 +42,8 @@ def _unread_note(read: int, total: int) -> str:
         return ""
     first = read + 1
     left = f"page {total} is" if first == total else f"pages {first} to {total} are"
+    if read <= 0:
+        return f"\n\n[OCR read none of the {total} pages: {left} not in this text.]"
     return f"\n\n[OCR read the first {read} of {total} pages: {left} not in this text.]"
 
 
