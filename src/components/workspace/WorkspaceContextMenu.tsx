@@ -2,7 +2,7 @@ import React, { useCallback, useState, useRef, useEffect } from 'react';
 import { ContextMenu, type MenuItem } from '@/components/common/ContextMenu';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { useUIStore } from '@/stores/uiStore';
-import { deleteFile, writeFile, listDir, queryFile, rawFileUrl } from '@/api/workspace';
+import { deleteFile, writeFile, listDir, readWorkspaceFile, rawFileUrl } from '@/api/workspace';
 import { get, post } from '@/api/client';
 import { toError } from '@/utils/toError';
 
@@ -159,7 +159,7 @@ export const WorkspaceContextMenu: React.FC<WorkspaceContextMenuProps> = ({
       if (mode === 'new-folder') {
         await post('/api/workspace/mkdir', { path: newPath });
       } else {
-        await writeFile(newPath, '');
+        await writeFile(newPath, '', useUIStore.getState().wsPath);
       }
       await refreshTree();
       if (mode === 'new-file') onFileSelect(newPath);
@@ -218,11 +218,12 @@ export const WorkspaceContextMenu: React.FC<WorkspaceContextMenuProps> = ({
   const handleOpenPreview = useCallback(async () => {
     onClose();
     try {
-      const data = await queryFile(path);
+      const root = useUIStore.getState().wsPath;
+      const data = await readWorkspaceFile(path, root);
       if ('binary' in data && data.binary) {
         const info = data as { type: string };
         if (info.type === 'image') {
-          const url = rawFileUrl(path);
+          const url = rawFileUrl(path, root);
           useUIStore.getState().pushDialog({
             kind: 'open',
             title: fileName,
@@ -285,7 +286,8 @@ export const WorkspaceContextMenu: React.FC<WorkspaceContextMenuProps> = ({
     const pathB = path;
     _compareSelection = null;
     try {
-      const [dataA, dataB] = await Promise.all([queryFile(pathA), queryFile(pathB)]);
+      const root = useUIStore.getState().wsPath;
+      const [dataA, dataB] = await Promise.all([readWorkspaceFile(pathA, root), readWorkspaceFile(pathB, root)]);
       const contentA = 'content' in dataA ? (dataA.content as string) : '';
       const contentB = 'content' in dataB ? (dataB.content as string) : '';
       // Language for highlighting — use the right-hand file's extension.

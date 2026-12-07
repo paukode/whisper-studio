@@ -30,9 +30,37 @@ export function queryFile(path: string): Promise<TextFileInfo | BinaryFileInfo> 
   return get<TextFileInfo | BinaryFileInfo>(`/api/workspace/file?path=${encodeURIComponent(path)}`);
 }
 
-/** Get the raw file URL for use in img/iframe/embed src attributes. */
-export function rawFileUrl(path: string): string {
-  return `/api/workspace/file?path=${encodeURIComponent(path)}&raw=true`;
+/** The query of a request for a file of the workspace `root`. The server
+ *  serves it only while `root` is the connected folder, and answers 409 with
+ *  no data otherwise (server/workspace/routes/expected_root.py). */
+const fileQuery = (path: string, root: string): string =>
+  `path=${encodeURIComponent(path)}&root=${encodeURIComponent(root)}`;
+
+/** A file of the workspace `root`: its text, or {binary:true, type} for a
+ *  binary file. Rejects (ApiError 409) when `root` is not connected. */
+export function readWorkspaceFile(path: string, root: string): Promise<TextFileInfo | BinaryFileInfo> {
+  return get<TextFileInfo | BinaryFileInfo>(`/api/workspace/file?${fileQuery(path, root)}`);
+}
+
+/** The raw bytes URL of a file of the workspace `root`, for img/iframe/embed
+ *  src attributes and the Office viewers. */
+export function rawFileUrl(path: string, root: string): string {
+  return `/api/workspace/file?${fileQuery(path, root)}&raw=true`;
+}
+
+/** Files (and folders with `folders`) of the workspace `root` whose names
+ *  match `query`. Rejects (ApiError 409) when `root` is not connected. */
+export async function searchWorkspaceFiles(
+  query: string,
+  root: string,
+  opts: { limit: number; folders?: boolean },
+): Promise<Array<{ path: string; folder?: boolean }>> {
+  const params = new URLSearchParams({ q: query, root, limit: String(opts.limit) });
+  if (opts.folders) params.set('folders', 'true');
+  const data = await get<{ results: Array<{ path: string; folder?: boolean }> }>(
+    `/api/workspace/search-files?${params.toString()}`,
+  );
+  return data.results ?? [];
 }
 
 /** Raw URL for a chat 'source' file. Unlike rawFileUrl (workspace-relative),
@@ -98,8 +126,10 @@ export function openInDefaultApp(path: string): Promise<void> {
   return post<void>('/api/workspace/open-with', { path });
 }
 
-export function writeFile(path: string, content: string): Promise<void> {
-  return post<void>('/api/workspace/write', { path, content });
+/** Write text to a file of the workspace `root`. The server refuses (409)
+ *  and writes nothing when `root` is not connected. */
+export function writeFile(path: string, content: string, root: string): Promise<void> {
+  return post<void>('/api/workspace/write', { path, content, root });
 }
 
 export function deleteFile(path: string): Promise<void> {
@@ -337,9 +367,10 @@ export function clearUnindexedRecents(): Promise<{ recent: string[] }> {
 }
 
 
-/** A workspace file's raw bytes as a browser File, named after its path. */
-export async function fetchWorkspaceFile(path: string, signal?: AbortSignal): Promise<File> {
-  const resp = await fetch(`/api/workspace/file?path=${encodeURIComponent(path)}&raw=true`, { signal });
+/** The raw bytes of a file of the workspace `root` as a browser File, named
+ *  after its path. */
+export async function fetchWorkspaceFile(path: string, root: string, signal?: AbortSignal): Promise<File> {
+  const resp = await fetch(rawFileUrl(path, root), { signal });
   if (!resp.ok) throw new Error(`Could not read ${path}: ${await readErrorBody(resp)}`);
   const blob = await resp.blob();
   const name = path.split('/').pop() || path;
@@ -366,13 +397,15 @@ export async function attachWorkspaceFolder(
  *  with the server's reason, for example a size limit. The server reads a
  *  document into text before it answers, so a large PDF holds the request
  *  (and one of the browser's 6 connections to the app) for minutes: abort it
- *  with `signal` when nothing waits for it any more. */
+ *  with `signal` when nothing waits for it any more. `root` is the workspace
+ *  the path belongs to. */
 export async function uploadWorkspaceFile(
   path: string,
+  root: string,
   signal?: AbortSignal,
 ): Promise<{ id: string; filename: string }> {
   const formData = new FormData();
-  formData.append('files', await fetchWorkspaceFile(path, signal));
+  formData.append('files', await fetchWorkspaceFile(path, root, signal));
   const response = await fetch('/api/upload', { method: 'POST', body: formData, signal });
   if (!response.ok) throw new Error(await readErrorBody(response));
   const data = (await response.json()) as { attachments: Array<{ id: string; filename: string }> };

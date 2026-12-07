@@ -2,14 +2,9 @@ import React, { useCallback, useRef, useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { useUIStore } from '@/stores/uiStore';
-import { indexStatus, openInDefaultApp } from '@/api/workspace';
-import {
-  CSV_EXTS,
-  MARKDOWN_EXTS,
-  getExtension,
-  openWorkspaceFile,
-  refreshOpenTabs,
-} from '@/services/workspaceFiles';
+import { indexStatus, openInDefaultApp, searchWorkspaceFiles } from '@/api/workspace';
+import { CSV_EXTS, MARKDOWN_EXTS, getExtension } from '@/services/workspaceFiles';
+import { openFileTab, rereadOpenTabs } from '@/stores/workspaceTabReads';
 import { FileTree } from './FileTree';
 import { EditorTabs } from './EditorTabs';
 import { MonacoEditor } from './MonacoEditor';
@@ -27,7 +22,6 @@ import { WorkspaceContextMenu, type ContextMenuState } from './WorkspaceContextM
 import { GitChangesPanel } from '@/components/git/GitChangesPanel';
 import { disconnectWorkspace } from '@/services/workspaceConnection';
 import { toError } from '@/utils/toError';
-import { get } from '@/api/client';
 
 export interface WorkspacePanelProps {
   onCollapse?: () => void;
@@ -63,9 +57,11 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({ onCollapse }) =>
   // Reload non-dirty open tabs when workspace files change (AI writes, approvals, etc.)
   useEffect(() => {
     const handler = (e: Event) => {
-      // The watcher names the files whose content changed; a request naming
-      // none (the header button, an AI write) re-reads every open tab.
-      refreshOpenTabs(((e as CustomEvent).detail as { files?: string[] | null } | null)?.files);
+      // The watcher names the files whose content changed, and the folder
+      // they are in; a request naming none (the header button, an AI write)
+      // re-reads every open tab of the folder connected now.
+      const detail = (e as CustomEvent).detail as { files?: string[] | null; root?: string } | null;
+      rereadOpenTabs(detail?.files, detail?.root);
     };
     window.addEventListener('whisper-workspace-refresh', handler);
     return () => window.removeEventListener('whisper-workspace-refresh', handler);
@@ -94,17 +90,14 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({ onCollapse }) =>
   const wsPath = useUIStore((s) => s.wsPath);
 
   // File search via react-query, keyed on the connected root and the debounced
-  // query: the server searches the folder connected now, so the same query in
-  // another folder is another search. Disabled (and so not run) while the
-  // query is empty.
+  // query. The request names that root, and the server searches it only while
+  // it is still connected (409 and no results otherwise), so an entry under
+  // one root never holds another folder's files. Disabled (and so not run)
+  // while the query is empty.
   const { data: searchData, error: searchError } = useQuery({
     queryKey: ['file-search', wsPath, debouncedQuery],
-    queryFn: async (): Promise<Array<{ path: string }>> => {
-      const data = await get<{ results: Array<{ path: string }> }>(
-        `/api/workspace/search-files?q=${encodeURIComponent(debouncedQuery)}&limit=100`,
-      );
-      return data.results;
-    },
+    queryFn: (): Promise<Array<{ path: string }>> =>
+      searchWorkspaceFiles(debouncedQuery, wsPath, { limit: 100 }),
     enabled: debouncedQuery.length > 0,
   });
 
@@ -124,8 +117,8 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({ onCollapse }) =>
   });
   const wsIndexed = !!wsIndexStatus?.indexed;
 
-  /** File open handler (services/workspaceFiles.ts routes the file to its viewer). */
-  const handleFileSelect = useCallback((path: string) => openWorkspaceFile(path), []);
+  /** File open handler (stores/workspaceTabReads.ts routes the file to its viewer). */
+  const handleFileSelect = useCallback((path: string) => openFileTab(path), []);
 
   const handleContentChange = useCallback(
     (content: string) => {

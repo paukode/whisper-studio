@@ -78,6 +78,63 @@ describe.each([
     expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 
+  it('a request for A that reaches the server after B connected never fills the entry of A', async () => {
+    // The server's side: which folder is connected, and the requests that
+    // have not reached it yet. A request naming another root gets 409 and no
+    // bytes, as the real server does (server/workspace/routes/expected_root.py).
+    let connected = ALPHA;
+    const held: Array<() => void> = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      (input) =>
+        new Promise<Response>((resolve) => {
+          held.push(() => {
+            const root = new URL(String(input), 'http://x').searchParams.get('root');
+            if (root !== null && root !== connected) {
+              resolve(new Response(JSON.stringify({ error: 'not connected' }), { status: 409 }));
+              return;
+            }
+            const folder = connected.split('/').pop();
+            resolve(new Response(new TextEncoder().encode(`document of ${folder}`), { status: 200 }));
+          });
+        }),
+    );
+    const settle = async (i: number) => {
+      await act(async () => {
+        held[i]();
+        await new Promise((r) => setTimeout(r, 0));
+      });
+    };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { rerender } = render(<QueryClientProvider client={client}>{viewer('a')}</QueryClientProvider>);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(held).toHaveLength(1);
+
+    // B connects before the request of A reaches the server.
+    connected = BETA;
+    act(() => useUIStore.getState().setWsConnected(true, BETA));
+    rerender(<QueryClientProvider client={client}>{viewer('b')}</QueryClientProvider>);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    await settle(1);
+    expect(await screen.findByText('document of beta')).toBeTruthy();
+    await settle(0);
+
+    // Back to A while its entry would still be fresh (staleTime 30 s).
+    connected = ALPHA;
+    act(() => useUIStore.getState().setWsConnected(true, ALPHA));
+    rerender(<QueryClientProvider client={client}>{viewer('a2')}</QueryClientProvider>);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(screen.queryByText('document of beta')).toBeNull();
+    await settle(held.length - 1);
+    expect(await screen.findByText('document of alpha')).toBeTruthy();
+    expect(screen.queryByText('document of beta')).toBeNull();
+  });
+
   it('keeps one cache entry for one document of one folder', async () => {
     const fetchSpy = serveConnectedFolder();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

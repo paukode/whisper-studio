@@ -1,4 +1,4 @@
-import { queryFile } from '@/api/workspace';
+import { readWorkspaceFile } from '@/api/workspace';
 import { useUIStore } from '@/stores/uiStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import type { EditorTab } from '@/types/workspace';
@@ -32,7 +32,7 @@ export function syncAutoAppliedTab(
   const ws = useWorkspaceStore.getState();
   const root = workspaceRoot || useUIStore.getState().wsPath || undefined;
   const tab = ws.editorTabs.find((t) => t.path === path);
-  if (!tab || tab.root !== root) return;
+  if (!root || !tab || tab.root !== root) return;
   if (!holdsNoUserEdits(tab)) {
     useUIStore.getState().addToast({
       type: 'warning',
@@ -45,14 +45,19 @@ export function syncAutoAppliedTab(
   }
   const content = written ?? tab.content;
   ws.applyWrite(path, content);
-  queryFile(path)
+  // The re-read names the write's root, so the server answers only while that
+  // folder is connected, and it lands only in the tab opening that took the
+  // write: a tab closed and opened again at the path is another file view.
+  const { instanceId } = tab;
+  if (instanceId === undefined) return;
+  readWorkspaceFile(path, root)
     .then((data) => {
       if (!('content' in data) || typeof data.content !== 'string' || data.content === content) {
         return;
       }
       const store = useWorkspaceStore.getState();
-      const current = store.editorTabs.find((t) => t.path === path);
-      if (current && current.root === root && current.content === content) {
+      const current = store.editorTabs.find((t) => t.instanceId === instanceId);
+      if (current && current.content === content) {
         store.applyWrite(path, data.content);
       }
     })

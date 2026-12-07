@@ -331,9 +331,11 @@ export function openEventChannel(): void {
       // The connected folder changed on disk (server/workspace/watcher.py).
       // Delivered as the event the AI-write flows and the header button
       // already dispatch, with the folders and files it names in the detail
-      // so the tree, the open tabs and the git panel narrow their work.
-      const { dirs, files } = parsed.workspace_changed;
-      window.dispatchEvent(new CustomEvent('whisper-workspace-refresh', { detail: { dirs, files } }));
+      // so the tree, the open tabs and the git panel narrow their work. The
+      // root says which folder changed: the open tabs re-read nothing for a
+      // folder that is no longer connected.
+      const { root, dirs, files } = parsed.workspace_changed;
+      window.dispatchEvent(new CustomEvent('whisper-workspace-refresh', { detail: { root, dirs, files } }));
       return;
     }
     if (parsed?.mcp_changed) {

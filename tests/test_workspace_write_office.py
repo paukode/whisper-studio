@@ -29,19 +29,25 @@ def _client():
 def test_a_text_save_over_an_office_document_is_refused(ws, name):
     package = b"PK\x03\x04 office package bytes"
     (ws / name).write_bytes(package)
-    resp = _client().post("/api/workspace/write", json={"path": name, "content": ""})
+    resp = _client().post(
+        "/api/workspace/write", json={"path": name, "content": "", "root": str(ws)}
+    )
     assert resp.status_code == 415
     assert "nothing was written" in resp.json()["error"]
     assert (ws / name).read_bytes() == package
 
 
 def test_a_new_office_file_is_not_created_as_text(ws):
-    resp = _client().post("/api/workspace/write", json={"path": "new.docx", "content": ""})
+    resp = _client().post(
+        "/api/workspace/write", json={"path": "new.docx", "content": "", "root": str(ws)}
+    )
     assert resp.status_code == 415
     assert not (ws / "new.docx").exists()
 
 
 def test_a_text_file_still_saves(ws):
-    resp = _client().post("/api/workspace/write", json={"path": "notes.md", "content": "hi\n"})
+    resp = _client().post(
+        "/api/workspace/write", json={"path": "notes.md", "content": "hi\n", "root": str(ws)}
+    )
     assert resp.status_code == 200
     assert (ws / "notes.md").read_text() == "hi\n"
