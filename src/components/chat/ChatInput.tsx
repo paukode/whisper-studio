@@ -1,5 +1,5 @@
 import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
-import { useActiveChatStore, getActiveChatStore } from '@/stores/sessionRuntimes';
+import { useActiveChatStore, getChatStore } from '@/stores/sessionRuntimes';
 import { useSessionStore } from '@/stores/sessionStore';
 import { connectedPrompts, connectedResources, useMcpStore } from '@/stores/mcpStore';
 import { chatModelBlockReason, useSettingsStore } from '@/stores/settingsStore';
@@ -69,7 +69,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
   const composerRef = useRef<ComposerHandle>(null);
   const acRef = useRef<HTMLDivElement>(null);
 
-  const chatStream = useChatStream();
+  // Commands as well as ordinary sends can wait before they reach the stream.
+  const chatStream = useChatStream(sessionId);
   const { mic, handleMicClick, inputTextRef, submitRef, stopMic } = useDictationInput({
     text,
     setText,
@@ -442,7 +443,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
       // apply to steering one already in flight. Strictly binary: only
       // clear the composer once delivery is CONFIRMED — on failure the
       // text stays put (nothing was sent) so it's obvious and easy to retry.
-      if (getActiveChatStore().getState().isStreaming) {
+      if (getChatStore(sessionId).getState().isStreaming) {
         // Files alone cannot join a running turn: they stay in the composer.
         if (!trimmed) return;
         const delivered = await chatStream.sendMidTurn(trimmed);

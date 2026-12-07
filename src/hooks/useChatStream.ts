@@ -64,8 +64,8 @@ export interface SendOptions {
     | Array<{ tool_use_id: string; content: string }>;
   attachmentIds?: string[];
   attachmentNames?: string[];
-  /** The session the turn belongs to. Default: the one active at call time. */
-  sessionId?: string;
+  /** Omitted: the chat active at call time. Null: a new chat. */
+  sessionId?: string | null;
   /** The id of the user row this send adds: an edit's new version head
    *  (./chatStream/versions). Default: a new id. */
   rowId?: string;
@@ -215,20 +215,16 @@ function refuseSend(sessionId: string | null | undefined, leg: number | undefine
 export async function sendChatTurn(question: string, opts?: SendOptions): Promise<boolean> {
   const sessionStore = useSessionStore.getState;
 
+  // Bind before the first wait. An explicit null came from the welcome
+  // composer: it starts a session, never sends into a newly selected chat.
+  const boundSessionId = opts?.sessionId === undefined ? sessionStore().currentSessionId : opts.sessionId;
   // A fresh send waits until its chat holds the rows the event channel
   // missed while it was down (stores/reconnectRecovery). A continuation and
   // a wake do not wait. On a failure the recovery says why in a toast.
-  if (!opts?.approvedToolResult && !opts?.runtimeWake
-    && !(await awaitRecovery(opts?.sessionId ?? sessionStore().currentSessionId))) {
-    return refuseSend(opts?.sessionId ?? sessionStore().currentSessionId, opts?.leg);
+  if (!opts?.approvedToolResult && !opts?.runtimeWake && !(await awaitRecovery(boundSessionId))) {
+    return refuseSend(boundSessionId, opts?.leg);
   }
   const settings = useSettingsStore.getState();
-
-  // Resolve the owning session ONCE, at call time: every store access below
-  // goes through this binding, so a session switch (also one during the
-  // consent prompt) changes nothing about where this stream writes. A send
-  // with no session yet makes one only once it is sure to run.
-  const boundSessionId = opts?.sessionId ?? sessionStore().currentSessionId;
 
   // Model + effort + response length. Resolved once: the body carries them,
   // and any card this turn pauses on keeps the same values so the resumed
@@ -615,10 +611,10 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
 }
 
 /**
- * Hook providing chat stream send/abort functionality. `send` targets the
- * session that is active at CALL time; everything after that is bound.
+ * Bind the composer's operations to its session, including commands that
+ * call send after a wait. Without a binding, use the chat active at call time.
  */
-export function useChatStream(): UseChatStreamReturn {
+export function useChatStream(sessionId?: string | null): UseChatStreamReturn {
   // Re-attach the live SSE event log to ``window.__lastSSE`` on each
   // mount so HMR doesn't strand devtools subscribers on a stale array.
   useEffect(() => {
@@ -631,8 +627,8 @@ export function useChatStream(): UseChatStreamReturn {
   }, []);
 
   const send = useCallback(
-    (question: string, opts?: SendOptions) => sendChatTurn(question, opts),
-    [],
+    (question: string, opts?: SendOptions) => sendChatTurn(question, { sessionId, ...opts }),
+    [sessionId],
   );
 
   // Send a message while THIS session's turn is already streaming. Unlike
@@ -645,7 +641,7 @@ export function useChatStream(): UseChatStreamReturn {
   // but wasn't, or quietly turns into something else. Returns whether it was
   // delivered, so the composer only clears the input on confirmed success.
   const sendMidTurn = useCallback(async (question: string): Promise<boolean> => {
-    const activeSessionId = useSessionStore.getState().currentSessionId;
+    const activeSessionId = sessionId === undefined ? useSessionStore.getState().currentSessionId : sessionId;
     if (!activeSessionId) {
       // Every outcome of a send attempt tells the user what happened; a
       // silent false would look like a dead Enter key.
@@ -753,13 +749,12 @@ export function useChatStream(): UseChatStreamReturn {
       });
     }
     return delivered;
-  }, []);
+  }, [sessionId]);
 
-  // Stop button: instant kill of the session the user is LOOKING AT (state
-  // finalized synchronously). Other sessions keep streaming.
+  // Stop button: other sessions keep streaming.
   const abort = useCallback(() => {
-    killSessionStream(useSessionStore.getState().currentSessionId);
-  }, []);
+    killSessionStream(sessionId === undefined ? useSessionStore.getState().currentSessionId : sessionId);
+  }, [sessionId]);
 
   return { send, sendMidTurn, abort };
 }
