@@ -17,7 +17,16 @@ from server.extract.outline import build_outline, get_section  # re-exported
 
 log = logging.getLogger("whisper-studio")
 
-__all__ = ["convert_document", "build_outline", "get_section", "ocr_image_bytes"]
+__all__ = [
+    "convert_document",
+    "convert_document_path",
+    "build_outline",
+    "get_section",
+    "ocr_image_bytes",
+]
+
+# The specializers that read the document's bytes besides MarkItDown's text.
+_NEEDS_BYTES = {".pdf", ".xlsx", ".csv"}
 
 
 def convert_document(content: bytes, ext: str, filename: str) -> str:
@@ -29,7 +38,9 @@ def convert_document(content: bytes, ext: str, filename: str) -> str:
     uses, so the reader sees why the content is missing. A PDF whose MarkItDown
     pass fails still goes on to the OCR pass, because MarkItDown often raises
     on scanned PDFs. Callers on the event loop must wrap this in
-    ``asyncio.to_thread``.
+    ``asyncio.to_thread``. MarkItDown reads a file, so this writes the bytes
+    to a temporary copy; a caller that already has the document in a file
+    uses :func:`convert_document_path`.
     """
     try:
         return _convert(content, ext, filename)
@@ -38,27 +49,54 @@ def convert_document(content: bytes, ext: str, filename: str) -> str:
         return f"[Error extracting {filename}: {e}]"
 
 
+def convert_document_path(src: str, ext: str, filename: str) -> str:
+    """Blocking: :func:`convert_document` for a document already in the file
+    ``src`` (its name must end in ``ext``). MarkItDown reads ``src`` itself,
+    so no temporary copy is made: the conversion child converts the file the
+    parent staged, and a killed child leaves nothing behind."""
+    try:
+        md_text = _markitdown(src, ext, filename)
+        content = b""
+        if ext in _NEEDS_BYTES:
+            with open(src, "rb") as f:
+                content = f.read()
+        return _specialize(content, ext, md_text)
+    except Exception as e:
+        log.warning("document extraction failed for %s: %s", filename, e)
+        return f"[Error extracting {filename}: {e}]"
+
+
 def _convert(content: bytes, ext: str, filename: str) -> str:
-    md_text = ""
     tmp_path = None
     try:
-        from markitdown import MarkItDown
-
         with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as tmp:
             tmp.write(content)
             tmp_path = tmp.name
-        md_text = MarkItDown().convert(tmp_path).text_content or ""
-    except Exception as e:
-        if ext != ".pdf":
-            raise
-        log.warning("markitdown failed for %s (%s); trying OCR", filename, e)
+        md_text = _markitdown(tmp_path, ext, filename)
     finally:
         if tmp_path:
             try:
                 os.unlink(tmp_path)
             except OSError as unlink_err:
                 log.debug("attachment temp cleanup failed for %s: %s", tmp_path, unlink_err)
+    return _specialize(content, ext, md_text)
 
+
+def _markitdown(path: str, ext: str, filename: str) -> str:
+    """MarkItDown's text of the file at ``path``. A PDF it cannot read gives
+    "" (the OCR pass reads it); any other failure raises."""
+    try:
+        from markitdown import MarkItDown
+
+        return MarkItDown().convert(path).text_content or ""
+    except Exception as e:
+        if ext != ".pdf":
+            raise
+        log.warning("markitdown failed for %s (%s); trying OCR", filename, e)
+        return ""
+
+
+def _specialize(content: bytes, ext: str, md_text: str) -> str:
     if ext == ".pdf":
         from server.extract.pdf import extract_pdf
 

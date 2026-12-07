@@ -5,7 +5,7 @@ For each changed file, ask an LLM to extract typed entity-to-entity relations
 entities. The engine is chosen per workspace in that folder's menu and passed to
 ``extract_relations(..., engine=...)``:
   - "haiku": Bedrock Claude Haiku (cloud; needs AWS creds; never in Local mode,
-    where it extracts nothing).
+    where the pass does not run and the file stays unmapped).
   - "local" (follow the installed on-device model, engines.resolve_local_model)
     or a specific on-device model key.
 Endpoints are validated against the known entity list so the LLM can't invent
@@ -20,6 +20,7 @@ import re
 
 from .config import TYPED_RELATIONS_MAX_CHARS, TYPED_RELATIONS_MAX_ENTITIES
 from .relations_vocab import canonicalize_predicate, prompt_block
+from .store.entities import _norm_entity
 
 log = logging.getLogger("whisper-studio")
 
@@ -46,7 +47,7 @@ def extract_relations(
     ``entity_names`` (canonical spelling) and ``score`` the 1–5 strength. Empty
     when there are fewer than two entities or the text states no relation.
     None when the engine could not answer (a failed call, a local model that
-    is not downloaded): the pass did not run. ``engine`` is the
+    is not downloaded, Haiku refused in Local mode): the pass did not run. ``engine`` is the
     per-workspace choice: "haiku" (cloud) or an on-device model key (see
     ``engines.resolve_local_model``); anything else extracts nothing."""
     from . import engines as _engines
@@ -64,8 +65,10 @@ def extract_relations(
         if not cloud_allowed():
             # Local mode never calls Bedrock; the build already skips this pass
             # (wssettings.settings_for_build), and a direct caller does too.
+            # None, not []: the pass did not run, so the file stays unmapped
+            # and a later build in cloud mode maps it.
             log.debug("typed relations: Local mode, Haiku engine skipped")
-            return []
+            return None
         return _extract_via_haiku(user, names)
     return []  # "none" / unknown — nothing to extract
 
@@ -127,8 +130,9 @@ def _extract_via_local(
 def parse_relations(out_text: str, entity_names: list[str]) -> list[tuple[str, str, str, float]]:
     """Parse the LLM's JSON array into ``(source, target, type, score)`` tuples.
 
-    Keeps only relations whose endpoints match a known entity (case-insensitively,
-    mapped back to canonical spelling) AND whose predicate maps onto the closed
+    Keeps only relations whose endpoints match a known entity (through the
+    dedupe normaliser ``store.entities._norm_entity``, so case, spacing,
+    possessive and punctuation variants match; mapped back to canonical spelling) AND whose predicate maps onto the closed
     vocabulary — an exact predicate is kept, a known synonym is remapped (swapping
     source/target when it inverts the relation), and anything else is dropped
     rather than kept as noise. ``score`` is the 1–5 strength (default 3.0)."""
@@ -139,14 +143,15 @@ def parse_relations(out_text: str, entity_names: list[str]) -> list[tuple[str, s
         arr = json.loads(m.group())
     except Exception:
         return []
-    by_lower = {n.lower(): n for n in entity_names}
+    by_norm = {_norm_entity(n): n for n in entity_names}
+    by_norm.pop("", None)  # an empty span never matches a name
     rels: list[tuple[str, str, str, float]] = []
     seen = set()
     for item in arr if isinstance(arr, list) else []:
         if not isinstance(item, dict):
             continue
-        s = by_lower.get(str(item.get("source", "")).strip().lower())
-        t = by_lower.get(str(item.get("target", "")).strip().lower())
+        s = by_norm.get(_norm_entity(str(item.get("source", ""))))
+        t = by_norm.get(_norm_entity(str(item.get("target", ""))))
         mapped = canonicalize_predicate(str(item.get("type", "")))
         try:
             score = max(1.0, min(float(item.get("strength", 3)), 5.0))

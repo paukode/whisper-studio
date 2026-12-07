@@ -52,27 +52,10 @@ from .config import (
     profile_for_ext,
 )
 from .query_gate import has_content_word
+from .walk import SourceUnreadable as SourceUnreadable
+from .walk import iter_files as _iter_files
 
 log = logging.getLogger("whisper-studio")
-
-# Directories never worth indexing — VCS, deps, build output, caches.
-# Dot directories are skipped separately (see _iter_files), so none are listed here.
-_IGNORE_DIRS = {
-    "node_modules",
-    "venv",
-    "__pycache__",
-    "dist",
-    "build",
-    "target",
-    "models",
-}
-
-# Everything we know how to turn into text: plain text/code, spreadsheets
-# (schema+sample), rich docs (MarkItDown + PDF OCR), images (OCR), and
-# audio/video (local transcription).
-_INDEXABLE = (
-    TEXT_EXTENSIONS | SHEET_EXTENSIONS | RICH_DOC_EXTENSIONS | IMAGE_EXTENSIONS | MEDIA_EXTENSIONS
-)
 
 # Heading-structured docs (markdown + rich docs MarkItDown renders with # headings):
 # a chunk's section breadcrumb is folded into its embedding input. Excludes code
@@ -81,42 +64,6 @@ _HEADING_DOC_EXTS = {".md", ".mdx", ".rst"} | RICH_DOC_EXTENSIONS
 
 # Base64 image blobs MarkItDown inlines for DOCX/HTML are huge embedding noise.
 _DATA_URI_RE = re.compile(r"data:[\w.+-]+/[\w.+-]+;base64,[A-Za-z0-9+/=]+")
-
-
-class SourceUnreadable(RuntimeError):
-    """The folder of an index cannot be listed (a volume that is not mounted,
-    a folder that was removed, no permission). The build stops before it
-    changes the index: a walk that cannot read proves nothing is gone."""
-
-
-def _iter_files(ws_root: str, unreadable: list[str]):
-    """Yield (abs_path, rel_path) for every indexable file under ws_root.
-
-    A subfolder that cannot be listed goes into ``unreadable`` (its relative
-    path) and the walk goes on. When the folder itself cannot be listed, or
-    an error does not say where it happened, the walk raises
-    :class:`SourceUnreadable`."""
-    if not os.path.isdir(ws_root):
-        raise SourceUnreadable(f"The folder is not there: {ws_root}. Its index is unchanged.")
-
-    def _failed(err: OSError) -> None:
-        where = os.path.abspath(err.filename) if isinstance(err.filename, str) else ""
-        if not where or where == ws_root:
-            raise SourceUnreadable(
-                f"The folder cannot be read: {ws_root} ({err.strerror or err}). "
-                "Its index is unchanged."
-            ) from err
-        log.warning("Index: cannot list %s (%s); its indexed files are kept", where, err.strerror)
-        unreadable.append(os.path.relpath(where, ws_root))
-
-    for dirpath, dirnames, filenames in os.walk(ws_root, onerror=_failed):
-        dirnames[:] = [d for d in dirnames if d not in _IGNORE_DIRS and not d.startswith(".")]
-        for name in filenames:
-            ext = os.path.splitext(name)[1].lower()
-            if ext not in _INDEXABLE:
-                continue
-            ap = os.path.join(dirpath, name)
-            yield ap, os.path.relpath(ap, ws_root)
 
 
 def _file_hash(path: str) -> str:

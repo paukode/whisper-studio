@@ -129,12 +129,21 @@ def ocr_images(images) -> str:
 
 
 def ocr_pages(images) -> tuple[str, int]:
-    """OCR a list of PIL images: ``(Markdown text, images read)``.
+    """OCR a list of PIL images: ``(Markdown text, images covered)``.
 
-    The count is how many of ``images``, from the first, the text covers.
-    Apple Vision reads all of them. Haiku reads the first _MAX_HAIKU_IMAGES,
-    so its text covers fewer pages than a longer document has, and the caller
-    must say which (server/extract/pdf.py does).
+    The count is how many of ``images``, from the first, a reader really
+    covered, so the caller can name the rest (server/extract/pdf.py does):
+      - Apple Vision text: all of them.
+      - Haiku text: the images sent, the first _MAX_HAIKU_IMAGES. Apple
+        Vision found nothing on these images, and Haiku found text, so the
+        blank result of Apple Vision does not count for the images not sent.
+      - No text, and Apple Vision completed: all of them. Apple Vision
+        examined every image and found no text, so they are read, not
+        unread: "[No text recognized]" is the result for them.
+      - No text, and Apple Vision did not complete (it raised or is not
+        installed): 0, whether Haiku answered empty, raised, was not
+        called (Local mode, no credentials) or was refused. No reader
+        covered any image.
 
     Apple Vision (native, on-device) runs first and is the default. Haiku is
     only tried as a fallback when Apple Vision fails or is unavailable, only
@@ -149,10 +158,12 @@ def ocr_pages(images) -> tuple[str, int]:
     if not images:
         return "", 0
     # Apple Vision first: native macOS OCR, on-device, free, private.
+    covered_if_empty = 0
     try:
         text = _ocr_with_apple_vision(images)
         if text:
             return text, len(images)
+        covered_if_empty = len(images)  # it examined every image and found nothing
     except Exception as e:
         log.warning("Apple Vision OCR failed (%s); trying Haiku fallback", e)
     # Local mode: the image never leaves this Mac, whatever Apple Vision found.
@@ -161,7 +172,7 @@ def ocr_pages(images) -> tuple[str, int]:
 
     if not cloud_allowed():
         log.info("image OCR: Apple Vision found no text; Local mode skips the Haiku reader")
-        return "", len(images)
+        return "", covered_if_empty
     # Fallback: Bedrock Haiku, only when credentials are present.
     if _aws_available():
         sent = images[:_MAX_HAIKU_IMAGES]
@@ -181,4 +192,4 @@ def ocr_pages(images) -> tuple[str, int]:
             if denied:
                 # Credentials/permission won't fix themselves this run.
                 _haiku_ocr_disabled = True
-    return "", len(images)
+    return "", covered_if_empty

@@ -14,7 +14,7 @@ import os
 import numpy as np
 import pytest
 
-from server.index import build_state, embedder, extractor, paths, pipeline, store
+from server.index import build_state, embedder, extractor, paths, pipeline, store, walk
 from server.index.config import EMBED_DIM
 
 
@@ -120,11 +120,61 @@ def test_a_walk_error_with_no_location_fails_the_build(tmp_path, monkeypatch):
     ws = _folder(tmp_path)
     assert pipeline.build(ws)["files"] == 2
 
-    def broken_walk(top, onerror=None, **_kw):
-        onerror(OSError("the listing stopped"))
-        yield top, [], []
+    def broken_scandir(_path):
+        raise OSError("the listing stopped")
 
-    monkeypatch.setattr(pipeline.os, "walk", broken_walk)
+    monkeypatch.setattr(walk.os, "scandir", broken_scandir)
     with pytest.raises(pipeline.SourceUnreadable):
         pipeline.build(ws)
     assert _indexed(ws) == {"open/plan.md", "shelf/notes.md"}
+
+
+class _TypeUnknownEntry:
+    """A scandir entry whose type check fails, as on a network mount that
+    gives no entry type when the stat of a stale child folder fails."""
+
+    def __init__(self, entry):
+        self._entry = entry
+        self.name = entry.name
+        self.path = entry.path
+
+    def is_dir(self, *, follow_symlinks=True):
+        raise OSError(5, "Input/output error", self.path)
+
+    def is_symlink(self):
+        raise OSError(5, "Input/output error", self.path)
+
+
+def test_a_subfolder_whose_type_cannot_be_read_keeps_its_indexed_files(tmp_path, monkeypatch):
+    """os.walk read such an entry as a file and reported no error, so the
+    deletion pass dropped every indexed file under it."""
+    ws = _folder(tmp_path)
+    assert pipeline.build(ws)["files"] == 2
+    os.remove(os.path.join(ws, "open", "plan.md"))
+
+    real_scandir = os.scandir
+    shelf = os.path.join(ws, "shelf")
+
+    class _Listing:
+        def __init__(self, path):
+            self._it = real_scandir(path)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self._it.close()
+
+        def __iter__(self):
+            return self
+
+        def __next__(self):
+            entry = next(self._it)
+            return _TypeUnknownEntry(entry) if entry.path == shelf else entry
+
+    monkeypatch.setattr(walk.os, "scandir", _Listing)
+    stats = pipeline.build(ws)
+
+    assert _indexed(ws) == {"shelf/notes.md"}
+    assert stats["removed_files"] == 1
+    assert stats["unreadable_dirs"] == ["shelf"]

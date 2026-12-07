@@ -7,11 +7,12 @@ thread also cannot be stopped, so a cancelled upload went on converting for
 the whole 8 minutes. A child process gives the server its own interpreter
 back and dies with the upload.
 
-The parent owns every temporary path of a conversion. It makes one folder,
-puts the staged document and the result in it, and makes it the child's
-temporary folder (TMPDIR), so each file the converters make (their own copy
-of the document, page pictures for OCR) is in that folder too. A killed
-child cannot clean up after itself. The parent removes the folder.
+The parent owns every temporary path of a conversion. It makes one folder
+and puts the staged document and the result in it. The child converts the
+staged document where it is (convert_document_path), so it makes no copy of
+its own. The folder is also the child's temporary folder (TMPDIR), as a
+backstop for a temporary file a converter library makes. A killed child
+cannot clean up after itself. The parent removes the folder.
 """
 
 from __future__ import annotations
