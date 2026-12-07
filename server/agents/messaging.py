@@ -75,6 +75,13 @@ class MessageBus:
             self._mailboxes[agent_id] = []
             return list(messages)
 
+    def discard(self, agent_id: str, message_id: str) -> None:
+        """Take one queued message back out of an agent's inbox."""
+        with self._lock:
+            box = self._mailboxes.get(agent_id)
+            if box is not None:
+                box[:] = [m for m in box if m.message_id != message_id]
+
     def create_mailbox(self, agent_id: str, session_id: str = "") -> None:
         with self._lock:
             if agent_id not in self._mailboxes:

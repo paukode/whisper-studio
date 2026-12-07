@@ -14,7 +14,7 @@ import os
 
 from server.agents.fork import FORK_TYPE
 from server.agents.journal import REPORT_CHARS, delivered_text
-from server.agents.outcome import TASK_EVENTS
+from server.agents.outcome import TASK_EVENTS, is_active
 from server.tasks import registry, shell
 from server.tasks.events import emit_agent_report, emit_task_event
 from server.tasks.owner import run_owned
@@ -36,6 +36,33 @@ def _semaphore() -> asyncio.Semaphore:
     if _sem is None:
         _sem = asyncio.Semaphore(DETACHED_CONCURRENCY)
     return _sem
+
+
+class AdmissionRefused(ValueError):
+    """The session has as many agent jobs that have not ended as it may."""
+
+
+def admission_refusal(session_id: str) -> str | None:
+    """Why the session may not start one more background or resumed agent
+    run, or None when it may. Counts the session's agent jobs that have not
+    ended (pending or running, server.agents.outcome.is_active) against
+    DETACHED_PER_SESSION_CAP (server/agent_tools/spawn.py). A message to an
+    agent whose run is pending or running joins that run and needs no
+    admission.
+
+    Synchronous with no await: on the server loop nothing else runs between
+    this count and the caller's row create, so it needs no lock.
+    """
+    from server.agent_tools.spawn import DETACHED_PER_SESSION_CAP
+
+    outstanding = registry.list_tasks(session_id=session_id, active=True, kind="agent")
+    if len(outstanding) < DETACHED_PER_SESSION_CAP:
+        return None
+    return (
+        f"background-agent cap reached ({DETACHED_PER_SESSION_CAP} pending or "
+        "running). Wait for one to end (Job (action wait)) or stop one "
+        "(Job (action stop))."
+    )
 
 
 def start_detached_agent(
@@ -83,7 +110,7 @@ def start_detached_agent(
     row = registry.get_task(task_id)
     if row:
         emit_task_event(session_id, "task_started", row)
-    agent_registry.schedule(task_id, agent_type, task, session_id=session_id)
+    generation = agent_registry.schedule(task_id, agent_type, task, session_id=session_id)
 
     aio_task = asyncio.create_task(
         # Its own commands: a chat Stop in the session never reaches them.
@@ -104,24 +131,48 @@ def start_detached_agent(
                 agent_name=agent_name,
                 fork=fork,
                 asks_in_chat=asks_in_chat,
+                generation=generation,
             ),
         ),
         name=f"detached-agent-{task_id}",
     )
-    _keep_handle(task_id, aio_task)
+    _keep_handle(task_id, aio_task, generation, session_id)
     return task_id
 
 
-def _keep_handle(task_id: str, aio_task: asyncio.Task) -> None:
+def _keep_handle(
+    task_id: str, aio_task: asyncio.Task, generation: int = 0, session_id: str = ""
+) -> None:
     """Keep the coroutine of a scheduled run for Stop, until it ends. A later
-    run of the same agent has a handle of its own, which this one leaves."""
+    run of the same agent has a handle of its own, which this one leaves.
+
+    A Stop that comes before the coroutine's first step cancels it before
+    ``_run_detached`` starts, so its cleanup never runs: the claim and the row
+    would stay pending and a wait on the job would never end. The run of
+    ``generation`` then ends both here as killed, its model never called. A
+    claim that a later run holds is left alone."""
     _running[task_id] = aio_task
 
     def forget(done: asyncio.Task) -> None:
         if _running.get(task_id) is done:
             del _running[task_id]
+        if done.cancelled():
+            _end_unstarted(task_id, generation, session_id)
 
     aio_task.add_done_callback(forget)
+
+
+def _end_unstarted(task_id: str, generation: int, session_id: str) -> None:
+    """End the claim and the row of a run that was cancelled before it began."""
+    from server.agents.registry import agent_registry
+
+    if not agent_registry.unschedule(task_id, "killed", generation):
+        return
+    finished = registry.finish_task(
+        task_id, status="killed", exit_code=None, result_text="[Stopped before it started]"
+    )
+    if finished:
+        emit_task_event(session_id, TASK_EVENTS["killed"], finished)
 
 
 async def _run_detached(
@@ -141,12 +192,20 @@ async def _run_detached(
     fork=None,
     follow_up_queued: bool = False,
     asks_in_chat: bool = False,
+    generation: int = 0,
 ) -> None:
+    """One scheduled run of an agent. ``generation`` is its claim
+    (agent_registry.schedule): a resume of the same agent id that claims it
+    while this run tidies up has its own generation, its own progress channel
+    and its own handle, and this run's teardown leaves its claim and its row
+    alone."""
     from server.agents.event_bus import event_bus
     from server.agents.registry import agent_registry
     from server.agents.runtime import run_agent
 
-    channel = f"task-events:{task_id}"
+    # One channel per run: the stop sentinel of an ending run must not stop
+    # the pump of the resume that follows it.
+    channel = f"task-events:{task_id}:{generation}" if generation else f"task-events:{task_id}"
     queue = event_bus.subscribe(channel)
     pump = asyncio.create_task(_pump_events(queue, session_id, task_id, out_path))
     status = "failed"
@@ -185,6 +244,7 @@ async def _run_detached(
                 fork=fork,
                 follow_up_queued=follow_up_queued,
                 asks_in_chat=asks_in_chat,
+                generation=generation,
             )
         # The run's notes, then its report (server/agents/run_result.py).
         result_text = delivered_text(result.notes, result.output).strip()
@@ -204,7 +264,7 @@ async def _run_detached(
     finally:
         # A run that ended before it registered (a Stop while it waited for a
         # slot, a failure before it started) gives up its claim.
-        agent_registry.unschedule(task_id, status)
+        agent_registry.unschedule(task_id, status, generation)
         # Orderly pump shutdown: cancelling immediately dropped whatever was
         # still queued, including the agent's FINAL completed or killed event,
         # so the output file ended mid-run. Publish a stop sentinel so the pump
@@ -218,10 +278,14 @@ async def _run_detached(
         event_bus.unsubscribe(channel, queue)
         # The runtime's journal normally closes the registry row first (with
         # the report) and announces that; this closes and announces it only
-        # when the run never got a journal (a failure before it opened).
-        finished = registry.finish_task(
-            task_id, status=status, exit_code=None, result_text=result_text
-        )
+        # when the run never got a journal (a failure before it opened). The
+        # row is the agent's: when a later run claimed it during the awaits
+        # above, the row is that run's to close.
+        finished = None
+        if agent_registry.owns(task_id, generation):
+            finished = registry.finish_task(
+                task_id, status=status, exit_code=None, result_text=result_text
+            )
         if finished:
             emit_task_event(session_id, TASK_EVENTS[status], finished)
         # The launching turn did not wait for this result (detached) or has
@@ -304,11 +368,12 @@ def resume_agent(agent_id: str, follow_up: str, *, session_id: str = "") -> bool
 
     It gets a new run id and a new budget. The run is detached (the caller's
     turn does not wait) and its reply lands in the session as an agent
-    report. Raises ValueError when there is no stored record, and
+    report. Raises ValueError when there is no stored record,
     RecoveryRefused (a ValueError) when the record does not hold its owner
     and restrictions in full, or when a fork's record does not hold the
-    request it started with (server/agents/fork.py). Nothing is scheduled
-    then. Must be called from the server event loop.
+    request it started with (server/agents/fork.py), and AdmissionRefused (a
+    ValueError) when the session is at its cap of agent jobs
+    (admission_refusal). Nothing is scheduled then. Must be called from the server event loop.
     """
     from server.agents import journal as journal_mod
     from server.agents.runtime_support import RecoveryRefused, saved_run
@@ -333,7 +398,15 @@ def resume_agent(agent_id: str, follow_up: str, *, session_id: str = "") -> bool
     read_only = saved.read_only or (isolation != "worktree" and not asks_in_chat)
     from server.agents.registry import agent_registry
 
-    if not agent_registry.schedule(agent_id, agent_type, follow_up, session_id=sid):
+    # A run of it that has not ended takes the message: no slot needed.
+    claim = agent_registry.get(agent_id)
+    if claim is not None and is_active(claim.status):
+        return False
+    refusal = admission_refusal(sid)
+    if refusal:
+        raise AdmissionRefused(refusal)
+    generation = agent_registry.schedule(agent_id, agent_type, follow_up, session_id=sid)
+    if not generation:
         return False
     registry.ensure_active_task(
         agent_id,
@@ -373,11 +446,12 @@ def resume_agent(agent_id: str, follow_up: str, *, session_id: str = "") -> bool
                 agent_name=saved.agent_name or None,
                 follow_up_queued=True,
                 asks_in_chat=asks_in_chat,
+                generation=generation,
             ),
         ),
         name=f"resume-agent-{agent_id}",
     )
-    _keep_handle(agent_id, aio_task)
+    _keep_handle(agent_id, aio_task, generation, sid)
     return True
 
 
