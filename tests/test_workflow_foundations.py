@@ -90,6 +90,26 @@ def test_journal_write_read_and_resume_cache():
     assert hit["output"] == {"k": "v"} and hit["status"] == "completed"
 
 
+@pytest.mark.parametrize("status", ["completed", "cache_hit"])
+def test_resume_cache_reads_legacy_agent_results(status):
+    from server.workflows import journal
+
+    # Older live entries lack notes; their cache hits also lost the original
+    # agent ID, stop reason and model warning. Do not infer them from the text.
+    live_fields = {"agent_id": "a1", "stop_reason": "completed", "model_warning": "fallback"}
+    recorded = live_fields if status == "completed" else {}
+    journal.Journal("old").agent_call(
+        {"call_hash": "h", "status": status, "text": "[worktree] report", **recorded}
+    )
+    hit = journal.load_resume_cache("old")["h"].popleft()
+    assert hit["status"] == "completed"
+    assert hit["text"] == "[worktree] report"
+    assert hit["notes"] == ""
+    assert hit["stopped_early"] is False
+    for field in live_fields:
+        assert hit[field] == recorded.get(field, "")
+
+
 def test_resume_cache_fifo_multiset():
     # Two calls with the SAME hash (e.g. parallel identical agents) must both be
     # cached and replay in issue order.

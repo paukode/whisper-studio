@@ -503,14 +503,13 @@ class WorkflowRun:
             hit_at = time.time()
             self.journal.agent_call(
                 {
+                    # A later resume may replay this hit instead of the live call.
+                    **result,
                     "seq": seq,
                     "call_hash": h,
                     "phase": phase,
                     "label": opts.get("label", ""),
                     "status": "cache_hit",
-                    "text": result.get("text", ""),
-                    "output": result.get("output"),
-                    "usage": result.get("usage"),
                     "started_at": hit_at,
                     "finished_at": hit_at,
                 }
@@ -572,24 +571,13 @@ class WorkflowRun:
             self.agents_incomplete += 1
         self.journal.agent_call(
             {
+                **result,
                 "seq": seq,
                 "call_hash": h,
                 "phase": phase,
                 "label": opts.get("label", ""),
                 "status": result.get("status", "completed"),
-                # Why the agent ended ("round_limit", "deadline", ...): an
-                # incomplete agent is never replayed by a resume, so the
-                # journal says which limit stopped it.
-                "stop_reason": result.get("stop_reason", ""),
-                "text": result.get("text", ""),
-                "output": result.get("output"),
-                "usage": result.get("usage"),
                 "agent_id": result.get("agent_id") or agent_id,
-                # Non-empty when the script's opts.model was rejected (unknown
-                # key, or on-device with no agent adapter) and the run's own
-                # model was used instead — journaled so a script author can
-                # see why their override did nothing.
-                "model_warning": result.get("model_warning", ""),
                 # Wall-clock span of the call: the run card reads how many
                 # agents ran at the same time from these.
                 "started_at": started_at,

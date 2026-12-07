@@ -133,12 +133,19 @@ def load_resume_cache(run_id: str) -> dict[str, deque]:
         h = e.get("call_hash")
         if not h:
             continue
+        # Return the agent adapter's result, not the journal's metadata. An
+        # older journal has no notes and may lack the original ID or warning;
+        # keep those strings empty rather than guessing from the report.
         result = {
+            "model_warning": e.get("model_warning", ""),
             "text": e.get("text", ""),
+            "notes": e.get("notes", ""),
             "output": e.get("output"),
-            "usage": e.get("usage"),
-            "status": e.get("status") if e.get("status") != "cache_hit" else "completed",
+            "usage": e.get("usage") or {},
+            "status": "completed",
             "agent_id": e.get("agent_id", ""),
+            "stop_reason": e.get("stop_reason", ""),
+            "stopped_early": e.get("stopped_early", False),
         }
         cache.setdefault(h, deque()).append(result)
     return cache

@@ -143,6 +143,43 @@ def test_resume_cache_replays_without_running(monkeypatch):
     assert ran["n"] == 0  # live runner never called — pure cache hit
 
 
+def test_resume_preserves_the_live_agent_result_across_cache_hits():
+    from server.workflows.journal import load_resume_cache
+    from server.workflows.runtime import WorkflowRun
+
+    result = {
+        "text": "report",
+        "notes": "[worktree] Changes applied",
+        "output": {"count": 2},
+        "usage": {"output_tokens": 3, "cost_usd": 1.0},
+        "status": "completed",
+        "agent_id": "original-agent",
+        "stop_reason": "completed",
+        "stopped_early": False,
+        "model_warning": "Unknown model; used the run's model",
+    }
+    calls = []
+
+    async def fake_agent(prompt, opts):
+        calls.append(prompt)
+        return result
+
+    src = (
+        "export const meta = { name: 'x', description: 'y', phases: [] }\n"
+        "const r = await agent('work')\n"
+        "return r.notes.includes('[worktree]') ? r : null\n"
+    )
+    cache = {}
+    for run_id in ("live", "resume", "resume-again"):
+        run = WorkflowRun(run_id, src, agent_runner=fake_agent, resume_cache=cache)
+        out = _run(run.run())
+        assert out["status"] == "done", out
+        assert out["result"] == result
+        assert out["cost_usd"] == (1.0 if run_id == "live" else 0.0)
+        cache = load_resume_cache(run_id)
+    assert calls == ["work"]
+
+
 def test_events_emitted(monkeypatch):
     events = []
 
