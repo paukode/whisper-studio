@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dropRuntime, getChatStore, useRuntimeIndex } from '@/stores/sessionRuntimes';
 import type { PendingApproval } from '@/stores/chatStore';
-import { useSessionStore } from '@/stores/sessionStore';
+import { reloadHistory, useSessionStore } from '@/stores/sessionStore';
 import type { ChatMessage } from '@/types/chat';
 import { sendChatTurn } from '../useChatStream';
-import { closeWaitingCards, dropWaitingCards, SKIPPED_CARD_RESULT } from './waitingCards';
+import { SKIPPED_CARD_RESULT } from './skippedCards';
+import { closeWaitingCards, dropWaitingCards } from './waitingCards';
+import { sendWithWorkspaceRefs } from './workspaceFileTurn';
 
 const SID = 'waiting-sess';
 const chat = () => getChatStore(SID).getState();
@@ -103,6 +105,31 @@ describe('closeWaitingCards', () => {
     expect(chat().skippedCards).toEqual(['tu_wait']);
   });
 
+  it('retains unsent skips on a refresh of the same cards but not an explicit decline', () => {
+    const folder: ChatMessage = {
+      ...commandRow,
+      toolUse: [{ toolId: 'folder', toolName: 'ws_workspace_prompt', input: {}, status: 'pending' }],
+    };
+    const open = [ask, commandRow, folder, question('fruit')];
+    chat().setMessages(open);
+    chat().enqueueApproval(card('tu_b'));
+    closeWaitingCards(SID);
+    const closed = chat().messages;
+    for (const rows of [open, closed]) {
+      chat().setHistory(rows, {}, 0);
+      expect(chat().skippedCards).toEqual(['card-tu_b', 'fruit', 'folder']);
+    }
+
+    // Another window answered the folder card with "Not now".
+    const declined: ChatMessage = {
+      ...folder,
+      toolUse: [{ ...folder.toolUse![0], status: 'complete', result: 'Workspace left unchanged' }],
+    };
+    chat().setHistory([closed[0], closed[1], declined, closed[3]], {}, 0);
+    expect(chat().skippedCards).toEqual(['card-tu_b', 'fruit']);
+    expect(chat().messages[2].toolUse).toEqual(declined.toolUse);
+  });
+
   it('does nothing when no card waits', () => {
     chat().setMessages([ask, commandRow]);
     closeWaitingCards(SID);
@@ -126,14 +153,90 @@ describe('a message sent while a card waits', () => {
     expect(chat().skippedCards).toEqual([]);
   });
 
-  it('keeps the closed cards for the next send when the request fails', async () => {
-    vi.mocked(globalThis.fetch).mockImplementation(async () => new Response('down', { status: 502 }));
+  it.each([409, 502])('keeps the closed cards for a retry after a non-card HTTP %i', async (status) => {
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(status === 409
+      ? Response.json({ error: 'session_busy' }, { status })
+      : new Response('down', { status }));
     chat().setMessages([ask, commandRow]);
     chat().enqueueApproval(card('tu_b'));
 
     await sendChatTurn('Stop here.', { sessionId: SID });
 
     expect(chat().skippedCards).toEqual(['card-tu_b']);
+  });
+
+  it('retries the skipped question after a failed file upload is saved and reloaded', async () => {
+    chat().setHistory([ask, question('fruit')], {}, 0);
+    const live = {
+      id: SID, title: 'Upload', customTitle: true, generatedTitle: false, createdAt: 't1', updatedAt: 't1',
+      segments: [], chatHistory: [], speakerNames: {},
+    };
+    useSessionStore.setState({ liveSessions: { [SID]: live } });
+    let saved: ChatMessage[] = [];
+    vi.mocked(globalThis.fetch).mockImplementation(async (url, init) => {
+      if (String(url).startsWith('/api/workspace/file?')) return new Response('file contents');
+      if (url === '/api/upload') return Response.json({ detail: 'File is too large' }, { status: 413 });
+      if (url === `/api/sessions/${SID}`) {
+        if (init?.method !== 'PUT') return Response.json({ ...live, chatHistory: saved });
+        saved = JSON.parse(String(init.body)).chatHistory;
+        return Response.json({ ok: true });
+      }
+      return sseDone();
+    });
+
+    sendWithWorkspaceRefs(SID, 'Read this file.', { refs: [{ path: 'document.txt' }] });
+    await vi.waitFor(() => expect(chat().messages[2]?.content).toContain('File is too large'));
+    expect(sentChatBodies()).toEqual([]);
+    await useSessionStore.getState().saveSession(SID);
+    expect(saved.map((row) => row.role)).toEqual(['user', 'assistant', 'user']);
+    expect(saved[1].userQuestions?.[0]).toMatchObject({ toolUseId: 'fruit', skipped: true });
+    expect(await reloadHistory(SID)).toBe(true);
+
+    expect(await sendChatTurn('Continue without the file.', { sessionId: SID })).toBe(true);
+    expect(sentChatBodies().map((body) => body.skipped_cards)).toEqual([['fruit']]);
+    expect(chat().skippedCards).toEqual([]);
+  });
+
+  it('skips only the replacement card after a refused skip and a history refresh', async () => {
+    chat().setHistory([ask, question('old')], {}, 0);
+    const declined = question('declined', { answered: true, answer: 'No thanks' });
+    // The old row may still be visible, above the replacement turn.
+    const stored = [ask, question('old', { skipped: true }), { ...ask, content: 'New plan' }, declined, question('current')];
+    vi.mocked(globalThis.fetch).mockImplementation(async (url, init) => {
+      if (String(url) === `/api/sessions/${SID}`) {
+        return Response.json({ id: SID, chatHistory: stored, historyRev: 0 });
+      }
+      if (String(url) === '/api/chat') {
+        const { skipped_cards: ids } = JSON.parse(String(init?.body));
+        if (ids?.length === 1 && ids[0] === 'current') return sseDone();
+        return Response.json({ error: 'That card does not belong to the current turn.' }, { status: 409 });
+      }
+      return Response.json({ ok: true });
+    });
+
+    expect(await sendChatTurn('Skip the old question.', { sessionId: SID })).toBe(false);
+    expect(await reloadHistory(SID)).toBe(true);
+    expect(chat().skippedCards).toEqual([]);
+    expect(chat().messages[stored.length - 1].userQuestions).toEqual(question('current').userQuestions);
+    const resumed = await sendChatTurn('Skip the current question.', { sessionId: SID });
+
+    expect(sentChatBodies().map((body) => body.skipped_cards)).toEqual([['old'], ['current']]);
+    expect(resumed).toBe(true);
+    expect(chat().messages[3].userQuestions).toEqual(declined.userQuestions);
+    expect(chat().skippedCards).toEqual([]);
+  });
+
+  it('retries only the genuine skip when one ID in a batch is refused', async () => {
+    chat().setMessages([ask, question('current')]);
+    chat().addSkippedCards(['old']);
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json({
+      error: 'That card does not belong to the current turn.', rejected_skip_ids: ['old'],
+    }, { status: 409 }));
+
+    expect(await sendChatTurn('Skip these.', { sessionId: SID })).toBe(false);
+    expect(chat().skippedCards).toEqual(['current']);
+    expect(await sendChatTurn('Continue.', { sessionId: SID })).toBe(true);
+    expect(sentChatBodies().map((body) => body.skipped_cards)).toEqual([['old', 'current'], ['current']]);
   });
 
   it('sends no closed cards with a card answer', async () => {

@@ -10,9 +10,10 @@
  * click on it later replaced whatever the session was doing (a /file upload
  * included).
  *
- * The ids stay in the store until a request that carries them is accepted
- * (useChatStream), so a send that never reached the server, such as a /file
- * upload that was stopped, hands them to the next one.
+ * The ids stay in the store until accepted or identified as stale by the
+ * server (useChatStream), so a send that never reached it, such as a /file
+ * upload that was stopped, hands them to the next one. A history refresh
+ * drops ids that no longer belong to the current turn (skippedCards).
  */
 import type { StoreApi } from 'zustand/vanilla';
 import type { ChatState } from '@/stores/chatStore';
@@ -20,9 +21,7 @@ import { getChatStore } from '@/stores/sessionRuntimes';
 import type { ChatMessage } from '@/types/chat';
 import { questionsOf } from '@/utils/questionsOf';
 import { patchCommittedRows } from './committedRows';
-
-/** What a closed approval or folder call's row says. */
-export const SKIPPED_CARD_RESULT = 'Not run: you sent a new message instead.';
+import { SKIPPED_CARD_RESULT } from './skippedCards';
 
 type Question = NonNullable<ChatMessage['userQuestion']>;
 

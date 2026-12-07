@@ -124,6 +124,8 @@ export const MAX_ACTIVE_SESSIONS = 8;
 interface ChatJsonReply {
   queued_into_running_turn?: boolean;
   error?: string;
+  /** Sent only when the route can identify skips that cannot resume this pause. */
+  rejected_skip_ids?: string[];
   /** STALE_HISTORY: the request carried an older history_rev than the
    *  stored chat (a Clear or a versions operation came first); nothing of it
    *  was queued or run (server/chat/request_rev.py). */
@@ -419,6 +421,8 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
       if (opts?.runtimeWake) return false;
       let msg = 'This session is busy. If it looks stuck, reset it from the chat ⋯ menu.';
       const data = await readJsonReply(response);
+      const rejected = data?.rejected_skip_ids;
+      if (Array.isArray(rejected)) store().clearSkippedCards(skippedCards.filter((id) => rejected.includes(id)));
       if (data?.error) msg = data.error;
       reloadIfStale(activeSessionId, data);
       useUIStore.getState().addToast({

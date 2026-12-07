@@ -989,9 +989,12 @@ async def chat_endpoint(request: Request):
                 paused is not None
                 and not all(isinstance(i, str) and i in card_calls for i in card_ids)
             ):
-                return JSONResponse(
-                    {"error": "That card does not belong to the current turn."}, status_code=409
-                )
+                refusal = {"error": "That card does not belong to the current turn."}
+                if skipped_cards:
+                    # A mixed batch did not resume anything. Only discard ids
+                    # absent from this pause, not genuine skips in a busy slot.
+                    refusal["rejected_skip_ids"] = [i for i in skipped_cards if i not in card_calls]
+                return JSONResponse(refusal, status_code=409)
             if paused is not None:
                 # Never take a provider id from the request: even a real tool
                 # result in this batch need not be one that showed a card.

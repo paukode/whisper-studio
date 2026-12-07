@@ -210,7 +210,10 @@ def test_only_the_card_that_paused_the_turn_can_resume_it(chat, monkeypatch, ski
                     ]
                 }
             )
-            assert (await _post(sid, 0, **legacy)).status_code == 409
+            refused = await _post(sid, 0, **legacy)
+            assert refused.status_code == 409
+            if skip:
+                assert json.loads(refused.body)["rejected_skip_ids"] == [raw_id]
         assert sid not in stream_slot.active_streams and paused_sessions[sid] is pause
         assert len(requests) == 2
 

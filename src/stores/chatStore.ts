@@ -4,6 +4,7 @@ import type { ChatMessage, ApprovalCategory, ToolUseEvent, PreviewKind, RiskHint
 import { foldTeamProgressIntoMap } from '@/hooks/chatStream/teamProgress';
 import { activeMs, beginWait, endAllWaits, endWait, waitKindOfTool, type WaitSpan, type WaitKind } from '@/hooks/chatStream/waitClock';
 import { compactSummaryIndex } from '@/utils/compactSummaryPlace';
+import { retainedSkipIds } from '@/hooks/chatStream/skippedCards';
 
 /** One wait reason per tool row. An untagged frame's row carries the tool
  *  name as its id, so two parallel untagged sleeps share an id; the sequence
@@ -639,7 +640,7 @@ export const createChatStore = () => createStore<ChatState>()((rawSet, get) => {
   // ── Message versions ──
 
   setHistory: (messages: ChatMessage[], forks: ForksIndex, historyRev: number) => {
-    set({ messages, forks, historyRev });
+    set((state) => ({ messages, forks, historyRev, skippedCards: retainedSkipIds(state.skippedCards, messages) }));
   },
 
   setVersionsBusy: (busy: boolean) => {
