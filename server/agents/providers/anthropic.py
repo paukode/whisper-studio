@@ -20,6 +20,7 @@ from server.agents.providers.base import (
     TurnUsage,
     structured_from_text,
 )
+from server.infrastructure.model_dispatch import guarded_model_send
 
 log = logging.getLogger("whisper-studio")
 
@@ -107,16 +108,13 @@ class AnthropicBedrockAdapter:
         def _invoke():
             from server.costs.capture import claude_invoke_counts
 
-            # The worker thread has the call now: time in the queue of the
-            # executor is over, so the caller's limits are read here.
-            if before_send is not None:
-                before_send()
-            resp = bedrock.invoke_model(
-                modelId=self.model_id,
-                contentType="application/json",
-                accept="application/json",
-                body=request_body,
-            )
+            with guarded_model_send(before_send):
+                resp = bedrock.invoke_model(
+                    modelId=self.model_id,
+                    contentType="application/json",
+                    accept="application/json",
+                    body=request_body,
+                )
             # The call returned, so it was billed: its counts come from the
             # payload's usage, Bedrock's token-count headers, or characters /
             # 4 of what was posted and received, even when the body is

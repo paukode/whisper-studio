@@ -219,35 +219,19 @@ def _record_distill_call(counts: dict, *, session_id: str, model_key: str, sourc
         log.error("Cost log: could not record a structured-output call: %s", e)
 
 
-def _may_start_request(deadline: float | None, clock: Callable[[], float], session_id: str) -> bool:
-    """Whether a paid request of a run may start now. False once the
-    session's cost cap is reached or the run's time is over. ``deadline`` is
-    the value of ``clock`` at which the run's time ends (None: no time
-    limit). The clock is read after the cost lookup, so time that the lookup
-    took counts."""
+def _check_request_limits(
+    session_id: str, deadline: float | None, clock: Callable[[], float]
+) -> None:
+    """Refuse a paid request before queueing and again at the provider send.
+    Read the clock last so time spent looking up the cost counts too."""
+    from server.agents.providers.base import SendRefused
     from server.costs.budget import check_budget
 
     over = check_budget(session_id)
     if over is not None:
-        log.info("structured output: %s, no request is sent", over.message)
-        return False
+        raise SendRefused(over.message)
     if deadline is not None and clock() >= deadline:
-        log.info("structured output: the run's time is over, no request is sent")
-        return False
-    return True
-
-
-def _send_gate(deadline: float | None, clock: Callable[[], float]) -> Callable[[], None]:
-    """The ``before_send`` hook of a structured-output request: the adapter
-    calls it at the provider send, after any wait for a free slot, and it
-    refuses the send once the run's time is over."""
-    from server.agents.providers.base import SendRefused
-
-    def gate() -> None:
-        if deadline is not None and clock() >= deadline:
-            raise SendRefused("the run's time ended before the request was sent")
-
-    return gate
+        raise SendRefused("the run's time ended before the request was sent")
 
 
 async def _distill_structured(
@@ -272,9 +256,10 @@ async def _distill_structured(
     The requests are paid work of the run. ``deadline`` is the value of
     ``clock`` at which the run's time ends (None: no limit), one value for
     the first request and the retry. A request starts only while the session
-    is under its cost cap and the time is not over. The time is read again
-    at the provider send, after any wait for a free slot (``_send_gate``),
-    and a request in flight is left at the deadline. The result is then None.
+    and the day are under their cost caps and the time is not over. These
+    limits are checked after waiting for a free slot and at each cloud HTTP
+    attempt, after SDK pacing or retry backoff. At the deadline the caller
+    stops waiting for any request already in flight and returns None.
 
     Nothing forces the emit_result call (several models reject a forced
     tool_choice), so the ask names the tool, and the retry says what went
@@ -301,12 +286,12 @@ async def _distill_structured(
         ),
     }
     attempt_messages = [*messages, ask]
-    before_send = _send_gate(deadline, clock)
+    before_send = partial(_check_request_limits, session_id, deadline, clock)
     for attempt in range(2):
-        if not _may_start_request(deadline, clock, session_id):
-            return None
-        seconds = None if deadline is None else max(0.0, deadline - clock())
+        limit = None
         try:
+            before_send()
+            seconds = None if deadline is None else max(0.0, deadline - clock())
             async with asyncio.timeout(seconds) as limit:
                 turn = await adapter.invoke(
                     system=system,
@@ -322,8 +307,8 @@ async def _distill_structured(
             log.info("structured output: %s", refused)
             return None
         except TimeoutError:
-            if not limit.expired():
-                raise  # the provider's own timeout, not the run's time
+            if limit is None or not limit.expired():
+                raise  # not the run's timeout
             log.info("structured output: the run's time ended during the request")
             return None
         if isinstance(turn.usage, _TU):

@@ -246,12 +246,19 @@ def build_client(region: str):
     import httpx
     from openai import AsyncOpenAI
 
-    return AsyncOpenAI(
+    from server.infrastructure.model_dispatch import check_http_send
+
+    client = AsyncOpenAI(
         api_key=_get_bearer_token(region),
         base_url=_BASE_URL.format(region=region),
         timeout=httpx.Timeout(_CONNECT_TIMEOUT_S, read=STREAM_IDLE_CUT_S),
         max_retries=1,
     )
+    # Keep the SDK's owned HTTP client (pool defaults, timeouts and cleanup).
+    # Both its native httpx2 client and the supported httpx client run request
+    # hooks immediately before handing each attempt to the transport.
+    client._client.event_hooks["request"].append(check_http_send)
+    return client
 
 
 def build_sync_client(region: str):

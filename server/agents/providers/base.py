@@ -86,13 +86,11 @@ CountsHook = Callable[[dict], None]
 
 
 class SendRefused(Exception):
-    """A ``before_send`` hook refused the request at the send: nothing went
-    to the provider and nothing was billed."""
+    """This HTTP attempt was refused before dispatch to the provider."""
 
 
-# Called with no arguments at the provider send, after any wait for a free
-# call slot (the worker thread for invoke_model). It raises SendRefused to
-# stop the request: the caller's limits are read at the moment that counts.
+# Called after acquiring the application slot and again at each cloud HTTP
+# attempt, including SDK retries. Raises SendRefused to stop that attempt.
 SendHook = Callable[[], None]
 
 
