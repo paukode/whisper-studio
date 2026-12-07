@@ -9,9 +9,12 @@ retry's output until it proves to be a call.
 
 import asyncio
 
+import pytest
+
 import server.local.server_stream as SS
 from server.chat.engine.events import RoundResult, TextDelta, ToolCall
 from server.chat.engine.local import _ANNOUNCE_NUDGE, LocalAdapter, _announces_next_step
+from server.costs.capture import estimate_tokens, json_chars
 from tests.test_engine_local import _assert_alternates, _fake_rounds, _run_local_turn
 
 ANNOUNCE = "Let me first list the files in your workspace. I'll then read and analyze them."
@@ -126,6 +129,52 @@ def test_the_context_size_is_the_prompt_of_the_last_attempt(monkeypatch):
     events, _fake = _round(monkeypatch, [([], [LIST_CALL], first)])
     usage = events[-1].usage
     assert usage.input_tokens == usage.context_tokens == first["prompt_tokens"]
+
+
+FIRST_USAGE = {
+    "prompt_tokens": 900,
+    "completion_tokens": 20,
+    "prompt_tokens_details": {"cached_tokens": 600},
+}
+SECOND_USAGE = {
+    "prompt_tokens": 950,
+    "completion_tokens": 15,
+    "prompt_tokens_details": {"cached_tokens": 920},
+}
+
+
+@pytest.mark.parametrize(
+    "first,second",
+    [
+        (FIRST_USAGE, SECOND_USAGE),
+        (FIRST_USAGE, None),
+        (None, SECOND_USAGE),
+        (None, None),
+    ],
+    ids=["both", "first-only", "last-only", "neither"],
+)
+def test_every_attempt_is_counted_and_the_context_is_the_last_prompt(monkeypatch, first, second):
+    """An attempt the server sent no usage for is estimated from its own
+    payload and its own output (characters / 4), never dropped. A cache read
+    stays apart from the input. The context is the last attempt's prompt."""
+    events, fake = _round(
+        monkeypatch, [([("text", ANNOUNCE)], [], first), ([], [LIST_CALL], second)]
+    )
+    received = [len(ANNOUNCE), json_chars(LIST_CALL["input"])]
+    attempts = []
+    for usage, payload, out_chars in zip((first, second), fake.payloads, received, strict=True):
+        if usage:
+            cached = usage["prompt_tokens_details"]["cached_tokens"]
+            attempts.append((usage["prompt_tokens"], usage["completion_tokens"], cached))
+        else:
+            attempts.append((estimate_tokens(json_chars(payload)), estimate_tokens(out_chars), 0))
+
+    usage = events[-1].usage
+    assert usage.input_tokens + usage.cache_read_tokens == sum(a[0] for a in attempts)
+    assert usage.cache_read_tokens == sum(a[2] for a in attempts)
+    assert usage.output_tokens == sum(a[1] for a in attempts)
+    assert usage.context_tokens == attempts[-1][0]
+    assert usage.estimated == (() if first and second else ("input", "output"))
 
 
 def test_a_question_or_a_request_for_input_is_a_real_stop(monkeypatch):

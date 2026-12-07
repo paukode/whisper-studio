@@ -164,46 +164,47 @@ def _announces_next_step(text: str) -> bool:
     )
 
 
-def _summed_usage(usages: list) -> dict | None:
-    """One round's llama-server usage across its attempts: the retry's prompt
-    reuses the cached prefix, so summing counts each prefilled token once."""
-    rows = [u for u in usages if isinstance(u, dict)]
-    if not rows:
-        return None
+def _local_usage(spent: list) -> Usage:
+    """One round's counts across its attempts. ``spent`` holds one record per
+    attempt that returned: ``(usage, request_chars, received_chars)``, with
+    the llama-server usage dict (None when the server sent none), the chars
+    of that attempt's own payload and of what that attempt streamed back.
 
-    def cached(u):
-        d = u.get("prompt_tokens_details")
-        return int(d.get("cached_tokens") or 0) if isinstance(d, dict) else 0
+    An attempt with usage counts its full prompt minus KV reuse (a cache
+    read, kept apart); an attempt without is estimated from its own chars
+    (characters / 4) and its fields are marked estimated. The counts add
+    every attempt: the retry's prompt reuses the cached prefix, so each
+    prefilled token counts once. The context size is the prompt of the last
+    attempt alone, measured or estimated (Usage.context_tokens): two
+    attempts of one prompt do not make the context twice as large."""
+    from server.costs.capture import estimated_counts
 
-    return {
-        "prompt_tokens": sum(int(u.get("prompt_tokens") or 0) for u in rows),
-        "completion_tokens": sum(int(u.get("completion_tokens") or 0) for u in rows),
-        "prompt_tokens_details": {"cached_tokens": sum(cached(u) for u in rows)},
-    }
-
-
-def _local_usage(spent: list, payload: dict, received: int) -> Usage:
-    """Full prompt minus KV reuse, or explicitly estimated payload counts.
-    The counts add every attempt of the round. The context size is the
-    prompt of the last attempt alone (Usage.context_tokens): two attempts of
-    one prompt do not make the context twice as large."""
-    usage = _summed_usage(spent) or {}
-    prompt = int(usage.get("prompt_tokens") or 0)
-    completion = int(usage.get("completion_tokens") or 0)
-    details = usage.get("prompt_tokens_details")
-    cached = int(details.get("cached_tokens") or 0) if isinstance(details, dict) else 0
-    cached = min(cached, prompt)
-    if prompt or completion:
-        attempts = [u for u in spent if isinstance(u, dict)]
-        return Usage(
-            input_tokens=prompt - cached,
-            output_tokens=completion,
-            cache_read_tokens=cached,
-            context_tokens=int(attempts[-1].get("prompt_tokens") or 0),
-        )
-    from server.costs.capture import estimated_counts, json_chars
-
-    return Usage(**estimated_counts(json_chars(payload), received))
+    total_in = total_out = total_cached = 0
+    estimated: list[str] = []
+    last_prompt = 0
+    for usage, request_chars, received_chars in spent:
+        u = usage if isinstance(usage, dict) else {}
+        prompt = int(u.get("prompt_tokens") or 0)
+        completion = int(u.get("completion_tokens") or 0)
+        if prompt or completion:
+            details = u.get("prompt_tokens_details")
+            cached = int(details.get("cached_tokens") or 0) if isinstance(details, dict) else 0
+            cached = min(cached, prompt)
+        else:
+            guess = estimated_counts(request_chars, received_chars)
+            prompt, completion, cached = guess["input_tokens"], guess["output_tokens"], 0
+            estimated += [f for f in guess["estimated"] if f not in estimated]
+        total_in += prompt - cached
+        total_out += completion
+        total_cached += cached
+        last_prompt = prompt
+    return Usage(
+        input_tokens=total_in,
+        output_tokens=total_out,
+        cache_read_tokens=total_cached,
+        estimated=tuple(estimated),
+        context_tokens=last_prompt,
+    )
 
 
 class LocalAdapter:
@@ -396,10 +397,8 @@ class LocalAdapter:
         # One empty-completion or announcement retry, as before. Invalid tool
         # arguments are terminal, not an empty completion that can be nudged.
         announced = ""
-        spent: list = []
-        round_chars = 0
-        reasoning_chars = 0
-        argument_chars = 0
+        # One record per attempt that returned (see _local_usage).
+        spent: list[tuple[dict | None, int, int]] = []
         round_text = ""
         calls: list[dict] = []
         finish_reason: str | None = None
@@ -426,6 +425,8 @@ class LocalAdapter:
                 except Exception as e:  # noqa: BLE001 - a snapshot never costs the round
                     log.debug("retry request hook failed: %s", e)
 
+            request_chars = json_chars(payload)
+            received_chars = 0  # this attempt's reasoning, text and arguments
             hold = bool(announced)
             held: list = []
             thinking_open = False
@@ -446,13 +447,13 @@ class LocalAdapter:
                         if not thinking_open:
                             thinking_open = True
                             events.append(ThinkingStart())
-                        reasoning_chars += len(piece)
+                        received_chars += len(piece)
                         events.append(ThinkingDelta(text=piece))
                     elif kind == "text":
                         if thinking_open:
                             thinking_open = False
                             events.append(ThinkingStop())
-                        round_chars += len(piece)
+                        received_chars += len(piece)
                         attempt_text += piece
                         events.append(TextDelta(text=piece))
                     else:  # ("done", {...}), including rejected argument rounds
@@ -463,7 +464,7 @@ class LocalAdapter:
                         call_names = piece.get("call_names") or [
                             c.get("name", "unknown tool") for c in attempt_calls
                         ]
-                        argument_chars += piece.get(
+                        received_chars += piece.get(
                             "argument_chars", sum(json_chars(c.get("input")) for c in attempt_calls)
                         )
                     if hold:
@@ -494,10 +495,8 @@ class LocalAdapter:
                     held.append(ThinkingStop())
                 else:
                     yield ThinkingStop()
-            spent.append(attempt_usage)
-            self._inflight_usage = _local_usage(
-                spent, payload, round_chars + reasoning_chars + argument_chars
-            )
+            spent.append((attempt_usage, request_chars, received_chars))
+            self._inflight_usage = _local_usage(spent)
             if attempt_finish == "length" and call_names:
                 _, _, note = self._output_limit_outcome(
                     round_num, attempt_text, [{"name": n} for n in call_names]
@@ -586,11 +585,7 @@ class LocalAdapter:
             content.append(
                 {"type": "tool_use", "id": c["id"], "name": c["name"], "input": c["input"]}
             )
-        usage = cache_watch.received(
-            self,
-            _local_usage(spent, payload, round_chars + reasoning_chars + argument_chars),
-            round_num,
-        )
+        usage = cache_watch.received(self, _local_usage(spent), round_num)
         self._inflight_usage = None
         yield RoundResult(stop_reason=stop_reason, content=content, usage=usage)
 
