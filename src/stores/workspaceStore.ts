@@ -124,9 +124,10 @@ export interface WorkspaceState {
    * before closing; otherwise close immediately. Kept separate from the pure
    * `closeTab` action so programmatic mass-close (session switch, workspace
    * connect) can stay prompt-free — wiring the confirm into `closeTab` itself
-   * would fire one prompt per tab during those loops.
+   * would fire one prompt per tab during those loops. A tree action supplies
+   * its connection epoch to close only the file in that workspace.
    */
-  confirmCloseTab: (path: string) => Promise<void>;
+  confirmCloseTab: (path: string, workspaceEpoch?: number) => Promise<void>;
   /**
    * On a workspace disconnect: close every tab with no unsaved edits. Dirty
    * tabs are kept (closing them would throw the edits away without asking);
@@ -306,10 +307,16 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
     });
   },
 
-  confirmCloseTab: async (path: string) => {
+  confirmCloseTab: async (path: string, workspaceEpoch?: number) => {
+    const sameWorkspace = () => workspaceEpoch === undefined || useUIStore.getState().wsEpoch === workspaceEpoch;
+    if (!sameWorkspace()) return;
     path = workspaceFilePath(path);
     const { editorTabs, closeTab } = get();
     const tab = editorTabs.find((t) => t.path === path);
+    if (workspaceEpoch !== undefined && tab && !inConnectedRoot(tab)) {
+      endOpens(path); // cancel the current root's pending open, not the other root's tab
+      return;
+    }
     if (tab?.isDirty) {
       const basename = path.split('/').pop() || path;
       const ok = await dialogConfirm({
@@ -318,7 +325,9 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
         danger: true,
         confirmText: 'Discard',
       });
-      if (ok !== true) return;
+      if (ok !== true || !sameWorkspace()) return;
+      // The prompt was for this opening, not a replacement at the same path.
+      if (!get().editorTabs.some((t) => t.instanceId === tab.instanceId)) return;
     }
     closeTab(path);
   },

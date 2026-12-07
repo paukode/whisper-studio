@@ -107,12 +107,10 @@ export const WorkspaceContextMenu: React.FC<WorkspaceContextMenuProps> = ({
     onClose();
     if (!confirm(`Delete ${fileName}?`)) return;
     try {
+      const epoch = useUIStore.getState().wsEpoch;
       await deleteFile(path);
-      const tabs = useWorkspaceStore.getState().editorTabs;
-      if (tabs.some((t) => t.path === path)) {
-        // Prompts to discard first when the open tab has unsaved edits.
-        await useWorkspaceStore.getState().confirmCloseTab(path);
-      }
+      // Close even if the GET is still pending and no tab exists yet.
+      await useWorkspaceStore.getState().confirmCloseTab(path, epoch);
       await refreshTree();
       useUIStore.getState().addToast({ type: 'success', message: `Deleted ${fileName}`, duration: 2000 });
     } catch (err) {
