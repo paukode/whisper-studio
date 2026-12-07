@@ -195,6 +195,57 @@ def validate_schedule(raw: dict | None) -> dict:
     raise ValueError(f"unknown schedule type '{stype}'")
 
 
+def entry_fault(entry) -> str | None:
+    """Why a stored entry is not a job at all, or None when it is one. Such an
+    entry stays on disk as it is, and no job list holds it. A job is an object;
+    its id and its name are text when it has them."""
+    if not isinstance(entry, dict):
+        return "it is not an object"
+    if "id" in entry and not (isinstance(entry["id"], str) and entry["id"]):
+        return "its id is not text"
+    if "name" in entry and not isinstance(entry["name"], str):
+        return "its name is not text"
+    return None
+
+
+def stored_job_fault(job: dict) -> str | None:
+    """Why a stored job cannot be scheduled, or None when it can be read. A
+    job in the old format (no schedule) is not a fault: it has its own notice.
+    A schedule whose time has passed is not a fault either."""
+    sch = job.get("schedule")
+    if sch is None:
+        return None
+    if "id" not in job:
+        return "it has no id"
+    if not isinstance(job.get("enabled", True), bool):
+        return "enabled is not true or false"
+    if not isinstance(job.get("last_run") or "", str):
+        return "last_run is not a timestamp"
+    count = job.get("run_count", 0)
+    if isinstance(count, bool) or not isinstance(count, int):
+        return "run_count is not a number"
+    if not isinstance(sch, dict):
+        return "its schedule is not an object"
+    try:
+        stype = sch.get("type", "interval")
+        if stype == "interval":
+            seconds = sch.get("seconds")
+            if isinstance(seconds, bool) or not isinstance(seconds, (int, float)):
+                raise ValueError("interval schedule needs seconds as a number")
+        elif stype == "cron":
+            build_trigger(sch, last_run_iso=None)
+        elif stype == "at":
+            if not isinstance(sch.get("run_at"), str):
+                raise ValueError("'at' schedule needs run_at as a timestamp")
+            _zone(sch.get("tz"))
+            _parse_dt(sch["run_at"])
+        else:
+            raise ValueError(f"unknown schedule type '{stype}'")
+    except Exception as e:
+        return f"its schedule cannot be read: {e}"
+    return None
+
+
 def _fmt_hm(hour, minute) -> str:
     """Render hour(s):minute for a label. Multi-hour → 'HH:MM and HH:MM'."""
     mins = str(minute).split(",")

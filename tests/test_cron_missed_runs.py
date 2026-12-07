@@ -32,6 +32,7 @@ def boot(tmp_path, monkeypatch):
     monkeypatch.setattr(C, "DATA_DIR", str(tmp_path))
     monkeypatch.setattr(C, "CRON_PATH", str(tmp_path / "cron_jobs.json"))
     ran: list[str] = []
+    armed: list[str] = []
 
     async def _model_run(job_id: str) -> None:
         ran.append(job_id)
@@ -43,11 +44,13 @@ def boot(tmp_path, monkeypatch):
             await C.init_scheduler()
             # The catch-up fire and the run it starts are tasks on this loop.
             await asyncio.sleep(settle)
+            armed[:] = [j.id for j in C._scheduler.get_jobs()]
             C._scheduler.shutdown(wait=False)
 
         asyncio.run(_run())
         return ran
 
+    _boot.armed = armed
     yield _boot
     C._scheduler = None
     C._server_loop = None
@@ -316,3 +319,194 @@ def test_a_failed_notice_does_not_stop_the_scheduler(boot, monkeypatch):
     monkeypatch.setattr(notifications, "record_notification", _broken)
 
     assert boot() == ["halfhourly"]
+
+
+def _raw_entries() -> list:
+    with open(C.CRON_PATH) as f:
+        return json.load(f)["jobs"]
+
+
+def test_startup_goes_on_past_entries_it_cannot_read(boot, caplog):
+    now = datetime.now(UTC)
+    bad_zone = _job(
+        "badzone",
+        "Water the plants",
+        {"type": "cron", "minute": 0, "hour": 9, "tz": "Not/AZone"},
+        last_run=_iso(now - timedelta(days=3)),
+    )
+    missed = _job(
+        "oneshot",
+        "Renew the domain",
+        {"type": "at", "run_at": _iso(now - timedelta(hours=6)), "tz": "UTC"},
+    )
+    future = _job(
+        "future",
+        "Send the invoice",
+        {"type": "at", "run_at": _iso(now + timedelta(days=1)), "tz": "UTC"},
+    )
+    _write_jobs([None, bad_zone, missed, future])
+
+    with caplog.at_level("WARNING", logger="whisper-studio"):
+        assert boot() == []
+
+    # The healthy future job is armed once, and nothing else is.
+    assert boot.armed == ["future"]
+    notices = _notices()
+    assert len(notices) == 1
+    assert "'Renew the domain' was due" in notices[0]["message"]
+    assert "Water the plants" not in notices[0]["message"]
+    # The notice mark was written, and the two bad entries are as they were,
+    # in their places.
+    stored = _raw_entries()
+    assert stored[0] is None
+    assert stored[1] == bad_zone
+    assert stored[2]["missed_noticed_at"]
+    assert stored[3] == future
+    # Each skipped entry is named in the log.
+    assert "entry 1 " in caplog.text and "is not an object" in caplog.text
+    assert "'Water the plants'" in caplog.text and "Not/AZone" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        None,
+        "0 9 * * *",
+        42,
+        ["id", "name"],
+        {"id": 7, "name": "Numbered", "schedule": {"type": "interval", "seconds": 600}},
+        {"id": ["a"], "name": "Listed", "schedule": {"type": "interval", "seconds": 600}},
+        {"id": "x", "name": {"en": "Named"}, "schedule": {"type": "interval", "seconds": 600}},
+    ],
+)
+def test_an_entry_that_is_not_a_job_is_kept_on_disk_and_never_read(boot, entry):
+    now = datetime.now(UTC)
+    missed = _job(
+        "oneshot",
+        "Renew the domain",
+        {"type": "at", "run_at": _iso(now - timedelta(hours=6)), "tz": "UTC"},
+    )
+    _write_jobs([entry, missed, entry])
+
+    assert boot() == []
+    assert boot.armed == []
+    assert len(_notices()) == 1
+    stored = _raw_entries()
+    assert stored[0] == entry and stored[2] == entry
+    assert stored[1]["missed_noticed_at"]
+    # The job list that the app works with has the job only.
+    assert [j["id"] for j in C.load_cron_jobs()] == ["oneshot"]
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        {"schedule": "every day at nine"},
+        {"schedule": {"type": "sometimes"}},
+        {"schedule": {"type": "interval", "seconds": "often"}},
+        {"schedule": {"type": "interval"}},
+        {"schedule": {"type": "cron", "hour": 25, "minute": 0, "tz": "UTC"}},
+        {"schedule": {"type": "cron", "hour": 9, "minute": 0, "tz": 5}},
+        {"schedule": {"type": "at", "run_at": 1767258000, "tz": "UTC"}},
+        {"schedule": {"type": "at", "run_at": "next Tuesday", "tz": "UTC"}},
+        {"enabled": "no"},
+        {"last_run": 1767258000},
+        {"run_count": "three"},
+        {"id": None},
+    ],
+)
+def test_a_job_with_a_field_of_the_wrong_kind_is_not_armed(boot, damage, caplog):
+    now = datetime.now(UTC)
+    damaged = _job("damaged", "Call the bank", {"type": "interval", "seconds": 600}) | damage
+    if damage.get("id", "") is None:
+        del damaged["id"]
+    future = _job(
+        "future",
+        "Send the invoice",
+        {"type": "at", "run_at": _iso(now + timedelta(days=1)), "tz": "UTC"},
+    )
+    _write_jobs([damaged, _half_hourly(now), future])
+    with open(C.CRON_PATH, "rb") as f:
+        before = json.load(f)["jobs"][0]
+
+    with caplog.at_level("WARNING", logger="whisper-studio"):
+        assert boot() == ["halfhourly"]
+
+    assert sorted(boot.armed) == ["future", "halfhourly"]
+    assert _raw_entries()[0] == before
+    assert "'Call the bank'" in caplog.text
+    notices = _notices()
+    assert len(notices) == 1 and "Call the bank" not in notices[0]["message"]
+    # A damaged job is not an old-format job: it gets no old-format notice.
+    assert not [
+        n
+        for n in notifications.list_notifications(limit=50)
+        if n["title"] == C.OLD_JOB_NOTICE_TITLE
+    ]
+
+
+def test_an_old_format_job_keeps_its_notice_next_to_a_bad_entry(boot):
+    old = {"id": "old", "name": "Morning digest", "prompt": "Digest.", "interval_minutes": 30}
+    _write_jobs([None, old])
+    notifications._old_format_seen.clear()
+
+    assert boot() == []
+    assert boot.armed == []
+    old_notices = [
+        n
+        for n in notifications.list_notifications(limit=50)
+        if n["title"] == C.OLD_JOB_NOTICE_TITLE
+    ]
+    assert len(old_notices) == 1 and "'Morning digest'" in old_notices[0]["message"]
+    assert _raw_entries() == [None, old]
+
+
+def test_a_run_and_a_delete_keep_the_entries_that_are_not_jobs(boot):
+    """Each write of the job file after startup keeps them too."""
+    _write_jobs([None, _job("keep", "Backup check", {"type": "interval", "seconds": 600}), "x"])
+
+    C._mutate_jobs(lambda jobs: jobs.append(_job("new", "Price check", {"type": "interval"})))
+    assert [e["id"] if isinstance(e, dict) else e for e in _raw_entries()] == [
+        None,
+        "keep",
+        "x",
+        "new",
+    ]
+
+    def _drop(jobs):
+        jobs[:] = [j for j in jobs if j["id"] != "keep"]
+
+    C._mutate_jobs(_drop)
+    # Each of them keeps its place in the file.
+    assert [e["id"] if isinstance(e, dict) else e for e in _raw_entries()] == [None, "new", "x"]
+
+
+def test_a_job_the_app_cannot_read_is_not_armed_after_startup_either(monkeypatch):
+    """The Settings toggle and an update arm a job through the same function
+    as startup: a job with a bad zone never gets a timer there."""
+
+    class _Scheduler:
+        def __init__(self):
+            self.added = []
+
+        def add_job(self, *args, **kwargs):
+            self.added.append(kwargs.get("id"))
+
+        def get_job(self, job_id):
+            return None
+
+    scheduler = _Scheduler()
+    monkeypatch.setattr(C, "_scheduler", scheduler)
+    healthy = {
+        "id": "ok",
+        "name": "ok",
+        "prompt": "p",
+        "enabled": True,
+        "schedule": {"type": "cron", "hour": 9, "minute": 0, "tz": "UTC"},
+    }
+    damaged = {**healthy, "id": "bad", "schedule": {**healthy["schedule"], "tz": "No/Zone"}}
+
+    C._add_job_to_scheduler(damaged)
+    C._add_job_to_scheduler(healthy)
+
+    assert scheduler.added == ["ok"]

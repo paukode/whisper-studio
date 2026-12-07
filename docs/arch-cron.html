@@ -172,9 +172,16 @@
       through each fire, and it calculates in UTC, so a job in the hour that a clock change
       repeats does not stop it. A one-shot gets <code>missed_noticed_at</code>, so the next boot
       does not list it again. A recurring job gets <code>missed_noticed_fire</code> (the fire
-      that the notice gave), so a later boot lists the job again only for a newer missed fire. A stored job that the sweep cannot read (for example, a job with an
-      unknown time zone) is written to the log and left out. It does not stop the notice, the
-      other jobs or the boot.</p>
+      that the notice gave), so a later boot lists the job again only for a newer missed fire. </p>
+    <p>The boot checks each stored entry before it uses the list. An entry that is not a job
+      (it is not an object, or its id or name is not text) is not in the job list.
+      <code>load_cron_jobs()</code> writes it to the log, and each write of the file puts it
+      back in its place. A job that cannot be read (for example, a job with an unknown time
+      zone, or a field of the wrong type) stays in the Settings list.
+      <code>init_scheduler()</code> writes it to the log, and does not arm it or put it in a
+      notice. The app does not change or delete these entries. They do not stop the notices,
+      the other jobs or the boot. A job in the old format (no schedule) gets its own notice
+      as before.</p>
 
     <h2 id="unified-engine">One engine for chat, cron, agents, and headless</h2>
     <p><code class="path">server/cron_runner.py</code> runs the job on the shared turn engine (<code>server.chat.engine.runner.run_turn</code>) that interactive
