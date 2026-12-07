@@ -175,3 +175,31 @@ describe('WorkflowPreviewCard workspace_path wiring', () => {
     expect(call.workspace_path).toBeUndefined();
   });
 });
+
+describe('WorkflowPreviewCard that resumes a run', () => {
+  beforeEach(() => {
+    launchRunMock.mockClear();
+    useSessionStore.setState({ currentSessionId: 'sess-1' });
+    localStorage.clear();
+  });
+
+  it('names the run and sends its id with the launch', async () => {
+    render(<WorkflowPreviewCard preview={basePreview({ resume_from_run_id: 'wf_old' })} />);
+    expect(screen.getByText('wf_old')).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Approve & run'));
+      await Promise.resolve();
+    });
+    expect(launchRunMock.mock.calls[0][0].resume_from_run_id).toBe('wf_old');
+  });
+
+  it('is not marked as launched by a card for a new run of the same script', async () => {
+    render(<WorkflowPreviewCard preview={basePreview()} />);
+    await act(async () => {
+      fireEvent.click(screen.getByText('Approve & run'));
+      await Promise.resolve();
+    });
+    render(<WorkflowPreviewCard preview={basePreview({ resume_from_run_id: 'wf_old' })} />);
+    expect(screen.getByText('Approve & run')).toBeTruthy();
+  });
+});

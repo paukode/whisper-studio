@@ -2,7 +2,8 @@
 
 - Workflow.run: launch a run. A NEW inline script (or an untrusted saved one)
   returns a preview side-effect for the user to approve before it executes; a
-  TRUSTED saved workflow or a resume launches immediately.
+  TRUSTED saved workflow launches immediately. A resume (only of a run this
+  chat started) passes the same gate as a new script.
 - Workflow.status: the state, spend, one line per agent and the return value
   of a run (or the list). The answer is bounded (server/workflows/readback.py).
 - Workflow.wait: block until the given runs end (any or all), bounded, then
@@ -19,12 +20,11 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 
 from server.security.permissions import bypass_now
 from server.workflows import manager, readback, store
-from server.workflows.journal import run_dir
 from server.workflows.launch_policy import is_session_granted, launch_decision
+from server.workflows.resume import ResumeRefused, needs_no_card, resume_source
 from server.workflows.runtime import (
     DEFAULT_WORKFLOW_BUDGET_TOKENS,
     MIN_WORKFLOW_BUDGET_TOKENS,
@@ -43,7 +43,8 @@ WORKFLOW_TOOLS: list[dict] = [
             "contract). A new script is "
             "shown to the user for approval before it runs (or auto-launches when the "
             "user's workflow permission mode allows it within budget); a trusted saved "
-            "workflow (by `name`) or a `resume_from_run_id` launches immediately. Runs "
+            "workflow (by `name`) launches immediately. A `resume_from_run_id` resumes a "
+            "run of this chat and passes the same approval as a new script. Runs "
             "detached from this turn. Do not poll: end the turn or do other work, and "
             "the run's completion wakes you; to block until it ends, call "
             "Workflow (action wait). Use for "
@@ -71,7 +72,10 @@ WORKFLOW_TOOLS: list[dict] = [
                 },
                 "resume_from_run_id": {
                     "type": "string",
-                    "description": "Resume a failed/stopped run, replaying cached agent results.",
+                    "description": (
+                        "Resume a failed or stopped run of this chat, replaying cached "
+                        "agent results."
+                    ),
                 },
                 "workspace_path": {
                     "type": "string",
@@ -211,6 +215,7 @@ def _preview(
     model_id: str = "",
     effort_label: str | None = None,
     workspace_path: str | None = None,
+    resume_from: str = "",
 ) -> tuple[str, list]:
     phases = meta.get("phases", [])
     side = {
@@ -232,6 +237,9 @@ def _preview(
             "workspace_path": workspace_path or "",
         }
     }
+    if resume_from:
+        # The run this card continues: the launch replays its journal.
+        side["workflow_preview"]["resume_from_run_id"] = resume_from
     msg = (
         f"Workflow '{meta.get('name', name or 'workflow')}' is ready with "
         f"{len(phases)} phase(s). Shown to the user for approval — it will run once they "
@@ -291,15 +299,10 @@ async def execute_workflow_run(tool_input, session_id, model_id, effort_label) -
         )
 
     if resume_from:
-        prior = manager.get_run(resume_from)
-        if not prior:
-            return f"No workflow run '{resume_from}' to resume.", []
-        snap = os.path.join(run_dir(resume_from), "workflow.mjs")
-        try:
-            with open(snap, encoding="utf-8") as f:
-                src = f.read()
-        except OSError:
-            return f"Run '{resume_from}' has no script snapshot to resume.", []
+        source = resume_source(resume_from, session_id)
+        if isinstance(source, ResumeRefused):
+            return source.message, []
+        prior, src = source.run, source.script
         # A resume replays the SAME deterministic run — reuse the ORIGINAL run's
         # args (not this call's, which is usually omitted); the cache only hits
         # when the re-issued (prompt, opts) match, and those depend on args.
@@ -319,12 +322,30 @@ async def execute_workflow_run(tool_input, session_id, model_id, effort_label) -
         # against the folder it was originally pinned to, never re-resolved
         # from whatever happens to be connected now.
         workspace_path = prior.get("workspace_path")
-        return _launch(
+        launch = {
+            "wf_name": prior.get("name", ""),
+            "phases": prior.get("phases", []),
+            "resume": resume_from,
+            "workspace_path": workspace_path,
+        }
+        # The snapshot runs again: the same gate as a new script.
+        if needs_no_card(session_id, source):
+            return _launch(src, **launch)
+        decision = launch_decision(budget_tokens)
+        if decision == "deny":
+            return _denied()
+        if decision == "auto":
+            return _launch(src, auto=True, **launch)
+        return _preview(
             src,
-            wf_name=prior.get("name", ""),
-            phases=prior.get("phases", []),
-            resume=resume_from,
+            {"name": launch["wf_name"], "phases": launch["phases"]},
+            budget_tokens,
+            name=launch["wf_name"] or None,
+            args=args,
+            model_id=model_id,
+            effort_label=effort_label,
             workspace_path=workspace_path,
+            resume_from=resume_from,
         )
 
     # Resolve the default before preview/launch so the approval card and the

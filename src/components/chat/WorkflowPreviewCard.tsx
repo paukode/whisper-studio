@@ -29,6 +29,8 @@ interface Preview {
    *  during the approval delay must not silently redirect an already-shown
    *  run to a different repo. */
   workspace_path?: string;
+  /** The earlier run of this chat that this card resumes. */
+  resume_from_run_id?: string;
 }
 
 function phaseTitle(p: unknown): string {
@@ -70,6 +72,8 @@ function previewKey(preview: Preview, sessionId: string | null): string {
       // args is arbitrary JSON; stringify is stable enough for identity here
       // because it comes back verbatim from the same server payload.
       JSON.stringify(preview.args ?? null),
+      // Only on a resume card, so the key of every other card stays as it was.
+      ...(preview.resume_from_run_id ? [preview.resume_from_run_id] : []),
     ]),
   );
 }
@@ -140,6 +144,7 @@ export const WorkflowPreviewCard: React.FC<{ preview: Preview }> = ({ preview })
         // card previews (matched by name + exact bytes), so it never cards
         // again. `name` is how the server finds that saved entry.
         name: preview.name || undefined,
+        resume_from_run_id: preview.resume_from_run_id || undefined,
       });
       setTrustedAs(r.trusted_as ?? null);
       setRunId(r.run_id);
@@ -163,6 +168,11 @@ export const WorkflowPreviewCard: React.FC<{ preview: Preview }> = ({ preview })
         <span className="workflow-card-badge">{phases.length} phase{phases.length === 1 ? '' : 's'}</span>
       </div>
       {preview.description && <div className="workflow-card-desc">{preview.description}</div>}
+      {preview.resume_from_run_id && (
+        <div className="workflow-card-meta">
+          Resumes run <code>{preview.resume_from_run_id}</code>
+        </div>
+      )}
       {preview.workspace_path && (
         <div className="workflow-card-meta" title={preview.workspace_path}>
           Workspace: <code>{preview.workspace_path}</code>

@@ -10,9 +10,10 @@ of the approval system uses (server/security/permissions.py):
   dontAsk           -> decline the launch (the model is told why)
   anything else     -> ask (today's preview card)
 
-Trusted saved workflows and resumes never come through here; they launch
-directly, as before. The server-side enforcement layer (concurrency, agent
-cap, token budget, the vm jail) is untouched by any of these modes.
+Trusted saved workflows never come through here; they launch directly. A
+resume does, unless it needs no card (server/workflows/resume.py). The
+server-side enforcement layer (concurrency, agent cap, token budget, the vm
+jail) is untouched by any of these modes.
 """
 
 from __future__ import annotations

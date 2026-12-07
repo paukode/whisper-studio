@@ -149,6 +149,22 @@ async def launch_run(request: Request):
     if ws_error:
         return JSONResponse({"error": ws_error}, status_code=400)
 
+    # A card that resumes a run: checked again here (the chat may have lost
+    # the run since), and the run's own snapshot is what runs.
+    resume_from = (body.get("resume_from_run_id") or "").strip()
+    if resume_from:
+        from server.workflows.resume import ResumeRefused, resume_source
+
+        source = resume_source(resume_from, session_id)
+        if isinstance(source, ResumeRefused):
+            return JSONResponse({"error": source.message}, status_code=source.status)
+        if script and script != source.script.strip():
+            return JSONResponse(
+                {"error": f"the card's script is not the script of run '{resume_from}'"},
+                status_code=400,
+            )
+        script = source.script.strip()
+
     if not script and name:
         loaded = store.load_script(name)
         if not loaded:
@@ -218,6 +234,7 @@ async def launch_run(request: Request):
         budget_tokens=budget_tokens,
         phases=meta.get("phases", []),
         name=name or meta.get("name", ""),
+        resume_from=resume_from,
         wake_on_finish=bool(session_id),
     )
     return {"run_id": run_id, "status": "running", "trusted_as": trusted_as}

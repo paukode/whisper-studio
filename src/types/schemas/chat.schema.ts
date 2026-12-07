@@ -201,6 +201,8 @@ export const SSEEventDataSchema = z.object({
     // so the user approves the actual folder, and echoed back on launch so a
     // workspace switch during the approval delay can't silently change it.
     workspace_path: z.string().optional(),
+    // The run this card resumes: the launch replays that run's journal.
+    resume_from_run_id: z.string().optional(),
   }).optional(),
   workflow_started: z.object({
     run_id: z.string(),

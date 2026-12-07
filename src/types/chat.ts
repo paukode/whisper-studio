@@ -627,7 +627,7 @@ export interface SSEEventData {
   goal_eval?: { verdict?: GoalVerdict; feedback?: string; confidence?: number; attempt?: number; cap?: number };
   stop_hook_block?: { reason?: string; attempt?: number };
   goal_cap_reached?: { attempt?: number; cap?: number; source?: string };
-  workflow_preview?: { script: string; name?: string; description?: string; phases?: unknown[]; budget_tokens?: number | null; args?: unknown; model_id?: string; effort_label?: string; workspace_path?: string };
+  workflow_preview?: { script: string; name?: string; description?: string; phases?: unknown[]; budget_tokens?: number | null; args?: unknown; model_id?: string; effort_label?: string; workspace_path?: string; resume_from_run_id?: string };
   workflow_started?: { run_id: string; name?: string; resumed_from?: string };
   user_question?: Record<string, unknown>;
   program_artifact?: Record<string, unknown>;
