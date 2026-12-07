@@ -93,7 +93,7 @@ async function idleWindow() {
   store.noteServerHolds(SID);
   const chat = () => entry.chat.getState();
   const isSaved = () => store.useSessionStore.getState().isSaved(SID);
-  return { api, chat, isSaved, events: FakeEventSource.instances[0] };
+  return { api, chat, isSaved, store, transcription: entry.transcription, events: FakeEventSource.instances[0] };
 }
 
 /** Past the 2 s the save of a changed chat waits. */
@@ -230,6 +230,30 @@ describe('a summary stored while the event channel was down', () => {
     expect(chat().messages.map((m) => m.id)).toEqual(['u9']);
     await pastTheSaveDelay();
     expect(api.updateSession).not.toHaveBeenCalled();
+  });
+
+  it.each(['transcript', 'speakers', 'title'])('still saves changes to %s after a chat-only reload', async (field) => {
+    const { api, chat, isSaved, store, transcription } = await idleWindow();
+    const segment = { id: 'segment-1', text: 'hello', speaker: 'Speaker 1', timestamp: 1, edited: false };
+    vi.mocked(api.getSession).mockResolvedValueOnce(stored([...LOADED, SUMMARY]));
+    const pending = store.reloadHistory(SID);
+    if (field === 'transcript') transcription.getState().addSegment(segment);
+    if (field === 'speakers') transcription.getState().renameSpeaker('Speaker 1', 'Kim');
+    if (field === 'title') store.useSessionStore.getState().updateSessionTitle(SID, 'Renamed', true);
+    expect(isSaved()).toBe(false);
+    await pending;
+
+    expect(chat().messages).toContain(SUMMARY);
+    expect(isSaved()).toBe(false);
+    await pastTheSaveDelay();
+    expect(api.updateSession).toHaveBeenCalledTimes(1);
+    expect(api.updateSession).toHaveBeenCalledWith(SID, expect.objectContaining({
+      chatHistory: [...LOADED, SUMMARY], historyRev: 2,
+      segments: field === 'transcript' ? [segment] : [],
+      speakerNames: field === 'speakers' ? { 'Speaker 1': 'Kim' } : {},
+      title: field === 'title' ? 'Renamed' : live.title,
+    }));
+    expect(isSaved()).toBe(true);
   });
 
   it('is not read for a chat that is still loading', async () => {

@@ -98,6 +98,7 @@ describe('a stale copy of the chat history', () => {
   });
 
   it('ignores an older reload that arrives after a newer answer at the same history revision', async () => {
+    noteServerHolds(SID); // Start from a fully acknowledged session.
     const older = pendingReload();
     const newer = pendingReload();
     const answered = { ...row('a1', 'assistant'), content: 'north', rev: 2 };

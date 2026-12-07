@@ -130,9 +130,9 @@ interface SaveSources {
 /** Per session, the sources of the copy the server holds: what it served on
  *  load, what it created, or what the last save it acknowledged sent. Only
  *  a success counts, so a failed or out-of-order save is sent again by the
- *  next 30s tick. Dropped with the live session, so evicted stores are not
- *  kept alive. */
-const serverCopies = new Map<string, SaveSources>();
+ *  next 30s tick. A chat-only reload or a stale save acknowledges only
+ *  part of a session. Dropped with the live session on eviction. */
+const serverCopies = new Map<string, Partial<SaveSources>>();
 
 /** Only the latest outstanding read of a session can replace its history. */
 const historyReads = new Map<string, symbol>();
@@ -330,10 +330,14 @@ export async function reloadHistory(id: string): Promise<boolean> {
   if (chat().versionsBusy || chat().isStreaming || historyRev < chat().historyRev) return false;
   const stored = normalizeSession(session).chatHistory;
   const merged = historyRev === chat().historyRev
-    ? withLocalChanges(id, base?.historyRev === historyRev ? base.messages : [], chat().messages, stored)
+    ? withLocalChanges(id, base?.historyRev === historyRev ? base.messages ?? [] : [], chat().messages, stored)
     : null;
   chat().setHistory(stored, session.forks ?? {}, historyRev);
-  noteServerHolds(id);
+  // Only chat was applied. A title edit, a recording or a speaker rename
+  // still needs its save, even if there was no prior acknowledgement.
+  savedRevs.delete(id);
+  historyReads.delete(id);
+  serverCopies.set(id, { ...serverCopies.get(id), messages: stored, historyRev });
   if (!merged) return true;
   chat().setMessages(merged);
   useSessionStore.getState().debouncedSave(id);
@@ -856,6 +860,10 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
         // when the window still holds the rows it sent: rows added since
         // (the reply of a turn that ended) go with the next save.
         if (result?.stale) {
+          // Only chat can be refused. The server did store the other fields
+          // of this PUT, not any edits made since it was sent.
+          const { live, segments, speakerNames } = sources;
+          serverCopies.set(id, { ...serverCopies.get(id), live, segments, speakerNames });
           if (saveSources(id)?.messages !== sources.messages) return;
           void reloadHistory(id).catch((err) => reportSaveFailure(id, 'save', err));
           return;
