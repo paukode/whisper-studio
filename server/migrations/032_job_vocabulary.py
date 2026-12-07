@@ -51,21 +51,24 @@ def _record(obj: dict) -> bool:
 
 
 def _agent_reports(value) -> bool:
-    """Rewrite the stop reason of every agent report nested in ``value``."""
+    """Rewrite the stop reason of every agent report nested in ``value``.
+    The walk uses a list, not recursion: a record that the JSON reader can
+    parse is always walked to its end, at any depth."""
     changed = False
-    if isinstance(value, dict):
-        is_agent = "agent_id" in value or "agent_type" in value
-        reason = value.get("stop_reason")
-        # A stored value can be a list or an object (a tool input is model
-        # text): only text is looked up.
-        if is_agent and isinstance(reason, str) and reason in _REASON:
-            value["stop_reason"] = _REASON[reason]
-            changed = True
-        for v in value.values():
-            changed |= _agent_reports(v)
-    elif isinstance(value, list):
-        for v in value:
-            changed |= _agent_reports(v)
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, dict):
+            is_agent = "agent_id" in item or "agent_type" in item
+            reason = item.get("stop_reason")
+            # A stored value can be a list or an object (a tool input is
+            # model text): only text is looked up.
+            if is_agent and isinstance(reason, str) and reason in _REASON:
+                item["stop_reason"] = _REASON[reason]
+                changed = True
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
     return changed
 
 
@@ -86,7 +89,14 @@ def _rewrite_lines(path: str, fix) -> None:
     changes. A record is one physical line: only a line feed ends it. A JSON
     string holds U+2028 and the other Unicode line separators as they are,
     so ``str.splitlines`` would cut a record in two. A record that does not
-    change keeps its bytes."""
+    change keeps its bytes.
+
+    The whole file is read as records before one byte is written. A file
+    with a record that is not JSON (a write that stopped part way, for
+    example) is damaged: its path is logged and the file keeps its bytes,
+    the records before the damaged one too. An empty line is not a record,
+    as in the session reader (session_store.read_file), so the later
+    migrations leave each session file that this one leaves."""
     try:
         with open(path, "rb") as f:
             records = f.read().decode("utf-8").split("\n")
@@ -95,13 +105,21 @@ def _rewrite_lines(path: str, fix) -> None:
         return
     changed = False
     for index, record in enumerate(records):
+        if not record.strip():
+            continue
         try:
             obj = json.loads(record)
             if not fix(obj):
                 continue
             text = json.dumps(obj, ensure_ascii=False)
-        except (ValueError, TypeError, RecursionError):
-            continue
+        except (ValueError, TypeError, RecursionError) as e:
+            log.warning(
+                "migration 032: %s is damaged and is left as it is (record %d: %s)",
+                path,
+                index + 1,
+                e,
+            )
+            return
         records[index] = text + ("\r" if record.endswith("\r") else "")
         changed = True
     if changed:

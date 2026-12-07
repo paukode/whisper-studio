@@ -235,6 +235,90 @@ def test_one_damaged_file_is_left_as_it_is_and_the_others_convert(storage):
         ]
 
 
+def test_a_truncated_record_after_a_convertible_one_leaves_the_whole_file(storage, caplog):
+    """A write that stopped part way: the last record of a transcript and of
+    an agent journal is cut JSON (the text is valid UTF-8), and a record
+    that the upgrade can convert is before it. No migration of the upgrade
+    writes those files, each path is logged, the healthy old files next to
+    them convert, and the start of the app records every migration."""
+    _old_rows(storage)
+    old_turn = {"id": "row-u0", "role": "user", "content": "go", "turnSettings": {"plan": False}}
+    healthy = session_store.Session(
+        id="sess-healthy", chat_history=[dict(old_turn), _old_report("ag-2")]
+    )
+    healthy_path = session_store.save(healthy)
+    # The damaged transcript holds work for each migration: an old stop
+    # reason (032), turn settings with no switch (033) and a row with no id
+    # (034).
+    no_id = {k: v for k, v in _old_report("ag-3").items() if k != "id"}
+    damaged = session_store.Session(id="sess-damaged", chat_history=[dict(old_turn), no_id])
+    damaged_path = session_store.save(damaged)
+    with open(damaged_path, "ab") as f:
+        f.write(b'{"type": "message", "message": {"id": "row-cut", "content": "Northw')
+
+    journals = {}
+    for agent_id, tail in (("ag-2", b""), ("ag-3", b'{"seq": 2, "phase": "finished", "st')):
+        directory = os.path.join(session_paths.subagents_dir("sess-healthy"), agent_id)
+        os.makedirs(directory)
+        journals[agent_id] = os.path.join(directory, "events.jsonl")
+        with open(journals[agent_id], "wb") as f:
+            f.write(json.dumps({"seq": 1, "phase": "turn_limit"}).encode() + b"\n" + tail)
+    before = {p: _snapshot(p) for p in (damaged_path, journals["ag-3"])}
+
+    pending = [m["version"] for m in runner._discover_migrations() if m["version"] > 31]
+    with caplog.at_level("WARNING", logger="whisper-studio"):
+        assert runner.run_migrations() == len(pending)
+
+    conn = sqlite3.connect(storage)
+    applied = {row[0] for row in conn.execute("SELECT version FROM schema_version")}
+    conn.close()
+    assert set(pending) <= applied
+    assert {p: _snapshot(p) for p in before} == before
+    for folder in {os.path.dirname(p) for p in before}:
+        assert not [name for name in os.listdir(folder) if name.endswith(".tmp")]
+    logged = "\n".join(record.getMessage() for record in caplog.records)
+    for path in before:
+        assert f"migration 032: {path}" in logged
+    # The later migrations name the transcript too: they do not write it.
+    assert f"migration 033: {damaged_path}" in logged
+    assert f"migration 034: {damaged_path}" in logged
+
+    turn, report = session_store.read_file(healthy_path).chat_history
+    assert report["agentReport"]["agents"][0]["stop_reason"] == "failed"
+    assert turn["turnSettings"] == {"plan": False, "ultracode": False}
+    with open(journals["ag-2"], encoding="utf-8") as f:
+        assert [json.loads(line) for line in f] == [
+            {"seq": 1, "phase": "killed", "stop_reason": "round_limit"}
+        ]
+
+
+def test_an_empty_line_is_no_damage_and_a_deep_record_converts(storage):
+    """The session reader skips an empty line, and the JSON reader parses a
+    record that is nested deeper than Python recursion goes. The later
+    migrations can read such a file, so this one converts it: it never
+    leaves a file that a later migration then writes."""
+    _old_rows(storage)
+    deep: list = []
+    for _ in range(2000):
+        deep = [deep]
+    rows = [
+        {"id": "row-a1", "role": "assistant", "content": "", "toolUse": [{"input": deep}]},
+        _old_report("ag-5"),
+    ]
+    path = session_store.save(session_store.Session(id="sess-deep", chat_history=rows))
+    with open(path, "rb") as f:
+        records = f.read().split(b"\n")
+    with open(path, "wb") as f:
+        f.write(b"\n".join([records[0], b"", b"  ", *records[1:]]))
+
+    pending = [m["version"] for m in runner._discover_migrations() if m["version"] > 31]
+    assert runner.run_migrations() == len(pending)
+
+    stored = session_store.read_file(path).chat_history
+    assert stored[0] == rows[0]
+    assert stored[1]["agentReport"]["agents"][0]["stop_reason"] == "failed"
+
+
 @pytest.mark.parametrize("odd", [["turn_limit"], {"reason": "error"}])
 def test_a_stop_reason_that_is_not_text_stays_and_the_others_convert(storage, odd):
     """A tool input is model text, stored as an object. It can hold an agent

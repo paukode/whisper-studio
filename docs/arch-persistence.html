@@ -331,7 +331,7 @@ projects/
         <tr><td>027</td><td><code class="path">027_one_tool_namespace.py</code></td><td>Rewrites the stored tool names to the one tool namespace.</td></tr>
         <tr><td>028</td><td><code class="path">028_sessions_to_project_folders.py</code></td><td>Moves the sessions, their folders and memory to files in project folders. See <a href="#storage-migration">The move to project folders</a>.</td></tr>
         <tr><td>031</td><td><code class="path">031_stamp_chat_row_ids.py</code></td><td>Gives an id to each stored chat row that has no id, in each session file of each home. A row that has an id keeps it. Message versions use these ids.</td></tr>
-        <tr><td>032</td><td><code class="path">032_job_vocabulary.py</code></td><td>Changes the stored jobs and agent records to the one job vocabulary. A task row with the status <code>stopped</code> or <code>interrupted</code> gets the status <code>killed</code>. The agent journals and the saved agent reports get the new stop reasons. A file that the migration cannot read stays as it is, and the migration continues.</td></tr>
+        <tr><td>032</td><td><code class="path">032_job_vocabulary.py</code></td><td>Changes the stored jobs and agent records to the one job vocabulary. A task row with the status <code>stopped</code> or <code>interrupted</code> gets the status <code>killed</code>. The agent journals and the saved agent reports get the new stop reasons. The migration reads all the records of a file before it writes the file. If one record is not valid JSON, the migration writes the path of the file to the log and does not change the file. The later migrations do not change that file. The migration continues with the other files.</td></tr>
         <tr><td>033</td><td><code class="path">033_split_ultracode_switch.py</code></td><td>Converts the stored values of the versions in which <code>ultracode</code> was a thinking level. A saved <code>effort_level</code> of <code>"ultracode"</code> becomes <code>"max"</code>, and the Ultracode switch becomes on. The migration changes <code class="path">config.user.json</code>, the <code>effort_label</code> of the workflow run rows, and the stored turn settings of each session file and each versions file. Each other stored turn settings object gets <code>ultracode: false</code>. A second run changes nothing. This migration is the one exception to the rule that startup does not write <code class="path">config.user.json</code>.</td></tr>
         <tr><td>034</td><td><code class="path">034_repair_stored_history.py</code></td><td>Repairs stored history after migrations 031 and 032. It gives an id to each stored chat row that has no id. An install that ran a development build has such rows, because that build used the number 031 for a different migration. It also gives the new stop reasons to the agent reports in each versions file and in the journal of a versions operation that did not finish. A row that has an id keeps it. A file that the migration cannot read stays as it is. A second run changes nothing.</td></tr>
       </tbody>
@@ -411,7 +411,7 @@ projects/
         <h4>A save that merges backend rows</h4>
         <p>Before it writes, <code>_upsert_session()</code> reads the stored session from its
           file. It gets the backend-owned UI-only rows from the stored <code>chat_history</code>.
-          Then it appends each row (by id, or by role and timestamp) that the frontend payload does not include. Thus a cron
+          Then it appends each row that the frontend payload does not include. It compares the rows by id. Thus a cron
           card that was written between the last hydrate and this save stays in the session. A
           <code>compact_summary</code> row goes to its position, not to the end: before the first
           row that the summary does not hold (<code>place_compact_summary</code>).</p>
@@ -420,6 +420,20 @@ projects/
           increments <code>history_rev</code>. If the payload does not include such a row, a
           different window of the session wrote it. <code>_upsert_session()</code> then puts the
           row back at its position and answers <code>stale: true</code>.</p>
+        <p>A saved row and a stored row are the same row only if they have the same id. Two
+          rows with the same role and the same timestamp and different ids are two rows. A saved
+          row that has no id gets the id of a stored row with the same role and timestamp only if
+          one saved row with no id and one stored row have that role and timestamp, and no saved
+          row has that id.</p>
+        <p>Each stored row has a version, <code>rev</code>. A row that no save changed has no
+          <code>rev</code>, which is version 0. If a saved row is different from the stored row
+          with the same id, the save changes the row only if its <code>rev</code> is the
+          <code>rev</code> of the stored row. The stored row then gets the next
+          <code>rev</code>, and the answer gives it in <code>revs</code>, by row id. The client
+          sends this <code>rev</code> with the next save. If the <code>rev</code> is different,
+          the window has an old copy of the row. <code>_upsert_session()</code> then keeps the
+          stored row and answers <code>stale: true</code>. Thus an old copy of a question card
+          does not remove a stored answer.</p>
         <p>It writes only the client's own fields: the title and its flags, <code>segments</code>,
           <code>chat_history</code>, and <code>speaker_names</code>. The other fields are the
           server's (the recorded <code>workspace_path</code>, the sidebar flags), and a save
@@ -506,7 +520,10 @@ projects/
       session events channel. Another window of the session then loads the chat history again.
       A save with a lower <code>historyRev</code> answers <code>{"ok": true, "stale": true}</code>,
       and the client then loads the chat history again too. A save that does not include a stored
-      user row or assistant row of the same <code>historyRev</code> gets the same answer.</p>
+      user row or assistant row of the same <code>historyRev</code> gets the same answer. A save
+      that changes a stored row and does not have the <code>rev</code> of that row gets the same
+      answer too. The answer of each save also has <code>revs</code>: the new <code>rev</code> of
+      each stored row that the save changed.</p>
     <p><code>POST .../versions/preview</code> with <code>{op, row_id, to_head?}</code> changes
       nothing. It returns the writes that the operation undoes and restores, and the list of
       changes that it cannot undo or restore. The frontend shows a dialog only when that list is
