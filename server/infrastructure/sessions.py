@@ -411,10 +411,20 @@ def visible_chat_history(history: list[dict]) -> list[dict]:
     # (server/chat/compact_route.py): the model reads the summary as a user
     # turn and then only what came after it.
     marks = [i for i, m in enumerate(history) if m.get("role") == "compact_summary"]
+    held: set = set()
     if marks:
         history = history[marks[-1] :]
+        # The rows below a turn-end summary that it already covers (the ones
+        # its turn read, and the turn's reply): the summary holds them, so
+        # the model does not read them again (_held_rows; the client drops
+        # them too, src/hooks/chatStream/history.ts).
+        summary = history[0].get("compactSummary")
+        if isinstance(summary, dict) and isinstance(summary.get("held"), list):
+            held = {i for i in summary["held"] if isinstance(i, str)}
     out = []
     for m in history:
+        if held and m.get("id") in held:
+            continue
         role = m.get("role")
         if role == "compact_summary":
             out.append({"role": "user", "content": m.get("content", "")})

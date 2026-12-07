@@ -273,6 +273,14 @@ def test_a_message_before_a_result_the_turn_read_reaches_the_next_request_alone(
     assert times_in(texts, "output of task-taken") == 0
     assert times_in(texts, "done") == 0
     assert row["compactSummary"]["held"] == [taken["id"], "a-done"]
+    # A turn the server builds from the stored rows (a wake turn, the local
+    # stack) reads the same: the message once, no held row.
+    from server.infrastructure.sessions import visible_chat_history
+
+    model_texts = "\n".join(str(m.get("content")) for m in visible_chat_history(history_of(sid)))
+    assert times_in([model_texts], PORT) == 1
+    assert "output of task-taken" not in model_texts
+    assert "done" not in model_texts
 
 
 def test_a_row_the_last_summary_holds_is_not_named_unread_by_the_next():
