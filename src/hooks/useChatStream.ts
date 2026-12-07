@@ -43,7 +43,7 @@ import {
   releaseStreamController,
   wasKillFinalized,
 } from './chatStream/streamControl';
-import { closeWaitingCards } from './chatStream/waitingCards';
+import { closeWaitingCards, sessionIdle } from './chatStream/waitingCards';
 
 export interface SendOptions {
   forceSkill?: string;
@@ -72,6 +72,17 @@ export interface SendOptions {
    *  session started have finished (./backgroundWake): the server words the
    *  request, nothing is asked of the user, and the composer keeps focus. */
   runtimeWake?: { task_ids: string[] };
+  /** The `starting` leg this send continues (a /file upload, see
+   *  ./chatStream/workspaceFileTurn): a refused send ends that leg, and
+   *  never a leg it does not own. */
+  leg?: number;
+  /** Send only when the session is idle at the moment the send claims it:
+   *  no turn starting or streaming, and no approval, question or folder card
+   *  waiting (a typed message would close those cards). Checked after the
+   *  consent prompt, with no await between the check and the claim, so a
+   *  turn that started meanwhile is never replaced. A busy session refuses
+   *  with a toast and nothing is sent (`/init`). */
+  onlyIfIdle?: boolean;
 }
 
 export interface UseChatStreamReturn {
@@ -181,13 +192,14 @@ function toastQueuedIntoReplacedTurn(): void {
 const midTurnInFlight = new Set<string>();
 
 
-/** A send refused before its stream opened. A leg still starting for it (a
- *  /file upload) ends with it, or the session would look busy with nothing
- *  running. */
-function refuseSend(sessionId: string | null | undefined): false {
-  if (sessionId) {
+/** A send refused before its stream opened. The leg still starting for it
+ *  (a /file upload, `opts.leg`) ends with it, or the session would look busy
+ *  with nothing running. Only that leg: a send that owns no leg leaves the
+ *  session's phase alone, so it never ends another turn's upload. */
+function refuseSend(sessionId: string | null | undefined, leg: number | undefined): false {
+  if (sessionId && leg !== undefined) {
     const chat = getChatStore(sessionId).getState();
-    if (chat.turnPhase === 'starting') chat.finishStream();
+    if (chat.turnPhase === 'starting' && chat.turnSeq === leg) chat.finishStream(undefined, leg);
   }
   return false;
 }
@@ -231,10 +243,23 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
     // A wake asks nothing of the user: without consent it does not run.
     if (opts?.runtimeWake) return false;
     const ok = await ensureRetentionEnabled();
-    if (!ok) return refuseSend(boundSessionId);
+    if (!ok) return refuseSend(boundSessionId, opts?.leg);
   }
 
   const activeSessionId = boundSessionId ?? sessionStore().createSession();
+
+  // The idle claim: synchronous from here to the claim below (abort, close
+  // the waiting cards, start the turn), so nothing can start in between.
+  if (opts?.onlyIfIdle && !sessionIdle(activeSessionId)) {
+    useUIStore.getState().addToast({
+      type: 'info',
+      message: 'Not sent: this chat is busy or waits on a card. Wait for the reply, or answer the card, then try again.',
+      duration: 4000,
+      key: 'send-busy',
+      persist: false,
+    });
+    return false;
+  }
   const chat = getChatStore(activeSessionId);
   const store = () => chat.getState();
 

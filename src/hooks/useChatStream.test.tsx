@@ -107,17 +107,45 @@ describe('useChatStream', () => {
       } as unknown as Partial<typeof settings>);
       ensureRetentionEnabled.mockResolvedValueOnce(false);
       const chat = getChatStore('consent-sess');
-      chat.getState().startTurn('starting');
+      const leg = chat.getState().startTurn('starting');
 
       const { result } = renderHook(() => useChatStream());
       let ran: boolean | undefined;
       await act(async () => {
-        ran = await result.current.send('explain the file', { sessionId: 'consent-sess', hideUserMessage: true });
+        ran = await result.current.send('explain the file', { sessionId: 'consent-sess', hideUserMessage: true, leg });
       });
 
       expect(ran).toBe(false);
       expect(chat.getState().turnPhase).toBe('idle');
       expect(chat.getState().isStreaming).toBe(false);
+      useSettingsStore.setState(settings);
+    });
+
+    it('a declined consent never ends a starting leg the send does not own', async () => {
+      useSessionStore.setState({ currentSessionId: 'consent-other', liveSessions: {}, sessions: [] });
+      const settings = useSettingsStore.getState();
+      useSettingsStore.setState({
+        models: [{ key: 'needs-retention', requires_data_retention: true }],
+        selectedModel: 'needs-retention',
+        dataRetentionEnabled: false,
+      } as unknown as Partial<typeof settings>);
+      const chat = getChatStore('consent-other');
+      // Another turn's /file upload is starting on this session.
+      const upload = chat.getState().startTurn('starting');
+      const { result } = renderHook(() => useChatStream());
+
+      ensureRetentionEnabled.mockResolvedValueOnce(false);
+      await act(async () => {
+        await result.current.send('/init', { sessionId: 'consent-other' });
+      });
+      ensureRetentionEnabled.mockResolvedValueOnce(false);
+      await act(async () => {
+        await result.current.send('older leg', { sessionId: 'consent-other', leg: upload - 1 });
+      });
+
+      expect(chat.getState().turnPhase).toBe('starting');
+      expect(chat.getState().turnSeq).toBe(upload);
+      chat.getState().finishStream(undefined, upload);
       useSettingsStore.setState(settings);
     });
 

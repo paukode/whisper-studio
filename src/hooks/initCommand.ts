@@ -13,12 +13,12 @@
  * (./chatStream/resend) and never sends the bare `/init` to the model.
  */
 import { get } from '@/api/client';
-import { getChatStore } from '@/stores/sessionRuntimes';
 import { useSessionStore } from '@/stores/sessionStore';
 import type { UIState } from '@/stores/uiStore';
 import type { SendOptions } from '@/hooks/useChatStream';
 import type { InitCommand } from '@/types/chat';
 import { toError } from '@/utils/toError';
+import { sessionIdle } from './chatStream/waitingCards';
 
 interface WhisperMd {
   exists: boolean;
@@ -107,14 +107,20 @@ export async function runInit(
   send: (question: string, opts?: SendOptions) => Promise<boolean>,
   addToast: UIState['addToast'],
 ): Promise<void> {
-  // The session the send claims: the given one, else the one on screen then.
-  const replyStreams = (): boolean => {
-    const target = sessionId ?? useSessionStore.getState().currentSessionId;
-    return !!target && getChatStore(target).getState().isStreaming;
-  };
+  // The session /init claims, resolved once: the given one, else the one on
+  // screen now. Null in a new window: the send makes the session.
+  const target = sessionId ?? useSessionStore.getState().currentSessionId;
+  // A typed message would close a waiting card and replace a starting or
+  // streaming turn. /init does neither: it runs only on an idle session.
+  const busy = (): boolean => !!target && !sessionIdle(target);
   const wait = () =>
-    addToast({ type: 'info', message: 'Wait for the reply to finish, then run /init.', duration: 3000, persist: false });
-  if (replyStreams()) {
+    addToast({
+      type: 'info',
+      message: 'Wait for the reply to finish, or answer the waiting card, then run /init.',
+      duration: 3000,
+      persist: false,
+    });
+  if (busy()) {
     wait();
     return;
   }
@@ -122,11 +128,20 @@ export async function runInit(
   const request = await initRequest(initNote(displayText) ?? '', addToast);
   if (!request) return;
   // The read took a moment. A message sent in that time owns the session
-  // now, and a send would stop its reply: the check runs again, with no
-  // await between it and the send.
-  if (replyStreams()) {
+  // now (it may stream, or have paused on a card). The send checks again
+  // after its consent prompt, with no await between that check and the claim.
+  if (busy()) {
     wait();
     return;
   }
-  await send(request.prompt, { displayText, command: request.command, ...(sessionId ? { sessionId } : {}) });
+  if (!target && useSessionStore.getState().currentSessionId) {
+    addToast({ type: 'info', message: 'Not sent: another chat opened while /init read the project. Run /init again.', duration: 3000, persist: false });
+    return;
+  }
+  await send(request.prompt, {
+    displayText,
+    command: request.command,
+    onlyIfIdle: true,
+    ...(target ? { sessionId: target } : {}),
+  });
 }

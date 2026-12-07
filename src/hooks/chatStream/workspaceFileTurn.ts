@@ -111,6 +111,7 @@ export function sendWithWorkspaceRefs(sessionId: string | null, question: string
       displayText: send.displayText,
       hideUserMessage: true,
       sessionId: owner,
+      leg,
     });
   })();
 }
