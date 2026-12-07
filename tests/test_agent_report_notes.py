@@ -242,3 +242,100 @@ def test_a_report_close_to_the_limit_keeps_its_last_line_before_the_notes():
         note, REVIEW_REPORT
     )
     assert journal_mod.delivered_text(note, "") == note.strip()
+
+
+# ── a report longer than the caller reads keeps its last line ──
+
+
+def _long_review() -> str:
+    body = "\n".join(f"Read module {i}: it does what the task asks." for i in range(400))
+    return f"The change is correct.\n{body}\n\nISSUES: 0"
+
+
+def _long_verify() -> str:
+    checks = VERIFY_REPORT.rsplit("\n\n", 1)[0]
+    filler = "\n".join(f"Note {i}: the export path was traced." for i in range(400))
+    return f"{checks}\n{filler}\n\nVERDICT: PASS"
+
+
+@pytest.mark.parametrize(
+    ("make", "check", "last"),
+    [(_long_review, issues_problem, "ISSUES: 0"), (_long_verify, verdict_problem, "VERDICT: PASS")],
+)
+def test_a_report_over_the_limit_keeps_its_last_line_and_its_notes(make, check, last):
+    limit = journal_mod.REPORT_CHARS
+    report = make()
+    note = "[worktree] kept at /tmp/wt-1 on branch agent-1."
+    assert len(report) > limit
+
+    text = journal_mod.delivered_text(note, report)
+
+    assert len(text) <= limit
+    assert check(text) is None
+    assert text.strip().splitlines()[-1] == last
+    assert text.startswith(note)
+    # The head of the body stays, with a mark where the cut is.
+    assert report.splitlines()[0] in text and "characters of the report cut here" in text
+
+
+def test_a_long_last_line_and_long_notes_still_fit():
+    limit = journal_mod.REPORT_CHARS
+    report = "start\n" + "y" * 9000 + "\n" + "z" * 20000
+    text = journal_mod.delivered_text("n" * 9000, report)
+    assert len(text) <= limit
+    assert text.splitlines()[-1] == "z" * journal_mod.LAST_LINE_CHARS
+    assert "start" in text
+
+
+def test_the_record_keeps_the_whole_report_while_the_row_is_capped(project):
+    report = _long_review()
+    j = journal_mod.AgentJournal.open(
+        "ag-long", session_id="s-long", task="review", agent_type="review", model="m"
+    )
+    j.finish(stop_reason="completed", report=report, turns_used=1, notes="[note] one")
+
+    assert journal_mod.load("ag-long", "s-long")["report"] == report
+    row = registry.get_task("ag-long")
+    assert len(row["result_text"]) <= journal_mod.REPORT_CHARS
+    assert row["result_text"].strip().splitlines()[-1] == "ISSUES: 0"
+
+
+def test_a_stopped_spawn_row_keeps_the_last_line_of_a_long_report(monkeypatch):
+    from server.agent_tools import spawn as spawn_mod
+
+    rows: list = []
+    monkeypatch.setattr(
+        "server.tasks.events.emit_agent_report", lambda sid, payload, **kw: rows.append(payload)
+    )
+    monkeypatch.setattr(
+        "server.agents.journal.load",
+        lambda agent_id, session_id=None: {"report": _long_review(), "meta": {}},
+    )
+
+    async def _run():
+        run_task = asyncio.ensure_future(asyncio.sleep(0))
+        await run_task
+        await spawn_mod._deliver_orphaned_spawn(
+            "s-stop", "team-1", "rev", "review", "review it", "ag1", run_task
+        )
+
+    asyncio.run(_run())
+    result = rows[0]["agents"][0]["result"]
+    assert len(result) <= journal_mod.REPORT_CHARS
+    assert result.strip().splitlines()[-1] == "ISSUES: 0"
+
+
+def test_a_wake_with_two_long_reports_keeps_both_last_lines():
+    from server.agents import wake
+
+    payload = {
+        "team_name": "pair",
+        "agents": [
+            {"name": "a", "agent_id": "a1", "result": _long_review()},
+            {"name": "b", "agent_id": "b1", "result": _long_verify()},
+        ],
+    }
+    text = wake.reports_text(payload)
+    assert "ISSUES: 0" in text
+    assert text.strip().splitlines()[-1] == "VERDICT: PASS"
+    assert len(text) <= 2 * journal_mod.REPORT_CHARS + 1000

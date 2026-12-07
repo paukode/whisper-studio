@@ -102,12 +102,38 @@ def with_notes(notes: str, report: str) -> str:
     return notes or report
 
 
+# The longest last line a delivered report keeps, and the share of the
+# REPORT_CHARS the notes may take when the report itself is cut.
+LAST_LINE_CHARS = 1000
+CUT_NOTES_CHARS = REPORT_CHARS // 2
+_CUT_MARK = (
+    "[... {n} characters of the report cut here; Job (action output) gives the full report ...]"
+)
+
+
 def delivered_text(notes: str, report: str) -> str:
-    """``with_notes`` in the REPORT_CHARS the caller reads. The notes give
-    way to the report: a cut at the end would take the report's last line."""
-    report = report or ""
-    room = max(0, REPORT_CHARS - len(report) - 2)
-    return with_notes((notes or "").strip()[:room], report)[:REPORT_CHARS]
+    """``with_notes`` in the REPORT_CHARS the caller reads. The last line of
+    the report always stays last: the fixed last line of a review or verify
+    report (server/agents/report_checks.py) is what a caller reads. A report
+    that fits keeps all of its text and the notes give way. A longer report
+    keeps its last non-empty line (capped) first, then the notes, then the
+    head of its body with a mark where the cut is. report.md keeps the
+    complete report."""
+    notes, report = (notes or "").strip(), report or ""
+    if len(report) + 2 <= REPORT_CHARS:
+        room = max(0, REPORT_CHARS - len(report) - 2)
+        return with_notes(notes[:room], report)
+    lines = report.rstrip().splitlines()
+    last = (lines.pop() if lines else "").strip()[:LAST_LINE_CHARS]
+    body = "\n".join(lines).rstrip()
+    # The last line and the notes are bounded (LAST_LINE_CHARS,
+    # CUT_NOTES_CHARS), so the mark and some head always fit after them.
+    notes = notes[:CUT_NOTES_CHARS]
+    used = len(last) + (len(notes) + 2 if notes else 0)
+    room = REPORT_CHARS - used - len(_CUT_MARK.format(n=len(body))) - 2
+    head = body[: max(0, room)].rstrip()
+    mark = _CUT_MARK.format(n=len(body) - len(head))
+    return with_notes(notes, "\n".join(x for x in (head, mark, last) if x))
 
 
 def find_dir(agent_id: str, session_id: str | None = None) -> str | None:
