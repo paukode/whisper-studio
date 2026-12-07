@@ -164,3 +164,56 @@ def test_the_model_reads_the_summary_and_only_what_follows_it():
         {"role": "user", "content": "[Context summary] second"},
         {"role": "user", "content": "new question"},
     ]
+
+
+# ── Every cloud summary obeys the spend caps ─────────────────────────────────
+
+
+@pytest.fixture
+def at_cap(monkeypatch):
+    """The session cap is reached, as the budget check reads it."""
+    from server.costs import budget
+
+    monkeypatch.setattr(budget, "load_config", lambda: {"max_session_cost_usd": 5.0})
+    monkeypatch.setattr(budget, "get_session_usage", lambda sid: {"cost_usd": 5.5})
+    monkeypatch.setattr(budget, "today_spend_usd", lambda: 0.0)
+
+
+def test_compact_after_a_cap_sends_no_call_and_appends_nothing(monkeypatch, at_cap):
+    call = Mock(return_value="Short summary.")
+    monkeypatch.setattr(oneshot, "one_shot", call)
+    append = Mock()
+    monkeypatch.setattr(sessions, "append_message", append)
+    app = FastAPI()
+    app.include_router(router)
+    resp = TestClient(app).post(
+        "/api/sessions/s1/compact", json={"history": history(), "model": "claude"}
+    )
+    assert resp.status_code == 502
+    assert "max_session_cost_usd" in resp.json()["detail"]
+    call.assert_not_called()
+    append.assert_not_called()
+
+
+def test_an_in_turn_summary_after_a_cap_sends_no_call(monkeypatch, at_cap):
+    """Under pressure the turn goes on with its history unchanged."""
+    call = Mock(return_value="Short summary.")
+    monkeypatch.setattr(oneshot, "one_shot", call)
+    messages = history(14)
+    out = asyncio.run(
+        compaction.compact_messages_with_claude(
+            messages, "unused-id", session_id="s-cap", model_key="claude", trigger="pressure"
+        )
+    )
+    assert out == messages
+    call.assert_not_called()
+
+
+def test_an_on_device_compact_runs_after_a_cap(monkeypatch, at_cap, isolated_models):
+    isolated_models["chat_models"]["local_test"] = "local:test"
+    monkeypatch.setattr("server.local.runtime.is_local_model", lambda key: key == "local_test")
+    call = Mock(return_value="Short summary.")
+    monkeypatch.setattr(oneshot, "one_shot", call)
+    text, before, after = asyncio.run(compaction.compact_on_request(history(), "local_test", "s1"))
+    assert call.call_args.kwargs["engine"] == "local_test"
+    assert "Short summary." in text and after < before

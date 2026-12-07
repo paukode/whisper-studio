@@ -60,10 +60,10 @@ session stops an older one that is still running (the newer one is the one
 the next turn starts from). A summary that fails changes nothing; the log
 and the session's compaction record have the reason.
 
-A summary by a cloud model is paid for. It does not start when the session
-or the daily spend cap is reached (server/costs/budget.py), checked right
-before the call. A summary by a model on this Mac costs nothing and always
-runs.
+A summary by a cloud model is paid for. It is refused when the session or
+the daily spend cap is reached (server/costs/budget.py), checked right
+before the call (compaction.summarize_messages, for every summary). A
+summary by a model on this Mac costs nothing and always runs.
 
 Inside a turn, compaction starts at 90% of the model's input budget instead
 (windows.COMPACT_TRIGGER_FRACTION): a summary in the middle of a task loses
@@ -261,28 +261,6 @@ def cancel(session_id: str) -> bool:
     return True
 
 
-def _cap_reached(session_id: str, model_key: str) -> str:
-    """Why a paid summary must not start: the message of the spend cap that
-    is reached, or "" (also for a summary by a model on this Mac)."""
-    from server.chat.compaction import summary_runs_on_device
-    from server.costs.budget import check_budget
-
-    if summary_runs_on_device(model_key):
-        return ""
-    over = check_budget(session_id)
-    return over.message if over else ""
-
-
-def _record_not_started(session_id: str, context: list, reason: str) -> None:
-    """The session's compaction record says why no summary was made."""
-    from server.chat.compaction import estimate_message_size
-    from server.chat.compaction_log import record_end, record_start
-
-    size = estimate_message_size(context)
-    record_start(session_id, trigger="turn-end", before_chars=size)
-    record_end(session_id, outcome="unchanged", after_chars=size, detail=reason)
-
-
 async def _summarize(
     session_id: str,
     context: list,
@@ -302,12 +280,8 @@ async def _summarize(
     if await history_rev_of(session_id) != source.history_rev:
         log.info("Background compaction of session %s not started: its chat changed", session_id)
         return
-    # Right before the call that costs: the turn's own usage is recorded.
-    cap = await asyncio.to_thread(_cap_reached, session_id, model_key)
-    if cap:
-        log.info("Background compaction of session %s not started: %s", session_id, cap)
-        _record_not_started(session_id, context, cap)
-        return
+    # A cloud summary after a spend cap is refused at its dispatch
+    # (summarize_messages): no row is stored.
     try:
         summary, before, after = await compact_on_request(
             context, model_key, session_id, trigger="turn-end"

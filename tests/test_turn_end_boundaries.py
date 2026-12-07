@@ -8,7 +8,8 @@
   holds it one time. What the turn read is a record: the ids of the rows its
   request carried and the ids of the rows it took from its inbox.
 - The time of the stored row agrees with its position.
-- A paid summary does not start after a spend cap is reached.
+- A paid summary is refused at its dispatch after a spend cap is reached;
+  an on-device summary still runs.
 
 The save of a window that does not hold every stored row is in
 tests/test_session_save_windows.py.
@@ -125,12 +126,19 @@ def bind(history_rev, history=(), **kw):
     return turn_end_compaction.bind_source(history_rev, list(history), **kw)
 
 
-def finish_turn(sid: str, source, prompt_tokens: int = 312_000, since: float = 8, **read) -> None:
+def finish_turn(
+    sid: str,
+    source,
+    prompt_tokens: int = 312_000,
+    since: float = 8,
+    context: list = CONTEXT,
+    **read,
+) -> None:
     """The end of the turn: the handoff the runner makes, then the summary."""
 
     async def go():
         task = turn_end_compaction.start(
-            sid, source, CONTEXT, "opus", prompt_tokens, at(since), **read
+            sid, source, context, "opus", prompt_tokens, at(since), **read
         )
         if task is not None:
             await task
@@ -544,7 +552,13 @@ def test_the_row_is_not_newer_than_the_row_that_follows_it(monkeypatch, summarie
     assert _times(sid) == sorted(_times(sid))
 
 
-# ── A paid summary does not start after a spend cap ───────────────────────────
+# ── A paid summary is refused at its dispatch after a spend cap ────────────
+
+# Large enough that a short summary makes it smaller.
+BIG_CONTEXT = [
+    {"role": "user", "content": "build the app " + "x" * 4000},
+    {"role": "assistant", "content": [{"type": "text", "text": "done " + "y" * 4000}]},
+]
 
 
 @pytest.fixture
@@ -559,10 +573,32 @@ def spend(monkeypatch):
     return state
 
 
-def _summary_model(monkeypatch, *, on_device: bool) -> None:
-    monkeypatch.setattr(
-        "server.chat.compaction.summary_runs_on_device", lambda model_key: on_device
-    )
+@pytest.fixture
+def dispatch(monkeypatch) -> dict:
+    """The real compact_on_request and summarize_messages, with the summary
+    model's key, its place (cloud or this Mac) and the model call stubbed.
+    ``calls`` holds the keyword arguments of each one_shot call."""
+    from server.chat import compaction
+
+    state: dict = {"local": False, "calls": [], "resolved": 0}
+
+    def resolve(model_key):
+        state["resolved"] += 1
+        return "summary-model"
+
+    def one_shot(system, user, **kw):
+        state["calls"].append(kw)
+        return "Short."
+
+    monkeypatch.setattr(compaction, "_summary_model_key", resolve)
+    monkeypatch.setattr(compaction, "thresholds_for", lambda *a, **k: (100_000, 120_000))
+    monkeypatch.setattr("server.local.runtime.is_local_model", lambda key: state["local"])
+    monkeypatch.setattr("server.infrastructure.oneshot.one_shot", one_shot)
+    return state
+
+
+def _roles(sid: str) -> list:
+    return [r["role"] for r in history_of(sid)]
 
 
 @pytest.mark.parametrize(
@@ -572,51 +608,84 @@ def _summary_model(monkeypatch, *, on_device: bool) -> None:
         ({"max_daily_cost_usd": 20.0}, {"daily": 20.0}),
     ],
 )
-def test_a_cloud_summary_does_not_start_after_a_cap(
-    monkeypatch, summaries, published, spend, caps, spent
+def test_a_cloud_summary_is_not_sent_after_a_cap(
+    monkeypatch, dispatch, published, spend, caps, spent
 ):
-    _summary_model(monkeypatch, on_device=False)
     spend["caps"] = caps
     spend.update(spent)
     sid = new_session([user("build", 0), reply("done", 10)])
-    finish_turn(sid, bind(0))
-    assert summaries == [] and published == []
-    assert [r["role"] for r in history_of(sid)] == ["user", "assistant"]
+    finish_turn(sid, bind(0), context=BIG_CONTEXT)
+    assert dispatch["calls"] == [] and published == []
+    assert _roles(sid) == ["user", "assistant"]
 
 
 def test_a_summary_a_cap_stops_leaves_the_reason_in_the_compaction_record(
-    monkeypatch, summaries, published, spend
+    monkeypatch, dispatch, published, spend
 ):
     from server.chat.compaction_log import list_compactions
 
-    _summary_model(monkeypatch, on_device=False)
     spend["caps"] = {"max_session_cost_usd": 5.0}
     spend["session"] = 5.2
     sid = new_session([user("build", 0), reply("done", 10)])
-    finish_turn(sid, bind(0))
+    finish_turn(sid, bind(0), context=BIG_CONTEXT)
     records = asyncio.run(list_compactions(sid))["records"]
     assert [(r["event"], r.get("trigger") or r.get("outcome")) for r in records] == [
         ("start", "turn-end"),
-        ("end", "unchanged"),
+        ("end", "error"),
     ]
     assert "max_session_cost_usd" in records[-1]["detail"]
 
 
-def test_a_cloud_summary_under_the_caps_runs(monkeypatch, summaries, published, spend):
-    _summary_model(monkeypatch, on_device=False)
+def test_a_cap_reached_while_the_summary_is_prepared_stops_the_call(
+    monkeypatch, dispatch, published, spend
+):
+    """The caps are read at the dispatch, not before the preparation: spend
+    recorded while the summary input is built still stops the call."""
+    from server.chat import compaction
+
+    spend["caps"] = {"max_session_cost_usd": 5.0, "max_daily_cost_usd": 20.0}
+    spend.update({"session": 1.0, "daily": 1.0})
+    real_extras = compaction._summary_extras
+
+    def extras_then_spend(messages, session_id):
+        spend["daily"] = 20.5  # another session's call lands now
+        return real_extras(messages, session_id)
+
+    monkeypatch.setattr(compaction, "_summary_extras", extras_then_spend)
+    sid = new_session([user("build", 0), reply("done", 10)])
+    finish_turn(sid, bind(0), context=BIG_CONTEXT)
+    assert dispatch["calls"] == [] and published == []
+    assert _roles(sid) == ["user", "assistant"]
+
+
+def test_the_summary_model_is_resolved_once_and_that_model_is_called(
+    monkeypatch, dispatch, published, spend
+):
+    spend["caps"] = {"max_session_cost_usd": 5.0}
+    spend["session"] = 1.0
+    sid = new_session([user("build", 0), reply("done", 10)])
+    finish_turn(sid, bind(0), context=BIG_CONTEXT)
+    assert dispatch["resolved"] == 1
+    assert [(c["engine"], c["cloud_model_key"]) for c in dispatch["calls"]] == [
+        ("cloud", "summary-model")
+    ]
+    assert _roles(sid)[-1] == "compact_summary"
+
+
+def test_a_cloud_summary_under_the_caps_runs(monkeypatch, dispatch, published, spend):
     spend["caps"] = {"max_session_cost_usd": 5.0, "max_daily_cost_usd": 20.0}
     spend.update({"session": 4.9, "daily": 12.0})
     sid = new_session([user("build", 0), reply("done", 10)])
-    finish_turn(sid, bind(0))
-    assert summaries == [sid]
-    assert [r["role"] for r in history_of(sid)][-1] == "compact_summary"
+    finish_turn(sid, bind(0), context=BIG_CONTEXT)
+    assert len(dispatch["calls"]) == 1
+    assert _roles(sid)[-1] == "compact_summary"
 
 
-def test_an_on_device_summary_runs_after_a_cap(monkeypatch, summaries, published, spend):
-    _summary_model(monkeypatch, on_device=True)
+def test_an_on_device_summary_runs_after_a_cap(monkeypatch, dispatch, published, spend):
+    dispatch["local"] = True
     spend["caps"] = {"max_session_cost_usd": 5.0}
     spend["session"] = 9.0
     sid = new_session([user("build", 0), reply("done", 10)])
-    finish_turn(sid, bind(0))
-    assert summaries == [sid]
-    assert [r["role"] for r in history_of(sid)][-1] == "compact_summary"
+    finish_turn(sid, bind(0), context=BIG_CONTEXT)
+    assert [c["engine"] for c in dispatch["calls"]] == ["summary-model"]
+    assert _roles(sid)[-1] == "compact_summary"
