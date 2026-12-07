@@ -229,6 +229,34 @@ def test_a_window_that_loaded_the_answer_can_change_the_row():
     assert stored_card(sid)["userQuestions"][0]["answer"] == "north"
 
 
+def test_a_retry_of_a_save_gives_the_stored_version_and_the_next_change_is_taken():
+    """A save whose answer was lost goes again. The retry says the same as
+    the stored rows, so it changes nothing, but its answer gives the stored
+    version of the row the first attempt changed. The window sends that
+    version with its next change of the row, and the change is taken."""
+    start = [*OLD, user("deploy", 10), card(answered=False)]
+    sid = new_session(start)
+    sent = [*start[:3], card(answered=True)]
+    assert save_result(sid, sent).revs == {"a-card": 1}
+    # The retry: the window did not get the first answer.
+    assert save_result(sid, sent) == S.SaveResult(stale=False, revs={"a-card": 1})
+    # A row the save sends with its stored version gets no entry.
+    assert save_result(sid, history_of(sid)).revs == {}
+    changed = {**card(answered=True), "content": "Thanks.", "rev": 1}
+    assert save_result(sid, [*start[:3], changed]) == S.SaveResult(stale=False, revs={"a-card": 2})
+    assert stored_card(sid)["content"] == "Thanks."
+
+
+def test_a_refused_row_gets_no_version():
+    """The stored version of a refused row would let the window write its
+    old copy over the stored row with its next save."""
+    start = [*OLD, user("deploy", 10), card(answered=False)]
+    sid = new_session(start)
+    save(sid, [*start[:3], card(answered=True)])
+    old_copy = {**card(answered=False), "content": "Pick one."}
+    assert save_result(sid, [*start[:3], old_copy]) == S.SaveResult(stale=True, revs={})
+
+
 # ── A row from before rows had ids ────────────────────────────────────────────
 
 
@@ -339,7 +367,8 @@ def test_the_save_route_gives_the_new_version_of_a_row_the_save_changed(client):
     rows = [*OLD, user("deploy", 10), card(answered=True)]
     resp = client.put(f"/api/sessions/{sid}", json=_body(rows))
     assert resp.json() == {"ok": True, "stale": False, "revs": {"a-card": 1}}
-    # The same save again (its answer was lost) changes nothing.
+    # The same save again (its answer was lost) changes nothing, and its
+    # answer gives the stored version of the row.
     resp = client.put(f"/api/sessions/{sid}", json=_body(rows))
-    assert resp.json() == {"ok": True, "stale": False, "revs": {}}
+    assert resp.json() == {"ok": True, "stale": False, "revs": {"a-card": 1}}
     assert stored_card(sid)["rev"] == 1

@@ -157,7 +157,7 @@ function rowsWithSavedRevs(id: string, messages: ChatMessage[]): ChatMessage[] {
   return changed ? rows : messages;
 }
 
-/** Take the versions the answer to a save gave for the rows it changed. A
+/** Take the versions the answer to a save gave for its rows. A
  *  version is never replaced by a lower one: a load that came between the
  *  save and its answer has the newer one. */
 function noteSavedRevs(id: string, revs: Record<string, number>): void {
@@ -276,21 +276,75 @@ export async function reconcileSummaries(id: string): Promise<void> {
   });
 }
 
+/** The version this window knows the server to hold of a row. */
+function knownRev(id: string, row: ChatMessage): number {
+  return Math.max((row.id && savedRevs.get(id)?.get(row.id)) || 0, row.rev ?? 0);
+}
+
+/**
+ * The stored rows with the rows this window changed or added while the
+ * load was on its way (`before` is the chat when it started). A row changed
+ * here goes in place of the stored row with the stored version, so the next
+ * save stores the change, but only when the stored row has the version this
+ * window changed: a stored row another window changed stays, as the server
+ * keeps it (server/infrastructure/sessions.py _with_stored_versions). A user
+ * or assistant row added here goes after the stored rows. Returns null when
+ * nothing changed here.
+ */
+function withLocalChanges(
+  id: string,
+  before: ChatMessage[],
+  now: ChatMessage[],
+  stored: ChatMessage[],
+): ChatMessage[] | null {
+  if (now === before) return null;
+  const was = new Map(before.filter((row) => row.id).map((row) => [row.id, row]));
+  const changed = new Map<string, ChatMessage>();
+  const added: ChatMessage[] = [];
+  for (const row of now) {
+    if (!row.id) continue;
+    const old = was.get(row.id);
+    if (!old) added.push(row);
+    else if (old !== row) changed.set(row.id, row);
+  }
+  const storedIds = new Set(stored.map((row) => row.id));
+  // A row the server wrote (a report, a summary) comes with the next load.
+  const extra = added.filter(
+    (row) => (row.role === 'user' || row.role === 'assistant') && !storedIds.has(row.id),
+  );
+  let kept = false;
+  const rows = stored.map((row) => {
+    const mine = row.id ? changed.get(row.id) : undefined;
+    if (!mine || (row.rev ?? 0) !== knownRev(id, mine)) return row;
+    kept = true;
+    return row.rev === undefined ? mine : { ...mine, rev: row.rev };
+  });
+  return kept || extra.length ? [...rows, ...extra] : null;
+}
+
 /**
  * Load the session's chat history again from the server: a versions
  * operation changed it after this window's copy (another window ran it, or
  * this window's save came back stale). Waits while this window runs an
  * operation (its answer brings the history) or streams a turn (its next save
  * comes back stale again, once the turn ended).
+ *
+ * A row the user changed or added while the load was on its way stays (see
+ * withLocalChanges). The window is then not saved: the next save sends it.
  */
 export async function reloadHistory(id: string): Promise<void> {
   const chat = () => getChatStore(id).getState();
   if (chat().versionsBusy || chat().isStreaming) return;
+  const before = chat().messages;
   const session = await sessionsApi.getSession(id);
   if (chat().versionsBusy || chat().isStreaming) return;
-  const normalized = normalizeSession(session);
-  chat().setHistory(normalized.chatHistory, session.forks ?? {}, session.historyRev ?? 0);
+  const stored = normalizeSession(session).chatHistory;
+  const merged = withLocalChanges(id, before, chat().messages, stored);
+  chat().setHistory(stored, session.forks ?? {}, session.historyRev ?? 0);
   noteServerHolds(id);
+  if (!merged) return;
+  chat().setMessages(merged);
+  useSessionStore.getState().debouncedSave(id);
 }
 
 /** What a save of this session sends right now, or null when it has no live

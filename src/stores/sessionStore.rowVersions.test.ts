@@ -190,3 +190,74 @@ describe('the version a save sends with a row', () => {
     expect(sent).toBe(chat().messages);
   });
 });
+
+describe('a retry of a save whose answer was lost', () => {
+  it('gives the stored version, and the next change of the row goes with it', async () => {
+    const { api, changeCard, save, sentCard } = await windowWith([ASKED, card()]);
+    // The first attempt changed the card (the server stored version 1), but
+    // its answer was lost. The retry says the same as the stored row.
+    vi.mocked(api.updateSession).mockRejectedValueOnce(new Error('network'));
+    vi.mocked(api.updateSession).mockResolvedValueOnce({ ok: true, stale: false, revs: { 'a-card': 1 } });
+    changeCard({ content: 'Pick one.' });
+    await save().catch(() => undefined);
+    await save();
+    expect(sentCard(1)).toMatchObject({ content: 'Pick one.' });
+    expect(sentCard(1)?.rev).toBeUndefined();
+    changeCard({ content: 'Pick one, then I deploy.' });
+    await save();
+    expect(sentCard(2)).toMatchObject({ content: 'Pick one, then I deploy.', rev: 1 });
+  });
+});
+
+describe('a load of the chat after a stale save', () => {
+  /** A save that comes back stale: this window lacks rows another window
+   *  wrote. The load it starts waits until `load` is called. */
+  async function staleSaveWithPendingLoad(start: ChatMessage[]) {
+    const win = await windowWith(start);
+    let load: (value: Session) => void = () => {};
+    vi.mocked(win.api.getSession).mockReturnValueOnce(new Promise((resolve) => { load = resolve; }));
+    vi.mocked(win.api.updateSession).mockResolvedValueOnce({ ok: true, stale: true, revs: {} });
+    win.chat().setMessages([...win.chat().messages]);
+    await win.save();
+    await vi.waitFor(() => expect(win.api.getSession).toHaveBeenCalledTimes(1));
+    return { ...win, load: (rows: ChatMessage[]) => load({ ...live, chatHistory: rows, historyRev: 0 }) };
+  }
+
+  it('keeps a card answer given while the load was on its way, and the next save stores it', async () => {
+    const { api, store, chat, changeCard, save, sentCard, load } =
+      await staleSaveWithPendingLoad([ASKED, card(2)]);
+    const other: ChatMessage[] = [
+      { id: 'u-other', role: 'user', content: 'status', timestamp: at(30) },
+      { id: 'a-other', role: 'assistant', content: 'green', timestamp: at(40) },
+    ];
+    // The user answers the card before the load comes back.
+    changeCard({ userQuestions: card().userQuestions?.map((q) => ({ ...q, answered: true, answer: 'north' })) });
+    load([ASKED, card(2), ...other]);
+    await vi.waitFor(() => expect(chat().messages.map((m) => m.id)).toContain('u-other'));
+    expect(chat().messages.map((m) => m.id)).toEqual(['u1', 'a-card', 'u-other', 'a-other']);
+    const row = chat().messages.find((m) => m.id === 'a-card');
+    expect(row?.userQuestions?.[0]).toMatchObject({ answered: true, answer: 'north' });
+    expect(store.useSessionStore.getState().isSaved(SID)).toBe(false);
+    // The next save sends the answer with the stored version, so the server
+    // takes it, and keeps the other window's rows.
+    await save();
+    expect(sentCard(1)).toMatchObject({ rev: 2 });
+    expect(sentCard(1)?.userQuestions?.[0]).toMatchObject({ answer: 'north' });
+    expect(vi.mocked(api.updateSession).mock.calls[1][1].chatHistory?.map((m) => m.id))
+      .toEqual(['u1', 'a-card', 'u-other', 'a-other']);
+  });
+
+  it('keeps the stored row when another window changed it, as the server does', async () => {
+    const { chat, changeCard, load } = await staleSaveWithPendingLoad([ASKED, card(2)]);
+    changeCard({ content: 'mine' });
+    load([ASKED, { ...card(3), content: 'theirs' }]);
+    await vi.waitFor(() => expect(chat().messages.find((m) => m.id === 'a-card')?.content).toBe('theirs'));
+  });
+
+  it('with no change here leaves the window saved', async () => {
+    const { store, chat, load } = await staleSaveWithPendingLoad([ASKED, card(2)]);
+    load([ASKED, card(3)]);
+    await vi.waitFor(() => expect(chat().messages.find((m) => m.id === 'a-card')?.rev).toBe(3));
+    expect(store.useSessionStore.getState().isSaved(SID)).toBe(true);
+  });
+});

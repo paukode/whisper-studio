@@ -694,7 +694,8 @@ class SaveResult(NamedTuple):
     # The stored chat history is not the one the save sent: the client loads
     # it again.
     stale: bool
-    # The new version of each stored row the save changed, by row id.
+    # The stored version of each row the save changed or sent as stored
+    # with another version, by row id (_with_stored_versions).
     revs: dict[str, int]
 
 
@@ -739,8 +740,9 @@ def _without_rev(row: dict) -> dict:
 
 def _with_stored_versions(saved: list, stored: list) -> tuple[list, dict[str, int], bool]:
     """The rows of a client save, each one checked against the stored row
-    with the same id. Returns the rows, the new version of each stored row
-    the save changed, and whether a change was refused.
+    with the same id. Returns the rows, the stored version of each row the
+    save changed or sent as stored with another version, and whether a
+    change was refused.
 
     A saved row that says the same as the stored row is the stored row. A
     saved row that says something else is a change of the row in place (an
@@ -749,7 +751,13 @@ def _with_stored_versions(saved: list, stored: list) -> tuple[list, dict[str, in
     (``rev``): the window made the change on the row as it is stored, and
     the row then gets the next version. A save with another version comes
     from a window that holds an old copy of the row. The stored row stays,
-    so an old copy without the answer does not take out a stored answer."""
+    so an old copy without the answer does not take out a stored answer.
+
+    A saved row that says the same as the stored row with another version
+    (a retry of a save whose answer was lost) also gets the stored version:
+    the window then holds the row as stored and can change it again. A
+    refused row gets none, or the window could write its old copy over the
+    stored row with the next save."""
     by_id: dict[str, dict] = {}
     for row in stored:
         if _row_id(row):
@@ -763,6 +771,8 @@ def _with_stored_versions(saved: list, stored: list) -> tuple[list, dict[str, in
             rows.append(row)
         elif _without_rev(row) == _without_rev(old):
             rows.append(old)
+            if _row_rev(row) != _row_rev(old):
+                revs[old["id"]] = _row_rev(old)
         elif _row_rev(row) == _row_rev(old):
             revs[old["id"]] = _row_rev(old) + 1
             rows.append({**row, "rev": revs[old["id"]]})
@@ -857,9 +867,9 @@ def _upsert_session(
       stays, as before.
 
     ``stale`` is True in the first two cases and for a lower history_rev:
-    the client loads the stored chat history again. ``revs`` has the new
-    version of each stored row the save changed, so the window that made
-    the change can change the row again.
+    the client loads the stored chat history again. ``revs`` has the stored
+    version of each row the save changed, or sent as stored with another
+    version, so the window that sent it can change the row again.
     """
     with session_store.locked(session_id):
         stored = load_session(session_id)
