@@ -503,9 +503,9 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
     const entry = getRuntime(id);
     entry.hydrated = true;
 
-    // A draft typed on the welcome screen before any session existed moves
-    // into this session, so starting one never loses it.
+    // Text and files left on the welcome composer belong to the new chat.
     useComposerDraftStore.getState().adopt(DRAFT_SESSION, id);
+    useComposerAttachmentsStore.getState().adopt(DRAFT_SESSION, id);
 
     set((state) => ({
       sessions: [summary, ...state.sessions],

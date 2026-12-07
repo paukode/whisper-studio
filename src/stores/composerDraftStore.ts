@@ -43,6 +43,8 @@ function persist(drafts: Record<string, string>): void {
 
 interface ComposerDraftState {
   bySession: Record<string, string>;
+  /** In-memory edit tokens: even retyping the same words makes a new draft. */
+  edits: Partial<Record<string, symbol>>;
   /** Apply a value or functional updater to one session's draft. Mirrors a
    *  React setState so the hook can expose an identical setText. */
   update: (sessionId: string, updater: Updater) => void;
@@ -54,6 +56,7 @@ interface ComposerDraftState {
 
 export const useComposerDraftStore = create<ComposerDraftState>()((set, get) => ({
   bySession: load(),
+  edits: {},
   update: (sessionId, updater) => {
     const prev = get().bySession[sessionId] ?? '';
     const next = typeof updater === 'function' ? updater(prev) : updater;
@@ -61,23 +64,30 @@ export const useComposerDraftStore = create<ComposerDraftState>()((set, get) => 
     const bySession = { ...get().bySession };
     if (next) bySession[sessionId] = next;
     else delete bySession[sessionId];
-    set({ bySession });
+    set({ bySession, edits: { ...get().edits, [sessionId]: Symbol() } });
     persist(bySession);
   },
   adopt: (from, to) => {
     const { bySession } = get();
     const draft = bySession[from];
-    if (!draft || bySession[to]) return;
-    const next = { ...bySession, [to]: draft };
+    if ((!draft && !get().edits[from]) || bySession[to]) return;
+    const next = { ...bySession };
+    if (draft) next[to] = draft;
+    // An emptied draft can still be awaiting a send decision. Moving it is
+    // not a user edit: its token still identifies the draft to restore.
+    const edits = { ...get().edits, [to]: get().edits[from] };
     delete next[from];
-    set({ bySession: next });
+    delete edits[from];
+    set({ bySession: next, edits });
     persist(next);
   },
   clearSession: (sessionId) => {
-    if (!(sessionId in get().bySession)) return;
+    if (!(sessionId in get().bySession) && !(sessionId in get().edits)) return;
     const bySession = { ...get().bySession };
+    const edits = { ...get().edits };
     delete bySession[sessionId];
-    set({ bySession });
+    delete edits[sessionId];
+    set({ bySession, edits });
     persist(bySession);
   },
 }));

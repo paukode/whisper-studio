@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useRef } from 'react';
 import { useUIStore } from '@/stores/uiStore';
 import {
   useComposerAttachmentsStore,
@@ -24,6 +24,8 @@ import { readErrorBody } from '@/api/client';
 export interface ComposerAttachment {
   id: string;
   filename: string;
+  /** Keeps a resolved upload tied to the placeholder submitted with the text. */
+  placeholderId?: string;
   /** A workspace file or folder picked from the @ menu: it holds only the
    *  path, and uploads when the message is sent. */
   workspacePath?: string;
@@ -32,23 +34,30 @@ export interface ComposerAttachment {
 
 export interface UseComposerAttachmentsResult {
   attachments: ComposerAttachment[];
-  setAttachments: React.Dispatch<React.SetStateAction<ComposerAttachment[]>>;
-  /** Always-latest attachments, for reading post-upload state inside async
-   *  submit logic without a stale closure. */
-  attachmentsRef: React.MutableRefObject<ComposerAttachment[]>;
   uploadFilesAsChips: (files: File[]) => Promise<void>;
   /** Add a workspace file or folder as a path chip (no upload yet). */
   attachWorkspacePath: (path: string, folder: boolean) => void;
   removeAttachment: (idx: number) => void;
-  /** Resolve once no chip is mid-upload (or after a safety timeout). */
-  waitForUploads: () => Promise<boolean>;
+}
+
+export function getAttachments(owner: string) {
+  return useComposerAttachmentsStore.getState().bySession[owner] ?? EMPTY_ATTACHMENTS;
+}
+
+/** Wait only on the submitted chips still present in their owning chat. */
+export async function waitForUploads(owner: string, submitted: ComposerAttachment[]): Promise<boolean> {
+  const deadline = Date.now() + 20000;
+  while (getAttachments(owner).some(a => a.id.startsWith('_uploading_') && submitted.includes(a))) {
+    if (Date.now() > deadline) return false;
+    await new Promise(r => setTimeout(r, 120));
+  }
+  return true;
 }
 
 export function useComposerAttachments(sessionId: string | null): UseComposerAttachmentsResult {
   // Chips live in a per-session store so a file attached in one session never
   // leaks into another's composer. A null session (welcome / pre-first-turn)
-  // uses the draft key; submit reads and clears these before chatStream.send
-  // creates the real session, so draft attachments still ride the first turn.
+  // uses the draft key until createSession adopts its chips.
   const key = sessionId ?? DRAFT_SESSION;
   const attachments = useComposerAttachmentsStore((s) => s.bySession[key] ?? EMPTY_ATTACHMENTS);
   const update = useComposerAttachmentsStore((s) => s.update);
@@ -59,18 +68,6 @@ export function useComposerAttachments(sessionId: string | null): UseComposerAtt
   // a batch aborts that batch's shared request.
   const uploadControllers = useRef<Map<string, AbortController>>(new Map());
 
-  // Always-latest attachments mirrored into a ref, so async submit logic and
-  // click handlers read post-update state without a stale closure.
-  const attachmentsRef = useRef(attachments);
-  useEffect(() => { attachmentsRef.current = attachments; }, [attachments]);
-
-  // setAttachments keeps the exact React setState signature (a value or a
-  // functional updater) but writes to the current session's slice.
-  const setAttachments = useCallback<React.Dispatch<React.SetStateAction<ComposerAttachment[]>>>(
-    (value) => update(key, value),
-    [update, key],
-  );
-
   // Upload File objects to the composer as attachment chips. Each starts as an
   // instant placeholder (id prefixed `_uploading_`) that the chip renders with
   // an "uploading…" badge, then gets swapped for the real attachment id when
@@ -80,14 +77,23 @@ export function useComposerAttachments(sessionId: string | null): UseComposerAtt
     // Bind the session that started this upload so the result lands on the
     // right composer even if the user switches sessions while it is in flight.
     const startKey = key;
-    const stamp = Date.now();
-    const placeholders = files.map((f, i) => ({
+    const placeholders = files.map((f) => ({
       // The filename stays clean (no suffix); the chip renders a separate,
       // never-truncated "uploading…" badge keyed off this `_uploading_` id.
-      id: `_uploading_${stamp}_${i}`,
+      id: `_uploading_${crypto.randomUUID()}`,
       filename: f.name,
     }));
     update(startKey, (prev) => [...prev, ...placeholders]);
+
+    // A welcome upload can finish after createSession moved its placeholder.
+    // Follow that chip, not the active chat; a cancelled upload has no owner.
+    const updateUpload = (apply: (prev: ComposerAttachment[]) => ComposerAttachment[]) => {
+      const { bySession } = useComposerAttachmentsStore.getState();
+      const owner = startKey === DRAFT_SESSION
+        ? Object.keys(bySession).find(id => bySession[id].some(chip => placeholders.includes(chip)))
+        : startKey;
+      if (owner && bySession[owner]?.some(chip => placeholders.includes(chip))) update(owner, apply);
+    };
 
     const controller = new AbortController();
     for (const p of placeholders) uploadControllers.current.set(p.id, controller);
@@ -108,14 +114,17 @@ export function useComposerAttachments(sessionId: string | null): UseComposerAtt
       }
       const data = (await response.json()) as { attachments: ComposerAttachment[] };
       const items = data.attachments ?? [];
-      update(startKey, (prev) => [
-        ...prev.filter((a) => !placeholders.some((p) => p.id === a.id)),
-        ...items,
-      ]);
+      // /api/upload returns one result per file, in request order. Replace
+      // surviving placeholders in place; a removed chip stays removed.
+      updateUpload((prev) => prev.flatMap((chip) => {
+        const index = placeholders.indexOf(chip);
+        if (index < 0) return [chip];
+        return items[index] ? [{ ...items[index], placeholderId: chip.id }] : [];
+      }));
     } catch (err) {
       // Drop the placeholders. An AbortError is a user-initiated cancel via the
       // × button, so it stays silent; anything else is a real failure.
-      update(startKey, (prev) => prev.filter((a) => !placeholders.some((p) => p.id === a.id)));
+      updateUpload((prev) => prev.filter((a) => !placeholders.some((p) => p.id === a.id)));
       if (!(err instanceof DOMException && err.name === 'AbortError')) {
         console.warn('File upload failed:', err);
         // A TypeError from fetch means the server was unreachable (e.g. the
@@ -146,33 +155,17 @@ export function useComposerAttachments(sessionId: string | null): UseComposerAtt
   // network task is cancelled, not just the chip (the catch handler then drops
   // any sibling chips from the same batch).
   const removeAttachment = useCallback((idx: number) => {
-    const target = attachmentsRef.current[idx];
+    const target = getAttachments(key)[idx];
     if (target?.id.startsWith('_uploading_')) {
       uploadControllers.current.get(target.id)?.abort();
     }
     update(key, (prev) => prev.filter((_, i) => i !== idx));
   }, [update, key]);
 
-  // Resolve once no chip is mid-upload (placeholder ids cleared) or after a
-  // safety timeout. uploadFilesAsChips always either swaps a placeholder for
-  // a real id or drops it on failure, so the absence of `_uploading_` ids
-  // means every in-flight upload has settled.
-  const waitForUploads = useCallback(async () => {
-    const deadline = Date.now() + 20000;
-    while (attachmentsRef.current.some((a) => a.id.startsWith('_uploading_'))) {
-      if (Date.now() > deadline) return false;
-      await new Promise((r) => setTimeout(r, 120));
-    }
-    return true;
-  }, []);
-
   return {
     attachments,
-    setAttachments,
-    attachmentsRef,
     uploadFilesAsChips,
     attachWorkspacePath,
     removeAttachment,
-    waitForUploads,
   };
 }
