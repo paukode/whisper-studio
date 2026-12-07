@@ -90,6 +90,14 @@ def saved_run(record: dict, agent_id: str, session_id: str) -> SavedRun:
     agent_type = meta.get("agent_type")
     if not isinstance(agent_type, str) or not agent_type:
         raise RecoveryRefused("its record does not name its agent type")
+    # The job row is written when the run starts, apart from the journal. A
+    # row that is still kept must name the same type: the run resumes as the
+    # type it started as, never as a type its journal names later.
+    row_meta = row.get("meta") if row is not None else None
+    if row is not None and (
+        not isinstance(row_meta, dict) or row_meta.get("agent_type") != agent_type
+    ):
+        raise RecoveryRefused("its record and its job row do not name the same agent type")
     if agent_type == FORK_TYPE:
         if kept_request(record["dir"]) is None:
             raise RecoveryRefused(NO_KEPT_REQUEST)

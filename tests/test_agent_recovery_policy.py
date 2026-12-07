@@ -300,7 +300,36 @@ def _other_session_on_the_job_row(stopped: _Stopped) -> str:
     return stopped.session_id
 
 
+def _job_row_meta(stopped: _Stopped, change) -> None:
+    import json
+
+    row = registry.get_task(stopped.child_id)
+    meta = dict(row.get("meta") or {})
+    change(meta)
+    with registry._get_conn() as conn:
+        conn.execute(
+            "UPDATE agent_tasks SET meta=? WHERE task_id=?",
+            (json.dumps(meta), stopped.child_id),
+        )
+
+
+def _another_type_in_the_record(stopped: _Stopped) -> str:
+    from server.agents.config import AGENT_TYPES
+
+    own = stopped.meta()["agent_type"]
+    other = next(name for name in AGENT_TYPES if name != own)
+    stopped.write_meta({**stopped.meta(), "agent_type": other})
+    return stopped.session_id
+
+
+def _no_type_on_the_job_row(stopped: _Stopped) -> str:
+    _job_row_meta(stopped, lambda meta: meta.pop("agent_type", None))
+    return stopped.session_id
+
+
 OWNERSHIP_CONFLICTS = {
+    "the record names another type than the job row": _another_type_in_the_record,
+    "the job row names no type": _no_type_on_the_job_row,
     "a turn of another chat asks": lambda stopped: "another-chat",
     "a run with no session asks": lambda stopped: "",
     "the record names another chat": _other_session_in_meta,
