@@ -113,15 +113,17 @@ def _wait_until(predicate, timeout: float = 5.0) -> bool:
     return predicate()
 
 
-def _frames_until_pong(ws) -> list[dict]:
+def _frames_until_pong(ws, acks: bool = False) -> list[dict]:
     """Every frame the handler sends before answering a ping. The handler
     works through messages in order, so this is all it produced for what was
     sent before the ping, and a missing frame fails the test instead of
-    blocking it forever."""
+    blocking it forever. Audio acknowledgments are left out unless asked
+    for."""
     ws.send_json({"type": "ping"})
     frames = []
     while (frame := ws.receive_json()) != {"type": "pong"}:
-        frames.append(frame)
+        if acks or frame.get("type") != "audio_ack":
+            frames.append(frame)
     return frames
 
 
@@ -131,7 +133,8 @@ def _frames_until_ended(ws) -> list[dict]:
     ws.send_json({"type": "stop"})
     frames = []
     while (frame := ws.receive_json()) != {"type": "session_ended"}:
-        frames.append(frame)
+        if frame.get("type") != "audio_ack":
+            frames.append(frame)
     return frames
 
 
@@ -188,6 +191,35 @@ def test_every_translation_reaches_the_client(harness):
         ws.send_bytes(_PCM)
         frames = _frames_until_ended(ws)
     assert sorted(f["type"] for f in frames) == ["transcript"] * 2 + ["translation"] * 2
+
+
+# ── the recorder learns which audio arrived ──────────────────────────────
+
+
+def test_recorder_audio_is_acknowledged_after_the_engine_has_it(harness):
+    """Each binary frame a recorder sends is acknowledged with the running
+    total of bytes received, after the engine has the audio and after the
+    finals it produced. The client uses the total to tell delivered audio
+    from audio that only reached its own send buffer."""
+    client, backend, _ = harness
+    backend.script = [[_final("raz")], []]
+    with client.websocket_connect(_recorder("ws-test-ack", "take-ack")) as ws:
+        ws.send_bytes(_PCM)
+        ws.send_bytes(_PCM + _PCM)
+        frames = _frames_until_pong(ws, acks=True)
+        assert _frames_until_ended(ws) == []
+    assert [(f["type"], f.get("bytes")) for f in frames] == [
+        ("transcript", None),
+        ("audio_ack", len(_PCM)),
+        ("audio_ack", 3 * len(_PCM)),
+    ]
+
+
+def test_dictation_audio_is_not_acknowledged(harness):
+    client, backend, _ = harness
+    with client.websocket_connect("/ws?dictation=1") as ws:
+        ws.send_bytes(_PCM)
+        assert _frames_until_pong(ws, acks=True) == []
 
 
 # ── draft withdrawal reaches the client ──────────────────────────────────

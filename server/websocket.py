@@ -13,6 +13,8 @@ Message protocol to the client:
     {"type": "transcript", "text": str, "speaker": str, "chunk_id": int}
     {"type": "speaker_update", "updates": [{"chunk_id": int, "speaker": str}]}
     {"type": "speaker_error", "message": str}   (labelling failed; labels stay provisional)
+    {"type": "audio_ack", "bytes": int}   (recorder only: audio bytes this
+        connection has received and handed to the engine, a running total)
     {"type": "pong"} / {"type": "session_ended"}
 
 ``speaker_update`` carries re-clustering corrections: diarization assigns
@@ -671,6 +673,11 @@ async def websocket_endpoint(
     # Set when the client ends the take with `stop`. Any other exit hands the
     # in-flight utterance to a reconnect of the take.
     ended_by_stop = False
+    # Audio bytes this connection received and gave to the engine. A recorder
+    # gets the running total after each frame: the browser accepting bytes
+    # into its send buffer proves nothing, so this is how the client knows
+    # which audio a dropped connection had really delivered.
+    received_bytes = 0
 
     try:
         # A reconnect inherits the session's speaker state, names included,
@@ -779,6 +786,9 @@ async def websocket_endpoint(
                 )
                 timeline.decoded(time.monotonic() - decoding_since)
                 await emit_events(events)
+                received_bytes += len(raw_audio)
+                if not is_dictation:
+                    await send_json({"type": "audio_ack", "bytes": received_bytes})
 
     except WebSocketDisconnect:
         pass
