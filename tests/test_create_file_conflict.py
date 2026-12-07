@@ -152,3 +152,147 @@ def test_create_new_text_leaves_no_file_when_the_write_fails(tmp_path, monkeypat
         paths._create_new_text(str(target), "content\n")
 
     assert not target.exists()
+    assert os.listdir(tmp_path) == []
+
+
+def test_create_new_text_cleanup_keeps_a_replacement_another_save_installed(tmp_path, monkeypatch):
+    """The write fails after another program saved its own file at the
+    path. The cleanup removes only this call's private file: the other
+    program's file stays, byte for byte, and no temporary file is left."""
+    target = tmp_path / "shared.txt"
+    theirs = b"another save's file\r\n"
+    real_replace = os.replace
+
+    def fsync_after_another_save(_fd):
+        other = tmp_path / "other.tmp"
+        other.write_bytes(theirs)
+        real_replace(other, target)
+        raise OSError("disk full")
+
+    monkeypatch.setattr(paths.os, "fsync", fsync_after_another_save)
+    with pytest.raises(OSError, match="disk full"):
+        paths._create_new_text(str(target), "mine\n")
+
+    assert target.read_bytes() == theirs
+    assert sorted(os.listdir(tmp_path)) == ["shared.txt"]
+
+
+def test_create_new_text_never_shows_a_partial_file(tmp_path, monkeypatch):
+    """Until the content is complete and on disk, nothing is at the path:
+    another program that looks during the write finds the path free."""
+    target = tmp_path / "late.txt"
+    seen: list[bool] = []
+    real_fsync = os.fsync
+
+    def watching_fsync(fd):
+        seen.append(os.path.lexists(target))
+        real_fsync(fd)
+
+    monkeypatch.setattr(paths.os, "fsync", watching_fsync)
+    paths._create_new_text(str(target), "complete\n")
+
+    assert seen == [False]
+    assert target.read_bytes() == b"complete\n"
+    assert sorted(os.listdir(tmp_path)) == ["late.txt"]
+
+
+# --- the staged create (a destination outside the workspace) ----------------
+
+
+def _prepare_outside(dest: str, content: str) -> dict:
+    out = executors._exec_create_file(
+        {
+            "path": os.path.basename(dest),
+            "content": content,
+            "destination_path": dest,
+            "__session_id__": SID,
+        },
+        [],
+        [],
+    )
+    assert out.startswith(APPROVAL), out
+    request = json.loads(out[len(APPROVAL) :])
+    assert request["action"] == "save_to_path"
+    return request
+
+
+def test_an_approved_staged_create_makes_the_file(ws, tmp_path):
+    dest = tmp_path / "outside" / "notes.txt"
+    outcome = _approve(_prepare_outside(str(dest), "outside line\n"))
+    assert outcome.ok, outcome.error
+    assert dest.read_bytes() == b"outside line\n"
+    assert os.listdir(dest.parent) == ["notes.txt"]
+
+
+def test_a_file_saved_while_the_staged_card_waited_is_kept_byte_for_byte(ws, tmp_path):
+    out_dir = tmp_path / "outside"
+    out_dir.mkdir()
+    dest = out_dir / "report.txt"
+    request = _prepare_outside(str(dest), "the assistant's draft\n")
+    # Another program saves the file while the card is open.
+    theirs = b"the user's own report\r\n\xff\xfe second line\r\n"
+    dest.write_bytes(theirs)
+
+    outcome = _approve(request, "toolu_staged")
+
+    assert not outcome.ok
+    assert "already exists" in outcome.error and "not changed" in outcome.error
+    assert dest.read_bytes() == theirs
+    assert os.listdir(out_dir) == ["report.txt"]
+    assert rewind.find(SID, "toolu_staged") is None
+
+
+def test_a_staged_create_refuses_a_path_that_is_taken_when_called(ws, tmp_path):
+    dest = tmp_path / "taken.txt"
+    dest.write_text("theirs\n")
+    out = executors._exec_create_file(
+        {
+            "path": "taken.txt",
+            "content": "mine\n",
+            "destination_path": str(dest),
+            "__session_id__": SID,
+        },
+        [],
+        [],
+    )
+    assert not out.startswith(APPROVAL)
+    assert "already exists" in out
+    assert dest.read_text() == "theirs\n"
+
+
+def test_save_file_still_replaces_its_own_deliverable(ws, tmp_path):
+    """SaveFile writes one deliverable at one path: saving it again replaces
+    the file (no second copy under another name). Only a create refuses."""
+    dest = tmp_path / "report.txt"
+    dest.write_text("first version\n")
+    out = executors._exec_save_file(
+        {"filename": "report.txt", "content": "second version\n", "destination_path": str(dest)},
+        [],
+        [],
+    )
+    assert out.startswith(APPROVAL), out
+    outcome = _approve(json.loads(out[len(APPROVAL) :]))
+    assert outcome.ok, outcome.error
+    assert dest.read_text() == "second version\n"
+
+
+def test_a_failed_staged_create_keeps_the_file_another_save_installed(ws, tmp_path, monkeypatch):
+    out_dir = tmp_path / "outside"
+    out_dir.mkdir()
+    dest = out_dir / "data.bin"
+    request = _prepare_outside(str(dest), "mine\n")
+    theirs = b"\x00their bytes\r\n"
+    real_replace = os.replace
+
+    def fsync_after_another_save(_fd):
+        other = tmp_path / "other.tmp"
+        other.write_bytes(theirs)
+        real_replace(other, dest)
+        raise OSError("disk full")
+
+    monkeypatch.setattr(paths.os, "fsync", fsync_after_another_save)
+    outcome = _approve(request, "toolu_failed")
+
+    assert not outcome.ok and "disk full" in outcome.error
+    assert dest.read_bytes() == theirs
+    assert os.listdir(out_dir) == ["data.bin"]

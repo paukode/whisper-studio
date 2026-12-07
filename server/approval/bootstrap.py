@@ -117,7 +117,7 @@ def register_defaults() -> None:
             summary=_summary_save,
             executor=_do_save_to_path,
             risk_hint="low",
-            payload_fields=["path", "filename", "staged_path", "size"],
+            payload_fields=["path", "filename", "staged_path", "size", "create_only"],
         ),
     )
 

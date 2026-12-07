@@ -588,29 +588,40 @@ def _replace_with_normalization(
     return "".join(result)
 
 
-def _stage_and_request_save(dest: str, filename: str, data: bytes) -> str:
+def _stage_and_request_save(
+    dest: str, filename: str, data: bytes, *, create_only: bool = False
+) -> str:
     """Shared tail of every direct-to-destination save: validate the
     destination against the sensitive-path denylist, write the FINISHED
     bytes to the app-sandbox staging area, and return the [WS_APPROVAL]
     payload whose approval simply MOVES the ready file into place
     (server/approval/executors.py's _do_save_to_path). By the time the user
     sees the card the file already exists, approving cannot fail on
-    content problems, and declining leaves nothing outside the sandbox."""
+    content problems, and declining leaves nothing outside the sandbox.
+
+    ``create_only`` (Write.create) makes a new file and never replaces one:
+    a taken path is refused here, and the payload carries the intent so the
+    approval refuses a file saved there while the card was open. SaveFile
+    replaces its own deliverable at the same path."""
     from server.security.sensitive_paths import is_sensitive_path
 
     if is_sensitive_path(dest):
         return f"Error: refusing to save to a sensitive path: {dest}"
+    if create_only and os.path.lexists(dest):
+        from server.tool_surface import mention
+
+        return f"File already exists: {dest}. Read it, then use {mention('Edit')} to change it."
     staged = stage_file_bytes(data, filename)
-    payload = json.dumps(
-        {
-            "action": "save_to_path",
-            "path": dest,
-            "filename": filename,
-            "staged_path": staged,
-            "size": len(data),
-        }
-    )
-    return approval_request(payload)
+    request = {
+        "action": "save_to_path",
+        "path": dest,
+        "filename": filename,
+        "staged_path": staged,
+        "size": len(data),
+    }
+    if create_only:
+        request["create_only"] = True
+    return approval_request(json.dumps(request))
 
 
 @register_executor("Write.create", read_only=False, concurrent_safe=False)
@@ -625,7 +636,9 @@ def _exec_create_file(tool_input, transcript, current_attachments):
         # No workspace connected (or the user named an explicit location):
         # stage the finished content and request the move, never connects
         # a persistent workspace.
-        return _stage_and_request_save(target, os.path.basename(target), content.encode("utf-8"))
+        return _stage_and_request_save(
+            target, os.path.basename(target), content.encode("utf-8"), create_only=True
+        )
 
     full = target
     path = tool_input.get("path", "")

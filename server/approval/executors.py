@@ -412,12 +412,32 @@ async def _do_save_to_path(payload: dict) -> ApprovalOutcome:
         )
 
     size = os.path.getsize(real_staged)
-    try:
-        os.makedirs(os.path.dirname(real_dest), exist_ok=True)
-        # A move to another volume copies the bytes.
-        await asyncio.to_thread(shutil.move, real_staged, real_dest)
-    except Exception as e:
-        return ApprovalOutcome(ok=False, error=f"Move failed: {e}")
+    if payload.get("create_only"):
+        # Write.create: the file is made only if nothing is at the path. The
+        # path was free when the tool ran, but the card can wait, and a file
+        # saved there in the meantime is not replaced (_create_new_file).
+        try:
+            await asyncio.to_thread(_create_new_from, real_staged, dest)
+        except FileExistsError:
+            from server.tool_surface import mention
+
+            return ApprovalOutcome(
+                ok=False,
+                error=(
+                    f"{dest} was not created: a file with this path already exists (it "
+                    "appeared after this create was prepared). The file was not changed. "
+                    f"Read it, then use {mention('Edit')} if you must change it."
+                ),
+            )
+        except Exception as e:
+            return ApprovalOutcome(ok=False, error=f"Write failed: {e}")
+    else:
+        try:
+            os.makedirs(os.path.dirname(real_dest), exist_ok=True)
+            # A move to another volume copies the bytes.
+            await asyncio.to_thread(shutil.move, real_staged, real_dest)
+        except Exception as e:
+            return ApprovalOutcome(ok=False, error=f"Move failed: {e}")
     # Best-effort cleanup of the now-empty per-file staging subdirectory.
     try:
         os.rmdir(os.path.dirname(real_staged))
@@ -447,6 +467,20 @@ async def _do_save_to_path(payload: dict) -> ApprovalOutcome:
         ws = workspace.get_workspace_path() or None
         model_note = await asyncio.to_thread(after_write.after_write, ws, real_dest) or None
     return ApprovalOutcome(ok=True, output=output, model_note=model_note)
+
+
+def _create_new_from(staged: str, dest: str) -> None:
+    """Copy the staged file to ``dest`` as a create that never replaces
+    (server/workspace/paths.py's _create_new_file), then drop the staged
+    copy: it is moved, not duplicated."""
+    from server.workspace.paths import _create_new_file
+
+    with open(staged, "rb") as src:
+        _create_new_file(dest, lambda f: shutil.copyfileobj(src, f))
+    try:
+        os.remove(staged)
+    except OSError as e:
+        log.warning("save %s: staged copy %s not removed: %s", dest, staged, e)
 
 
 async def _do_enter_worktree(payload: dict) -> ApprovalOutcome:
