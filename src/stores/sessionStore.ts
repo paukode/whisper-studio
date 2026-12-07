@@ -135,7 +135,21 @@ interface SaveSources {
  *  part of a session. Dropped with the live session on eviction. */
 // A stale PUT leaves the previous chat as a merge base, not proof that
 // this window is saved. A failed recovery read must not suppress a retry.
-const serverCopies = new Map<string, Partial<SaveSources> & { staleChat?: boolean }>();
+interface ServerCopy extends Partial<SaveSources> {
+  staleChat?: boolean;
+  // A stale PUT has no per-row acknowledgement for an insert. These rows
+  // are possible merge bases only if a GET actually returns their contents.
+  submittedInserts?: ChatMessage[];
+}
+const serverCopies = new Map<string, ServerCopy>();
+
+function unconfirmedInserts(sent: ChatMessage[] | undefined, stored: ChatMessage[] | undefined) {
+  if (!sent?.length || sent === stored) return undefined;
+  const known = new Set(stored?.map((row) => row.id));
+  const inserts = sent.filter((row) => row.id && !known.has(row.id)
+    && (row.role === 'user' || row.role === 'assistant'));
+  return inserts.length ? inserts : undefined;
+}
 
 /** Only the latest outstanding read of a session can replace its history. */
 const historyReads = new Map<string, symbol>();
@@ -240,12 +254,12 @@ export function noteServerHolds(id: string): void {
 
 /** A versions operation (including Clear) or a reload only returns history.
  *  Invalidate older reads, but never acknowledge unsent metadata or audio. */
-export function noteServerHoldsHistory(id: string): void {
+export function noteServerHoldsHistory(id: string, submittedInserts?: ChatMessage[]): void {
   historyReads.delete(id);
   savedRows.delete(id);
   if (!useSessionStore.getState().liveSessions[id]) return;
   const { messages, historyRev } = getChatStore(id).getState();
-  serverCopies.set(id, { ...serverCopies.get(id), messages, historyRev, staleChat: false });
+  serverCopies.set(id, { ...serverCopies.get(id), messages, historyRev, staleChat: false, submittedInserts });
 }
 
 /**
@@ -306,12 +320,14 @@ function withLocalChanges(
   before: ChatMessage[],
   now: ChatMessage[],
   stored: ChatMessage[],
+  submittedInserts: ChatMessage[] | undefined,
 ): ChatMessage[] | null {
   if (now === before) return null;
   const was = new Map(before.filter((row) => row.id).map((row) => [row.id, row]));
   const pending = savesInFlight.get(id)?.sources;
   const sent = pending && pending.historyRev === getChatStore(id).getState().historyRev
     ? new Map(pending.messages.map((row) => [row.id, row])) : undefined;
+  const inserts = submittedInserts && new Map(submittedInserts.map((row) => [row.id, row]));
   const local = new Map(now.map((row) => [row.id, row]));
   const storedIds = new Set(stored.map((row) => row.id));
   const extra = now.filter((row) => row.id && !was.has(row.id) && !storedIds.has(row.id)
@@ -322,12 +338,12 @@ function withLocalChanges(
     const mine = local.get(row.id);
     const old = was.get(row.id);
     if (!mine || mine === old) return row;
-    // A GET can see our insert/update before its PUT reply arrives. A row
-    // matching the sent contents (regardless of JSON key order) is also a
-    // valid base for the next edit. A different, newer stored row wins.
-    const sending = sent?.get(row.id);
-    if (sending && hashKey([{ ...sending, rev: row.rev }]) === hashKey([row])) {
-      if (mine === sending) return row;
+    // A GET can confirm a pending PUT or an insert from a stale PUT. Match
+    // the submitted contents, not just the id, before rebasing a later edit.
+    const confirmed = [sent?.get(row.id), inserts?.get(row.id)].find((candidate) =>
+      candidate && hashKey([{ ...candidate, rev: row.rev }]) === hashKey([row]));
+    if (confirmed) {
+      if (mine === confirmed) return row;
     } else if (!old || (row.rev ?? 0) !== knownRev(id, mine)) return row;
     kept = true;
     return row.rev === undefined ? mine : { ...mine, rev: row.rev };
@@ -358,20 +374,22 @@ export async function reloadHistory(id: string): Promise<boolean> {
   if (historyReads.get(id) !== read) return false;
   const historyRev = session.historyRev ?? 0;
   if (chat().versionsBusy || chat().isStreaming || historyRev < chat().historyRev) return false;
-  const base = serverCopies.get(id);
-  const before = base?.historyRev === historyRev ? base.messages ?? [] : [];
+  const copy = serverCopies.get(id);
+  const base = copy?.historyRev === historyRev ? copy : undefined;
+  const before = base?.messages ?? [];
   let stored = normalizeSession(session).chatHistory;
   let merged: ChatMessage[] | null = null;
   if (historyRev === chat().historyRev) {
     // A save may have landed after this GET took its snapshot. Use its
     // acknowledged row as the base for any further edit, not the older GET.
     stored = newestStoredRows(id, stored, before);
-    merged = withLocalChanges(id, before, chat().messages, stored);
+    merged = withLocalChanges(id, before, chat().messages, stored, base?.submittedInserts);
   }
   chat().setHistory(stored, session.forks ?? {}, historyRev);
   // Only chat was applied. A title edit, a recording or a speaker rename
   // still needs its save, even if there was no prior acknowledgement.
-  noteServerHoldsHistory(id);
+  // A GET that predates an insert cannot confirm or refute its contents.
+  noteServerHoldsHistory(id, unconfirmedInserts(base?.submittedInserts, stored));
   if (!merged) return true;
   chat().setMessages(merged);
   useSessionStore.getState().debouncedSave(id);
@@ -898,7 +916,11 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
         if (result?.stale) {
           // Only chat can be refused. The server did store the other fields
           // of this PUT, not any edits made since it was sent.
-          serverCopies.set(id, { ...held, ...metadata, staleChat: sameRevision || held?.staleChat });
+          const messages = held?.historyRev === sources.historyRev ? held.messages : undefined;
+          serverCopies.set(id, sameRevision ? {
+            ...metadata, messages, historyRev: sources.historyRev, staleChat: true,
+            submittedInserts: unconfirmedInserts(sources.messages, messages),
+          } : { ...held, ...metadata });
           if (saveSources(id)?.messages !== sources.messages) return;
           void reloadHistory(id).catch((err) => reportSaveFailure(id, 'save', err));
           return;

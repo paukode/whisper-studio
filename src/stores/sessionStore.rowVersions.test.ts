@@ -224,6 +224,47 @@ describe('a reconnect read crossing a save', () => {
     }
   });
 
+  it.each(['submitted card', 'conflicting card', 'new history revision'])(
+    'reconciles an insert after a stale PUT when reconnect returns the %s', async (kind) => {
+      const { api, store, chat, save, sentCard } = await windowWith([ASKED]);
+      const { markChannelDown, recoverOnReconnect, awaitRecovery } = await import('./reconnectRecovery');
+      chat().addMessage(card());
+      let acknowledge!: (result: Awaited<ReturnType<typeof api.updateSession>>) => void;
+      vi.mocked(api.updateSession).mockReturnValueOnce(new Promise((resolve) => { acknowledge = resolve; }));
+      const saving = save();
+      expect(sentCard(0)?.userQuestions?.[0].answer).toBeUndefined();
+      await answerCard();
+
+      let respond!: (value: Session) => void;
+      vi.mocked(api.getSession).mockReturnValueOnce(new Promise((resolve) => { respond = resolve; }));
+      markChannelDown([SID]);
+      recoverOnReconnect([SID]);
+      await vi.waitFor(() => expect(api.getSession).toHaveBeenCalledWith(SID));
+      acknowledge({ ok: true, stale: true, revs: {} });
+      await saving;
+      expect(chat().messages[1].userQuestions?.[0].answer).toBe('north');
+
+      const missed = { ...ASKED, id: 'missed', content: 'another window' };
+      const received = kind === 'conflicting card' ? { ...card(1), content: 'Different question' } : card();
+      const historyRev = kind === 'new history revision' ? 1 : 0;
+      respond({ ...live, historyRev, chatHistory: [ASKED, missed, received] });
+      expect(await awaitRecovery(SID)).toBe(true);
+      expect(chat().messages.map((m) => m.id)).toEqual(['u1', 'missed', 'a-card']);
+      if (kind === 'submitted card') {
+        expect(chat().messages[2].userQuestions?.[0].answer).toBe('north');
+        expect(store.useSessionStore.getState().isSaved(SID)).toBe(false);
+        await save();
+        expect(sentCard(1)?.userQuestions?.[0].answer).toBe('north');
+        expect(vi.mocked(api.updateSession).mock.calls[1][1].chatHistory?.[1]).toEqual(missed);
+      } else {
+        expect(chat().messages[2]).toEqual(received);
+        expect(store.useSessionStore.getState().isSaved(SID)).toBe(true);
+        await save();
+        expect(api.updateSession).toHaveBeenCalledTimes(1);
+      }
+    },
+  );
+
   it('keeps a new card the GET did not yet include when its save was acknowledged', async () => {
     const { api, store, chat, save } = await windowWith([ASKED]);
     let respond!: (value: Session) => void;
