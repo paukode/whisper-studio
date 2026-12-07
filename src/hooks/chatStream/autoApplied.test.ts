@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const files = vi.hoisted(() => ({ queryFile: vi.fn() }));
+const files = vi.hoisted(() => ({ readWorkspaceFile: vi.fn() }));
 vi.mock('@/api/workspace', () => files);
 
 import { syncAutoAppliedTab } from './autoApplied';
@@ -33,7 +33,7 @@ beforeEach(() => {
 describe('syncAutoAppliedTab', () => {
   it('shows what ruff left on disk, not the content the model wrote', async () => {
     openTab('old\n');
-    files.queryFile.mockResolvedValue({ path: 'app.py', content: RUFFED, size: RUFFED.length });
+    files.readWorkspaceFile.mockResolvedValue({ path: 'app.py', content: RUFFED, size: RUFFED.length });
     syncAutoAppliedTab('app.py', WRITTEN, '/ws/A');
     expect(tab()?.content).toBe(WRITTEN);
     await flush();
@@ -46,7 +46,7 @@ describe('syncAutoAppliedTab', () => {
   it('leaves a tab alone once the user has typed in it', async () => {
     openTab('old\n');
     let resolve: (v: unknown) => void = () => {};
-    files.queryFile.mockReturnValue(new Promise((r) => (resolve = r)));
+    files.readWorkspaceFile.mockReturnValue(new Promise((r) => (resolve = r)));
     syncAutoAppliedTab('app.py', WRITTEN, '/ws/A');
     useWorkspaceStore.getState().markDirty('app.py', `${WRITTEN}# typed\n`);
     resolve({ path: 'app.py', content: RUFFED, size: RUFFED.length });
@@ -56,16 +56,16 @@ describe('syncAutoAppliedTab', () => {
 
   it('does nothing for a file that is not open', () => {
     syncAutoAppliedTab('app.py', WRITTEN, '/ws/A');
-    expect(files.queryFile).not.toHaveBeenCalled();
+    expect(files.readWorkspaceFile).not.toHaveBeenCalled();
   });
 
   it('follows a second inline write of the same file', async () => {
     openTab('old\n');
-    files.queryFile.mockResolvedValueOnce({ path: 'app.py', content: RUFFED, size: 1 });
+    files.readWorkspaceFile.mockResolvedValueOnce({ path: 'app.py', content: RUFFED, size: 1 });
     syncAutoAppliedTab('app.py', WRITTEN, '/ws/A');
     await flush();
     // The tab is dirty from the first write, but holds nothing of the user's.
-    files.queryFile.mockResolvedValueOnce({ path: 'app.py', content: 'second\n', size: 1 });
+    files.readWorkspaceFile.mockResolvedValueOnce({ path: 'app.py', content: 'second\n', size: 1 });
     syncAutoAppliedTab('app.py', 'second\n', '/ws/A');
     await flush();
     expect(tab()?.content).toBe('second\n');
@@ -78,7 +78,7 @@ describe('syncAutoAppliedTab', () => {
     syncAutoAppliedTab('app.py', WRITTEN, '/ws/A');
     await flush();
     expect(tab()?.content).toBe('my unsaved edit\n');
-    expect(files.queryFile).not.toHaveBeenCalled();
+    expect(files.readWorkspaceFile).not.toHaveBeenCalled();
     const [toast] = useUIStore.getState().toasts;
     expect(toast.type).toBe('warning');
     expect(toast.message).toContain('The tab keeps your edits');
@@ -92,11 +92,11 @@ describe('syncAutoAppliedTab', () => {
     connect(undefined);
     useWorkspaceStore.getState().closeCleanTabs();
     connect('/ws/B');
-    files.queryFile.mockResolvedValue({ path: 'app.py', content: 'print("B")\n', size: 11 });
+    files.readWorkspaceFile.mockResolvedValue({ path: 'app.py', content: 'print("B")\n', size: 11 });
     syncAutoAppliedTab('app.py', 'print("B")\n', '/ws/B');
     await flush();
     expect(tab()).toMatchObject({ root: '/ws/A', content: 'print("A, my edit")\n' });
-    expect(files.queryFile).not.toHaveBeenCalled();
+    expect(files.readWorkspaceFile).not.toHaveBeenCalled();
 
     // Back on A, saving the tab writes the user's own edit, never B's file.
     const fetchMock = vi.fn(() => Promise.resolve(new Response('{}', { status: 200 })));
@@ -107,6 +107,7 @@ describe('syncAutoAppliedTab', () => {
     expect(JSON.parse(init.body as string)).toEqual({
       path: 'app.py',
       content: 'print("A, my edit")\n',
+      root: '/ws/A',
     });
     vi.unstubAllGlobals();
   });

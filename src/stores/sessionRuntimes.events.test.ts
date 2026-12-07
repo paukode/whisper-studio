@@ -119,7 +119,7 @@ describe('app event channel', () => {
 });
 
 describe('workspace changes on the event channel', () => {
-  it('turns a workspace_changed frame into the workspace-refresh event, naming its folders and files', async () => {
+  it('turns a workspace_changed frame into the workspace-refresh event, naming its folder, folders and files', async () => {
     const { runtimes } = await load();
     runtimes.openEventChannel();
     const seen: unknown[] = [];
@@ -133,7 +133,7 @@ describe('workspace changes on the event channel', () => {
     } finally {
       window.removeEventListener('whisper-workspace-refresh', onRefresh);
     }
-    expect(seen).toEqual([{ dirs: ['', 'app'], files: ['app/main.py'] }]);
+    expect(seen).toEqual([{ root: '/w', dirs: ['', 'app'], files: ['app/main.py'] }]);
   });
 });
 

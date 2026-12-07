@@ -6,11 +6,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 // two Monaco hosts. The stand-ins show what they were given.
 const { getMock } = vi.hoisted(() => ({ getMock: vi.fn() }));
 vi.mock('@/api/client', () => ({ get: getMock, post: vi.fn(), put: vi.fn() }));
-vi.mock('@/api/workspace', () => ({
+vi.mock('@/api/workspace', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/workspace')>()),
   indexStatus: vi.fn(async () => ({ indexed: false, building: false })),
   openInDefaultApp: vi.fn(),
-  queryFile: vi.fn(),
-  rawFileUrl: (path: string) => `/raw/${path}`,
 }));
 vi.mock('./FileTree', () => ({ FileTree: () => <div data-testid="file-tree" /> }));
 vi.mock('@/components/git/GitChangesPanel', () => ({ GitChangesPanel: () => null }));
@@ -119,5 +118,43 @@ describe('WorkspacePanel dirty-tab diff control', () => {
     act(() => useWorkspaceStore.getState().markDirty(PATH, 'edited again\n'));
     expect(screen.queryByTestId('diff')).toBeNull();
     expect(screen.getByLabelText('editor')).toHaveValue('edited again\n');
+  });
+});
+
+describe('WorkspacePanel Show diff on a tab that is not active', () => {
+  const A = 'src/a.py';
+  const B = 'src/b.py';
+
+  it('opens the comparison of that tab at once, and Show source brings its unsaved text back', () => {
+    const ws = useWorkspaceStore.getState();
+    ws.openTab(B, 'b saved\n', 'python');
+    ws.markDirty(B, 'b unsaved\n');
+    ws.openTab(A, 'a saved\n', 'python');
+    expect(useWorkspaceStore.getState().activeTabPath).toBe(A);
+    renderPanel();
+    expect(screen.getByLabelText('editor')).toHaveValue('a saved\n');
+
+    // Only B is dirty, so the one Show diff button is on the tab of B.
+    fireEvent.click(screen.getByTitle('Show diff'));
+
+    expect(useWorkspaceStore.getState().activeTabPath).toBe(B);
+    expect(screen.getByTestId('diff-saved').textContent).toBe('b saved\n');
+    expect(screen.getByTestId('diff-edited').textContent).toBe('b unsaved\n');
+
+    fireEvent.click(screen.getByTitle('Show source'));
+
+    expect(screen.queryByTestId('diff')).toBeNull();
+    expect(screen.getByLabelText('editor')).toHaveValue('b unsaved\n');
+    const tabs = useWorkspaceStore.getState().editorTabs;
+    expect(tabs.find((t) => t.path === B)).toMatchObject({
+      content: 'b unsaved\n',
+      originalContent: 'b saved\n',
+      isDirty: true,
+    });
+    expect(tabs.find((t) => t.path === A)).toMatchObject({
+      content: 'a saved\n',
+      originalContent: 'a saved\n',
+      isDirty: false,
+    });
   });
 });
