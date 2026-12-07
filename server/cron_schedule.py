@@ -219,8 +219,16 @@ def stored_job_fault(job: dict) -> str | None:
         return "it has no id"
     if not isinstance(job.get("enabled", True), bool):
         return "enabled is not true or false"
-    if not isinstance(job.get("last_run") or "", str):
-        return "last_run is not a timestamp"
+    last_run = job.get("last_run")
+    if last_run is not None:
+        # The anchor of the next run and of the missed-run notice: a value
+        # that is not a timestamp would arm the job at a guessed time.
+        try:
+            if not isinstance(last_run, str):
+                raise ValueError(last_run)
+            _parse_dt(last_run)
+        except ValueError:
+            return "last_run is not a timestamp"
     count = job.get("run_count", 0)
     if isinstance(count, bool) or not isinstance(count, int):
         return "run_count is not a number"
