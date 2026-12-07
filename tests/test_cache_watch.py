@@ -597,6 +597,7 @@ def test_answering_a_card_continues_on_the_same_prefix(monkeypatch):
         FakeBedrockClient,
         msg_end,
         msg_start,
+        question_id,
         run_chat_turn,
         text_block,
         tool_use_block,
@@ -621,12 +622,15 @@ def test_answering_a_card_continues_on_the_same_prefix(monkeypatch):
             [msg_start(), *text_block("Going with a."), *msg_end()],
         ]
     )
-    run_chat_turn(monkeypatch, client, {"question": "deploy"})
+    lines = run_chat_turn(monkeypatch, client, {"question": "deploy"})
     assert "golden-session" in paused_sessions
     run_chat_turn(
         monkeypatch,
         client,
-        {"question": "", "approved_tool_result": {"tool_use_id": "tu_q", "content": "a"}},
+        {
+            "question": "",
+            "approved_tool_result": {"tool_use_id": question_id(lines), "content": "a"},
+        },
     )
 
     before, after = (cw.claude_fingerprint(body) for body in client.requests)

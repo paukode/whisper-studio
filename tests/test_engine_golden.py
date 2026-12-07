@@ -6,11 +6,14 @@ the new engine must reproduce every fixture frame-for-frame. See
 tests/golden_harness.py for the harness and the GOLDEN_RECORD regen flow.
 """
 
+from types import SimpleNamespace
+
 from tests.golden_harness import (
     FakeBedrockClient,
     assert_golden,
     msg_end,
     msg_start,
+    question_id,
     run_chat_turn,
     text_block,
     thinking_block,
@@ -85,6 +88,8 @@ def test_golden_ask_user_pause_and_resume(monkeypatch):
             [msg_start(), *text_block("Deploying to prod."), *msg_end()],
         ]
     )
+    # Pin only the public card id for the golden SSE fixture.
+    monkeypatch.setattr("server.chat.engine.pause.uuid4", lambda: SimpleNamespace(hex="shown-card"))
     lines = run_chat_turn(monkeypatch, client, {"question": "deploy"})
     assert_golden("ask_user_pause", lines)
     assert "golden-session" in paused_sessions
@@ -94,7 +99,7 @@ def test_golden_ask_user_pause_and_resume(monkeypatch):
         client,
         {
             "question": "",
-            "approved_tool_result": {"tool_use_id": "tu_q", "content": "prod"},
+            "approved_tool_result": {"tool_use_id": question_id(lines), "content": "prod"},
         },
     )
     assert_golden("ask_user_resume", resume_lines)

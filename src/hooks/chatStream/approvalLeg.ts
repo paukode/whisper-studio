@@ -183,7 +183,7 @@ function patchApprovedRow(
   approval: PendingApproval,
   outcome: ApprovalOutcome,
 ): void {
-  if (!approval.toolUseId) return;
+  if (!approval.cardId) return;
   // The row shows the text without the frame lines of outside content.
   const output = outcome.shown_output ?? outcome.output;
   let result: string;
@@ -196,7 +196,7 @@ function patchApprovedRow(
   }
   if (result.length > RESULT_PREVIEW_CHARS) result = `${result.slice(0, RESULT_PREVIEW_CHARS)}...`;
   const stats = outcome.stats;
-  patchCommittedRows(chat, sessionId, approval.toolUseId, {
+  patchCommittedRows(chat, sessionId, approval.cardId, {
     result,
     status: outcome.ok ? 'complete' : outcome.stopped ? 'stopped' : 'error',
     isError: !outcome.ok,
@@ -209,8 +209,8 @@ function patchApprovedRow(
  *  the way an inline session-rule denial reads ("Write a.py failed"), not
  *  the "Awaiting approval" it was committed with. */
 function patchDeniedRow(chat: StoreApi<ChatState>, sessionId: string, approval: PendingApproval): void {
-  if (!approval.toolUseId) return;
-  patchCommittedRows(chat, sessionId, approval.toolUseId, {
+  if (!approval.cardId) return;
+  patchCommittedRows(chat, sessionId, approval.cardId, {
     result: `[Denied by user] ${approvalName(approval)}: ${approvalTarget(approval)}`,
     status: 'error',
     isError: true,

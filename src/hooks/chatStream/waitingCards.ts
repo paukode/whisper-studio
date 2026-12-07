@@ -64,9 +64,9 @@ export function closeWaitingCards(sessionId: string): void {
   if (approvals.length > 0) {
     chat.getState().dropApprovals();
     for (const approval of approvals) {
-      if (!approval.toolUseId) continue;
-      ids.push(approval.toolUseId);
-      closeRow(chat, sessionId, approval.toolUseId);
+      if (!approval.cardId) continue;
+      ids.push(approval.cardId);
+      closeRow(chat, sessionId, approval.cardId);
     }
   }
 

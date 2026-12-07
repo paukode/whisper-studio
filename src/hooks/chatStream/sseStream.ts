@@ -79,6 +79,7 @@ export function committedToolUse(t: SkillTrace): ToolUseEvent {
   const notRun = !t.resolved && !t.paused;
   return {
     toolId: rowKey(t),
+    ...(t.approvalCardId ? { approvalCardId: t.approvalCardId } : {}),
     toolName: t.name,
     input: t.input ?? {},
     result: t.output || (notRun ? NOT_RUN_RESULT : undefined),
@@ -519,12 +520,8 @@ export async function readSSEStream(
 
           // ── ws_workspace_prompt ──
           if (parsed.ws_workspace_prompt) {
-            // server/tool_executor.py merges the real tool_use_id into this
-            // payload before emitting it (see prompt_parsed = {**prompt_parsed,
-            // "tool_use_id": state.tool_id}). Use it as the toolId so the
-            // resume flow (WorkspacePromptCard) can answer the ACTUAL paused
-            // tool_use block via the answers-array continuation path instead
-            // of a hardcoded id that never matches anything server-side.
+            // This is the folder card's public id. Echo it on answer or
+            // skip; only the server maps it back to the provider's call.
             const wp = parsed.ws_workspace_prompt as Record<string, unknown>;
             const toolUseId = typeof wp.tool_use_id === 'string' ? wp.tool_use_id : '';
             if (!toolUseId) {
@@ -575,6 +572,7 @@ export async function readSSEStream(
             if (paused) {
               store().updateStreamToolUse(paused.toolId, {
                 status: 'complete',
+                approvalCardId: req.card_id,
                 result: `Awaiting approval: ${req.summary}`,
               });
               const localTrace =
@@ -583,6 +581,7 @@ export async function readSSEStream(
               if (localTrace) {
                 localTrace.output = `Awaiting approval: ${req.summary}`;
                 localTrace.paused = true;
+                localTrace.approvalCardId = req.card_id;
               }
             }
 

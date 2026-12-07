@@ -17,11 +17,12 @@ from tests.test_turn_end_replaced_turn import _clear_and_reset, _Summaries, _tex
 
 
 @pytest.fixture
-def chat(monkeypatch):
+def chat(monkeypatch, request):
     install_local_stack(monkeypatch)
     sid = f"card-{uuid.uuid4()}"
     seed(sid)
     requests = []
+    kind = request.getfixturevalue("kind") if "kind" in request.fixturenames else "user_question"
 
     async def ask_or_answer(self, messages, tools, core_count, round_num, is_last_round):
         requests.append(messages)
@@ -35,12 +36,38 @@ def chat(monkeypatch):
         plan = "old" if "old plan" in _text(messages) else "new"
         call = {
             "type": "tool_use",
-            "id": f"q-{plan}",
+            "id": "call_0",  # local providers can reuse ids on every turn
             "name": "AskUser",
             "input": {"question": f"Which {plan} file?", "options": []},
         }
-        yield RoundResult(stop_reason="tool_use", content=[call], usage=Usage())
+        calls = [call]
+        if kind != "user_question":
+            call.update(name="Bash", input={"command": "pwd"})
+        else:
+            # A sibling with a real result is not a card a client may answer.
+            calls.insert(
+                0,
+                {
+                    "type": "tool_use",
+                    "id": "read_0",
+                    "name": "AnalyzeDocument",
+                    "input": {"filename": "plan.md", "question": "Which page?"},
+                },
+            )
+        yield RoundResult(stop_reason="tool_use", content=calls, usage=Usage())
 
+    if kind != "user_question":
+        from server.approval.bootstrap import register_defaults
+        from server.approval.markers import approval_request, workspace_prompt
+
+        register_defaults()
+
+        async def tool(name, given, **kwargs):
+            if kind == "approval_request":
+                return approval_request({"action": "Bash", "command": "pwd"}), []
+            return workspace_prompt({"suggested": "/example"}), []
+
+        monkeypatch.setattr("server.tool_executor.route_tool", tool)
     monkeypatch.setattr(LocalAdapter, "stream_round", ask_or_answer)
     try:
         yield sid, requests
@@ -63,8 +90,12 @@ async def _read(response):
     return "".join([chunk async for chunk in response.body_iterator])
 
 
-def _answer(plan):
-    return {"tool_use_id": f"q-{plan}", "content": f"use {plan}.txt"}
+def _card(wire, kind="user_question"):
+    return next(json.loads(line[5:])[kind] for line in wire.splitlines() if f'"{kind}":' in line)
+
+
+def _answer(wire, plan):
+    return {"tool_use_id": _card(wire)["tool_use_id"], "content": f"use {plan}.txt"}
 
 
 def test_a_late_question_cannot_replace_the_pause_of_the_new_turn(chat, monkeypatch):
@@ -95,7 +126,7 @@ def test_a_late_question_cannot_replace_the_pause_of_the_new_turn(chat, monkeypa
         assert '"user_question"' not in frames
 
         # A real answer resumes the replacement's model history and summary.
-        await _read(await _post(sid, 1, approved_tool_result=_answer("new")))
+        await _read(await _post(sid, 1, approved_tool_result=_answer(new, "new")))
         await turn_end_compaction._running[sid].task
         assert sid not in paused_sessions
 
@@ -122,12 +153,14 @@ def test_a_continuation_in_setup_cannot_take_a_pause_published_after_clear(chat,
     monkeypatch.setattr(mentions, "resolve_mentions", hold_answer)
 
     async def go():
-        await _read(await _post(sid, 0, question="old plan"))
-        old = asyncio.create_task(_read(await _post(sid, 0, approved_tool_result=_answer("old"))))
+        card = await _read(await _post(sid, 0, question="old plan"))
+        old = asyncio.create_task(
+            _read(await _post(sid, 0, approved_tool_result=_answer(card, "old")))
+        )
         await asyncio.wait_for(entered.wait(), 5)
         # The original pause remains available if setup fails. It does not
         # entitle a duplicate submission to take the new continuation's slot.
-        duplicate = await _post(sid, 0, approved_tool_result=_answer("old"))
+        duplicate = await _post(sid, 0, approved_tool_result=_answer(card, "old"))
         assert duplicate.status_code == 409
         _clear_and_reset(sid)
         await _read(await _post(sid, 1, question="new plan"))
@@ -140,34 +173,64 @@ def test_a_continuation_in_setup_cannot_take_a_pause_published_after_clear(chat,
     asyncio.run(go())
 
 
+@pytest.mark.parametrize("kind", ["user_question", "ws_workspace_prompt", "approval_request"])
 @pytest.mark.parametrize("skip", [False, True])
-def test_only_the_card_that_paused_the_turn_can_resume_it(chat, monkeypatch, skip):
+def test_only_the_card_that_paused_the_turn_can_resume_it(chat, monkeypatch, skip, kind):
     sid, requests = chat
     summaries = _Summaries(monkeypatch)
 
-    def body(plan):
+    def public_id(wire):
+        frame = _card(wire, kind)
+        return frame["card_id" if kind == "approval_request" else "tool_use_id"]
+
+    def body(wire, plan):
         if skip:
-            return {"skipped_cards": [f"q-{plan}"], "question": "skip this question"}
-        return {"approved_tool_result": [_answer(plan)]}
+            return {"skipped_cards": [public_id(wire)], "question": f"skip {plan} question"}
+        return {
+            "approved_tool_result": [{"tool_use_id": public_id(wire), "content": f"use {plan}.txt"}]
+        }
 
     async def go():
-        await _read(await _post(sid, 0, question="new plan"))
+        old = await _read(await _post(sid, 0, question="old plan"))
+        assert (await routes.reset_chat_session(sid))["cleared_paused"]
+        new = await _read(await _post(sid, 0, question="new plan"))
         pause = paused_sessions[sid]
-        refused = await _post(sid, 0, **body("old"))
+        refused = await _post(sid, 0, **body(old, "old"))
         assert refused.status_code == 409
+        # Neither an old card nor a provider id from a legacy/imported card
+        # can name a live pause, even if it exists in the provider's messages.
+        for raw_id in ("call_0", "read_0"):
+            legacy = (
+                {"skipped_cards": [public_id(new), raw_id], "question": "skip legacy"}
+                if skip
+                else {
+                    "approved_tool_result": [
+                        {"tool_use_id": public_id(new), "content": "use new.txt"},
+                        {"tool_use_id": raw_id, "content": "use legacy.txt"},
+                    ]
+                }
+            )
+            assert (await _post(sid, 0, **legacy)).status_code == 409
         assert sid not in stream_slot.active_streams and paused_sessions[sid] is pause
-        assert len(requests) == 1
+        assert len(requests) == 2
 
-        await _read(await _post(sid, 0, **body("new")))
+        await _read(await _post(sid, 0, **body(new, "new")))
         await turn_end_compaction._running[sid].task
         assert sid not in paused_sessions
+        if kind == "approval_request":
+            from server.approval import cards
 
-    asyncio.run(go())
+            assert cards.take(public_id(new)) == cards.UNKNOWN
+        return public_id(new)
+
+    shown = asyncio.run(go())
     (summary,) = summaries.calls
     for messages in [requests[-1], summary]:
-        assert "new plan" in _text(messages)
-        assert ("skip this question" if skip else "use new.txt") in _text(messages)
-        assert "q-new" in json.dumps(messages) and "q-old" not in json.dumps(messages)
+        assert "new plan" in _text(messages) and "old" not in _text(messages)
+        assert ("skip new question" if skip else "use new.txt") in _text(messages)
+        assert '"tool_use_id": "call_0"' in json.dumps(messages) and shown not in json.dumps(
+            messages
+        )
 
 
 def test_a_card_can_resume_before_the_paused_stream_releases_its_slot(chat, monkeypatch):
@@ -180,7 +243,7 @@ def test_a_card_can_resume_before_the_paused_stream_releases_its_slot(chat, monk
             if '"user_question"' in chunk:
                 break
         assert stream_slot.is_live(sid)
-        await _read(await _post(sid, 0, approved_tool_result=_answer("new")))
+        await _read(await _post(sid, 0, approved_tool_result=_answer(chunk, "new")))
         await turn_end_compaction._running[sid].task
         assert "use new.txt" in _text(requests[-1])
         # The stream was parked just past the card. Finishing it must not
@@ -211,9 +274,7 @@ def test_skipping_a_card_keeps_queued_messages_and_pre_pause_reads(chat, monkeyp
         )
         async for chunk in asking.body_iterator:
             if '"user_question"' in chunk:
-                question_id = json.loads(chunk.removeprefix("data:"))["user_question"][
-                    "tool_use_id"
-                ]
+                question_id = _card(chunk)["tool_use_id"]
                 break
         queued = await _post(sid, 0, midturn=True, question=note)
         assert json.loads(queued.body) == {"queued_into_running_turn": True}

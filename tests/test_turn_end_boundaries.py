@@ -310,12 +310,17 @@ def test_a_continuation_gets_the_source_of_the_paused_turn(post, skips):
                 {"type": "tool_result", "tool_use_id": "tu1", "content": "pending"}
             ],
             "turn_source": first,
+            "card_calls": {"shown-card": "tu1"},
         }
         body = {"session_id": sid, "history": [user("build", 0)], "history_rev": 5}
         if skips:
-            body |= {"question": "skip that, use npm", "skipped_cards": ["tu1"]}
+            body |= {"question": "skip that, use npm", "skipped_cards": ["shown-card"]}
         else:
-            body["approved_tool_result"] = {"tool_use_id": "tu1", "content": "ok", "accepted": True}
+            body["approved_tool_result"] = {
+                "tool_use_id": "shown-card",
+                "content": "ok",
+                "accepted": True,
+            }
         assert post(body) is first
         stream_slot.drop(sid)
         # A new message with no card to skip is a new turn.

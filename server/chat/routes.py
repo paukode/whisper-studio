@@ -249,7 +249,7 @@ async def _run_grounding(
 # store shared by every provider path). The continuation turn pops this state,
 # substitutes the approved tool_use_id's real result, and resumes the loop.
 from server.approval import cards as approval_cards  # noqa: E402
-from server.chat.engine.pause import answers_this_pause, paused_sessions  # noqa: E402
+from server.chat.engine.pause import paused_sessions  # noqa: E402
 from server.chat.resume import resume_messages, resume_with_message  # noqa: E402
 
 
@@ -889,10 +889,12 @@ async def chat_endpoint(request: Request):
     # client closed those cards and names them here, and this turn resumes
     # the paused one with them closed plus the message (server/chat/resume.py).
     skipped_cards = (
-        [str(i) for i in body.get("skipped_cards") or [] if isinstance(i, str) and i]
-        if approved_tool_result is None and not runtime_wake
-        else []
+        body.get("skipped_cards", []) if approved_tool_result is None and not runtime_wake else []
     )
+    if not isinstance(skipped_cards, list) or not all(
+        isinstance(i, str) and i for i in skipped_cards
+    ):
+        return JSONResponse({"error": "Skipped cards must name their card ids."}, status_code=400)
     if runtime_wake:
         from server.tasks.wake import WAKE_PROMPT
 
@@ -978,16 +980,23 @@ async def chat_endpoint(request: Request):
                 return JSONResponse(
                     {"error": "A card answer must name a tool call."}, status_code=400
                 )
-        card_ids = skipped_cards or [str(a.get("tool_use_id") or "") for a in answers]
         paused = paused_sessions.get(session_id)
         resuming = not is_new_turn or bool(skipped_cards)
-        if resuming and (
-            (paused is not None and not answers_this_pause(paused, card_ids))
-            or (_slot_live and (paused is None or paused.get("slot_token") != _busy_since))
-        ):
-            return JSONResponse(
-                {"error": "That card does not belong to the current turn."}, status_code=409
-            )
+        if resuming:
+            card_ids = skipped_cards or [a.get("tool_use_id") for a in answers]
+            card_calls = (paused or {}).get("card_calls", {})
+            if (_slot_live and (paused is None or paused.get("slot_token") != _busy_since)) or (
+                paused is not None
+                and not all(isinstance(i, str) and i in card_calls for i in card_ids)
+            ):
+                return JSONResponse(
+                    {"error": "That card does not belong to the current turn."}, status_code=409
+                )
+            if paused is not None:
+                # Never take a provider id from the request: even a real tool
+                # result in this batch need not be one that showed a card.
+                answers = [{**a, "tool_use_id": card_calls[a["tool_use_id"]]} for a in answers]
+                skipped_cards = [card_calls[i] for i in skipped_cards]
         if is_new_turn and _slot_live and not (skipped_cards and paused):
             from server.chat.engine.midturn_inbox import push as _push_midturn
 
@@ -1012,14 +1021,12 @@ async def chat_endpoint(request: Request):
         stream_token: float = _now
         # A skip brings new user text but runs on the paused messages, not
         # the posted history. Keep this turn's inbox and its record of reads.
-        fresh_history = is_new_turn and not (skipped_cards and paused is not None)
+        fresh_history = is_new_turn and (not skipped_cards or paused is None)
         stream_slot.claim(session_id, stream_token, fresh=fresh_history)
-        if is_new_turn:
-            # A new message supersedes the old pause. Keep it for setup only
-            # when that message explicitly skips its cards.
-            paused_sessions.pop(session_id, None)
-            if not skipped_cards:
-                paused = None
+        if not resuming and paused is not None:
+            approval_cards.close_pending(session_id, paused.get("card_calls", {}))
+            paused_sessions.pop(session_id)
+            paused = None
     # Messages, latched adapter and summary source come from the same pause.
     from server.chat import turn_end_compaction
 
@@ -1423,15 +1430,16 @@ async def chat_endpoint(request: Request):
             # Setup awaited mentions and attachments. A reset or a second
             # claim meanwhile can replace both the slot and the card. Leave
             # that turn's pause and approval records alone.
-            if not stream_slot.owns(session_id, stream_token) or (
-                not is_new_turn and paused_sessions.get(session_id) is not paused
+            if (
+                not stream_slot.owns(session_id, stream_token)
+                or paused_sessions.get(session_id) is not paused
             ):
                 return JSONResponse(
                     {"error": "The turn waiting on that card was replaced."}, status_code=409
                 )
-            if not is_new_turn:
-                paused_sessions.pop(session_id, None)
-            approval_cards.close_answered(session_id, card_ids)
+            if paused is not None:
+                paused_sessions.pop(session_id)
+                approval_cards.close_pending(session_id, paused["card_calls"])
 
         if not is_new_turn:
             _latched_turn = (paused or {}).get("latched")

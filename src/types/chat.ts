@@ -282,6 +282,8 @@ export interface ToolUseEvent {
    *  or a frame a provider could not tag. Two parallel same-named calls
    *  therefore have distinct ids and each takes its own input and result. */
   toolId: string;
+  /** The card whose decision patches this row. A later call can reuse toolId. */
+  approvalCardId?: string;
   toolName: string;
   input: Record<string, unknown>;
   result?: string;
@@ -328,6 +330,8 @@ export interface ToolUseEvent {
 export interface SkillTrace {
   /** The provider's tool_use id, '' when the skill frame carried none. */
   id: string;
+  /** See ToolUseEvent.approvalCardId. */
+  approvalCardId?: string;
   name: string;
   input: Record<string, unknown>;
   output: string;

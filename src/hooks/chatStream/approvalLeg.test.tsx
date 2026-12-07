@@ -396,6 +396,7 @@ describe('approval leg', () => {
     });
     const pausedRow = {
       toolId: 'tu_dev',
+      approvalCardId: 'card-1',
       toolName: 'Write.replace',
       input: { path: 'a.py' },
       result: 'Awaiting approval: Write a.py',
@@ -415,7 +416,7 @@ describe('approval leg', () => {
         content: '',
         timestamp: 't1',
         toolUse: [otherRow, pausedRow],
-        traces: [{ id: 'tu_dev', name: 'Write.replace', input: {}, output: pausedRow.result, status: 'complete' }],
+        traces: [{ id: 'tu_dev', approvalCardId: 'card-1', name: 'Write.replace', input: {}, output: pausedRow.result, status: 'complete' }],
       },
     ]);
     const rows = () => getChatStore(SID).getState().messages[1].toolUse ?? [];
@@ -553,7 +554,7 @@ describe('approval leg', () => {
         { role: 'user', content: 'build it', timestamp: 't0' },
         {
           role: 'assistant', content: '', timestamp: 't1',
-          toolUse: [{ toolId: 'tu_dev', toolName: 'Bash', input: { command: 'grep x a.txt' }, result: 'Awaiting approval: grep', status: 'complete' }],
+          toolUse: [{ toolId: 'tu_dev', approvalCardId: 'card-1', toolName: 'Bash', input: { command: 'grep x a.txt' }, result: 'Awaiting approval: grep', status: 'complete' }],
         },
       ]);
       let answered: Promise<boolean> = Promise.resolve(true);

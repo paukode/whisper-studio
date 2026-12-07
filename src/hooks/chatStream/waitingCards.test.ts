@@ -10,7 +10,7 @@ const SID = 'waiting-sess';
 const chat = () => getChatStore(SID).getState();
 
 function card(toolUseId: string): PendingApproval {
-  return { sessionId: SID, toolUseId, action: 'Bash', category: 'cli', summary: 'echo b >> two.txt' } as PendingApproval;
+  return { sessionId: SID, cardId: `card-${toolUseId}`, toolUseId, action: 'Bash', category: 'cli', summary: 'echo b >> two.txt' } as PendingApproval;
 }
 
 const ask: ChatMessage = { role: 'user', content: 'Run echo a, then echo b.', timestamp: 't1' };
@@ -18,7 +18,7 @@ const commandRow: ChatMessage = {
   role: 'assistant',
   content: '',
   timestamp: 't2',
-  toolUse: [{ toolId: 'tu_b', toolName: 'Bash', input: {}, status: 'complete' }],
+  toolUse: [{ toolId: 'tu_b', approvalCardId: 'card-tu_b', toolName: 'Bash', input: {}, status: 'complete' }],
 };
 
 function question(toolUseId: string, extra: Partial<NonNullable<ChatMessage['userQuestions']>[number]> = {}): ChatMessage {
@@ -54,14 +54,20 @@ afterEach(() => {
 
 describe('closeWaitingCards', () => {
   it('closes the approval cards, says so on their rows and keeps their ids', () => {
-    chat().setMessages([ask, commandRow]);
+    const previous = {
+      ...commandRow,
+      id: 'first-call-row',
+      toolUse: [{ ...commandRow.toolUse![0], approvalCardId: 'earlier-card', result: 'First result' }],
+    };
+    chat().setMessages([previous, ask, commandRow]);
     chat().enqueueApproval(card('tu_b'));
 
     closeWaitingCards(SID);
 
     expect(chat().currentApproval).toBeNull();
-    expect(chat().messages[1].toolUse?.[0]).toMatchObject({ status: 'stopped', result: SKIPPED_CARD_RESULT });
-    expect(chat().skippedCards).toEqual(['tu_b']);
+    expect(chat().messages[0]).toEqual(previous);
+    expect(chat().messages[2].toolUse?.[0]).toMatchObject({ status: 'stopped', result: SKIPPED_CARD_RESULT });
+    expect(chat().skippedCards).toEqual(['card-tu_b']);
   });
 
   it('closes a question of the current turn as not answered, never one already answered or older', () => {
@@ -113,7 +119,7 @@ describe('a message sent while a card waits', () => {
 
     expect(sentChatBodies()[0]).toMatchObject({
       question: 'Stop here. Tell me what two.txt contains.',
-      skipped_cards: ['tu_b'],
+      skipped_cards: ['card-tu_b'],
       approved_tool_result: null,
     });
     expect(chat().currentApproval).toBeNull();
@@ -127,7 +133,7 @@ describe('a message sent while a card waits', () => {
 
     await sendChatTurn('Stop here.', { sessionId: SID });
 
-    expect(chat().skippedCards).toEqual(['tu_b']);
+    expect(chat().skippedCards).toEqual(['card-tu_b']);
   });
 
   it('sends no closed cards with a card answer', async () => {

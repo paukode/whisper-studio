@@ -1,7 +1,8 @@
 /**
  * Writing what a call did onto its committed row, in place, found by the
- * call's tool_use_id. Two moments need it: a skill_result that arrives after
- * its row was committed (a card frame commits the rows above it first:
+ * approval card id (when present) or tool id. Two moments need it: a
+ * skill_result that arrives after its row was committed (a card frame
+ * commits the rows above it first:
  * sseStream), and the answer to an approval card (approvalLeg). Every row
  * that holds the id is patched, since a Stop while a card waited can have
  * committed a second copy of it. Saved explicitly: the row count does not
@@ -36,13 +37,13 @@ export function patchCommittedRows(
   const messages = chat.getState().messages;
   let found = false;
   const next = messages.map((msg) => {
-    if (!msg.toolUse?.some((t) => t.toolId === id)) return msg;
+    if (!msg.toolUse?.some((t) => (t.approvalCardId ?? t.toolId) === id)) return msg;
     found = true;
     return {
       ...msg,
-      toolUse: msg.toolUse.map((t) => (t.toolId === id ? patchedRow(t, outcome) : t)),
+      toolUse: msg.toolUse.map((t) => ((t.approvalCardId ?? t.toolId) === id ? patchedRow(t, outcome) : t)),
       // The message's raw traces, when it kept them, say the same.
-      ...(msg.traces ? { traces: msg.traces.map((t) => (t.id === id ? patchedTrace(t, outcome) : t)) } : {}),
+      ...(msg.traces ? { traces: msg.traces.map((t) => ((t.approvalCardId ?? t.id) === id ? patchedTrace(t, outcome) : t)) } : {}),
     };
   });
   if (!found) return false;

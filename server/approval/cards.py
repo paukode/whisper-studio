@@ -19,6 +19,7 @@ from __future__ import annotations
 import threading
 import time
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -89,18 +90,14 @@ def finish(card_id: str) -> None:
         _cards.pop(card_id, None)
 
 
-def close_answered(session_id: str, tool_use_ids: list[str]) -> None:
-    """The turn resumed with an answer for these tool calls (approved or
-    denied): their pending cards are done. A card still running keeps its
-    record until its action returns."""
-    ids = set(tool_use_ids)
+def close_pending(session_id: str, card_ids: Iterable[str]) -> None:
+    """The pause ended: retire only its issued approvals. A running card
+    keeps its record until its action returns."""
     with _lock:
-        for cid in [
-            c.card_id
-            for c in _cards.values()
-            if c.session_id == session_id and c.tool_use_id in ids and c.state == "pending"
-        ]:
-            del _cards[cid]
+        for cid in card_ids:
+            card = _cards.get(cid)
+            if card and card.session_id == session_id and card.state == "pending":
+                del _cards[cid]
 
 
 def forget_session(session_id: str) -> int:

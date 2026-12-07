@@ -210,6 +210,7 @@ async def run_tool_round(
             states = _batch_task.result()
             # The gate runs pre-approved actions (a command, the steps of a
             # Browser call), so what they publish is relayed live too.
+            card_calls: dict[str, str] = {}
             _gate_task = asyncio.create_task(
                 process_tool_results(
                     states,
@@ -230,6 +231,7 @@ async def run_tool_round(
                     workspace_latch=ctx.ws_latch,
                     ask_person=ctx.ask_person,
                     slot_token=ctx.slot_token,
+                    card_calls=card_calls,
                 ),
             )
             async for _frame in _relay(_gate_task):
@@ -256,6 +258,7 @@ async def run_tool_round(
                 "slot_token": ctx.slot_token,
                 "messages": list(messages),
                 "pending_tool_results": list(tool_results),
+                "card_calls": card_calls,
                 "provider": ctx.adapter.provider,
                 # When the model last spoke: a card answered an hour or more
                 # later finds no prompt cache, and the continuation then

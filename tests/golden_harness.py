@@ -340,6 +340,12 @@ def normalize_frames(lines: list[str]) -> list:
     return frames
 
 
+def question_id(lines: list[str]) -> str:
+    return next(
+        json.loads(ln)["user_question"]["tool_use_id"] for ln in lines if '"user_question"' in ln
+    )
+
+
 def assert_golden(name: str, lines: list[str]):
     """Compare normalized frames against the stored fixture; regenerate with
     GOLDEN_RECORD=1."""

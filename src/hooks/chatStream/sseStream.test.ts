@@ -1131,11 +1131,12 @@ describe('readSSEStream tool frames', () => {
 
   it('an approval pause marks the call the request names, not the last running row', async () => {
     const sid = 'sess-pause-id';
-    await readSSEStream(sseResponse([
+    const result = await readSSEStream(sseResponse([
       { skill: 'Write.replace', tool_use_id: 'tu_a' },
       { skill: 'Read', tool_use_id: 'tu_b' },
       {
         approval_request: {
+          card_id: 'shown-card',
           tool_use_id: 'tu_a',
           action: 'Write.replace',
           category: 'write',
@@ -1147,9 +1148,10 @@ describe('readSSEStream tool frames', () => {
     ]), sid, signal(), SETTINGS);
 
     expect(live(sid)).toMatchObject([
-      { toolId: 'tu_a', status: 'complete', result: 'Awaiting approval: Write a.ts' },
+      { toolId: 'tu_a', approvalCardId: 'shown-card', status: 'complete', result: 'Awaiting approval: Write a.ts' },
       { toolId: 'tu_b', status: 'running' },
     ]);
+    expect(committedToolUse(result.skillTraces[0])).toMatchObject({ toolId: 'tu_a', approvalCardId: 'shown-card' });
   });
 
   it('an approval pause never overwrites the output of a finished same-named call', async () => {

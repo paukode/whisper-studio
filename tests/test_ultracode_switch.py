@@ -38,6 +38,7 @@ from tests.golden_harness import (
     FakeBedrockClient,
     msg_end,
     msg_start,
+    question_id,
     run_chat_turn,
     text_block,
     text_round,
@@ -494,7 +495,7 @@ def _paused_then_answered(monkeypatch, sid, first: bool, second: bool) -> tuple[
     paused_sessions.pop(sid, None)
     client = FakeBedrockClient([_question_round(), text_round("Going with a.")])
     common = {"session_id": sid, "model": CLAUDE, "effort_level": "low"}
-    run_chat_turn(monkeypatch, client, {**common, "question": "deploy", "ultracode": first})
+    lines = run_chat_turn(monkeypatch, client, {**common, "question": "deploy", "ultracode": first})
     assert sid in paused_sessions
     run_chat_turn(
         monkeypatch,
@@ -502,7 +503,7 @@ def _paused_then_answered(monkeypatch, sid, first: bool, second: bool) -> tuple[
         {
             **common,
             "question": "",
-            "approved_tool_result": {"tool_use_id": "tu_q", "content": "a"},
+            "approved_tool_result": {"tool_use_id": question_id(lines), "content": "a"},
             "ultracode": second,
         },
     )

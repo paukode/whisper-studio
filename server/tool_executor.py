@@ -785,6 +785,7 @@ async def process_tool_results(
     workspace_latch=None,
     ask_person=None,
     slot_token: float | None = None,
+    card_calls: dict[str, str] | None = None,
 ) -> tuple[list[dict], list[str], bool, bool]:
     """Post-process completed tool states into Bedrock messages and SSE events.
 
@@ -841,6 +842,7 @@ async def process_tool_results(
             unattended=unattended,
             ask_person=ask_person,
             slot_token=slot_token,
+            card_calls=card_calls if card_calls is not None else {},
         )
     finally:
         reset_turn_latch(latch_token)
@@ -859,9 +861,11 @@ async def _process_tool_results(
     unattended: bool,
     ask_person=None,
     slot_token: float | None = None,
+    card_calls: dict[str, str],
 ) -> tuple[list[dict], list[str], bool, bool]:
     """process_tool_results' body, run under the turn's workspace latch."""
     from server.chat import result_store
+    from server.chat.engine.pause import present_card
 
     # The chat session owns the files of results saved for their size.
     store_session = cost_session_id or session_id
@@ -895,6 +899,9 @@ async def _process_tool_results(
                 if not unattended:
                     has_user_question = True
                 continue
+            if "user_question" in effect and not unattended:
+                question = present_card(card_calls, state.tool_id, effect["user_question"])
+                effect = {"user_question": question}
             sse_events.append(ndjson_dumps(effect))
 
         tool_output = state.output
@@ -938,7 +945,7 @@ async def _process_tool_results(
                     sse_events,
                 )
                 continue
-            prompt_parsed = {**prompt_parsed, "tool_use_id": state.tool_id}
+            prompt_parsed = present_card(card_calls, state.tool_id, prompt_parsed)
             sse_events.append(_result_frame(state, WS_PROMPT_NOT_RUN, WS_PROMPT_NOT_RUN))
             prompt_frame = ndjson_dumps({"ws_workspace_prompt": prompt_parsed})
             has_pending_approval = True
@@ -967,6 +974,8 @@ async def _process_tool_results(
                 slot_token=slot_token,
             )
             if step.kind == APPROVAL_PAUSE:
+                if step.card_id:
+                    card_calls[step.card_id] = state.tool_id
                 has_pending_approval = True
                 # Its row waits for the card's answer (the client patches it).
                 paused_id = state.tool_id

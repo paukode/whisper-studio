@@ -137,7 +137,7 @@ export async function sendApprovalContinuation(
     history: buildHistoryPayload(store().messages, true),
     history_rev: store().historyRev,
     approved_tool_result: {
-      tool_use_id: approval.toolUseId,
+      tool_use_id: approval.cardId,
       content,
       accepted,
     },

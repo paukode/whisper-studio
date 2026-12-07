@@ -47,6 +47,7 @@ class ApprovalStep(NamedTuple):
     # An inline run's ApprovalOutcome.model_note: appended to the tool result
     # after the budget, never shown in the activity row.
     model_note: str = ""
+    card_id: str = ""  # the issued approval, if the turn paused
 
 
 class CardFor(NamedTuple):
@@ -550,7 +551,7 @@ async def gate_approval(
     # create, delete) wait for the user. After approval, the
     # frontend sends a new /api/chat turn carrying the real
     # tool_result so the LLM resumes with truthful state.
-    return ApprovalStep(PAUSE)
+    return ApprovalStep(PAUSE, card_id=card_id)
 
 
 async def _ask_in_chat(
