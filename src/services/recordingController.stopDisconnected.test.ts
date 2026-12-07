@@ -5,6 +5,9 @@
  * window must not drop the queue in silence: the controller reconnects for a
  * bounded time, sends the queued audio and then `stop`, and when the server
  * stays away it tells the user how much audio the transcript is missing.
+ * Audio the browser accepted counts as delivered only once the server
+ * confirms it (`audio_ack`); a socket that closes first leaves it
+ * unconfirmed, and the user is warned before the take saves.
  * These tests drive the real controller through a native-only recording
  * against a socket the test opens, fails and answers by hand.
  */
@@ -48,6 +51,9 @@ class ManualSocket {
   onmessage: ((event: MessageEvent) => void) | null = null;
   onerror: ((event: Event) => void) | null = null;
   out: (string | ArrayBuffer)[] = [];
+  bufferedAmount = 0;
+  /** The browser refuses binary frames (a send that throws). */
+  refuseAudio = false;
 
   constructor(public url: string) {
     sockets.push(this);
@@ -55,6 +61,7 @@ class ManualSocket {
 
   send(data: string | ArrayBuffer): void {
     if (this.readyState !== ManualSocket.OPEN) throw new Error('socket is not open');
+    if (this.refuseAudio && typeof data !== 'string') throw new DOMException('send failed');
     this.out.push(data);
   }
 
@@ -77,6 +84,11 @@ class ManualSocket {
 
   receive(data: object): void {
     this.onmessage?.(new MessageEvent('message', { data: JSON.stringify(data) }));
+  }
+
+  /** The server confirms every audio byte this socket carried so far. */
+  ack(): void {
+    this.receive({ type: 'audio_ack', bytes: this.samplesSent() * 2 });
   }
 
   types(): string[] {
@@ -180,6 +192,7 @@ describe('recordingController: stop while the socket is down', () => {
     expect(types.indexOf('stop')).toBeGreaterThan(types.lastIndexOf('pcm'));
 
     second.receive({ type: 'transcript', text: 'Seven tenths.', speaker: 'Speaker 1', chunk_id: 0 });
+    second.ack();
     second.receive({ type: 'session_ended' });
     second.close();
 
@@ -205,6 +218,7 @@ describe('recordingController: stop while the socket is down', () => {
     second.open();
     expect(second.samplesSent()).toBe(5 * 1600);
     expect(second.types().pop()).toBe('stop');
+    second.ack();
     second.receive({ type: 'session_ended' });
     second.close();
     expect(warnings()).toEqual([]);
@@ -258,6 +272,7 @@ describe('recordingController: stop while the socket is down', () => {
     expect(next.samplesSent()).toBe(0); // 0.1 s is under one chunk, nothing older rides along
     recordingController.stop();
     expect(next.samplesSent()).toBe(1600);
+    next.ack();
     next.receive({ type: 'session_ended' });
     next.close();
   });
@@ -271,5 +286,92 @@ describe('recordingController: stop while the socket is down', () => {
     expect(lastSocket()).toBe(first);
     expect(useRecordingStore.getState().recordingSessionId).toBeNull();
     expect(warnings()).toEqual([]);
+  });
+
+  it('a binary send that throws at Stop keeps the audio and warns once before the save', async () => {
+    const sid = 'stop-send-throws';
+    const first = await startTake(sid);
+    first.close();
+    feed(12); // 1.2 s, and no live draft on screen
+    expect(getTranscriptionStore(sid).getState().interimText).toBe('');
+
+    recordingController.stop();
+    const second = lastSocket();
+    second.refuseAudio = true;
+    second.open();
+
+    expect(second.types()).not.toContain('stop');
+    expect(useRecordingStore.getState().recordingSessionId).toBeNull();
+    const told = warnings();
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain('1.2 seconds');
+    const save = vi.mocked(useSessionStore.getState().saveSession);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledWith(sid);
+    const toast = vi.mocked(useUIStore.getState().addToast);
+    expect(toast.mock.invocationCallOrder[0]).toBeLessThan(save.mock.invocationCallOrder[0]);
+    second.close();
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it('a socket that closes with audio sent but unconfirmed warns once before the save', async () => {
+    const sid = 'stop-close-buffered';
+    const first = await startTake(sid);
+    first.close();
+    feed(9);
+
+    recordingController.stop();
+    const second = lastSocket();
+    second.open();
+    expect(second.samplesSent()).toBe(9 * 1600);
+    expect(second.types().pop()).toBe('stop');
+    // The browser took the bytes into its buffer, then the connection died
+    // before the server confirmed any of them.
+    second.bufferedAmount = 9 * 1600 * 2;
+    second.close();
+
+    expect(useRecordingStore.getState().recordingSessionId).toBeNull();
+    const told = warnings();
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain('0.9 seconds');
+    expect(told[0]).toContain('may be missing');
+    const save = vi.mocked(useSessionStore.getState().saveSession);
+    expect(save).toHaveBeenCalledTimes(1);
+    const toast = vi.mocked(useUIStore.getState().addToast);
+    expect(toast.mock.invocationCallOrder[0]).toBeLessThan(save.mock.invocationCallOrder[0]);
+    // Uncertain audio is not sent again.
+    expect(lastSocket()).toBe(second);
+  });
+
+  it('a delivery the server confirms saves once with no warning', async () => {
+    const sid = 'stop-confirmed';
+    const first = await startTake(sid);
+    first.close();
+    feed(9);
+
+    recordingController.stop();
+    const second = lastSocket();
+    second.open();
+    second.ack();
+    second.receive({ type: 'session_ended' });
+    second.close();
+
+    expect(warnings()).toEqual([]);
+    expect(vi.mocked(useSessionStore.getState().saveSession)).toHaveBeenCalledTimes(1);
+  });
+
+  it('audio a dropped socket never confirmed is reported at Stop', async () => {
+    const sid = 'drop-unconfirmed';
+    const first = await startTake(sid);
+    feed(20); // two 1 s chunks go out on the first socket
+    expect(first.samplesSent()).toBe(2 * 16000);
+    first.receive({ type: 'audio_ack', bytes: 16000 * 2 }); // only the first second arrived
+    first.close();
+
+    recordingController.stop(); // nothing queued: no reconnect
+    expect(lastSocket()).toBe(first);
+    const told = warnings();
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain('1 second');
   });
 });
