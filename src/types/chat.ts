@@ -460,6 +460,10 @@ export interface CompactSummaryPayload {
    *  not hold (a message or a report that came while the turn ran and that
    *  the turn did not read). They stay below the row. */
   unread?: string[];
+  /** A background summary: the ids of the rows below it that it holds all
+   *  the same (a row the turn read that came after an unread one). The next
+   *  request leaves them out (chatStream/history.ts). */
+  held?: string[];
 }
 
 /** A finished background command's result (server/tasks/wake.py). */

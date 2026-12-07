@@ -120,14 +120,17 @@ def finish_turn(sid: str, source, since: float, **read) -> dict:
 
 def client_history(rows: list[dict]) -> list[dict]:
     """The history a window sends with its next message after it loaded the
-    stored rows again: the rows from the last summary on, cut to the last 40
-    conversation rows, with the summary and the rows it names as unread kept
-    (src/hooks/chatStream/history.ts buildHistoryPayload, tested there)."""
+    stored rows again: the rows from the last summary on but the rows it
+    names as held, cut to the last 40 conversation rows, with the summary
+    and the rows it names as unread kept (src/hooks/chatStream/history.ts
+    buildHistoryPayload, tested there)."""
     marks = [i for i, r in enumerate(rows) if r["role"] == "compact_summary"]
     rows = rows[marks[-1] :] if marks else rows
+    info = (rows[0].get("compactSummary") or {}) if marks else {}
+    unread, held = set(info.get("unread") or []), set(info.get("held") or [])
+    rows = [r for r in rows if r.get("id") not in held]
     talk = [i for i, r in enumerate(rows) if r["role"] in ("user", "assistant")]
     start = talk[-40] if len(talk) >= 40 else 0
-    unread = set((rows[0].get("compactSummary") or {}).get("unread") or []) if marks else set()
     below = [r for i, r in enumerate(rows[:start]) if (marks and i == 0) or r.get("id") in unread]
     return [*below, *rows[start:]]
 
@@ -234,6 +237,62 @@ def test_a_result_the_turn_read_with_a_call_of_its_own_is_read():
 
     # A report of two agents is read only when the turn read both.
     assert row["compactSummary"]["unread"] == ["r-half"]
+
+
+def test_a_message_before_a_result_the_turn_read_reaches_the_next_request_alone():
+    """A message the turn did not read came before a result it took from its
+    inbox. The summary goes before the message, so the result is below the
+    summary too: the summary names it as held, and the next request has the
+    message one time and not the result."""
+    before = [user("first", 0), reply("one", 2)]
+    sid = new_session(before)
+    token = 1.0
+    stream_slot.claim(sid, token, fresh=True)
+    try:
+        source = turn_end_compaction.bind_source(0, client_history(before))
+        late, taken = session_message(PORT, 4), task_report("task-taken", 5)
+        assert midturn_inbox.push(
+            sid,
+            "result",
+            kind=midturn_inbox.TASK_REPORT,
+            payload={**taken["taskReport"], "row_ids": [taken["id"]]},
+        )
+        assert len(midturn_inbox.drain(sid, token)) == 1
+        set_history(sid, [*before, user("build", 3), late, taken, reply("done", 10)])
+        row = finish_turn(sid, source, since=8, read=midturn_inbox.rows_read(sid))
+    finally:
+        stream_slot.drop(sid)
+        midturn_inbox.clear(sid)
+
+    assert row["compactSummary"]["unread"] == [late["id"]]
+    stored = [r["id"] for r in history_of(sid)]
+    assert stored.index(row["id"]) < stored.index(late["id"]) < stored.index(taken["id"])
+    texts = next_request(sid)
+    assert texts[0] == SUMMARY
+    assert times_in(texts, PORT) == 1
+    assert times_in(texts, "output of task-taken") == 0
+    assert times_in(texts, "done") == 0
+    assert row["compactSummary"]["held"] == [taken["id"], "a-done"]
+
+
+def test_a_row_the_last_summary_holds_is_not_named_unread_by_the_next():
+    """The next summary does not name a row the last one holds, and holds
+    the rows the last one holds."""
+    sid = new_session([user("build", 0)])
+    late, taken = session_message(PORT, 4), task_report("task-taken", 5)
+    set_history(sid, [user("build", 0), late, taken, reply("done", 10)])
+    first = finish_turn(
+        sid, turn_end_compaction.bind_source(0, []), since=8, read=frozenset({taken["id"]})
+    )
+
+    request = client_history(history_of(sid))
+    assert [r["id"] for r in request] == [first["id"], late["id"]]
+    source = turn_end_compaction.bind_source(0, request)
+    set_history(sid, [*history_of(sid), user("go on", 200), reply("went on", 210)])
+    second = finish_turn(sid, source, since=205)
+
+    assert second["compactSummary"]["unread"] == []
+    assert next_request(sid) == [SUMMARY]
 
 
 # ── More than 40 newer rows, and a second summary ─────────────────────────────

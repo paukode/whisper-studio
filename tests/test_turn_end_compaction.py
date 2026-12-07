@@ -177,6 +177,8 @@ def test_a_turn_over_the_limit_leaves_a_background_summary_row(monkeypatch, publ
         # call, with no row of the turn's time left unread.
         "through": since,
         "unread": [],
+        # The row is at the end: no row below it to hold.
+        "held": [],
     }
     # The chat is told, with the same row (the same id) and the revision of
     # the chat it was stored in.

@@ -217,6 +217,57 @@ describe('buildHistoryPayload', () => {
     expect(rows.filter((r) => r.content === 'the port is 8123')).toHaveLength(1);
   });
 
+  it('ships an unread message one time and not a result the turn read after it', () => {
+    const at = (seconds: number) => new Date(Date.UTC(2026, 11, 6, 10, 0, seconds)).toISOString();
+    const late = msg({
+      id: 'late',
+      role: 'session_message',
+      content: 'the port is 8123',
+      timestamp: at(4),
+      sessionMessage: { from_session_id: 'sess-other', from_title: 'Other chat', content: 'the port is 8123', timestamp: at(4) },
+    });
+    // A result the turn took from its inbox, after the message it did not read.
+    const taken = msg({
+      id: 'taken',
+      role: 'task_report',
+      content: '',
+      timestamp: at(5),
+      taskReport: { task_id: 'task-taken', command: 'make all', status: 'completed', exit_code: 0, output_tail: 'output of task-taken', timestamp: at(5) },
+    });
+    const chat = [
+      msg({ id: 'u1', content: 'build it', timestamp: at(0) }),
+      late,
+      taken,
+      msg({ id: 'a1', role: 'assistant', content: 'built', timestamp: at(10) }),
+    ];
+    // The stored row as the server makes it (sessions.py _held_rows): it goes
+    // before the unread message and names the rows below it that it holds.
+    const summary = msg({
+      id: 'sum',
+      role: 'compact_summary',
+      content: 'Short.',
+      timestamp: at(40),
+      compactSummary: {
+        note: '', messages: 2, before_chars: 400_000, after_chars: 2_000, background: true,
+        through: at(8), unread: ['late'], held: ['taken', 'a1'],
+      },
+    });
+    const index = compactSummaryIndex(chat, summary);
+    const placed = [...chat.slice(0, index), summary, ...chat.slice(index)];
+    expect(placed.map((m) => m.id)).toEqual(['u1', 'sum', 'late', 'taken', 'a1']);
+
+    const next = msg({ id: 'u2', content: 'next', timestamp: at(50) });
+    const rows = buildHistoryPayload([...placed, next], false);
+    expect(rows.map((r) => r.id)).toEqual(['sum', 'late']);
+    expect(rows.filter((r) => r.id === 'late')).toHaveLength(1);
+    expect(rows.some((r) => r.id === 'taken')).toBe(false);
+
+    // Newer rows after the summarized turn travel as usual.
+    const later = [msg({ id: 'u2', content: 'next', timestamp: at(50) }), msg({ id: 'a2', role: 'assistant', content: 'ok', timestamp: at(55) })];
+    const after = buildHistoryPayload([...placed, ...later, msg({ content: 'just sent', timestamp: at(60) })], false);
+    expect(after.map((r) => r.id)).toEqual(['sum', 'late', 'u2', 'a2']);
+  });
+
   it('keeps a row the summary names as unread when more than 40 newer rows follow', () => {
     const unreadRow = msg({
       id: 'late',

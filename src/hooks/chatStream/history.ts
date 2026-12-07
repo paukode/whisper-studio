@@ -65,7 +65,9 @@ const isEmptyReply = (m: ChatMessage) =>
  *  starts there, and the summary always travels even when the window cap
  *  falls below it. So does each row the summary names as `unread` (a message
  *  or a report the summarized turn did not read): the summary does not hold
- *  it, so the cap must not drop it. `uncapped` sends every row (the /compact
+ *  it, so the cap must not drop it. A row below the summary that it names as
+ *  `held` (a row the summarized turn read, after an unread one) does not
+ *  travel: the summary holds it. `uncapped` sends every row (the /compact
  *  request itself).
  *
  *  Each row travels with its id. The server records the ids as the rows
@@ -81,6 +83,9 @@ export function buildHistoryPayload(
     .filter(m => (isConversation(m) || MODEL_ROWS.has(m.role)) && !isEmptyReply(m));
   const lastSummary = rows.map((m) => m.role).lastIndexOf('compact_summary');
   if (lastSummary > 0) rows = rows.slice(lastSummary);
+  const summary = lastSummary >= 0 ? rows[0] : undefined;
+  const held = new Set(summary?.compactSummary?.held ?? []);
+  if (held.size) rows = rows.filter((m) => m.id === undefined || !held.has(m.id));
   let start = 0;
   let counted = 0;
   for (let i = rows.length - 1; i >= 0 && !uncapped; i--) {
@@ -89,7 +94,6 @@ export function buildHistoryPayload(
       break;
     }
   }
-  const summary = lastSummary >= 0 ? rows[0] : undefined;
   const unread = new Set(summary?.compactSummary?.unread ?? []);
   const below = rows
     .slice(0, start)
