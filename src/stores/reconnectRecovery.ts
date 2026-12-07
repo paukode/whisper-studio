@@ -98,8 +98,14 @@ function run(sid: string): Recovery {
   if (entry.state === 'running') return entry;
   entry.state = 'running';
   const mine = entry;
-  whenQuiet(sid)
-    .then(() => reloadHistory(sid))
+  // A turn or an operation that starts while the load is on its way makes
+  // reloadHistory skip it: wait for the chat to be quiet and load again, so
+  // a recovery is done only once the stored history was applied.
+  const load = (): Promise<void> =>
+    whenQuiet(sid)
+      .then(() => reloadHistory(sid))
+      .then((loaded) => (loaded ? undefined : load()));
+  load()
     .then(
       () => {
         if (recoveries.get(sid) === mine) recoveries.delete(sid);

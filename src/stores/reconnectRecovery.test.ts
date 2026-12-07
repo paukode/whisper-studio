@@ -128,6 +128,28 @@ describe('a send after the event channel dropped', () => {
     expect(api.getSession).toHaveBeenCalledTimes(2);
   });
 
+  it('a turn that starts while the reload is on its way makes it load again once quiet', async () => {
+    const answers: Array<(s: Session) => void> = [];
+    vi.mocked(api.getSession).mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+    markChannelDown([SID]);
+    recoverOnReconnect([SID]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(answers).toHaveLength(1);
+
+    const chat = getRuntime(SID).chat;
+    chat.setState({ isStreaming: true });
+    answers[0](stored);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(chat.getState().messages.map((m) => m.id)).toEqual(['u1', 'a1']);
+
+    chat.setState({ isStreaming: false });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(answers).toHaveLength(2);
+    answers[1](stored);
+    expect(await awaitRecovery(SID)).toBe(true);
+    expect(chat.getState().messages.map((m) => m.id)).toEqual(['u1', 'a1', 'rep-1']);
+  });
+
   it('an answer to a card does not wait for the reload', async () => {
     vi.mocked(api.getSession).mockReturnValue(new Promise(() => {}));
     markChannelDown([SID]);

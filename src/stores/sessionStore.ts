@@ -308,20 +308,24 @@ function withLocalChanges(
  *
  * A row the user changed or added while the load was on its way stays (see
  * withLocalChanges). The window is then not saved: the next save sends it.
+ *
+ * Resolves true when the stored history was applied, false when the load
+ * was skipped because an operation or a turn was running.
  */
-export async function reloadHistory(id: string): Promise<void> {
+export async function reloadHistory(id: string): Promise<boolean> {
   const chat = () => getChatStore(id).getState();
-  if (chat().versionsBusy || chat().isStreaming) return;
+  if (chat().versionsBusy || chat().isStreaming) return false;
   const before = chat().messages;
   const session = await sessionsApi.getSession(id);
-  if (chat().versionsBusy || chat().isStreaming) return;
+  if (chat().versionsBusy || chat().isStreaming) return false;
   const stored = normalizeSession(session).chatHistory;
   const merged = withLocalChanges(id, before, chat().messages, stored);
   chat().setHistory(stored, session.forks ?? {}, session.historyRev ?? 0);
   noteServerHolds(id);
-  if (!merged) return;
+  if (!merged) return true;
   chat().setMessages(merged);
   useSessionStore.getState().debouncedSave(id);
+  return true;
 }
 
 /** What a save of this session sends right now, or null when it has no live
