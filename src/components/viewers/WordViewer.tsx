@@ -31,13 +31,14 @@ export const WordViewer: React.FC<WordViewerProps> = ({ filePath, onOpenInDefaul
   // queryFn — defense in depth on top of mammoth's own controlled-subset output.
   // Keyed on the effective URL, not just filePath: the same path can be fetched
   // through /file (workspace tab) or /source-file (dock citation), and the two
-  // endpoints must not share a cache entry. The workspace URL holds a path
-  // relative to the connected root, so the root is in its key: the same
-  // relative path in another folder is another document.
-  const effectiveUrl = rawUrl ?? rawFileUrl(filePath);
+  // endpoints must not share a cache entry. The workspace URL names the root
+  // its relative path belongs to, and the server serves it only while that
+  // root is connected (409 and no bytes otherwise). So an entry under one
+  // root's URL never holds another folder's document.
   const wsPath = useUIStore((s) => s.wsPath);
+  const effectiveUrl = rawUrl ?? rawFileUrl(filePath, wsPath);
   const { data: html = '', error, isLoading } = useQuery({
-    queryKey: ['ws-word-doc', rawUrl ? null : wsPath, effectiveUrl],
+    queryKey: ['ws-word-doc', effectiveUrl],
     queryFn: async () => {
       const res = await fetch(effectiveUrl);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);

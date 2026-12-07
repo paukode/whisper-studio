@@ -52,7 +52,7 @@ describe('sendWithWorkspaceRefs', () => {
     ]);
     expect(chat().turnPhase).toBe('starting');
     expect(chat().streamStatus).toBe('Uploading big.pdf…');
-    expect(uploadWorkspaceFile).toHaveBeenCalledWith('docs/big.pdf', expect.any(AbortSignal));
+    expect(uploadWorkspaceFile).toHaveBeenCalledWith('docs/big.pdf', expect.any(String), expect.any(AbortSignal));
   });
 
   it('sends files, a folder listing and the uploaded chips together, in order', async () => {
@@ -95,7 +95,7 @@ describe('sendWithWorkspaceRefs', () => {
   it('a Stop while the files upload cancels the uploads and sends nothing', async () => {
     const finish = pendingUpload();
     sendWithWorkspaceRefs(SID, 'Summarize this file.', { refs: [PDF] });
-    const signal = vi.mocked(uploadWorkspaceFile).mock.calls[0][1] as AbortSignal;
+    const signal = vi.mocked(uploadWorkspaceFile).mock.calls[0][2] as AbortSignal;
     expect(signal.aborted).toBe(false);
     // What the Stop button does to the session's state.
     chat().finishStream();
@@ -110,7 +110,7 @@ describe('sendWithWorkspaceRefs', () => {
 
   it('a cancelled upload is not reported as a failure', async () => {
     const addToast = vi.spyOn(useUIStore.getState(), 'addToast');
-    vi.mocked(uploadWorkspaceFile).mockImplementation((_path, signal) => new Promise((_resolve, reject) => {
+    vi.mocked(uploadWorkspaceFile).mockImplementation((_path, _root, signal) => new Promise((_resolve, reject) => {
       signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
     }));
     sendWithWorkspaceRefs(SID, 'Summarize this file.', { refs: [PDF] });
