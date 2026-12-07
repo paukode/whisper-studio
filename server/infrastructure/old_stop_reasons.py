@@ -1,7 +1,7 @@
 """Give stored agent reports the stop reasons of the one job vocabulary.
 
 Before the one job vocabulary (server/agents/outcome.py), an agent record
-could name its stop reason 'turn_limit' or 'error'. Migrations 032 and 034
+could name its stop reason 'turn_limit' or 'error'. Migrations 032, 034 and 035
 convert the stored rows, and a session import converts the rows of the
 imported file, all with ``convert_agent_reports``.
 """
@@ -10,21 +10,16 @@ imported file, all with ``convert_agent_reports``.
 OLD_STOP_REASONS = {"turn_limit": "round_limit", "error": "failed"}
 
 
-def convert_agent_reports(value) -> bool:
-    """Rewrite the stop reason of every agent record nested in ``value``, in
-    place. True on a change.
+def convert_agent_reports(row) -> bool:
+    """Convert only the stored report fields of a chat row, in place.
 
-    A record of an agent names its agent (``agent_id`` or ``agent_type``);
-    the stop reason of a model's reply is another vocabulary and stays. The
-    input of a tool call (``toolUse[*].input``) is model text, for example
-    the arguments of a workflow preview card, whose launch key hashes them:
-    the walk never goes into it. Every other value is walked, so the agents
-    of an ``agentReport`` and of ``teamReports`` convert.
-
-    The walk uses a list, not recursion: a value that the JSON reader can
-    parse is always walked to its end, at any depth."""
+    A workflow's arguments, its trace, and the model's own stop reason are
+    not reports, even if their contents look exactly like agent records.
+    """
+    if not isinstance(row, dict):
+        return False
     changed = False
-    pending = [value]
+    pending = [row.get("agentReport"), row.get("teamReports")]
     while pending:
         item = pending.pop()
         if isinstance(item, dict):
@@ -35,15 +30,7 @@ def convert_agent_reports(value) -> bool:
             if is_agent and isinstance(reason, str) and reason in OLD_STOP_REASONS:
                 item["stop_reason"] = OLD_STOP_REASONS[reason]
                 changed = True
-            for key, child in item.items():
-                if key == "toolUse" and isinstance(child, list):
-                    for call in child:
-                        if isinstance(call, dict):
-                            pending.extend(v for k, v in call.items() if k != "input")
-                        else:
-                            pending.append(call)
-                else:
-                    pending.append(child)
+            pending.extend(item.values())
         elif isinstance(item, list):
             pending.extend(item)
     return changed

@@ -26,6 +26,7 @@ from server.infrastructure import session_paths, session_store, session_versions
 from server.infrastructure.sessions import load_session
 from server.infrastructure.sessions import router as sessions_router
 from server.migrations import runner
+from server.workspace import rewind
 
 m031 = importlib.import_module("server.migrations.031_stamp_chat_row_ids")
 m034 = importlib.import_module("server.migrations.034_repair_stored_history")
@@ -70,10 +71,17 @@ def _ledger(db, last: int, description_31: str) -> None:
     conn.close()
 
 
-def _run_again() -> int:
+def _upgrade_from(last: int) -> None:
+    """The real runner applies every version newer than the fixture's ledger."""
+    pending = [m["version"] for m in runner._discover_migrations() if m["version"] > last]
+    assert 35 in pending
+    assert runner.run_migrations() == len(pending)
+
+
+def _run_again(version: int = m034.VERSION) -> int:
     """Run the migration a second time through the runner."""
     conn = sqlite3.connect(runner.DB_PATH)
-    conn.execute("DELETE FROM schema_version WHERE version = ?", (m034.VERSION,))
+    conn.execute("DELETE FROM schema_version WHERE version = ?", (version,))
     conn.commit()
     conn.close()
     return runner.run_migrations()
@@ -280,7 +288,7 @@ def test_a_switch_back_to_a_put_away_version_shows_the_new_stop_reasons(storage,
     tail = session_versions.read_sidecar(SID)["forks"][session_versions.ROOT]["tails"]["u1"]
     assert _reasons(tail["rows"]) == ["error", "turn_limit"]
 
-    assert runner.run_migrations() == 1
+    _upgrade_from(33)
 
     resp = _op(client, "switch", row_id="u1b", to_head="u1")
     assert resp.status_code == 200, resp.text
@@ -314,7 +322,7 @@ def test_a_version_made_active_again_before_the_upgrade_gets_the_new_stop_reason
     assert _reasons(load_session(SID).chat_history) == ["error", "turn_limit"]
     ids = _active_ids()
 
-    assert runner.run_migrations() == 1
+    _upgrade_from(33)
 
     rows = load_session(SID).chat_history
     assert _reasons(rows) == ["failed", "round_limit"]
@@ -358,7 +366,7 @@ def test_a_team_report_in_the_active_path_converts(storage, tmp_path):
     rows = [{"id": "a2", "role": "assistant", "content": "", "teamReports": {"team-2": team}}]
     paths = _two_sessions(tmp_path, rows, [{"id": "u2", "role": "user", "content": "Hi"}])
 
-    assert runner.run_migrations() == 1
+    _upgrade_from(33)
 
     stored = session_store.read_file(paths["s-loose"]).chat_history
     agent = stored[0]["teamReports"]["team-2"]["agents"]["reader"]
@@ -386,7 +394,7 @@ def test_a_versions_operation_that_stopped_is_finished_with_the_new_stop_reasons
     assert os.path.isfile(journal)
     assert session_versions.read_sidecar(SID) == {"forks": {}}
 
-    assert runner.run_migrations() == 1
+    _upgrade_from(33)
 
     # The next read of the session finishes the operation.
     assert client.get(f"/api/sessions/{SID}").status_code == 200
@@ -404,7 +412,7 @@ def test_versions_in_the_new_vocabulary_are_not_written_and_a_damaged_file_stays
     _ledger(storage, 33, _ROW_IDS)
     _old_chat(client)
     assert _op(client, "edit", row_id="u1", new_head_id="u1b").status_code == 200
-    assert runner.run_migrations() == 1
+    _upgrade_from(33)
     # A versions file that ends in the middle of a character, and a journal
     # that holds no versions table.
     session_store.save(session_store.Session(id="s-damaged", chat_history=[{"id": "u9"}]))
@@ -445,7 +453,7 @@ def test_a_stop_reason_in_a_tool_input_of_a_put_away_version_stays(storage, clie
     with open(path, "w", encoding="utf-8") as f:
         json.dump(table, f)
 
-    assert runner.run_migrations() == 1
+    _upgrade_from(33)
 
     with open(path, encoding="utf-8") as f:
         rows = json.load(f)["forks"][session_versions.ROOT]["tails"]["u1"]["rows"]
@@ -494,18 +502,79 @@ _PREVIEW_ROW = {
 }
 
 
-def _calls_text(rows: list) -> str:
-    row = next(row for row in rows if row.get("id") == "p1")
-    return json.dumps(row["toolUse"], ensure_ascii=False)
+def _workflow_row() -> dict:
+    # A completed Workflow.run saves its input twice: on the tool card and on
+    # the trace opened from the same assistant reply. Neither is a report.
+    args = {
+        "agent_type": "fixture",
+        "stop_reason": "error",
+        "agentReport": _report_row()["agentReport"],
+    }
+    tool_input = {"name": "missing-workflow", "args": args}
+    result = "No such workflow."
+    return {
+        "id": "w1",
+        "role": "assistant",
+        "content": result,
+        "toolUse": [
+            {
+                "toolId": "c",
+                "toolName": "Workflow.run",
+                "input": tool_input,
+                "result": result,
+                "status": "complete",
+            }
+        ],
+        "traces": [
+            {
+                "id": "c",
+                "name": "Workflow.run",
+                "input": tool_input,
+                "output": result,
+                "status": "complete",
+            }
+        ],
+    }
 
 
+def _install_through_034(storage, monkeypatch):
+    """Let startup stamp 034; next startup must not depend on running it again."""
+    _ledger(storage, 33, _ROW_IDS)
+    migrations = runner._discover_migrations()
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            runner, "_discover_migrations", lambda: [m for m in migrations if m["version"] <= 34]
+        )
+        assert runner.run_migrations() == 1
+
+
+def test_loading_chat_with_workflow_but_no_reports_writes_nothing(storage, client, monkeypatch):
+    _install_through_034(storage, monkeypatch)
+    url = f"/api/sessions/{SID}"
+    row = _workflow_row()
+    assert client.put(url, json={"title": "Workflow", "chatHistory": [row]}).status_code == 200
+    assert client.get(url).json()["chatHistory"] == [row]
+    before = _snapshot(*_homes())
+
+    _upgrade_from(34)
+
+    assert client.get(url).json()["chatHistory"] == [row]
+    assert _snapshot(*_homes()) == before
+
+
+@pytest.mark.parametrize("last", [31, 34])
 @pytest.mark.parametrize("where", ["active", "version", "journal"])
-def test_the_args_of_a_workflow_preview_stay_byte_for_byte(storage, client, monkeypatch, where):
-    """From 31 the upgrade runs 032 to 034. In the active path, in a put-away
-    version and in the journal of a stopped operation, every tool input keeps
-    its bytes, and the real agent report next to it converts."""
-    _ledger(storage, 31, _ROW_IDS)
-    _old_chat(client, (json.loads(json.dumps(_PREVIEW_ROW)),))
+def test_the_args_of_a_workflow_preview_stay_byte_for_byte(
+    storage, client, monkeypatch, where, last
+):
+    """The first 034 left old reports in the active path. By the next upgrade
+    those rows might still be active, put away, or in a pending versions journal.
+    Tool inputs travel with them but are not agent reports."""
+    if last == 34:
+        _install_through_034(storage, monkeypatch)
+    else:
+        _ledger(storage, last, _ROW_IDS)
+    _old_chat(client, (_PREVIEW_ROW, _workflow_row()))
     journal = session_paths.versions_file(SID, session_paths.VERSIONS_JOURNAL)
     if where == "version":
         assert _op(client, "edit", row_id="u1", new_head_id="u1b").status_code == 200
@@ -521,8 +590,7 @@ def test_the_args_of_a_workflow_preview_stay_byte_for_byte(storage, client, monk
         monkeypatch.setattr(session_versions, "_finish", real_finish)
         assert os.path.isfile(journal)
 
-    pending = [m["version"] for m in runner._discover_migrations() if m["version"] > 31]
-    assert runner.run_migrations() == len(pending)
+    _upgrade_from(last)
 
     if where == "active":
         rows = load_session(SID).chat_history
@@ -533,9 +601,148 @@ def test_the_args_of_a_workflow_preview_stay_byte_for_byte(storage, client, monk
         with open(journal, encoding="utf-8") as f:
             table = json.load(f)["sidecar"]
         rows = table["forks"][session_versions.ROOT]["tails"]["u1"]["rows"]
-    assert _calls_text(rows) == json.dumps(_PREVIEW_ROW["toolUse"], ensure_ascii=False)
+    assert [row["id"] for row in rows] == ["u1", "r1", "a1", "p1", "w1"]
+    assert rows[2]["stop_reason"] == "error"  # The model's reason is not an agent outcome.
+    assert json.dumps(rows[3]["toolUse"], ensure_ascii=False) == json.dumps(
+        _PREVIEW_ROW["toolUse"], ensure_ascii=False
+    )
+    assert rows[4] == _workflow_row()
     assert _reasons(rows) == ["failed", "round_limit"]
-    # A second run writes nothing.
+    assert runner.run_migrations() == 0
+    # Even if explicitly replayed, the repair writes no healthy history file.
     before = _snapshot(*_homes())
-    assert _run_again() == 1
+    assert _run_again(35 if last == 34 else 34) == 1
     assert _snapshot(*_homes()) == before
+
+
+@pytest.mark.parametrize(
+    ("filename", "damage"),
+    [
+        (session_paths.VERSIONS_FILE, "tail"),
+        (session_paths.VERSIONS_FILE, "fork"),
+        (session_paths.VERSIONS_FILE, "tails"),
+        (session_paths.VERSIONS_FILE, "rows"),
+        (session_paths.VERSIONS_FILE, "row"),
+        (session_paths.VERSIONS_FILE, "order"),
+        (session_paths.VERSIONS_FILE, "writes"),
+        (session_paths.VERSIONS_JOURNAL, "tail"),
+        (session_paths.VERSIONS_JOURNAL, "redo"),
+    ],
+)
+def test_damaged_version_is_not_partly_converted(storage, client, filename, damage, caplog):
+    # Both 034 and 035 will see the damage. Start with a real edit whose
+    # put-away tail holds old reports, then spoil another part of its file.
+    _ledger(storage, 33, _ROW_IDS)
+    _old_chat(client)
+    assert _op(client, "edit", row_id="u1", new_head_id="u1b").status_code == 200
+    table = session_versions.read_sidecar(SID)
+    forks = table["forks"]
+    fork = forks[session_versions.ROOT]
+    tails = fork["tails"]
+    assert _reasons(tails["u1"]["rows"]) == ["error", "turn_limit"]
+    journal = {
+        "rev": 1,
+        "sidecar": table,
+        "undo": [],
+        "redo": [],
+        "drop": [],
+        "forget": [],
+        "tail": [session_versions.ROOT, "u1"],
+    }
+    if damage == "tail":
+        tails["u2"] = None
+    elif damage == "fork":
+        forks["u2"] = []
+    elif damage == "tails":
+        forks["u2"] = {"tails": []}
+    elif damage == "rows":
+        tails["u2"] = {"rows": {}}
+    elif damage == "row":
+        tails["u1"]["rows"].append(None)
+    elif damage == "order":
+        fork["order"].append({})
+    elif damage == "writes":
+        tails["u1"]["writes"] = [None]
+    elif damage == "redo":
+        journal["redo"] = "damaged"
+    path = session_paths.versions_file(SID, filename)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(journal if filename == session_paths.VERSIONS_JOURNAL else table, f)
+    neighbor = session_store.save(
+        session_store.Session(id="neighbor", chat_history=[_report_row()])
+    )
+    before = _snapshot(*_homes())[path]
+
+    _upgrade_from(33)
+
+    assert _snapshot(*_homes())[path] == before
+    assert all(f"migration {v}: {path}" in caplog.text for v in ("034", "035"))
+    assert _reasons(session_store.read_file(neighbor).chat_history) == ["failed", "round_limit"]
+
+
+@pytest.mark.parametrize(
+    ("undo_write", "include_writes"),
+    [(True, False), (True, True), (False, False)],
+    ids=["damaged-target", "recoverable-target", "legacy-target-without-undo"],
+)
+def test_pending_undo_target_needs_writes(storage, client, tmp_path, undo_write, include_writes):
+    _ledger(storage, 34, _ROW_IDS)
+    session_store.save(session_store.Session(id=SID, history_rev=1))
+    path = tmp_path / "proj" / "notes.txt"
+    undo = []
+    if undo_write:
+        path.write_text("from the turn")
+        entry = rewind.record_write(SID, "tool-1", str(path), path.name, None, created=True)
+        undo.append(entry["seq"])
+    target = {"rows": [{"id": "u1", "role": "user"}, _report_row()]}
+    if include_writes:
+        target["writes"] = undo
+    fork = {
+        "order": ["old", "u1", "u2"],
+        "selected": "u2",
+        # Recovery never needs the writes of this older, unreferenced tail.
+        "tails": {"old": {"rows": [{"id": "old", "role": "user"}]}, "u1": target},
+    }
+    root = session_versions.ROOT
+    session_versions._write_journal(
+        SID, {"rev": 1, "sidecar": {"forks": {root: fork}}, "undo": undo, "tail": [root, "u1"]}
+    )
+    if undo_write:
+        # Recovery must now skip the undo and move its seq from writes to kept.
+        path.write_text("later user edit")
+    journal = session_paths.versions_file(SID, session_paths.VERSIONS_JOURNAL)
+    before = _snapshot(*_homes())[journal]
+
+    _upgrade_from(34)
+
+    if undo_write and not include_writes:
+        assert _snapshot(*_homes())[journal] == before
+        return
+    assert client.get(f"/api/sessions/{SID}").status_code == 200
+    assert not os.path.exists(journal)
+    tails = session_versions.read_sidecar(SID)["forks"][root]["tails"]
+    assert _reasons(tails["u1"]["rows"]) == ["failed", "round_limit"]
+    assert tails["old"] == fork["tails"]["old"]
+    if undo_write:
+        assert tails["u1"]["writes"] == [] and tails["u1"]["kept"] == undo
+        assert path.read_text() == "later user edit"
+    else:
+        assert "writes" not in tails["u1"]
+
+
+def test_upgrade_from_034_leaves_a_damaged_neighbor_untouched(storage, tmp_path, caplog):
+    _ledger(storage, 34, _ROW_IDS)
+    paths = _two_sessions(tmp_path, [_report_row()], [_report_row()])
+    damaged = paths["s-loose"]
+    with open(damaged, "ab") as f:
+        f.write(b'{"type":"not-a-session-record"}\n')
+    before = _snapshot(*_homes())[damaged]
+
+    _upgrade_from(34)
+
+    assert _snapshot(*_homes())[damaged] == before
+    assert f"migration 035: {damaged}" in caplog.text
+    assert _reasons(session_store.read_file(paths["s-proj"]).chat_history) == [
+        "failed",
+        "round_limit",
+    ]

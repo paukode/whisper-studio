@@ -29,105 +29,13 @@ A file that cannot be read or written is logged and left as it is, so one
 broken file does not stop the app from starting.
 """
 
-import json
-import logging
-import os
 import sqlite3
-import threading
-from collections.abc import Iterator
 
-from server.infrastructure.old_stop_reasons import convert_agent_reports
-
-log = logging.getLogger("whisper-studio")
+from server.migrations.stored_history import repair_stored_history
 
 VERSION = 34
 DESCRIPTION = "Give an id to chat rows that have none and convert stored agent reports"
 
-# ── active path ──────────────────────────────────────────────────────────────
-
-
-def _repair_session(name: str, path: str) -> None:
-    """Give an id to each row of one session file that has none, and convert
-    the agent reports of its active path. One read and one write, under the
-    session's lock; a file that needs neither is not written."""
-    from server.infrastructure import session_store
-
-    with session_store.locked(name):
-        try:
-            session = session_store.read_file(path, name)
-        except (OSError, ValueError, RecursionError) as e:
-            log.error("migration 034: %s is not readable and is left as it is (%s)", path, e)
-            return
-        stamped = session_store.stamp_ids(session.chat_history)
-        converted = convert_agent_reports(session.chat_history)
-        if not (stamped or converted):
-            return
-        try:
-            session_store.write_file(session, path)
-        except (OSError, ValueError) as e:
-            log.error("migration 034: %s was not written and is left as it is (%s)", path, e)
-
-
-# ── stored versions ──────────────────────────────────────────────────────────
-
-
-def _stored_row_lists(table) -> Iterator[list]:
-    """The row list of each put-away version in a versions table."""
-    forks = table.get("forks") if isinstance(table, dict) else None
-    if not isinstance(forks, dict):
-        return
-    for fork in forks.values():
-        tails = fork.get("tails") if isinstance(fork, dict) else None
-        if not isinstance(tails, dict):
-            continue
-        for tail in tails.values():
-            rows = tail.get("rows") if isinstance(tail, dict) else None
-            if isinstance(rows, list):
-                yield rows
-
-
-def _replace(path: str, text: str) -> None:
-    """Write ``text`` to ``path`` atomically, the way the versions store
-    writes its files."""
-    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
-    try:
-        with open(tmp, "w", encoding="utf-8") as f:
-            f.write(text)
-        os.replace(tmp, path)
-    finally:
-        if os.path.exists(tmp):
-            os.remove(tmp)
-
-
-def _convert_versions(path: str, table_key: str | None) -> None:
-    """Convert the agent reports in one versions file. ``table_key`` names
-    the key that holds the versions table; None when the file is the table."""
-    if not os.path.isfile(path):
-        return
-    try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-        table = data if table_key is None else data.get(table_key)
-        changed = False
-        for rows in _stored_row_lists(table):
-            changed |= convert_agent_reports(rows)
-    except (OSError, ValueError, TypeError, AttributeError, RecursionError) as e:
-        log.error("migration 034: %s is not readable and is left as it is (%s)", path, e)
-        return
-    if not changed:
-        return
-    try:
-        _replace(path, json.dumps(data, ensure_ascii=False))
-    except (OSError, ValueError) as e:
-        log.error("migration 034: %s was not written and is left as it is (%s)", path, e)
-
 
 def migrate(conn: sqlite3.Connection) -> None:
-    from server.infrastructure import session_paths
-
-    for name, path in session_paths.session_files():
-        _repair_session(name, path)
-        # The session's folder is next to its file, with the same name.
-        folder = path[: -len(session_paths.SESSION_SUFFIX)]
-        _convert_versions(os.path.join(folder, session_paths.VERSIONS_FILE), None)
-        _convert_versions(os.path.join(folder, session_paths.VERSIONS_JOURNAL), "sidecar")
+    repair_stored_history(VERSION, stamp_ids=True)

@@ -79,7 +79,10 @@ def _rewrite_session(path: str) -> None:
     except (OSError, ValueError, RecursionError) as e:
         log.warning("migration 032: %s is damaged and is left as it is (%s)", path, e)
         return
-    _rewrite_lines(path, convert_agent_reports)
+    # Only a message envelope holds a chat row, not its session or segments.
+    _rewrite_lines(
+        path, lambda obj: obj.get("type") == "message" and convert_agent_reports(obj.get("message"))
+    )
 
 
 def _rewrite_lines(path: str, fix) -> None:
