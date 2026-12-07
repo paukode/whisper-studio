@@ -22,6 +22,12 @@ import {
 // while a native source is armed gives "native only" mode (no getUserMedia
 // at all). The selection persists via recordingStore. When the bridge is
 // absent this section disappears and the menu renders exactly as before.
+//
+// The saved selection is a preference for the next take. While a take runs,
+// the active indicators show what the recorder actually captures
+// (recordingStore.takeSources): a native source the Mac could not capture at
+// start shows as inactive, with the microphone on in its place, for the
+// whole take, even if the capture helper gets ready in the meantime.
 
 const TAB_AUDIO_SUPPORTED =
   typeof navigator !== 'undefined' &&
@@ -86,6 +92,7 @@ export const CaptureSourceMenu: React.FC = () => {
   const nativeSource = useRecordingStore((s) => s.nativeSource);
   const nativeLevel = useRecordingStore((s) => s.nativeLevel);
   const micEnabled = useRecordingStore((s) => s.micEnabled);
+  const takeSources = useRecordingStore((s) => s.takeSources);
   const setNativeSource = useRecordingStore((s) => s.setNativeSource);
   const setMicEnabled = useRecordingStore((s) => s.setMicEnabled);
   const addToast = useUIStore((s) => s.addToast);
@@ -98,8 +105,13 @@ export const CaptureSourceMenu: React.FC = () => {
   const wrapRef = useRef<HTMLDivElement>(null);
 
   const nativeAvailable = isNativeAudioAvailable();
-  const tabActive = !!tabStream;
-  const hasExtraSource = tabActive || !!nativeSource;
+  // What the indicators show: the live take's sources, or when idle what the
+  // next take will capture (the recorder uses the mic whenever no native
+  // source can stand in for it).
+  const shownNative = takeSources ? takeSources.native : nativeAvailable ? nativeSource : null;
+  const shownMic = takeSources ? takeSources.mic : micEnabled || !shownNative;
+  const tabActive = takeSources ? takeSources.tab : !!tabStream;
+  const hasExtraSource = tabActive || !!shownNative;
 
   useEffect(() => {
     if (!open) return;
@@ -201,16 +213,16 @@ export const CaptureSourceMenu: React.FC = () => {
 
   const nativeDisabledReason = isRecording ? 'Stop recording to change sources' : null;
 
-  const systemActive = nativeSource?.pid === -1;
+  const systemActive = shownNative?.pid === -1;
   const isActiveApp = (app: NativeAudioSourceInfo): boolean =>
-    !!nativeSource &&
-    nativeSource.pid !== -1 &&
-    (nativeSource.bundleID ? nativeSource.bundleID === app.bundleID : nativeSource.pid === app.pid);
+    !!shownNative &&
+    shownNative.pid !== -1 &&
+    (shownNative.bundleID ? shownNative.bundleID === app.bundleID : shownNative.pid === app.pid);
 
-  // The armed app may not be in the freshly scanned list (quit, or silent
-  // right now) — still show it so the user can see and clear the selection.
+  // The active app may not be in the freshly scanned list (quit, or silent
+  // right now): still show it so the user can see and clear the selection.
   const armedAppMissing =
-    !!nativeSource && nativeSource.pid !== -1 && !nativeApps.some((a) => isActiveApp(a));
+    !!shownNative && shownNative.pid !== -1 && !nativeApps.some((a) => isActiveApp(a));
 
   return (
     <div className="capture-source-wrap" ref={wrapRef}>
@@ -240,20 +252,24 @@ export const CaptureSourceMenu: React.FC = () => {
           <div className="capture-source-text">
             <div className="capture-source-name">Microphone</div>
             <div className="capture-source-sub">
-              {micEnabled
+              {shownMic
                 ? 'Your headset or laptop mic'
-                : `Off — using ${nativeSource?.name ?? 'the native source'} only`}
+                : `Off, using ${shownNative?.name ?? 'the native source'} only`}
             </div>
           </div>
-          {nativeSource ? (
+          {takeSources ? (
+            <span className={`capture-source-badge${shownMic ? ' on' : ''}`}>
+              {shownMic ? 'On' : 'Off'}
+            </span>
+          ) : shownNative ? (
             <button
-              className={`capture-source-action${micEnabled ? ' remove' : ''}`}
+              className={`capture-source-action${shownMic ? ' remove' : ''}`}
               onClick={handleToggleMic}
               type="button"
               disabled={!!nativeDisabledReason}
               title={nativeDisabledReason ?? undefined}
             >
-              {micEnabled ? 'Turn off' : 'Turn on'}
+              {shownMic ? 'Turn off' : 'Turn on'}
             </button>
           ) : (
             <span className="capture-source-badge on">On</span>
@@ -301,14 +317,14 @@ export const CaptureSourceMenu: React.FC = () => {
             </div>
 
             <div className="capture-source-apps">
-              {armedAppMissing && nativeSource && (
+              {armedAppMissing && shownNative && (
                 <div className="capture-source-row">
                   <span className="capture-source-icon native">
                     <AppWindowIcon />
                   </span>
                   <div className="capture-source-text">
                     <div className="capture-source-name">
-                      {nativeSource.name}
+                      {shownNative.name}
                       {isRecording && <NativeLevelMeter level={nativeLevel} />}
                     </div>
                     <div className="capture-source-sub">Not playing audio right now</div>

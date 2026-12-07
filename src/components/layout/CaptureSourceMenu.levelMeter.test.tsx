@@ -43,6 +43,8 @@ describe('CaptureSourceMenu — active source activity indicator', () => {
       micEnabled: true,
       tabStream: null,
       nativeLevel: 0,
+      // The live take captures the mic and System audio.
+      takeSources: { mic: true, native: { pid: -1, name: 'System audio' }, tab: false },
     });
   });
 
@@ -53,6 +55,7 @@ describe('CaptureSourceMenu — active source activity indicator', () => {
       nativeSource: null,
       micEnabled: true,
       nativeLevel: 0,
+      takeSources: null,
     });
   });
 
@@ -77,15 +80,15 @@ describe('CaptureSourceMenu — active source activity indicator', () => {
 
   it('hides the meter when not recording', () => {
     act(() => {
-      useRecordingStore.setState({ isRecording: false });
+      useRecordingStore.setState({ isRecording: false, takeSources: null });
     });
     render(<CaptureSourceMenu />);
     expect(screen.queryByTestId('native-level-meter')).toBeNull();
   });
 
-  it('hides the meter when no native source is armed', () => {
+  it('hides the meter when the take captures no native source', () => {
     act(() => {
-      useRecordingStore.setState({ nativeSource: null });
+      useRecordingStore.setState({ takeSources: { mic: true, native: null, tab: false } });
     });
     render(<CaptureSourceMenu />);
     expect(screen.queryByTestId('native-level-meter')).toBeNull();

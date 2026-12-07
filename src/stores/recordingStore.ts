@@ -30,6 +30,13 @@ export interface NativeSourceSelection {
   bundleID?: string;
 }
 
+/** The sources a live take actually captures. */
+export interface TakeSources {
+  mic: boolean;
+  native: NativeSourceSelection | null;
+  tab: boolean;
+}
+
 const CAPTURE_PREF_KEY = 'whisper-native-capture-source';
 
 /** RMS above this counts as "the native source is audibly producing sound"
@@ -107,6 +114,14 @@ export interface RecordingState {
    *  "Mic + Zoom"), set by the recording controller at start and shown in
    *  the header's recording indicator. Null when idle. */
   activeSourceLabel: string | null;
+  /** The sources the LIVE take captures, filled in by the recording
+   *  controller as it acquires each one and cleared when the take releases
+   *  them; null when idle. The armed preferences (nativeSource, micEnabled)
+   *  describe the next take and can differ from this: a native source the
+   *  Mac cannot capture at start leaves the microphone in its place, and a
+   *  capture helper that gets ready later changes only the next take. The
+   *  capture picker's active indicators read this during a take. */
+  takeSources: TakeSources | null;
   /** Live RMS level ([0, 1], quantized) of the NATIVE capture, fed by the
    *  recording controller from the shell's per-chunk rms. 0 when idle or
    *  when the native source is silent. Drives the activity indicators. */
@@ -127,6 +142,10 @@ export interface RecordingState {
    *  source is armed. */
   setMicEnabled: (enabled: boolean) => void;
   setActiveSourceLabel: (label: string | null) => void;
+  /** Start (an object) or end (null) the live take's source record. */
+  setTakeSources: (sources: TakeSources | null) => void;
+  /** Change part of the live take's source record; no-op when idle. */
+  updateTakeSources: (patch: Partial<TakeSources>) => void;
   /** Update the live native-capture level (no-op when the quantized value
    *  is unchanged, so chunk-rate calls don't thrash subscribers). */
   setNativeLevel: (level: number) => void;
@@ -205,6 +224,7 @@ export const useRecordingStore = create<RecordingState>()((set, get) => ({
   tabStream: null,
   ...loadCapturePrefs(),
   activeSourceLabel: null,
+  takeSources: null,
   nativeLevel: 0,
   speakerCount: 0,
 
@@ -236,6 +256,15 @@ export const useRecordingStore = create<RecordingState>()((set, get) => ({
 
   setActiveSourceLabel: (label: string | null) => {
     set({ activeSourceLabel: label });
+  },
+
+  setTakeSources: (sources: TakeSources | null) => {
+    set({ takeSources: sources });
+  },
+
+  updateTakeSources: (patch: Partial<TakeSources>) => {
+    const current = get().takeSources;
+    if (current) set({ takeSources: { ...current, ...patch } });
   },
 
   setNativeLevel: (level: number) => {
@@ -317,6 +346,7 @@ export const useRecordingStore = create<RecordingState>()((set, get) => ({
       audioContext: null,
       tabStream: null,
       activeSourceLabel: null,
+      takeSources: null,
       nativeLevel: 0,
     });
   },

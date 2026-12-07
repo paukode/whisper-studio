@@ -264,6 +264,7 @@ function handleNativeError(message: string): void {
   const wasMixed = nativeMixer !== null;
   nativeMixer = null;
   useRecordingStore.getState().setNativeLevel(0);
+  useRecordingStore.getState().updateTakeSources({ native: null });
   useUIStore.getState().addToast({
     type: 'error',
     message: `Native audio capture failed: ${message}`,
@@ -288,6 +289,7 @@ function handleNativeError(message: string): void {
  *  record, so the recording stops (and saves) cleanly. */
 function handleNativeMicError(message: string): void {
   nativeMicRunning = false;
+  useRecordingStore.getState().updateTakeSources({ mic: false });
   useUIStore.getState().addToast({
     type: 'error',
     message: `Microphone stopped: ${message}`,
@@ -667,6 +669,9 @@ async function start(sessionId: string): Promise<void> {
 
   useUIStore.getState().showTranscript();
   rec.setRecording(true);
+  // What this take captures, filled in as each source opens. The armed
+  // preferences stay as saved: they describe the next take.
+  rec.setTakeSources({ mic: false, native: null, tab: false });
   connectWS(t);
 
   try {
@@ -697,6 +702,7 @@ async function start(sessionId: string): Promise<void> {
         () => void releaseNativeMic(RECORDER_MIC_OWNER),
       );
       nativeMicRunning = true;
+      useRecordingStore.getState().updateTakeSources({ mic: true });
       mark('mic_ready', { device, source: 'native mic' });
     }
 
@@ -729,6 +735,7 @@ async function start(sessionId: string): Promise<void> {
           () => void stopNativeCapture(),
         );
         nativeCaptureRunning = true;
+        useRecordingStore.getState().updateTakeSources({ native: nativeSel });
         nativeName = nativeSel.name;
         mark('native_started', { source: nativeSel.name });
       } catch (err) {
@@ -757,6 +764,7 @@ async function start(sessionId: string): Promise<void> {
       // a Stop: stop() let go of the owner, and the store stops a stream
       // that lands with no owner.
       const { stream: micStream, context } = await attempt.hold(rec.acquireMic('header-recorder'));
+      useRecordingStore.getState().updateTakeSources({ mic: true });
       mark('mic_ready', { device: micStream.getAudioTracks()[0]?.label ?? '', source: 'webkit mic' });
 
       // Vite BASE_URL so the worklet resolves in dev ('/') and prod
@@ -789,9 +797,11 @@ async function start(sessionId: string): Promise<void> {
         tabSourceNode = context.createMediaStreamSource(tabStream);
         tabSourceNode.connect(workletNode);
         tabMixed = true;
+        useRecordingStore.getState().updateTakeSources({ tab: true });
         // "Stop sharing" ends the track — detach the dead source so it
         // doesn't linger in the graph for the rest of the recording.
         tabTrack.addEventListener('ended', () => {
+          useRecordingStore.getState().updateTakeSources({ tab: false });
           if (tabSourceNode) {
             tabSourceNode.disconnect();
             tabSourceNode = null;
@@ -873,6 +883,7 @@ function releaseSources(): void {
   const rec = useRecordingStore.getState();
   rec.setNativeLevel(0);
   rec.setActiveSourceLabel(null);
+  rec.setTakeSources(null);
   void rec.releaseMic('header-recorder');
   // The tab stream belongs to this recording only (not shared like the
   // mic), so tear it down here — the next recording re-arms it.
