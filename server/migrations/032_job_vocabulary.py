@@ -9,7 +9,9 @@ reason 'turn_limit' or 'error'. This rewrites:
 - each agent journal (``<session folder>/subagents/<agent_id>/``): the
   status and stop reason in ``meta.json``, and the phase, status and stop
   reason of each event in ``events.jsonl``;
-- the agent reports saved in session files: their stop reason.
+- the agent reports saved in session files: their stop reason. The input
+  of a tool call is model text and stays
+  (server/infrastructure/old_stop_reasons.py).
 
 A file that cannot be read or written is logged and left as it was, so one
 broken file does not stop the app from starting.
@@ -20,13 +22,14 @@ import logging
 import os
 import sqlite3
 
+from server.infrastructure.old_stop_reasons import OLD_STOP_REASONS, convert_agent_reports
+
 VERSION = 32
 DESCRIPTION = "Rewrite stored jobs and agent records in the one job vocabulary"
 
 log = logging.getLogger("whisper-studio")
 
 _STATUS = {"stopped": "killed", "interrupted": "killed"}
-_REASON = {"turn_limit": "round_limit", "error": "failed"}
 
 
 def _record(obj: dict) -> bool:
@@ -44,31 +47,9 @@ def _record(obj: dict) -> bool:
         obj["status"] = _STATUS[status]
         changed = True
     reason = obj.get("stop_reason")
-    if isinstance(reason, str) and reason in _REASON:
-        obj["stop_reason"] = _REASON[reason]
+    if isinstance(reason, str) and reason in OLD_STOP_REASONS:
+        obj["stop_reason"] = OLD_STOP_REASONS[reason]
         changed = True
-    return changed
-
-
-def _agent_reports(value) -> bool:
-    """Rewrite the stop reason of every agent report nested in ``value``.
-    The walk uses a list, not recursion: a record that the JSON reader can
-    parse is always walked to its end, at any depth."""
-    changed = False
-    pending = [value]
-    while pending:
-        item = pending.pop()
-        if isinstance(item, dict):
-            is_agent = "agent_id" in item or "agent_type" in item
-            reason = item.get("stop_reason")
-            # A stored value can be a list or an object (a tool input is
-            # model text): only text is looked up.
-            if is_agent and isinstance(reason, str) and reason in _REASON:
-                item["stop_reason"] = _REASON[reason]
-                changed = True
-            pending.extend(item.values())
-        elif isinstance(item, list):
-            pending.extend(item)
     return changed
 
 
@@ -98,7 +79,7 @@ def _rewrite_session(path: str) -> None:
     except (OSError, ValueError, RecursionError) as e:
         log.warning("migration 032: %s is damaged and is left as it is (%s)", path, e)
         return
-    _rewrite_lines(path, _agent_reports)
+    _rewrite_lines(path, convert_agent_reports)
 
 
 def _rewrite_lines(path: str, fix) -> None:

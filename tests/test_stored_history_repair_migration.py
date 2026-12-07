@@ -203,9 +203,9 @@ def _report_row() -> dict:
     }
 
 
-def _old_chat(client) -> None:
+def _old_chat(client, extra: tuple = ()) -> None:
     """u1 -> the report of the team -> a1 (its stop_reason is the model's,
-    not an agent's)."""
+    not an agent's), then the ``extra`` rows."""
     rows = [
         {
             "id": "u1",
@@ -221,6 +221,7 @@ def _old_chat(client) -> None:
             "timestamp": "2026-12-01T10:00:30.000Z",
             "stop_reason": "error",
         },
+        *extra,
     ]
     resp = client.put(
         f"/api/sessions/{SID}",
@@ -297,6 +298,74 @@ def test_a_switch_back_to_a_put_away_version_shows_the_new_stop_reasons(storage,
     assert not [n for n in os.listdir(os.path.dirname(versions)) if n.endswith(".tmp")]
 
 
+def _active_ids() -> list:
+    return [row["id"] for row in load_session(SID).chat_history]
+
+
+def test_a_version_made_active_again_before_the_upgrade_gets_the_new_stop_reasons(storage, client):
+    """An install at 33 ran 032 once. A switch back to an old version then
+    brought the old stop reasons into the active path. The repair converts
+    them there, the row ids stay, and a switch away and back keeps them."""
+    _ledger(storage, 33, _ROW_IDS)
+    _old_chat(client)
+    assert _op(client, "edit", row_id="u1", new_head_id="u1b").status_code == 200
+    _send_new_version(client)
+    assert _op(client, "switch", row_id="u1b", to_head="u1").status_code == 200
+    assert _reasons(load_session(SID).chat_history) == ["error", "turn_limit"]
+    ids = _active_ids()
+
+    assert runner.run_migrations() == 1
+
+    rows = load_session(SID).chat_history
+    assert _reasons(rows) == ["failed", "round_limit"]
+    assert _active_ids() == ids
+    old = _report_row()["agentReport"]["agents"]
+    new = rows[1]["agentReport"]["agents"]
+    assert [{**a, "stop_reason": ""} for a in new] == [{**a, "stop_reason": ""} for a in old]
+    assert rows[2]["stop_reason"] == "error"
+
+    assert _op(client, "switch", row_id="u1", to_head="u1b").status_code == 200
+    resp = _op(client, "switch", row_id="u1b", to_head="u1")
+    assert resp.status_code == 200, resp.text
+    assert _reasons(resp.json()["chat_history"]) == ["failed", "round_limit"]
+    # A second run writes nothing.
+    before = _snapshot(*_homes())
+    assert _run_again() == 1
+    assert _snapshot(*_homes()) == before
+
+
+def test_a_team_report_in_the_active_path_converts(storage, tmp_path):
+    """The agents of ``teamReports`` (the live card of an Agent call) are
+    agent records too."""
+    _ledger(storage, 33, _ROW_IDS)
+    team = {
+        "team_id": "team-2",
+        "team_name": "audit",
+        "status": "completed",
+        "agents": {
+            "reader": {
+                "agent_id": "ag-3",
+                "name": "reader",
+                "task": "Read the schema",
+                "agent_type": "explore",
+                "role": "team",
+                "status": "failed",
+                "stop_reason": "error",
+            }
+        },
+        "agentOrder": ["reader"],
+    }
+    rows = [{"id": "a2", "role": "assistant", "content": "", "teamReports": {"team-2": team}}]
+    paths = _two_sessions(tmp_path, rows, [{"id": "u2", "role": "user", "content": "Hi"}])
+
+    assert runner.run_migrations() == 1
+
+    stored = session_store.read_file(paths["s-loose"]).chat_history
+    agent = stored[0]["teamReports"]["team-2"]["agents"]["reader"]
+    assert agent == {**team["agents"]["reader"], "stop_reason": "failed"}
+    assert stored[0]["id"] == "a2"
+
+
 def test_a_versions_operation_that_stopped_is_finished_with_the_new_stop_reasons(
     storage, client, monkeypatch
 ):
@@ -358,11 +427,11 @@ def test_versions_in_the_new_vocabulary_are_not_written_and_a_damaged_file_stays
     assert all(any(path in message for message in left) for path in damaged.values())
 
 
-@pytest.mark.parametrize("odd", [["turn_limit"], {"reason": "error"}])
-def test_a_stop_reason_that_is_not_text_in_a_put_away_version_stays(storage, client, odd):
+@pytest.mark.parametrize("odd", [["turn_limit"], {"reason": "error"}, "error"])
+def test_a_stop_reason_in_a_tool_input_of_a_put_away_version_stays(storage, client, odd):
     """A tool input is model text, stored as an object. It can hold an agent
-    key and a stop reason that is a list or an object. The repair completes,
-    that value stays, and the old reports in the same file convert."""
+    key and a stop reason: text, a list or an object. The repair completes,
+    the tool input stays, and the old reports in the same file convert."""
     _ledger(storage, 33, _ROW_IDS)
     _old_chat(client)
     assert _op(client, "edit", row_id="u1", new_head_id="u1b").status_code == 200
@@ -382,3 +451,91 @@ def test_a_stop_reason_that_is_not_text_in_a_put_away_version_stays(storage, cli
         rows = json.load(f)["forks"][session_versions.ROOT]["tails"]["u1"]["rows"]
     assert rows[-1]["toolUse"] == [call]
     assert _reasons(rows) == ["failed", "round_limit"]
+
+
+# ── tool inputs ──────────────────────────────────────────────────────────────
+
+
+def _preview_call(tool_id: str, args) -> dict:
+    """A workflow preview card as the chat stores it. Its launch key hashes
+    the args, so a changed byte makes a launched card offer Approve again."""
+    return {
+        "toolId": tool_id,
+        "toolName": "workflow_preview",
+        "status": "complete",
+        "result": "Preview ready.",
+        "input": {
+            "script": "export default async function run(ctx) {}",
+            "name": "audit",
+            "description": "",
+            "phases": [],
+            "budget_tokens": 200000,
+            "args": args,
+            "model_id": "claude-opus",
+            "effort_label": "ultracode",
+            "workspace_path": "/tmp/northwind",
+        },
+    }
+
+
+# A card the user did not approve yet, and one that launched: both hold args
+# shaped like an agent record with an old stop reason.
+_PREVIEW_ROW = {
+    "id": "p1",
+    "role": "assistant",
+    "content": "",
+    "toolUse": [
+        _preview_call("t-pending", {"agent_type": "reviewer", "stop_reason": "error"}),
+        _preview_call(
+            "t-launched",
+            {"agents": [{"agent_id": "ag-9", "stop_reason": "turn_limit"}], "deep": [[{}]]},
+        ),
+    ],
+}
+
+
+def _calls_text(rows: list) -> str:
+    row = next(row for row in rows if row.get("id") == "p1")
+    return json.dumps(row["toolUse"], ensure_ascii=False)
+
+
+@pytest.mark.parametrize("where", ["active", "version", "journal"])
+def test_the_args_of_a_workflow_preview_stay_byte_for_byte(storage, client, monkeypatch, where):
+    """From 31 the upgrade runs 032 to 034. In the active path, in a put-away
+    version and in the journal of a stopped operation, every tool input keeps
+    its bytes, and the real agent report next to it converts."""
+    _ledger(storage, 31, _ROW_IDS)
+    _old_chat(client, (json.loads(json.dumps(_PREVIEW_ROW)),))
+    journal = session_paths.versions_file(SID, session_paths.VERSIONS_JOURNAL)
+    if where == "version":
+        assert _op(client, "edit", row_id="u1", new_head_id="u1b").status_code == 200
+    elif where == "journal":
+        real_finish = session_versions._finish
+
+        def crash(session_id, journal):
+            raise RuntimeError("the app quit here")
+
+        monkeypatch.setattr(session_versions, "_finish", crash)
+        with pytest.raises(RuntimeError):
+            _op(client, "edit", row_id="u1", new_head_id="u1b")
+        monkeypatch.setattr(session_versions, "_finish", real_finish)
+        assert os.path.isfile(journal)
+
+    pending = [m["version"] for m in runner._discover_migrations() if m["version"] > 31]
+    assert runner.run_migrations() == len(pending)
+
+    if where == "active":
+        rows = load_session(SID).chat_history
+    elif where == "version":
+        table = session_versions.read_sidecar(SID)
+        rows = table["forks"][session_versions.ROOT]["tails"]["u1"]["rows"]
+    else:
+        with open(journal, encoding="utf-8") as f:
+            table = json.load(f)["sidecar"]
+        rows = table["forks"][session_versions.ROOT]["tails"]["u1"]["rows"]
+    assert _calls_text(rows) == json.dumps(_PREVIEW_ROW["toolUse"], ensure_ascii=False)
+    assert _reasons(rows) == ["failed", "round_limit"]
+    # A second run writes nothing.
+    before = _snapshot(*_homes())
+    assert _run_again() == 1
+    assert _snapshot(*_homes()) == before

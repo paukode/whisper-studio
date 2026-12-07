@@ -363,9 +363,14 @@ def test_an_empty_line_is_no_damage_and_a_deep_record_converts(storage):
     deep: list = []
     for _ in range(2000):
         deep = [deep]
+    # An agent record nested as deep is walked to its end and converts.
+    nested: object = {"agent_id": "ag-6", "status": "failed", "stop_reason": "error"}
+    for _ in range(2000):
+        nested = [nested]
     rows = [
         {"id": "row-a1", "role": "assistant", "content": "", "toolUse": [{"input": deep}]},
         _old_report("ag-5"),
+        {"id": "row-a2", "role": "assistant", "content": "", "teamReports": {"t": nested}},
     ]
     path = session_store.save(session_store.Session(id="sess-deep", chat_history=rows))
     with open(path, "rb") as f:
@@ -379,6 +384,10 @@ def test_an_empty_line_is_no_damage_and_a_deep_record_converts(storage):
     stored = session_store.read_file(path).chat_history
     assert stored[0] == rows[0]
     assert stored[1]["agentReport"]["agents"][0]["stop_reason"] == "failed"
+    record = stored[2]["teamReports"]["t"]
+    while isinstance(record, list):
+        record = record[0]
+    assert record["stop_reason"] == "failed"
 
 
 @pytest.mark.parametrize("odd", [["turn_limit"], {"reason": "error"}])
@@ -422,3 +431,35 @@ def test_a_stop_reason_that_is_not_text_stays_and_the_others_convert(storage, od
             events[0],
             {"seq": 2, "phase": "killed", "stop_reason": "round_limit"},
         ]
+
+
+def test_an_old_stop_reason_in_a_tool_input_stays(storage):
+    """A tool input is model text: the args of a workflow preview card, for
+    example, which its launch key hashes. Text shaped like an old agent
+    record keeps its bytes, and the report next to it converts."""
+    _old_rows(storage)
+    call = {
+        "toolId": "t1",
+        "toolName": "workflow_preview",
+        "input": {
+            "script": "export default async function run(ctx) {}",
+            "args": {"agent_type": "reviewer", "stop_reason": "error"},
+            "effort_label": "ultracode",
+        },
+    }
+    rows = [
+        {"id": "row-a1", "role": "assistant", "content": "", "toolUse": [call]},
+        _old_report("ag-7"),
+    ]
+    path = session_store.save(session_store.Session(id="sess-args", chat_history=rows))
+    with open(path, "rb") as f:
+        call_line = f.read().split(b"\n")[1]
+
+    pending = [m["version"] for m in runner._discover_migrations() if m["version"] > 31]
+    assert runner.run_migrations() == len(pending)
+
+    with open(path, "rb") as f:
+        assert f.read().split(b"\n")[1] == call_line
+    stored = session_store.read_file(path).chat_history
+    assert stored[0]["toolUse"] == [call]
+    assert stored[1]["agentReport"]["agents"][0]["stop_reason"] == "failed"
