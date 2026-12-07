@@ -191,6 +191,49 @@ describe('the version a save sends with a row', () => {
   });
 });
 
+describe('a reconnect read crossing a save', () => {
+  const answerCard = async () => {
+    const { markQuestionsAnswered } = await import('@/hooks/chatStream/pausedAnswer');
+    markQuestionsAnswered(SID, [{ tool_use_id: 'ask-1', content: 'north' }], true);
+  };
+
+  it('keeps a new card the GET did not yet include when its save was acknowledged', async () => {
+    const { api, store, chat, save } = await windowWith([ASKED]);
+    let respond!: (value: Session) => void;
+    vi.mocked(api.getSession).mockReturnValueOnce(new Promise((resolve) => { respond = resolve; }));
+    const pending = store.reloadHistory(SID);
+    chat().addMessage(card());
+    await save();
+    respond({ ...live, chatHistory: [ASKED] });
+    expect(await pending).toBe(true);
+    expect(chat().messages).toEqual([ASKED, card()]);
+    await save();
+    expect(api.updateSession).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, true])('keeps the acknowledged answer and revision (edited again: %s)', async (editAgain) => {
+    const { api, store, chat, changeCard, save, sentCard } = await windowWith([ASKED, card(2)]);
+    const { markChannelDown, recoverOnReconnect, awaitRecovery } = await import('./reconnectRecovery');
+    await answerCard();
+    let respond!: (value: Session) => void;
+    vi.mocked(api.getSession).mockReturnValueOnce(new Promise((resolve) => { respond = resolve; }));
+    markChannelDown([SID]);
+    recoverOnReconnect([SID]);
+    await vi.waitFor(() => expect(api.getSession).toHaveBeenCalledWith(SID));
+    vi.mocked(api.updateSession).mockResolvedValueOnce({ ok: true, revs: { 'a-card': 3 } });
+    await save();
+    if (editAgain) changeCard({ content: 'Deployment finished.' });
+
+    respond({ ...live, chatHistory: [ASKED, card(2)] });
+    expect(await awaitRecovery(SID)).toBe(true);
+    expect(chat().messages[1]).toMatchObject({ rev: 3, userQuestions: [{ answer: 'north' }] });
+    expect(store.useSessionStore.getState().isSaved(SID)).toBe(!editAgain);
+    await save();
+    if (editAgain) expect(sentCard(1)).toMatchObject({ rev: 3, content: 'Deployment finished.', userQuestions: [{ answer: 'north' }] });
+    else expect(api.updateSession).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('a retry of a save whose answer was lost', () => {
   it('gives the stored version, and the next change of the row goes with it', async () => {
     const { api, changeCard, save, sentCard } = await windowWith([ASKED, card()]);

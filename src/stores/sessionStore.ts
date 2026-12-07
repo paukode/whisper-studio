@@ -137,23 +137,21 @@ const serverCopies = new Map<string, Partial<SaveSources>>();
 /** Only the latest outstanding read of a session can replace its history. */
 const historyReads = new Map<string, symbol>();
 
-/** Per session and row id, the stored version of a row this window
- *  changed: the answer to the save that changed it gave the version (see
- *  saveBody). Newer than the `rev` on the row's own object, which is the
- *  version the server sent the row with. Dropped when the server sends the
- *  chat history again: each row then has its version on it. */
-const savedRevs = new Map<string, Map<string, number>>();
+/** A PUT acknowledges the row it sent, not the row on screen when it
+ *  finishes. Keep that immutable snapshot with its new stored version until
+ *  a history read incorporates it. */
+const savedRows = new Map<string, Map<string, { row: ChatMessage; rev: number }>>();
 
 /** The rows as a save sends them: each with the version this window knows
  *  the server to hold of it. The same array when no row needs another
  *  `rev` than its own. */
 function rowsWithSavedRevs(id: string, messages: ChatMessage[]): ChatMessage[] {
-  const saved = savedRevs.get(id);
+  const saved = savedRows.get(id);
   if (!saved?.size) return messages;
   let changed = false;
   const rows = messages.map((row) => {
-    const rev = row.id ? saved.get(row.id) : undefined;
-    if (rev === undefined || rev === row.rev) return row;
+    const rev = row.id ? saved.get(row.id)?.rev : undefined;
+    if (rev === undefined || rev <= (row.rev ?? 0)) return row;
     changed = true;
     return { ...row, rev };
   });
@@ -163,14 +161,14 @@ function rowsWithSavedRevs(id: string, messages: ChatMessage[]): ChatMessage[] {
 /** Take the versions the answer to a save gave for its rows. A
  *  version is never replaced by a lower one: a load that came between the
  *  save and its answer has the newer one. */
-function noteSavedRevs(id: string, revs: Record<string, number>): void {
-  const saved = savedRevs.get(id) ?? new Map<string, number>();
-  for (const row of getChatStore(id).getState().messages) {
-    const rev = row.id ? revs[row.id] : undefined;
-    if (!row.id || rev === undefined) continue;
-    if (rev > Math.max(saved.get(row.id) ?? 0, row.rev ?? 0)) saved.set(row.id, rev);
+function noteSavedRevs(id: string, sent: ChatMessage[], revs: Record<string, number>): void {
+  const saved = savedRows.get(id) ?? new Map();
+  for (const row of sent) {
+    if (!row.id) continue;
+    const rev = revs[row.id];
+    if (rev > (saved.get(row.id)?.rev ?? 0)) saved.set(row.id, { row, rev });
   }
-  if (saved.size) savedRevs.set(id, saved);
+  if (saved.size) savedRows.set(id, saved);
 }
 
 /** Per session, the save whose answer has not come yet, and the one save
@@ -236,7 +234,7 @@ function saveBody({ live, messages, historyRev, segments, speakerNames }: SaveSo
 export function noteServerHolds(id: string): void {
   // A versions operation can start and finish while a GET is on its way.
   historyReads.delete(id);
-  savedRevs.delete(id);
+  savedRows.delete(id);
   const sources = saveSources(id);
   if (sources) serverCopies.set(id, sources);
 }
@@ -258,9 +256,30 @@ export function applyStoredRows(id: string, apply: () => void): void {
   if (after) serverCopies.set(id, after);
 }
 
+/** Within one history revision a stored user/assistant row can be added or
+ *  edited, not removed. A delayed GET can lack a newly saved row altogether. */
+function newestStoredRows(id: string, received: ChatMessage[], before: ChatMessage[]): ChatMessage[] {
+  const known = new Map(before.map((row) => [row.id, row]));
+  const saved = savedRows.get(id);
+  const rows = received.map((row) => {
+    const previous = known.get(row.id);
+    known.delete(row.id);
+    const newest = previous && (previous.rev ?? 0) > (row.rev ?? 0) ? previous : row;
+    const ack = row.id ? saved?.get(row.id) : undefined;
+    return ack && ack.rev > (newest.rev ?? 0) ? { ...ack.row, rev: ack.rev } : newest;
+  });
+  for (const row of known.values()) {
+    if (row.id && (row.role === 'user' || row.role === 'assistant')) {
+      const ack = saved?.get(row.id);
+      rows.push(ack && ack.rev > (row.rev ?? 0) ? { ...ack.row, rev: ack.rev } : row);
+    }
+  }
+  return rows;
+}
+
 /** The version this window knows the server to hold of a row. */
 function knownRev(id: string, row: ChatMessage): number {
-  return Math.max((row.id && savedRevs.get(id)?.get(row.id)) || 0, row.rev ?? 0);
+  return Math.max((row.id && savedRows.get(id)?.get(row.id)?.rev) || 0, row.rev ?? 0);
 }
 
 /**
@@ -321,21 +340,26 @@ function withLocalChanges(
 export async function reloadHistory(id: string): Promise<boolean> {
   const chat = () => getChatStore(id).getState();
   if (chat().versionsBusy || chat().isStreaming) return false;
-  const base = serverCopies.get(id);
   const read = Symbol();
   historyReads.set(id, read);
   const session = await sessionsApi.getSession(id);
   if (historyReads.get(id) !== read) return false;
   const historyRev = session.historyRev ?? 0;
   if (chat().versionsBusy || chat().isStreaming || historyRev < chat().historyRev) return false;
-  const stored = normalizeSession(session).chatHistory;
-  const merged = historyRev === chat().historyRev
-    ? withLocalChanges(id, base?.historyRev === historyRev ? base.messages ?? [] : [], chat().messages, stored)
-    : null;
+  const base = serverCopies.get(id);
+  const before = base?.historyRev === historyRev ? base.messages ?? [] : [];
+  let stored = normalizeSession(session).chatHistory;
+  let merged: ChatMessage[] | null = null;
+  if (historyRev === chat().historyRev) {
+    // A save may have landed after this GET took its snapshot. Use its
+    // acknowledged row as the base for any further edit, not the older GET.
+    stored = newestStoredRows(id, stored, before);
+    merged = withLocalChanges(id, before, chat().messages, stored);
+  }
   chat().setHistory(stored, session.forks ?? {}, historyRev);
   // Only chat was applied. A title edit, a recording or a speaker rename
   // still needs its save, even if there was no prior acknowledgement.
-  savedRevs.delete(id);
+  savedRows.delete(id);
   historyReads.delete(id);
   serverCopies.set(id, { ...serverCopies.get(id), messages: stored, historyRev });
   if (!merged) return true;
@@ -527,7 +551,7 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
           const loaded = saveSources(id);
           if (loaded && loaded.messages === normalized.chatHistory) serverCopies.set(id, loaded);
           // Each loaded row has its stored version on it.
-          savedRevs.delete(id);
+          savedRows.delete(id);
           void refreshSessionUsage(id);
           entry.hydrated = true;
         } catch (err) {
@@ -854,7 +878,7 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
         if (!get().liveSessions[id]) return;
         // The rows this save changed have a new version, also in a stale
         // save: the next change of one of them is sent with it.
-        if (result?.revs) noteSavedRevs(id, result.revs);
+        if (result?.revs) noteSavedRevs(id, sources.messages, result.revs);
         // A stale save did not store this chat history: the server's is
         // newer, so this window loads it instead of holding its own. Only
         // when the window still holds the rows it sent: rows added since
@@ -899,7 +923,7 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
   dropLiveSession: (id: string) => {
     historyReads.delete(id);
     serverCopies.delete(id);
-    savedRevs.delete(id);
+    savedRows.delete(id);
     savesInFlight.delete(id);
     queuedSaves.delete(id);
     streamStartFolders.delete(id);
