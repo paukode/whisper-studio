@@ -304,7 +304,19 @@ and full tech stack are documented in
 
 ## License
 
-MIT License. See [LICENSE](LICENSE) for the exact terms.
+Whisper Studio uses the
+[PolyForm Shield License 1.0.0](https://polyformproject.org/licenses/shield/1.0.0).
+The exact terms are in [LICENSE](LICENSE).
+
+- You can use, change, and share Whisper Studio at no cost, also in your
+  business.
+- You cannot use it to provide a product that competes with Whisper Studio, or
+  with a product that the licensor provides with it.
+- For a license that permits a competing product, contact the licensor.
+
+PolyForm Shield is a source-available license. It is not an open source
+license as the Open Source Initiative defines the term. The third-party
+components and models that Whisper Studio uses keep their own licenses.
 
 ## Disclaimer
 
@@ -337,4 +349,4 @@ use; running in on-device (local) mode makes no cloud calls. Model names and
 availability are described as of this writing and may change without notice.
 
 The software itself is provided "as is", without warranty of any kind, under the
-terms of the MIT License in [LICENSE](LICENSE).
+terms of the PolyForm Shield License 1.0.0 in [LICENSE](LICENSE).
