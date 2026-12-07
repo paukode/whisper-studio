@@ -75,6 +75,32 @@ describe('TaskCard', () => {
     expect(live.container.querySelectorAll('.task-card-icon.spin')).toHaveLength(1);
     expect(live.container.querySelector('.task-card-status')?.textContent).toBe('in progress');
   });
+
+  it('draws the twin comets only on the task in progress while the turn runs', () => {
+    const pinned = render(<TaskCard tasks={PLAN} />);
+    expect(pinned.container.querySelector('.task-card-comets')).toBeNull();
+
+    const live = render(<TaskCard tasks={PLAN} live running />);
+    const comets = live.container.querySelectorAll('.task-card-comets');
+    expect(comets).toHaveLength(1);
+    expect(comets[0].closest('.task-card-item')?.className).toContain('status-in_progress');
+  });
+
+  it('plays the finish only for a task that completes while the card is on screen', () => {
+    const { container, rerender } = render(<TaskCard tasks={PLAN} live running />);
+    expect(container.querySelector('.task-card-icon.done.fresh')).toBeNull();
+
+    const next = [t('1', 'Read the config', 'completed'), t('2', 'Write the card', 'completed'), t('3', 'Run the tests', 'in_progress')];
+    rerender(<TaskCard tasks={next} live running />);
+    const fresh = [...container.querySelectorAll('.task-card-icon.done.fresh')];
+    expect(fresh.map((el) => el.closest('.task-card-item')?.textContent)).toEqual(['Write the card']);
+  });
+
+  it('shows a list that loads done without the finish animation', () => {
+    const { container } = render(<TaskCard tasks={DONE} />);
+    expect(container.querySelectorAll('.task-card-icon.done')).toHaveLength(3);
+    expect(container.querySelector('.task-card-icon.fresh')).toBeNull();
+  });
 });
 
 describe('LiveTaskCard', () => {
