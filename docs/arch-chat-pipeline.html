@@ -528,9 +528,11 @@
       summary changes nothing. The backend log and the compaction record (trigger
       <code>turn-end</code>) give the reason.</p>
     <p>A summary from a cloud model has a cost. Immediately before the summary call, the server
-      examines the session cap and the daily cap (<code>check_budget</code>). If the cost is at a cap,
-      the summary does not start, and the compaction record gives the message of the cap. A
-      summary from an on-device model has no cost, and the caps do not stop it.</p>
+      examines the session cap and the daily cap (<code>check_budget</code>). This applies to each
+      summary: <code>/compact</code>, the summary in a turn, and the summary after a turn. If the
+      cost is at a cap, the server does not send the call and does not store a summary row. The
+      compaction record gives the message of the cap. A summary from an on-device model has no
+      cost, and the caps do not stop it.</p>
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg></span>
       <div class="callout__body"><p><b>A summary paraphrases; two things must not be paraphrased.</b>
