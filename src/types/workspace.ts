@@ -10,8 +10,8 @@ export interface EditorTab {
   /** One opening of the tab. A tab closed and opened again at the same path
    *  gets a new id, so a save, re-read or open answer started for the old
    *  opening never lands in the new one. The store sets it on every tab it
-   *  opens; a tab without one (built by hand) takes no save or re-read. */
-  instanceId?: number;
+   *  opens. */
+  instanceId: number;
   language: string;
   content: string;
   originalContent: string;

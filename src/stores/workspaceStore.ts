@@ -369,9 +369,6 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
       );
     }
     const { instanceId, root } = tab;
-    if (instanceId === undefined) {
-      throw new Error(`${name} was not opened by the editor; nothing was written.`);
-    }
     // The text this request writes. The answer acknowledges this snapshot
     // only: what the user types while the request is in flight is not on disk.
     const submitted = tab.content;

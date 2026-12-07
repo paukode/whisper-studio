@@ -49,7 +49,6 @@ export function syncAutoAppliedTab(
   // folder is connected, and it lands only in the tab opening that took the
   // write: a tab closed and opened again at the path is another file view.
   const { instanceId } = tab;
-  if (instanceId === undefined) return;
   readWorkspaceFile(path, root)
     .then((data) => {
       if (!('content' in data) || typeof data.content !== 'string' || data.content === content) {

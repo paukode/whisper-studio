@@ -25,11 +25,6 @@ export async function listDir(path: string): Promise<FileTreeEntry[]> {
   return Array.isArray(data?.entries) ? data.entries : [];
 }
 
-/** Query file metadata without fetching content. Binary files return {binary:true, type}. */
-export function queryFile(path: string): Promise<TextFileInfo | BinaryFileInfo> {
-  return get<TextFileInfo | BinaryFileInfo>(`/api/workspace/file?path=${encodeURIComponent(path)}`);
-}
-
 /** The query of a request for a file of the workspace `root`. The server
  *  serves it only while `root` is the connected folder, and answers 409 with
  *  no data otherwise (server/workspace/routes/expected_root.py). */

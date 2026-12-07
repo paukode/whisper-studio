@@ -13,20 +13,11 @@
  *    or an older re-read answering late, is left alone.
  */
 import { readWorkspaceFile, type BinaryFileInfo } from '@/api/workspace';
-import { CSV_EXTS, MARKDOWN_EXTS, getExtension } from '@/services/workspaceFiles';
+import { textViewerFor } from '@/services/workspaceFiles';
 import type { EditorTab } from '@/types/workspace';
 import { getLangForPath } from '@/utils/languageDetection';
 import { useUIStore } from './uiStore';
 import { beginOpen, eventPath, inConnectedRoot, openIsCurrent, useWorkspaceStore } from './workspaceStore';
-
-/** The viewer a text file opens in (undefined: the Monaco editor). */
-function textViewerFor(path: string): EditorTab['viewerType'] {
-  const ext = getExtension(path);
-  if (CSV_EXTS.has(ext)) return 'csv';
-  if (ext === '.ipynb') return 'notebook';
-  if (MARKDOWN_EXTS.has(ext)) return 'markdown';
-  return undefined;
-}
 
 /** Open a workspace file in an editor tab, in the viewer its type needs. */
 export async function openFileTab(path: string): Promise<void> {
@@ -97,7 +88,6 @@ export function rereadOpenTabs(files: string[] | null | undefined, root?: string
     // A tab kept from another root is not this workspace's file of that path.
     if (tab.root !== connected) continue;
     if (NO_TEXT_VIEWERS.has(tab.viewerType)) continue;
-    if (tab.instanceId === undefined) continue;
     void rereadTab(tab.path, tab.instanceId, connected);
   }
 }
