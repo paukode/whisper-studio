@@ -191,6 +191,48 @@ def test_a_card_can_resume_before_the_paused_stream_releases_its_slot(chat, monk
     asyncio.run(go())
 
 
+def test_skipping_a_card_keeps_queued_messages_and_pre_pause_reads(chat, monkeypatch):
+    from server.chat.engine import midturn_inbox
+    from tests.session_helpers import history_of, set_history
+    from tests.test_turn_end_boundaries import task_report
+
+    sid, requests = chat
+    summaries = _Summaries(monkeypatch)
+    before, late = task_report("read-before-card", 1), task_report("not-delivered", 2)
+    note = "Please include the appendix"
+
+    async def go():
+        asking = await _post(sid, 0, question="new plan")
+        assert midturn_inbox.push(
+            sid,
+            before["taskReport"]["output_tail"],
+            midturn_inbox.TASK_REPORT,
+            {**before["taskReport"], "row_ids": [before["id"]]},
+        )
+        async for chunk in asking.body_iterator:
+            if '"user_question"' in chunk:
+                question_id = json.loads(chunk.removeprefix("data:"))["user_question"][
+                    "tool_use_id"
+                ]
+                break
+        queued = await _post(sid, 0, midturn=True, question=note)
+        assert json.loads(queued.body) == {"queued_into_running_turn": True}
+        set_history(sid, [before, late])
+        resumed = await _post(sid, 0, skipped_cards=[question_id], question="Use the default")
+        frames = await _read(resumed)
+        assert note in frames and '"midturn_read"' in frames
+        await _read(asking)
+        await turn_end_compaction._running[sid].task
+
+    asyncio.run(go())
+    (summary,) = summaries.calls
+    for messages in (requests[-1], summary):
+        assert note in _text(messages) and before["taskReport"]["output_tail"] in _text(messages)
+        assert "Use the default" in _text(messages)
+    (row,) = [r for r in history_of(sid) if r["role"] == "compact_summary"]
+    assert row["compactSummary"]["unread"] == [late["id"]]
+
+
 def test_clear_during_an_approval_check_leaves_no_runnable_card(monkeypatch):
     from server.approval import cards
     from server.approval.bootstrap import register_defaults

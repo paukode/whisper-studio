@@ -1010,7 +1010,10 @@ async def chat_endpoint(request: Request):
                 _now - _last_seen,
             )
         stream_token: float = _now
-        stream_slot.claim(session_id, stream_token, fresh=is_new_turn)
+        # A skip brings new user text but runs on the paused messages, not
+        # the posted history. Keep this turn's inbox and its record of reads.
+        fresh_history = is_new_turn and not (skipped_cards and paused is not None)
+        stream_slot.claim(session_id, stream_token, fresh=fresh_history)
         if is_new_turn:
             # A new message supersedes the old pause. Keep it for setup only
             # when that message explicitly skips its cards.
@@ -1190,7 +1193,7 @@ async def chat_endpoint(request: Request):
         # (above) leaves the wake to answer.
         from server.agents import wake as _wake
 
-        _wake.yield_to_chat_turn(session_id, fresh=is_new_turn)
+        _wake.yield_to_chat_turn(session_id, fresh=fresh_history)
 
         # Plan mode — single source of truth is the permissions mode setting.
         plan_mode = is_plan_mode()
@@ -1588,20 +1591,18 @@ async def chat_endpoint(request: Request):
 
             if not is_local_model(model_key):
                 inject_turn_state(messages, _turn_state)
-            if not (skipped_cards and paused):
-                # The model reads every report row of the history this turn
-                # runs on, so no wake turn and no background update reports
-                # them again. A turn that resumes a paused one runs on the
-                # paused messages, not on the history.
+            if fresh_history:
+                # A resume reads queued reports in the runner. Only a fresh
+                # turn reads the posted report rows and next-turn updates.
                 delivery.read_in_history(session_id, chat_history)
-            try:
-                from server.agents.completion_inject import inject_completions
+                try:
+                    from server.agents.completion_inject import inject_completions
 
-                _n_injected = inject_completions(session_id, messages)
-                if _n_injected:
-                    log.info("Injected %d background-task completion(s)", _n_injected)
-            except Exception as _e:
-                log.warning("completion injection failed: %s", _e)
+                    _n_injected = inject_completions(session_id, messages)
+                    if _n_injected:
+                        log.info("Injected %d background-task completion(s)", _n_injected)
+                except Exception as _e:
+                    log.warning("completion injection failed: %s", _e)
 
             # Safety net for the frontend's history cap: a session attachment whose
             # attach-turn message fell off the capped history gets re-injected as a
