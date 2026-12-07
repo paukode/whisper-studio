@@ -1,5 +1,6 @@
 """Helpers for the agent runtime that need no access to the run loop:
-worktree isolation and harvest, and the structured-output distillation.
+worktree isolation and harvest, the structured-output distillation, and the
+check of a stored record before its agent runs again (``saved_run``).
 Split out of runtime.py to keep that module inside the file-size budget."""
 
 from __future__ import annotations
@@ -7,7 +8,10 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
+import time
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from server.agents.config import AgentConfig  # noqa: E402
@@ -20,6 +24,100 @@ if TYPE_CHECKING:
 log = logging.getLogger("whisper-studio")
 
 _git_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="agent-git")
+
+
+class RecoveryRefused(ValueError):
+    """The stored record of an agent does not say, in full and without a
+    contradiction, who owns the agent and how it may act. The agent does not
+    run again."""
+
+
+ISOLATIONS = ("none", "worktree")
+
+
+@dataclass(frozen=True)
+class SavedRun:
+    """What the record of an agent says about its next run: the session that
+    owns it, its type, and its restrictions."""
+
+    session_id: str
+    agent_type: str
+    read_only: bool
+    isolation: str
+    asks_in_chat: bool
+    model: str
+    agent_name: str
+    task: str
+
+
+def saved_run(record: dict, agent_id: str, session_id: str) -> SavedRun:
+    """Read from ``record`` (journal.load) how the agent ``agent_id`` may run
+    again for the session ``session_id``, the session of the caller. Every
+    path that starts an agent from its stored record calls this first
+    (server/tasks/agents.py resume_agent, run_agent with resume_agent_id).
+
+    Raises RecoveryRefused when the record does not name the caller's session
+    as its owner, when a restriction is missing or is not of its type, or
+    when the restrictions contradict each other. No default fills a gap: a
+    missing ``read_only`` is not "may write", and a missing ``asks_in_chat``
+    is not "approves its own calls"."""
+    from server.agents.config import UnknownAgentType, get_agent_config
+    from server.agents.fork import FORK_TYPE, NO_KEPT_REQUEST, kept_request
+    from server.infrastructure import session_paths
+
+    meta = record.get("meta")
+    if not isinstance(meta, dict) or not meta:
+        raise RecoveryRefused("its record has no readable meta.json")
+    if meta.get("agent_id") != agent_id:
+        raise RecoveryRefused("its record names another agent")
+    owner = meta.get("session_id")
+    if not isinstance(owner, str):
+        raise RecoveryRefused("its record does not name the session that owns it")
+    if owner != session_id:
+        raise RecoveryRefused("it belongs to another session")
+    home = session_paths.existing(owner, session_paths.SUBAGENTS)
+    in_home = home and os.path.realpath(os.path.join(home, agent_id)) == os.path.realpath(
+        str(record.get("dir") or "")
+    )
+    if not in_home:
+        raise RecoveryRefused("its record is not in the folder of the session it names")
+    from server.tasks import registry
+
+    row = registry.get_task(agent_id)
+    if row is not None and (row.get("kind") != "agent" or row.get("session_id") != owner):
+        raise RecoveryRefused("its job row belongs to another owner")
+
+    agent_type = meta.get("agent_type")
+    if not isinstance(agent_type, str) or not agent_type:
+        raise RecoveryRefused("its record does not name its agent type")
+    if agent_type == FORK_TYPE:
+        if kept_request(record["dir"]) is None:
+            raise RecoveryRefused(NO_KEPT_REQUEST)
+    else:
+        try:
+            get_agent_config(agent_type)
+        except UnknownAgentType:
+            raise RecoveryRefused(f"no agent type is named {agent_type!r} now") from None
+    for key in ("read_only", "asks_in_chat"):
+        if not isinstance(meta.get(key), bool):
+            raise RecoveryRefused(f"its record does not say {key} as true or false")
+    isolation = meta.get("isolation")
+    if isolation not in ISOLATIONS:
+        raise RecoveryRefused("its record does not say its isolation")
+    if meta["asks_in_chat"] and not owner:
+        raise RecoveryRefused(
+            "its record says a person in its chat decides its gated calls, and it has no chat"
+        )
+    return SavedRun(
+        session_id=owner,
+        agent_type=agent_type,
+        read_only=meta["read_only"],
+        isolation=isolation,
+        asks_in_chat=meta["asks_in_chat"],
+        model=str(meta.get("model") or ""),
+        agent_name=str(meta.get("agent_name") or ""),
+        task=str(meta.get("task") or ""),
+    )
 
 
 def _enter_agent_worktree(agent_id: str, session_id: str, repo_root: str | None = None):
@@ -113,21 +211,35 @@ def _record_distill_call(counts: dict, *, session_id: str, model_key: str, sourc
         log.error("Cost log: could not record a structured-output call: %s", e)
 
 
-def _may_start_request(time_left: Callable[[], float | None] | None, session_id: str):
-    """Whether a paid request of a run may start now, and the seconds it may
-    take (None: no time limit). False once the run's time is over or the
-    session's cost cap is reached."""
-    left = time_left() if time_left is not None else None
-    if left is not None and left <= 0:
-        log.info("structured output: the run's time is over, no request is sent")
-        return False, None
+def _may_start_request(deadline: float | None, clock: Callable[[], float], session_id: str) -> bool:
+    """Whether a paid request of a run may start now. False once the
+    session's cost cap is reached or the run's time is over. ``deadline`` is
+    the value of ``clock`` at which the run's time ends (None: no time
+    limit). The clock is read after the cost lookup, so time that the lookup
+    took counts."""
     from server.costs.budget import check_budget
 
     over = check_budget(session_id)
     if over is not None:
         log.info("structured output: %s, no request is sent", over.message)
-        return False, None
-    return True, left
+        return False
+    if deadline is not None and clock() >= deadline:
+        log.info("structured output: the run's time is over, no request is sent")
+        return False
+    return True
+
+
+def _send_gate(deadline: float | None, clock: Callable[[], float]) -> Callable[[], None]:
+    """The ``before_send`` hook of a structured-output request: the adapter
+    calls it at the provider send, after any wait for a free slot, and it
+    refuses the send once the run's time is over."""
+    from server.agents.providers.base import SendRefused
+
+    def gate() -> None:
+        if deadline is not None and clock() >= deadline:
+            raise SendRefused("the run's time ended before the request was sent")
+
+    return gate
 
 
 async def _distill_structured(
@@ -141,17 +253,20 @@ async def _distill_structured(
     session_id,
     model_key,
     source,
-    time_left: Callable[[], float | None] | None = None,
+    deadline: float | None = None,
+    clock: Callable[[], float] = time.monotonic,
 ):
     """One structured-output call over the finished transcript, with a single
     repair retry, each attempt recorded in the cost log under the run's
     ``source`` by the adapter's counts hook (so an attempt that breaks after
     the request was accepted is recorded too).
 
-    The requests are paid work of the run. ``time_left`` gives the seconds of
-    the run's own time that remain (None: no limit): a request starts only
-    while time remains and the session is under its cost cap, and a request
-    in flight is left when the time ends. The result is then None.
+    The requests are paid work of the run. ``deadline`` is the value of
+    ``clock`` at which the run's time ends (None: no limit), one value for
+    the first request and the retry. A request starts only while the session
+    is under its cost cap and the time is not over. The time is read again
+    at the provider send, after any wait for a free slot (``_send_gate``),
+    and a request in flight is left at the deadline. The result is then None.
 
     Nothing forces the emit_result call (several models reject a forced
     tool_choice), so the ask names the tool, and the retry says what went
@@ -161,6 +276,7 @@ async def _distill_structured(
     unstructured fallback is acceptable."""
     from functools import partial
 
+    from server.agents.providers.base import SendRefused
     from server.agents.providers.base import TurnUsage as _TU
     from server.costs.sources import require_source
 
@@ -177,10 +293,11 @@ async def _distill_structured(
         ),
     }
     attempt_messages = [*messages, ask]
+    before_send = _send_gate(deadline, clock)
     for attempt in range(2):
-        allowed, seconds = _may_start_request(time_left, session_id)
-        if not allowed:
+        if not _may_start_request(deadline, clock, session_id):
             return None
+        seconds = None if deadline is None else max(0.0, deadline - clock())
         try:
             async with asyncio.timeout(seconds) as limit:
                 turn = await adapter.invoke(
@@ -191,7 +308,11 @@ async def _distill_structured(
                     effort_label=None,
                     force_structured=schema,
                     on_counts=record,
+                    before_send=before_send,
                 )
+        except SendRefused as refused:
+            log.info("structured output: %s", refused)
+            return None
         except TimeoutError:
             if not limit.expired():
                 raise  # the provider's own timeout, not the run's time
@@ -250,11 +371,13 @@ async def distill_run_output(
     usage: dict,
     session_id: str,
     source: str,
-    time_left: Callable[[], float | None] | None = None,
+    deadline: float | None = None,
+    clock: Callable[[], float] = time.monotonic,
 ) -> tuple[dict | None, dict]:
     """The structured result of a finished agent or headless run, and the
-    run's usage with the distillation calls added. ``time_left``: the run's
-    remaining seconds (see _distill_structured), None for a run with no clock.
+    run's usage with the distillation calls added. ``deadline``: the value of
+    ``clock`` at which the run's time ends (see _distill_structured), None for
+    a run with no time limit.
 
     The calls go through the old provider adapters (server.agents.providers):
     a one-shot structured-output call the chat/engine adapters have no
@@ -289,7 +412,8 @@ async def distill_run_output(
         session_id=session_id,
         model_key=model_key,
         source=source,
-        time_left=time_left,
+        deadline=deadline,
+        clock=clock,
     )
     return structured, total.as_dict()
 

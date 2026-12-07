@@ -283,36 +283,50 @@ def resume_agent(agent_id: str, follow_up: str, *, session_id: str = "") -> bool
     server/agents/registry.py): the message stays in the inbox for that run,
     and no second run starts. The row is 'pending' until a slot frees.
 
-    The run keeps the agent's id, its on-disk record, its type, its read-only
-    scope, its isolation (an isolated agent gets its kept worktree back,
-    or a new one) and where it asks: a read-only agent stays read-only, and
-    an agent that asked in the chat asks there again. It gets a new run id
-    and a new budget. The run is detached (the caller's turn does not wait)
-    and its reply lands in the session as an agent report. Raises ValueError
-    when there is no stored record, or when a fork's record does not hold
-    the request it started with (server/agents/fork.py). Must be called from
-    the server event loop.
+    The run keeps the agent's id, its on-disk record, its type, its
+    isolation (an isolated agent gets its kept worktree back, or a new one)
+    and its restrictions. The record must say all of them
+    (server/agents/runtime_support.py saved_run): the session that owns the
+    agent, which is the caller's session, its type, its read-only scope, its
+    isolation and where it asks. What the record allows never widens what
+    the caller may do now:
+
+    - A read-only agent stays read-only, and so does the agent that a
+      read-only run or a plan-mode turn resumes (run_agent).
+    - An agent that asked in the chat asks there again, and so does an agent
+      that the chat or a run that asks resumes.
+    - A run with no person to ask and no worktree of its own reads only, as
+      a new background agent does (server/agent_tools/spawn.py).
+
+    It gets a new run id and a new budget. The run is detached (the caller's
+    turn does not wait) and its reply lands in the session as an agent
+    report. Raises ValueError when there is no stored record, and
+    RecoveryRefused (a ValueError) when the record does not hold its owner
+    and restrictions in full, or when a fork's record does not hold the
+    request it started with (server/agents/fork.py). Nothing is scheduled
+    then. Must be called from the server event loop.
     """
     from server.agents import journal as journal_mod
+    from server.agents.runtime_support import RecoveryRefused, saved_run
 
     rec = journal_mod.load(agent_id, session_id or None)
     if rec is None or not rec.get("messages"):
         raise ValueError(f"no stored record for agent {agent_id}")
-    meta = rec.get("meta") or {}
-    sid = session_id or str(meta.get("session_id") or "")
-    agent_type = str(meta.get("agent_type") or "general")
-    if agent_type == FORK_TYPE:
-        from server.agents import fork as fork_mod
+    saved = saved_run(rec, agent_id, session_id)
+    sid = saved.session_id
+    agent_type = saved.agent_type
+    model_id = saved.model or None
+    isolation = saved.isolation
+    # A resume runs in the background. A person decides its gated calls when
+    # the record says so, when the chat starts it, or when a run that asks
+    # starts it.
+    from server.approval.agent_asks import asks_in_chat_scope, started_from_chat
 
-        if fork_mod.kept_request(rec["dir"]) is None:
-            raise ValueError(fork_mod.NO_KEPT_REQUEST)
-    model_id = str(meta.get("model") or "") or None
-    read_only = bool(meta.get("read_only"))
-    isolation = str(meta.get("isolation") or "none")
-    # A resume runs in the background: one the chat starts asks in the chat.
-    from server.approval.agent_asks import started_from_chat
-
-    asks_in_chat = bool(meta.get("asks_in_chat")) or started_from_chat.get()
+    asks_in_chat = saved.asks_in_chat or started_from_chat.get() or asks_in_chat_scope.get()
+    if asks_in_chat and not sid:
+        raise RecoveryRefused("a person must decide its gated calls, and it has no chat to ask in")
+    # With no person to ask and no worktree of its own, it reads only.
+    read_only = saved.read_only or (isolation != "worktree" and not asks_in_chat)
     from server.agents.registry import agent_registry
 
     if not agent_registry.schedule(agent_id, agent_type, follow_up, session_id=sid):
@@ -321,7 +335,7 @@ def resume_agent(agent_id: str, follow_up: str, *, session_id: str = "") -> bool
         agent_id,
         kind="agent",
         session_id=sid,
-        title=str(meta.get("task") or "")[:200],
+        title=saved.task[:200],
         output_path=os.path.join(rec["dir"], "events.jsonl"),
         # The name stays on the row: a later message addressed by name finds
         # the scheduled run (server/agent_tools/spawn.py).
@@ -329,7 +343,7 @@ def resume_agent(agent_id: str, follow_up: str, *, session_id: str = "") -> bool
             "agent_type": agent_type,
             "model": model_id or "",
             "journal_dir": rec["dir"],
-            "agent_name": str(meta.get("agent_name") or ""),
+            "agent_name": saved.agent_name,
         },
         pending=True,
     )
@@ -352,7 +366,7 @@ def resume_agent(agent_id: str, follow_up: str, *, session_id: str = "") -> bool
                 agent_id=agent_id,
                 resume_agent_id=agent_id,
                 # Its name, so a card it shows names it as the first run did.
-                agent_name=str(meta.get("agent_name") or "") or None,
+                agent_name=saved.agent_name or None,
                 follow_up_queued=True,
                 asks_in_chat=asks_in_chat,
             ),

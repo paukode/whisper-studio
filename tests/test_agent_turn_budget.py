@@ -413,3 +413,129 @@ def test_a_round_limit_stop_with_time_left_still_gets_its_structured_result(monk
     # Both requests ran: the reply with no object, then the repair.
     assert extractor.requests == 2
     assert result.structured_output == {"answer": "partial but usable"}
+
+
+# ── one deadline, read where the request is sent ─────────────────────────────
+#
+# The extraction carries the moment at which the run's time ends. That moment
+# is read after the cost lookup and again at the provider send, so time that
+# the lookup or a wait for a free call slot took cannot let a request start
+# late.
+
+
+def test_time_that_ends_during_the_cost_lookup_starts_no_extraction(monkeypatch):
+    clock = _simulated_clock(monkeypatch)
+    fake_stream = FakeBedrockClient(
+        [[msg_start(), *text_block("FINDINGS: 4 rows."), *msg_end(stop_reason="end_turn")]]
+    )
+    _patch_common(monkeypatch, fake_stream)
+    import server.agents.run_result as run_result
+
+    real_extraction = run_result.distill_run_output
+    extracting = {"on": False}
+
+    async def extraction(**kw):
+        extracting["on"] = True
+        return await real_extraction(**kw)
+
+    def slow_lookup(session_id):
+        # The lookup of the extraction takes the run past its time.
+        if extracting["on"]:
+            clock.now += 61
+        return None
+
+    monkeypatch.setattr(run_result, "distill_run_output", extraction)
+    monkeypatch.setattr("server.costs.budget.check_budget", slow_lookup)
+    extractor = _Extractor([{"answer": "too late"}])
+    monkeypatch.setattr("server.agents.providers.get_adapter", lambda key, mid: extractor)
+
+    result = _run_with_schema(AgentConfig(agent_type="general", max_turns=5, deadline_seconds=60))
+
+    assert extractor.requests == 0, "a paid request started after the cost lookup ran late"
+    assert result.structured_output is None
+    assert "FINDINGS: 4 rows." in result.output
+
+
+def test_time_that_ends_in_the_claude_call_queue_sends_no_extraction(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    clock = _simulated_clock(monkeypatch)
+    fake_stream = FakeBedrockClient(
+        [[msg_start(), *text_block("FINDINGS: 4 rows."), *msg_end(stop_reason="end_turn")]]
+    )
+    _patch_common(monkeypatch, fake_stream)
+    provider = _FakeBedrock([{"content": [{"type": "text", "text": '{"answer": "late"}'}]}] * 2)
+    monkeypatch.setattr("server.chat.infra._get_bedrock_client", lambda: provider)
+
+    class BusyExecutor(ThreadPoolExecutor):
+        """One worker with a call ahead of each new one: the new call waits
+        in the queue while the run's time ends."""
+
+        def submit(self, fn, /, *args, **kwargs):
+            super().submit(lambda: setattr(clock, "now", clock.now + 61))
+            return super().submit(fn, *args, **kwargs)
+
+    busy = BusyExecutor(max_workers=1)
+    monkeypatch.setattr("server.agents.providers.anthropic._executor", busy)
+    try:
+        result = _run_with_schema(
+            AgentConfig(agent_type="general", max_turns=5, deadline_seconds=60)
+        )
+    finally:
+        busy.shutdown(wait=True)
+
+    assert provider.requests == [], "the queued request was sent after the run's time"
+    assert result.structured_output is None
+    assert "FINDINGS: 4 rows." in result.output
+
+
+def test_time_that_ends_in_the_gpt_call_queue_sends_no_extraction(monkeypatch):
+    from types import SimpleNamespace
+
+    import server.agents.providers.openai as gpt
+    import server.openai_bedrock.runtime as oai
+    from server.agents.providers.base import TurnUsage
+    from server.agents.runtime_support import _distill_structured
+
+    posted = []
+
+    async def create(**kwargs):
+        posted.append(kwargs)
+        raise AssertionError("the request was sent after the run's time")
+
+    client = SimpleNamespace(responses=SimpleNamespace(create=create))
+    monkeypatch.setattr(oai, "build_client", lambda region: client)
+    monkeypatch.setattr(oai, "region_for", lambda model_key: "us-east-2")
+    monkeypatch.setattr("server.costs.budget.check_budget", lambda session_id: None)
+    clock = _SimClock()
+
+    async def go():
+        slots = asyncio.Semaphore(1)
+        monkeypatch.setattr(gpt, "_semaphore", slots)
+        await slots.acquire()
+
+        async def other_call_ends() -> None:
+            # Another call holds the only slot until the run's time is over.
+            await asyncio.sleep(0.05)
+            clock.now += 61
+            slots.release()
+
+        other = asyncio.create_task(other_call_ends())
+        out = await _distill_structured(
+            gpt.OpenAIBedrockAdapter(model_key="gpt-test", model_id="openai.gpt-test"),
+            "sys",
+            [{"role": "user", "content": "task"}],
+            SCHEMA,
+            SimpleNamespace(max_tokens=100),
+            TurnUsage(),
+            session_id="s-queue",
+            model_key="gpt-test",
+            source="workflow",
+            deadline=clock.now + 60,
+            clock=clock.monotonic,
+        )
+        await other
+        return out
+
+    assert asyncio.run(go()) is None
+    assert posted == []

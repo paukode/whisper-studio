@@ -127,10 +127,11 @@ async def settle_run(
     # Every error frame ends the turn (runner.py): the run failed.
     failed = frames.error_text is not None
 
-    def time_left() -> float | None:
-        if config.deadline_seconds is None:
-            return None
-        return own_time_left(started, config.deadline_seconds, extension, clock)
+    # The moment on the run's clock at which its own time ends: one value
+    # for every paid request the settle step makes.
+    deadline = None
+    if config.deadline_seconds is not None:
+        deadline = clock() + own_time_left(started, config.deadline_seconds, extension, clock)
 
     structured = None
     if structured_schema is not None and not failed and not out_of_time:
@@ -150,7 +151,8 @@ async def settle_run(
             usage=final_usage,
             session_id=session_id,
             source=cost_source,
-            time_left=time_left,
+            deadline=deadline,
+            clock=clock,
         )
 
     notes = inbox.note()

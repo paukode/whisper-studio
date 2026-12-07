@@ -38,6 +38,7 @@ from server.agents.run_clock import pair_interrupted, watch_deadline
 from server.agents.run_frames import RunFrames, preview
 from server.agents.run_result import AgentResult, settle_run
 from server.agents.runtime_support import (  # noqa: F401 - re-exported for callers/tests
+    RecoveryRefused,
     _agent_finished,
     _enter_agent_worktree,
     _git_executor,
@@ -46,6 +47,7 @@ from server.agents.runtime_support import (  # noqa: F401 - re-exported for call
     _spawned_by_released_turn,
     budget_readout,
     no_agent_model_reason,
+    saved_run,
 )
 from server.approval.agent_asks import Asker
 from server.skill_invoke import preload_text
@@ -292,17 +294,35 @@ async def run_agent(
                 stop_reason="failed",
             )
         agent_id = resume_agent_id
-        if config.agent_type == FORK_TYPE:
-            # A fork continues with the system prompt and tools it started
-            # with, never with a general agent's.
-            _fork_request = fork_mod.kept_request(_resume["dir"])
-            if _fork_request is None:
-                return AgentResult(
-                    agent_id=resume_agent_id,
-                    agent_type=FORK_TYPE,
-                    output=f"[Agent Error] Agent {resume_agent_id}: {fork_mod.NO_KEPT_REQUEST}",
-                    stop_reason="failed",
-                )
+        # The record decides how the agent may run again, and it never makes
+        # the run looser than its caller asked (runtime_support.saved_run).
+        try:
+            _saved = saved_run(_resume, resume_agent_id, session_id)
+            if _saved.agent_type != config.agent_type:
+                raise RecoveryRefused(f"its record is of the type {_saved.agent_type!r}")
+            if _saved.isolation != isolation:
+                raise RecoveryRefused(f"its record says the isolation {_saved.isolation!r}")
+            asks_in_chat = asks_in_chat or _saved.asks_in_chat
+            if asks_in_chat and not session_id:
+                raise RecoveryRefused("a person must decide its gated calls, and it has no chat")
+            if config.agent_type == FORK_TYPE:
+                # A fork continues with the system prompt and tools it
+                # started with, never with a general agent's.
+                _fork_request = fork_mod.kept_request(_resume["dir"])
+                if _fork_request is None:
+                    raise RecoveryRefused(fork_mod.NO_KEPT_REQUEST)
+        except RecoveryRefused as refused:
+            log.warning("agent %s was not started again: %s", resume_agent_id, refused)
+            return AgentResult(
+                agent_id=resume_agent_id,
+                agent_type=config.agent_type,
+                output=f"[Agent Error] Agent {resume_agent_id} cannot continue: {refused}",
+                stop_reason="failed",
+            )
+        if _saved.read_only and not config.read_only:
+            from dataclasses import replace as _dc_replace
+
+            config = _dc_replace(config, read_only=True)
     else:
         agent_id = agent_id or uuid.uuid4().hex[:10]
     message_bus.create_mailbox(agent_id, session_id=session_id)

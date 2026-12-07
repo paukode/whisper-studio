@@ -712,9 +712,9 @@ def execute_send_message(tool_input: dict, session_id: str, from_id: str = "main
 
     msg = message_bus.send(from_id, to_id, content, follow_up=True)
     try:
-        scheduled = resume_agent(
-            to_id, content, session_id=session_id or getattr(info, "session_id", "") or ""
-        )
+        # The caller's own session: the record must name it as its owner
+        # (server/agents/runtime_support.py saved_run).
+        scheduled = resume_agent(to_id, content, session_id=session_id)
     except Exception as e:  # noqa: BLE001 - report, never raise into the tool
         message_bus.delete_mailbox(to_id)
         return json.dumps({"error": f"could not resume agent {to_id}: {e}"})

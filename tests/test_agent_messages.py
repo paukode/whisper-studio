@@ -228,8 +228,8 @@ def test_a_resumed_agent_still_asks_in_the_chat_and_the_follow_up_appears_once(
 
 
 def test_a_record_with_an_open_call_resumes_with_an_interrupted_result(monkeypatch, project):
-    # A record as the previous version left it when a run was cut while a
-    # tool ran: the last message is the call, with no result.
+    # The record of a run that was cut while a tool ran: the last message is
+    # the call, with no result.
     session_id = _session()
     agent_id = "old-agent-1"
     folder = os.path.join(session_paths.subagents_dir(session_id), agent_id)
@@ -254,6 +254,9 @@ def test_a_record_with_an_open_call_resumes_with_an_interrupted_result(monkeypat
                 "agent_type": "explore",
                 "model": "global.anthropic.claude-opus-5-5",
                 "task": "Count the TODOs in notes.md",
+                "read_only": True,
+                "isolation": "none",
+                "asks_in_chat": False,
                 "status": "killed",
                 "stop_reason": "cancelled",
                 "runs": 1,

@@ -155,6 +155,11 @@
         <code>pair_interrupted</code> gives each open tool call the result "Interrupted" with the same
         call ID. Thus, the stored messages stay a valid conversation, and a resume can send them.</li>
     </ul>
+    <p>The structured-output requests are work of the run. The runtime calculates one end time for
+      the first request and the retry. It reads the clock after the cost check and again at the
+      provider send, after the wait for a free call slot. When the time is over, the runtime sends no
+      request, and the caller gets the report with no structured result. A request that the provider
+      has at the end time stops there.</p>
 
     <h3 id="fan-out-limits">Limits on the number of agents</h3>
     <p>Before each new foreground agent, <code class="path">server/agent_tools/spawn.py</code> does two

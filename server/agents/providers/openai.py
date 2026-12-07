@@ -18,6 +18,7 @@ from server.agents.providers.base import (
     AGENT_CALL_CONCURRENCY,
     CountsHook,
     ProviderTurn,
+    SendHook,
     TurnUsage,
     structured_from_text,
 )
@@ -101,6 +102,7 @@ class OpenAIBedrockAdapter:
         effort_label: str | None = None,
         force_structured: dict | None = None,
         on_counts: CountsHook | None = None,
+        before_send: SendHook | None = None,
     ) -> ProviderTurn:
         from server.costs.capture import json_chars, responses_counts
         from server.openai_bedrock import runtime as oai
@@ -158,6 +160,10 @@ class OpenAIBedrockAdapter:
         order: list[str] = []
         try:
             async with _sem():
+                # The call has its slot: the wait for it is over, so the
+                # caller's limits are read here.
+                if before_send is not None:
+                    before_send()
                 # One call: open for at most MODEL_CALL_CAP_S from its send.
                 deadline = call_deadline()
                 stream = await client.responses.create(**kwargs)

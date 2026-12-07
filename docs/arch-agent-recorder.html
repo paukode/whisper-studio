@@ -276,6 +276,16 @@
         nobody reads. The agent keeps its ID, its record, its name, and its type. It also keeps its
         read-only scope, its worktree (the kept worktree, or a new one), and its approval cards in the
         chat.</p>
+        <p>Before the runtime schedules the run, <code>saved_run</code>
+        (<code class="path">server/agents/runtime_support.py</code>) reads the record. The record must
+        give the session that owns the agent, the agent type, the read-only scope, the isolation, and
+        <code>asks_in_chat</code>. The session of the caller must be the session in the record. If a
+        value is not there, or if two values do not agree, the resume fails with an error. Then no run
+        starts, and no message stays in the queue. The runtime does not use a default for a value that
+        is not there.</p>
+        <p>The record cannot give the run more permission than the caller has now. A resume from a
+        read-only run reads only. A resume from the chat, or from a run that asks in the chat, asks in
+        the chat. A resume with no person to ask and no worktree reads only.</p>
         <p>The run gets a new run ID, a new round limit, and a new time limit. The runtime sends the
         stored messages again and adds the message of the sender. The resumed run must
         <code>Read</code> a file again before it writes the file. The resumed run is a background run (the

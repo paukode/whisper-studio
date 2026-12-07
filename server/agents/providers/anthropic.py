@@ -16,6 +16,7 @@ from server.agents.providers.base import (
     AGENT_CALL_CONCURRENCY,
     CountsHook,
     ProviderTurn,
+    SendHook,
     TurnUsage,
     structured_from_text,
 )
@@ -54,6 +55,7 @@ class AnthropicBedrockAdapter:
         effort_label: str | None = None,
         force_structured: dict | None = None,
         on_counts: CountsHook | None = None,
+        before_send: SendHook | None = None,
     ) -> ProviderTurn:
         body: dict = {
             "anthropic_version": "bedrock-2023-05-31",
@@ -105,6 +107,10 @@ class AnthropicBedrockAdapter:
         def _invoke():
             from server.costs.capture import claude_invoke_counts
 
+            # The worker thread has the call now: time in the queue of the
+            # executor is over, so the caller's limits are read here.
+            if before_send is not None:
+                before_send()
             resp = bedrock.invoke_model(
                 modelId=self.model_id,
                 contentType="application/json",

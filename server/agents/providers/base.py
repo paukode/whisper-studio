@@ -85,6 +85,17 @@ class TurnUsage:
 CountsHook = Callable[[dict], None]
 
 
+class SendRefused(Exception):
+    """A ``before_send`` hook refused the request at the send: nothing went
+    to the provider and nothing was billed."""
+
+
+# Called with no arguments at the provider send, after any wait for a free
+# call slot (the worker thread for invoke_model). It raises SendRefused to
+# stop the request: the caller's limits are read at the moment that counts.
+SendHook = Callable[[], None]
+
+
 @dataclass
 class ProviderTurn:
     """One model turn, provider-normalized.
@@ -117,6 +128,7 @@ class ModelAdapter(Protocol):
         effort_label: str | None = None,
         force_structured: dict | None = None,
         on_counts: CountsHook | None = None,
+        before_send: SendHook | None = None,
     ) -> ProviderTurn: ...
 
 
