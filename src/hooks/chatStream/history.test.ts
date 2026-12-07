@@ -216,4 +216,48 @@ describe('buildHistoryPayload', () => {
     expect(rows.map((r) => r.role)).toEqual(['compact_summary', 'session_message', 'assistant']);
     expect(rows.filter((r) => r.content === 'the port is 8123')).toHaveLength(1);
   });
+
+  it('keeps a row the summary names as unread when more than 40 newer rows follow', () => {
+    const unreadRow = msg({
+      id: 'late',
+      role: 'session_message',
+      content: 'the port is 8123',
+      sessionMessage: { from_session_id: 'sess-other', from_title: 'Other chat', content: 'the port is 8123', timestamp: 't' },
+    });
+    // A message the summarized turn read (it is not in `unread`): the cap
+    // drops it like every other old row.
+    const readRow = msg({
+      id: 'read',
+      role: 'session_message',
+      content: 'use tabs',
+      sessionMessage: { from_session_id: 'sess-other', from_title: 'Other chat', content: 'use tabs', timestamp: 't' },
+    });
+    const summary = msg({
+      id: 'sum',
+      role: 'compact_summary',
+      content: 'Short.',
+      compactSummary: { note: '', messages: 2, before_chars: 9, after_chars: 1, background: true, unread: ['late'] },
+    });
+    const newer = Array.from({ length: 44 }, (_, i) =>
+      msg({ id: `n${i}`, role: i % 2 ? 'assistant' : 'user', content: `new ${i}` }));
+    const all = [summary, unreadRow, readRow, ...newer, msg({ id: 'now', content: 'just sent' })];
+
+    const rows = buildHistoryPayload(all, false);
+    expect(rows.slice(0, 2).map((r) => r.id)).toEqual(['sum', 'late']);
+    expect(rows.filter((r) => r.id === 'late')).toHaveLength(1);
+    expect(rows.some((r) => r.id === 'read')).toBe(false);
+    expect(rows.filter((r) => r.role === 'user' || r.role === 'assistant')).toHaveLength(40);
+
+    // Inside the window it travels at its own place, one time.
+    const short = buildHistoryPayload([summary, unreadRow, ...newer.slice(0, 4), msg({ content: 'just sent' })], false);
+    expect(short.map((r) => r.id)).toEqual(['sum', 'late', 'n0', 'n1', 'n2', 'n3']);
+  });
+
+  it('ships the id of each row, so the server knows which rows the model got', () => {
+    const rows = buildHistoryPayload(
+      [msg({ id: 'u1' }), msg({ id: 'a1', role: 'assistant', content: 'r' }), msg({ id: 'u2' })],
+      false,
+    );
+    expect(rows.map((r) => r.id)).toEqual(['u1', 'a1']);
+  });
 });

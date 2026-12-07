@@ -257,6 +257,9 @@ async def run_tool_round(
                 # later finds no prompt cache, and the continuation then
                 # clears old tool results (compaction.clear_idle_tool_results).
                 "paused_at": time.time(),
+                # The continuation is the same turn: it keeps the source the
+                # route bound (server/chat/turn_end_compaction.py).
+                "turn_source": ctx.turn_source,
                 # The adapter holds what the turn latched at its start (model
                 # id, effort, output limit, system text). The continuation
                 # reuses it while the settings below still hold, so answering

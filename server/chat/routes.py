@@ -977,15 +977,22 @@ async def chat_endpoint(request: Request):
         )
     stream_token: float = _now
     stream_slot.claim(session_id, stream_token, fresh=is_new_turn)
-    # The turn has its history from here on: note which revision of the chat
-    # it is, for the summary a long turn leaves (turn_end_compaction.py).
+    # The turn has its history from here on: bind which revision of the chat
+    # it is and which rows it holds, for the summary a long turn leaves
+    # (turn_end_compaction.py).
     from server.chat import turn_end_compaction
 
     # A message that skips a card continues the paused turn on the paused
     # messages: the source of that turn stays.
     resumes_paused = bool(skipped_cards) and session_id in paused_sessions
-    turn_end_compaction.bind_source(
-        session_id, body.get("history_rev"), new_turn=is_new_turn and not resumes_paused
+    # A continuation is the turn that paused: it keeps the source of that
+    # turn, which the paused state holds. The source goes with the turn
+    # (TurnContext.turn_source), never with the session.
+    _paused_turn = paused_sessions.get(session_id) if resumes_paused or not is_new_turn else None
+    turn_source = turn_end_compaction.bind_source(
+        body.get("history_rev"),
+        chat_history,
+        resumed=(_paused_turn or {}).get("turn_source"),
     )
     superseded_pause = None
     if is_new_turn:
@@ -1613,6 +1620,8 @@ async def chat_endpoint(request: Request):
             session_config=session_config,
             heartbeat=_heartbeat,
             is_disconnected=request.is_disconnected,
+            slot_token=stream_token,
+            turn_source=turn_source,
         )
         if _local_resp is not None:
             _log_setup()
@@ -1774,6 +1783,8 @@ async def chat_endpoint(request: Request):
             heartbeat=_heartbeat,
             is_disconnected=request.is_disconnected,
             midturn_inbox=True,
+            slot_token=stream_token,
+            turn_source=turn_source,
             user_skill=force_skill or None,
         )
         # The tools array of the first round is the array of every round.
@@ -1840,7 +1851,7 @@ async def chat_endpoint(request: Request):
                 }
                 yield f"data: {ndjson_dumps(_setup_error)}\n\n"
                 # No round loop ran to read what was queued during setup.
-                for note in midturn_inbox.close_and_announce(session_id):
+                for note in midturn_inbox.close_and_announce(session_id, stream_token):
                     yield note
                 yield "data: [DONE]\n\n"
                 finished = True
@@ -1861,7 +1872,7 @@ async def chat_endpoint(request: Request):
                 if payload.get("error_code"):
                     frame["error_code"] = payload["error_code"]
                 yield f"data: {ndjson_dumps(frame)}\n\n"
-                for note in midturn_inbox.close_and_announce(session_id):
+                for note in midturn_inbox.close_and_announce(session_id, stream_token):
                     yield note
                 yield "data: [DONE]\n\n"
                 finished = True

@@ -125,10 +125,10 @@ def test_golden_midturn_message_splits_the_reply(monkeypatch):
     real_close = midturn_inbox.close_if_empty
     sent = []
 
-    def note_at_the_last_look(session_id):
+    def note_at_the_last_look(session_id, turn):
         if not sent:
             sent.append(midturn_inbox.push(session_id, "Dana and Miles are from my team"))
-        return real_close(session_id)
+        return real_close(session_id, turn)
 
     monkeypatch.setattr(midturn_inbox, "close_if_empty", note_at_the_last_look)
     client = FakeBedrockClient(

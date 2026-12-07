@@ -47,6 +47,15 @@ def is_live(session_id: str, now: float | None = None) -> bool:
     return ((time.monotonic() if now is None else now) - last) < STALE_AFTER_S
 
 
+def owns(session_id: str, token: float | None) -> bool:
+    """Whether the turn with ``token`` holds the session's slot now. A turn
+    that a reset, a stale reclaim or a newer turn took the slot from does
+    not: it must not read the inbox of the turn that holds it, and it leaves
+    no summary (server/chat/engine/midturn_inbox.py, runner.py). A turn with
+    no token (one no route started) owns a session nobody holds."""
+    return active_streams.get(session_id) == token
+
+
 def claim(session_id: str, token: float, *, fresh: bool) -> None:
     """Take the session for a chat turn.
 

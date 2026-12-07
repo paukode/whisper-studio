@@ -84,7 +84,13 @@ def mark_read(session_id: str, task_ids) -> list[str]:
     a missed mark costs one wake turn, the call that read the result must not
     fail on it."""
     try:
-        fresh = [t for t in _finished_rows(session_id, task_ids) if not _delivered(t)]
+        finished = _finished_rows(session_id, task_ids)
+        # The chat turn that runs now read them: the summary of that turn
+        # holds their report rows (server/chat/turn_end_compaction.py).
+        from server.chat.engine import midturn_inbox
+
+        midturn_inbox.note_tasks_read(session_id, [t["task_id"] for t in finished])
+        fresh = [t for t in finished if not _delivered(t)]
         if not fresh:
             return []
         from server.agents.completion_inject import mark_delivered

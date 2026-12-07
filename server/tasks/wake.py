@@ -209,7 +209,11 @@ def report_finished(task: dict | None, *, stopped_on_request: bool) -> str:
     if is_cut(session_id, [task.get("task_id")]):
         return "skipped:cut"
     payload = report_payload(task)
-    emit_session_event(session_id, role=TASK_REPORT, payload_key="taskReport", payload=payload)
+    row_id = emit_session_event(
+        session_id, role=TASK_REPORT, payload_key="taskReport", payload=payload
+    )
+    # The row of this result, for the turn that reads it from its inbox.
+    payload = {**payload, "row_ids": [row_id]}
 
     from server.chat import stream_slot
     from server.chat.engine.midturn_inbox import push

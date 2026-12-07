@@ -4,6 +4,7 @@ import os
 import sqlite3
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from typing import NamedTuple
 
 from fastapi import APIRouter
 
@@ -506,16 +507,13 @@ def _row_time(row: dict) -> datetime | None:
     return at if at.tzinfo else at.replace(tzinfo=UTC)
 
 
-# The backend rows the model reads as messages (visible_chat_history).
-_MODEL_REPORT_ROLES = frozenset({"session_message", "agent_report", "agent_answer", "task_report"})
-
-
 def _summary_limit(row: dict) -> tuple[datetime | None, frozenset]:
     """What a compact_summary row holds: the time the history it summarizes
     ended, and the ids of the earlier rows it does not hold.
 
     A background summary keeps both in its compactSummary: ``through`` (the
-    start of the turn's last model call) and ``unread`` (rows_not_read). The
+    start of the turn's last model call) and ``unread`` (the rows the turn
+    did not read, server/chat/turn_end_compaction.py unread_rows). The
     row of /compact holds every row before its own time."""
     info = row.get("compactSummary")
     info = info if isinstance(info, dict) else {}
@@ -555,36 +553,6 @@ def place_compact_summary(history: list[dict], row: dict) -> list[dict]:
     return [*history[:index], row, *history[index:]]
 
 
-def rows_not_read(
-    history: list[dict], *, started_at: str, through: str, read: frozenset[str]
-) -> list[str]:
-    """The ids of the rows a turn did not read, of those stored while it ran.
-
-    A message from another session, a report or a result that comes while a
-    turn runs is stored and shown at once. The turn reads it only when it
-    takes it from its inbox (``read``: the times of those rows,
-    midturn_inbox.reports_read). ``started_at`` is when the turn got its
-    history: an older row was in that history. A row after ``through`` (the
-    start of the turn's last model call) is after the summary by its time
-    alone and is not listed."""
-    started = _row_time({"timestamp": started_at})
-    end = _row_time({"timestamp": through})
-    if started is None or end is None:
-        return []
-    ids = []
-    for row in history:
-        when = _row_time(row)
-        if (
-            row.get("role") in _MODEL_REPORT_ROLES
-            and row.get("id")
-            and when is not None
-            and started < when <= end
-            and row.get("timestamp") not in read
-        ):
-            ids.append(row["id"])
-    return ids
-
-
 def _time_at(history: list[dict], index: int, now: datetime) -> str:
     """The time of a row stored now at ``index``: not older than the row
     before it and not newer than the row after it, so the times of the rows
@@ -606,15 +574,15 @@ async def history_rev_of(session_id: str) -> int | None:
 
 
 async def add_compact_summary(
-    session_id: str, row: dict, *, history_rev: int, started_at: str, read: frozenset[str]
+    session_id: str, row: dict, *, history_rev: int, unread_of
 ) -> dict | None:
     """Store the compact_summary row of a turn at its place in the session's
     history (place_compact_summary) and return the stored row.
 
     ``history_rev`` is the revision of the chat the turn's history came
-    from, ``started_at`` is when the turn got that history, and ``read`` is
-    what it read from its inbox. The stored row names the rows the turn did
-    not read (rows_not_read) and has the time of its position (_time_at).
+    from. ``unread_of`` gets the stored history and returns the ids of the
+    rows the turn did not read (turn_end_compaction.unread_rows): the stored
+    row names them and has the time of its position (_time_at).
 
     Returns None, and stores nothing, when the session does not exist (a
     summary never makes a session again) or when a versions operation
@@ -623,12 +591,12 @@ async def add_compact_summary(
     that are no longer in the chat."""
     async with _lock_for(session_id):
         return await asyncio.get_event_loop().run_in_executor(
-            None, _add_compact_summary_sync, session_id, row, history_rev, started_at, read
+            None, _add_compact_summary_sync, session_id, row, history_rev, unread_of
         )
 
 
 def _add_compact_summary_sync(
-    session_id: str, row: dict, history_rev: int, started_at: str, read: frozenset[str]
+    session_id: str, row: dict, history_rev: int, unread_of
 ) -> dict | None:
     with session_store.locked(session_id):
         session = load_session(session_id)
@@ -636,9 +604,7 @@ def _add_compact_summary_sync(
             return None
         history = session.chat_history
         info = dict(row.get("compactSummary") or {})
-        info["unread"] = rows_not_read(
-            history, started_at=started_at, through=info.get("through") or "", read=read
-        )
+        info["unread"] = unread_of(history)
         row = {**row, "compactSummary": info}
         index = _summary_index(history, row)
         now = datetime.now(UTC)
@@ -722,43 +688,88 @@ def update_session(session_id: str, change) -> Session | None:
         return session
 
 
-def _carry_row_ids(rows: list, stored_rows: list) -> None:
-    """Give a saved row with no id the id of the stored row at the same
-    place, when that row has the same role and time: it is the same row. The
-    client stamps every row it adds, so this only keeps a row's id stable
-    when a save carries a copy from before it had one (store_session would
-    stamp a new id on each save), and lets an unchanged save write nothing."""
-    for row, old in zip(rows, stored_rows, strict=False):
-        if (
-            isinstance(row, dict)
-            and isinstance(old, dict)
-            and not row.get("id")
-            and old.get("id")
-            and row.get("role") == old.get("role")
-            and row.get("timestamp") == old.get("timestamp")
-        ):
-            row["id"] = old["id"]
+class SaveResult(NamedTuple):
+    """What a client save did to the stored chat history (_upsert_session)."""
+
+    # The stored chat history is not the one the save sent: the client loads
+    # it again.
+    stale: bool
+    # The new version of each stored row the save changed, by row id.
+    revs: dict[str, int]
 
 
-def _row_keys(rows: list) -> tuple[dict, dict]:
-    """Where each row is, by its id and by its role and time: a row is the
-    same row when it has the same id, or the same role and the same time."""
-    by_id: dict = {}
-    by_stamp: dict = {}
-    for i, row in enumerate(rows):
-        if not isinstance(row, dict):
-            continue
-        if row.get("id"):
-            by_id.setdefault(row["id"], i)
-        if row.get("timestamp"):
-            by_stamp.setdefault((row.get("role"), row["timestamp"]), i)
-    return by_id, by_stamp
+def _row_id(row) -> str | None:
+    value = row.get("id") if isinstance(row, dict) else None
+    return value if isinstance(value, str) and value else None
 
 
-def _index_in(row: dict, keys: tuple[dict, dict]) -> int | None:
-    by_id, by_stamp = keys
-    index = by_id.get(row.get("id"))
-    return by_stamp.get((row.get("role"), row.get("timestamp"))) if index is None else index
+def _row_rev(row: dict) -> int:
+    """The version of a row: how many times a save changed it. A row that
+    was never changed has none."""
+    rev = row.get("rev")
+    return rev if isinstance(rev, int) and not isinstance(rev, bool) and rev > 0 else 0
+
+
+def _carry_legacy_ids(saved: list, stored: list) -> None:
+    """Give a saved row with no id the id of the stored row with the same
+    role and time, when only one row can be meant: one saved row with no id
+    and one stored row have that role and time, and no saved row holds the
+    id of that stored row. Each stored row has an id (store_session), and
+    the client stamps each row it adds, so only a copy of a row from before
+    rows had ids comes with none. A row with no id that matches no stored
+    row, or more than one, is a new row."""
+    held = {_row_id(row) for row in saved}
+    stored_at: dict[tuple, list] = {}
+    for row in stored:
+        if isinstance(row, dict) and row.get("timestamp"):
+            stored_at.setdefault((row.get("role"), row["timestamp"]), []).append(row)
+    saved_at: dict[tuple, list] = {}
+    for row in saved:
+        if isinstance(row, dict) and not _row_id(row) and row.get("timestamp"):
+            saved_at.setdefault((row.get("role"), row["timestamp"]), []).append(row)
+    for key, rows in saved_at.items():
+        olds = stored_at.get(key, [])
+        if len(rows) == 1 and len(olds) == 1 and _row_id(olds[0]) not in held:
+            rows[0]["id"] = olds[0]["id"]
+
+
+def _without_rev(row: dict) -> dict:
+    return {k: v for k, v in row.items() if k != "rev"}
+
+
+def _with_stored_versions(saved: list, stored: list) -> tuple[list, dict[str, int], bool]:
+    """The rows of a client save, each one checked against the stored row
+    with the same id. Returns the rows, the new version of each stored row
+    the save changed, and whether a change was refused.
+
+    A saved row that says the same as the stored row is the stored row. A
+    saved row that says something else is a change of the row in place (an
+    answer on a question card, the outcome of an approved action). The
+    change is taken only when the save has the version of the stored row
+    (``rev``): the window made the change on the row as it is stored, and
+    the row then gets the next version. A save with another version comes
+    from a window that holds an old copy of the row. The stored row stays,
+    so an old copy without the answer does not take out a stored answer."""
+    by_id: dict[str, dict] = {}
+    for row in stored:
+        if _row_id(row):
+            by_id.setdefault(row["id"], row)
+    rows: list = []
+    revs: dict[str, int] = {}
+    refused = False
+    for row in saved:
+        old = by_id.get(_row_id(row))
+        if old is None:
+            rows.append(row)
+        elif _without_rev(row) == _without_rev(old):
+            rows.append(old)
+        elif _row_rev(row) == _row_rev(old):
+            revs[old["id"]] = _row_rev(old) + 1
+            rows.append({**row, "rev": revs[old["id"]]})
+        else:
+            rows.append(old)
+            refused = True
+    return rows, revs, refused
 
 
 def _with_rows_the_save_lacks(saved: list, stored: list) -> tuple[list, bool]:
@@ -766,16 +777,23 @@ def _with_rows_the_save_lacks(saved: list, stored: list) -> tuple[list, bool]:
     assistant row it does not hold put back at its place. Returns the
     history and whether a row was put back.
 
+    A row is the same row only when it has the same id. Two windows can
+    each add a user row in the same millisecond: the two rows have the same
+    role and time and are two rows.
+
     A window takes a row out of the chat only through a versions operation,
     which raises the revision. A save of the same revision that lacks a
     stored row therefore comes from a window that never held it: another
     window wrote it. Each such row goes after the last stored row before it
     that the save holds, before the rows only the save has."""
-    keys = _row_keys(saved)
+    index_of: dict[str, int] = {}
+    for i, row in enumerate(saved):
+        if _row_id(row):
+            index_of.setdefault(row["id"], i)
     lost: dict[int, list] = {}
     at = 0
     for row in stored:
-        index = _index_in(row, keys)
+        index = index_of.get(_row_id(row))
         if index is not None:
             at = max(at, index + 1)
         elif row.get("role") in PROMPT_ROLES:
@@ -802,7 +820,7 @@ def _upsert_session(
     chat_history_frontend: list,
     speaker_names: dict,
     history_rev: int = 0,
-) -> bool:
+) -> SaveResult:
     """Store a client save, merging backend-owned UI-only chat_history rows
     (e.g. cron_event entries appended by the cron daemon) into the
     frontend's submitted chat history so they survive the save.
@@ -824,33 +842,47 @@ def _upsert_session(
     history is stale and is not written, or it would bring back the rows the
     operation took out. The other fields are still written.
 
-    A save of the stored revision that lacks a stored user or assistant row
-    comes from a window that never held it (another window of the session
-    wrote it). The row stays, and the rows of the save are added
-    (_with_rows_the_save_lacks).
+    In a save of the stored revision, a saved row and a stored row are the
+    same row when they have the same id (_carry_legacy_ids gives a row from
+    before rows had ids its id). Three things can make the stored chat
+    history differ from the one the save sent:
 
-    Returns True in both cases: the stored chat history is not the one the
-    client holds, so the client loads it again.
+    - The save lacks a stored user or assistant row: a window that never
+      held it sent the save (another window of the session wrote the row).
+      The row stays, and the rows of the save are added
+      (_with_rows_the_save_lacks).
+    - The save changes a stored row and does not have its version: the
+      stored row stays (_with_stored_versions).
+    - The save lacks a row the server wrote (a report, a summary): the row
+      stays, as before.
+
+    ``stale`` is True in the first two cases and for a lower history_rev:
+    the client loads the stored chat history again. ``revs`` has the new
+    version of each stored row the save changed, so the window that made
+    the change can change the row again.
     """
     with session_store.locked(session_id):
         stored = load_session(session_id)
         merged_history = chat_history_frontend
+        revs: dict[str, int] = {}
         stale = stored is not None and history_rev < stored.history_rev
         if stale:
             merged_history = stored.chat_history
         elif stored is not None:
-            _carry_row_ids(chat_history_frontend, stored.chat_history)
-            merged_history, stale = _with_rows_the_save_lacks(
+            _carry_legacy_ids(chat_history_frontend, stored.chat_history)
+            merged_history, revs, refused = _with_stored_versions(
                 chat_history_frontend, stored.chat_history
             )
+            merged_history, lacks = _with_rows_the_save_lacks(merged_history, stored.chat_history)
+            stale = refused or lacks
             backend_owned = _ui_only_rows(stored.chat_history)
             if backend_owned:
                 # Append all backend-owned rows that aren't already in
                 # the frontend payload (frontend will start including
                 # them once it re-hydrates). A compact_summary row goes to
                 # its place instead: it stands in for every row before it.
-                held = _row_keys([m for m in merged_history if m.get("role") not in PROMPT_ROLES])
-                missing = [m for m in backend_owned if _index_in(m, held) is None]
+                held = {_row_id(m) for m in merged_history}
+                missing = [m for m in backend_owned if _row_id(m) not in held]
                 merged_history = list(merged_history) + [
                     m for m in missing if m.get("role") != "compact_summary"
                 ]
@@ -869,14 +901,14 @@ def _upsert_session(
         if stored is None:
             session = new_session(session_id, now=created_at)
         elif all(getattr(stored, name) == value for name, value in written.items()):
-            return stale
+            return SaveResult(stale, revs)
         else:
             session = stored
         for name, value in written.items():
             setattr(session, name, value)
         session.updated_at = updated_at
         store_session(session)
-        return stale
+        return SaveResult(stale, revs)
 
 
 def _delete_session_sync(session_id: str) -> None:

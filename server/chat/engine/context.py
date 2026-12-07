@@ -76,6 +76,16 @@ class TurnContext:
     # run under the same session_id, and draining there took the user's
     # message into a context nobody reads back.
     midturn_inbox: bool = False
+    # The token the chat route claimed the session's slot with
+    # (server/chat/stream_slot.py). The turn reads the inbox and leaves a
+    # summary only while it holds the slot with it. None: no route started
+    # the turn (a test), and nobody holds the session.
+    slot_token: float | None = None
+    # The turn's id, the revision of the chat its history came from and the
+    # rows of that history (turn_end_compaction.TurnSource), bound by the
+    # route and never changed. A turn that waits on a card keeps it in its
+    # paused state, for its continuation.
+    turn_source: Any = None
     # Called at every round start with (round_num, messages): the agent
     # runtime snapshots the message list to its on-disk journal here, so a
     # killed run can be resumed from its last round. Errors are swallowed.

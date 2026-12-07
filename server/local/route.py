@@ -40,6 +40,8 @@ def local_chat_response(
     heartbeat=None,
     is_disconnected=None,
     ws_latch=None,
+    slot_token: float | None = None,
+    turn_source=None,
 ) -> StreamingResponse | None:
     from server.local.runtime import build_local_system_prompt, is_local_model, local_model_meta
 
@@ -123,7 +125,7 @@ def local_chat_response(
             yield f"data: {ndjson_dumps(_load_error)}\n\n"
             # The turn ends before its round loop: what was queued for it
             # during the load is handed on here.
-            for frame in midturn_inbox.close_and_announce(session_id):
+            for frame in midturn_inbox.close_and_announce(session_id, slot_token):
                 yield frame
             yield "data: [DONE]\n\n"
             return
@@ -167,6 +169,9 @@ def local_chat_response(
                 heartbeat=heartbeat,
                 is_disconnected=is_disconnected,
                 midturn_inbox=True,
+                # The slot and the source the chat route bound to this turn.
+                slot_token=slot_token,
+                turn_source=turn_source,
                 user_skill=body.get("force_skill") or None,
                 # Offline invariants: no permission-explainer model, and the
                 # local-aware memory hooks (model_mode gating) instead of the

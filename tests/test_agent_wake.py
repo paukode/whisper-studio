@@ -132,7 +132,7 @@ def test_live_turn_gets_the_reports_through_the_midturn_inbox(monkeypatch):
     monkeypatch.setattr("server.exec.headless.run_headless_turn", _never)
     stream_slot.active_streams["s1"] = time.monotonic()
     assert wake.maybe_wake("s1", REPORT) == "live"
-    queued = midturn_inbox.drain("s1")
+    queued = midturn_inbox.drain("s1", stream_slot.active_streams["s1"])
     assert len(queued) == 1 and "FINDINGS: the company is a payments processor" in queued[0].text
     # Delivered as agent output, never as something the user typed.
     assert queued[0].kind == midturn_inbox.AGENT_REPORT
@@ -593,7 +593,7 @@ def test_the_chat_turn_takes_the_reports_of_the_wake_it_supersedes(monkeypatch, 
     asyncio.run(_go())
     assert state["runs"] == 1 and state.get("cancelled") is True
     assert "s1" not in wake._tasks and "s1" not in wake._late
-    entries = midturn_inbox.drain("s1")
+    entries = midturn_inbox.drain("s1", stream_slot.active_streams["s1"])
     if fresh:
         assert entries == []
     else:

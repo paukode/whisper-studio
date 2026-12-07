@@ -2,10 +2,11 @@
 (server/chat/turn_end_compaction.py, server/infrastructure/sessions.py).
 
 - The summary is stored only in the revision of the chat the turn's history
-  came from. That revision is bound when the turn starts, not when the
-  summary starts.
-- A row that came while the turn ran and that the turn did not read stays
-  after the summary, so the next prompt holds it one time.
+  came from. That revision is bound to the turn when the turn starts, and
+  the turn hands it back at its end: nothing looks it up by the session.
+- A row the turn did not read stays after the summary, so the next prompt
+  holds it one time. What the turn read is a record: the ids of the rows its
+  request carried and the ids of the rows it took from its inbox.
 - The time of the stored row agrees with its position.
 - A paid summary does not start after a spend cap is reached.
 
@@ -76,10 +77,8 @@ def task_report(task_id: str, seconds: float) -> dict:
 def _fresh(monkeypatch):
     monkeypatch.setattr(S, "_session_locks", {})
     turn_end_compaction._running.clear()
-    turn_end_compaction._sources.clear()
     yield
     turn_end_compaction._running.clear()
-    turn_end_compaction._sources.clear()
 
 
 @pytest.fixture
@@ -111,22 +110,28 @@ def new_session(history: list) -> str:
 
 
 def clock(monkeypatch, seconds: float) -> None:
-    """The server's time, for the bind of a turn and the store of a row."""
+    """The server's time, for the store of a row."""
 
     class _Clock(datetime):
         @classmethod
         def now(cls, tz=None):
             return T0 + timedelta(seconds=seconds)
 
-    monkeypatch.setattr(turn_end_compaction, "datetime", _Clock)
     monkeypatch.setattr(S, "datetime", _Clock)
 
 
-def finish_turn(sid: str, prompt_tokens: int = 312_000, since: float = 8) -> None:
+def bind(history_rev, history=(), **kw):
+    """The source the route binds to a turn whose request carries ``history``."""
+    return turn_end_compaction.bind_source(history_rev, list(history), **kw)
+
+
+def finish_turn(sid: str, source, prompt_tokens: int = 312_000, since: float = 8, **read) -> None:
     """The end of the turn: the handoff the runner makes, then the summary."""
 
     async def go():
-        task = turn_end_compaction.start(sid, CONTEXT, "opus", prompt_tokens, at(since))
+        task = turn_end_compaction.start(
+            sid, source, CONTEXT, "opus", prompt_tokens, at(since), **read
+        )
         if task is not None:
             await task
 
@@ -148,16 +153,16 @@ def prompt_texts(sid: str) -> list[str]:
     return [str(m.get("content") or "") for m in S.visible_chat_history(history_of(sid))]
 
 
-# ── The revision is bound when the turn gets its history ──────────────────────
+# ── The revision is bound to the turn when it gets its history ───────────────
 
 
 def test_a_clear_before_the_turn_ends_leaves_no_row_and_no_event(summaries, published):
     sid = new_session([user("build", 0), reply("done", 10)])
-    turn_end_compaction.bind_source(sid, 0)
+    source = bind(0)
     # Another window clears the chat while the turn still runs: no summary
     # worker is registered yet, so nothing stops one.
     clear_chat(sid)
-    finish_turn(sid)
+    finish_turn(sid, source)
     assert history_of(sid) == []
     assert published == []
     # The stored chat is another revision already: no summary is paid for.
@@ -166,44 +171,45 @@ def test_a_clear_before_the_turn_ends_leaves_no_row_and_no_event(summaries, publ
 
 def test_a_clear_while_the_summary_runs_leaves_no_row_and_no_event(monkeypatch, published):
     sid = new_session([user("build", 0), reply("done", 10)])
-    turn_end_compaction.bind_source(sid, 0)
+    source = bind(0)
 
     async def compact(messages, model_key, session_id, note="", trigger="manual"):
         clear_chat(sid)
         return SUMMARY, 400_000, 2_000
 
     monkeypatch.setattr("server.chat.compaction.compact_on_request", compact)
-    finish_turn(sid)
+    finish_turn(sid, source)
     assert history_of(sid) == []
     assert published == []
 
 
 def test_a_turn_with_no_bound_revision_gets_no_summary(summaries, published):
     sid = new_session([user("build", 0), reply("done", 10)])
-    finish_turn(sid)
+    finish_turn(sid, None)
     assert summaries == [] and published == []
-    turn_end_compaction.bind_source(sid, "0")  # not a revision count
-    finish_turn(sid)
+    assert bind("0") is None  # not a revision count
+    assert bind(True) is None
+    finish_turn(sid, bind("0"))
     assert summaries == [] and published == []
     assert [r["role"] for r in history_of(sid)] == ["user", "assistant"]
 
 
-def test_the_bound_revision_is_used_one_time(summaries, published):
-    sid = new_session([user("build", 0), reply("done", 10)])
-    turn_end_compaction.bind_source(sid, 0)
-    finish_turn(sid)
-    finish_turn(sid)
-    assert summaries == [sid]
+def test_a_source_is_of_one_turn_and_never_changes():
+    first, second = bind(0, [user("build", 0)]), bind(0, [user("build", 0)])
+    assert first.turn_id != second.turn_id and first.seq < second.seq
+    assert first.sent == {"u-build"}
+    with pytest.raises(AttributeError):
+        first.history_rev = 1
 
 
-def test_a_continuation_keeps_the_revision_its_turn_started_with(summaries, published):
+def test_a_continuation_keeps_the_source_its_turn_started_with(summaries, published):
     sid = new_session([user("build", 0), reply("done", 10)])
-    turn_end_compaction.bind_source(sid, 0)
+    source = bind(0)
     # The turn waits on a card. Another window clears the chat, and the
     # answer to the card comes from a window that holds the new revision.
     clear_chat(sid)
-    turn_end_compaction.bind_source(sid, 1, new_turn=False)
-    finish_turn(sid)
+    assert bind(1, resumed=source) is source
+    finish_turn(sid, bind(1, resumed=source))
     assert history_of(sid) == []
     assert summaries == [] and published == []
 
@@ -212,26 +218,38 @@ def test_a_continuation_with_no_turn_before_it_binds_its_own_history(summaries, 
     """The server started again while the card waited: the continuation runs
     on the history its request carries."""
     sid = new_session([user("build", 0), reply("done", 10)])
-    turn_end_compaction.bind_source(sid, 0, new_turn=False)
-    finish_turn(sid)
+    finish_turn(sid, bind(0, resumed=None))
     assert summaries == [sid]
     assert [r["role"] for r in history_of(sid)][-1] == "compact_summary"
 
 
-def test_the_chat_request_binds_the_revision_of_its_history(monkeypatch):
-    """POST /api/chat hands on the history_rev its request carries, and
-    whether the request starts a turn or continues one."""
+class _Request:
+    def __init__(self, body):
+        self._body = body
+
+    async def json(self):
+        return self._body
+
+
+class _Stop(Exception):
+    pass
+
+
+@pytest.fixture
+def post(monkeypatch):
+    """POST /api/chat up to the point the turn has claimed the session and
+    has its source; returns what the route bound for each request."""
     from server.chat import routes
 
     bound: list = []
-    monkeypatch.setattr(
-        turn_end_compaction,
-        "bind_source",
-        lambda sid, rev, *, new_turn: bound.append((sid, rev, new_turn)),
-    )
+    real = turn_end_compaction.bind_source
 
-    class _Stop(Exception):
-        pass
+    def spy(history_rev, history, *, resumed=None):
+        source = real(history_rev, history, resumed=resumed)
+        bound.append(source)
+        return source
+
+    monkeypatch.setattr(turn_end_compaction, "bind_source", spy)
 
     def stop(*args, **kwargs):
         raise _Stop
@@ -239,95 +257,121 @@ def test_the_chat_request_binds_the_revision_of_its_history(monkeypatch):
     # The request ends right after the turn claimed the session.
     monkeypatch.setattr(routes.asyncio, "Queue", stop)
 
-    class _Request:
-        def __init__(self, body):
-            self._body = body
-
-        async def json(self):
-            return self._body
-
-    def post(body):
+    def send(body):
         with pytest.raises(_Stop):
             asyncio.run(routes.chat_endpoint(_Request(body)))
+        return bound[-1]
 
+    return send
+
+
+def test_the_chat_request_binds_the_revision_and_the_rows_of_its_history(post):
+    """POST /api/chat binds the history_rev and the row ids its request
+    carries. A continuation with no paused turn binds its own."""
     sid = f"bind-{uuid.uuid4()}"
+    history = [user("first", 0), session_message("old news", 1), reply("one", 2)]
     try:
-        post({"question": "build", "session_id": sid, "history": [], "history_rev": 3})
+        first = post({"question": "build", "session_id": sid, "history": history, "history_rev": 3})
         stream_slot.drop(sid)
         answer = {"tool_use_id": "tu1", "content": "ok", "accepted": True}
-        post({"session_id": sid, "history": [], "history_rev": 4, "approved_tool_result": answer})
+        second = post(
+            {"session_id": sid, "history": [], "history_rev": 4, "approved_tool_result": answer}
+        )
     finally:
         stream_slot.drop(sid)
         midturn_inbox.clear(sid)
-    assert bound == [(sid, 3, True), (sid, 4, False)]
+    assert (first.history_rev, first.sent) == (3, {"u-first", "m-old news", "a-one"})
+    assert (second.history_rev, second.sent) == (4, frozenset())
+    assert first.turn_id != second.turn_id
 
 
-def test_a_new_message_that_skips_a_card_keeps_the_source_of_the_paused_turn(
-    monkeypatch, summaries, published
-):
-    """A message typed while a card waits continues the paused turn on the
-    paused messages. A row that came before it is a row the turn did not read."""
+@pytest.mark.parametrize("skips", [False, True])
+def test_a_continuation_gets_the_source_of_the_paused_turn(post, skips):
+    """The answer to a card, and a message typed while a card waits, continue
+    the paused turn on the paused messages, with the source of that turn."""
     from server.chat import routes
-
-    class _Stop(Exception):
-        pass
-
-    def stop(*args, **kwargs):
-        raise _Stop
-
-    monkeypatch.setattr(routes.asyncio, "Queue", stop)
-
-    class _Request:
-        def __init__(self, body):
-            self._body = body
-
-        async def json(self):
-            return self._body
-
-    def post(body):
-        with pytest.raises(_Stop):
-            asyncio.run(routes.chat_endpoint(_Request(body)))
 
     sid = new_session([user("build", 0)])
     try:
-        clock(monkeypatch, 1)
-        post({"question": "build", "session_id": sid, "history": [], "history_rev": 0})
+        first = post({"question": "build", "session_id": sid, "history": [], "history_rev": 0})
         stream_slot.drop(sid)
+        # What the runner keeps when the turn stops for a card.
         routes.paused_sessions[sid] = {
             "messages": [{"role": "user", "content": "build"}],
             "pending_tool_results": [
                 {"type": "tool_result", "tool_use_id": "tu1", "content": "pending"}
             ],
+            "turn_source": first,
         }
-        # A message from another session comes at 5 s, while the card waits.
-        clock(monkeypatch, 6)
-        post(
-            {
-                "question": "skip that, use npm",
-                "session_id": sid,
-                "history": [],
-                "history_rev": 0,
-                "skipped_cards": ["tu1"],
-            }
-        )
+        body = {"session_id": sid, "history": [user("build", 0)], "history_rev": 5}
+        if skips:
+            body |= {"question": "skip that, use npm", "skipped_cards": ["tu1"]}
+        else:
+            body["approved_tool_result"] = {"tool_use_id": "tu1", "content": "ok", "accepted": True}
+        assert post(body) is first
         stream_slot.drop(sid)
-        set_history(
-            sid,
-            [
-                user("build", 0),
-                session_message("the port is 8123", 5),
-                user("skip that, use npm", 6),
-                reply("done", 10),
-            ],
-        )
-        clock(monkeypatch, 30)
-        finish_turn(sid, since=8)
+        # A new message with no card to skip is a new turn.
+        fresh = post({"question": "next", "session_id": sid, "history": [], "history_rev": 5})
+        assert fresh is not first and fresh.history_rev == 5
     finally:
         stream_slot.drop(sid)
         midturn_inbox.clear(sid)
         routes.paused_sessions.pop(sid, None)
 
-    assert sum("the port is 8123" in t for t in prompt_texts(sid)) == 1
+
+def test_a_turn_that_stops_for_a_card_keeps_its_source_in_the_paused_state(monkeypatch):
+    import server.tool_executor as TE
+    from server.chat.engine.events import RoundResult, TextDelta, Usage
+    from server.chat.engine.pause import paused_sessions
+    from server.chat.engine.policy import TurnPolicy
+    from server.chat.engine.runner import TurnContext, run_turn
+
+    async def fake_batch(tool_uses, **kw):
+        return list(tool_uses)
+
+    async def fake_process(states, **kw):
+        results = [
+            {"type": "tool_result", "tool_use_id": t["id"], "content": "wait"} for t in states
+        ]
+        return (results, [], True, False)
+
+    monkeypatch.setattr(TE, "execute_tool_batch", fake_batch)
+    monkeypatch.setattr(TE, "process_tool_results", fake_process)
+
+    class _Asks:
+        provider = "test"
+
+        async def stream_round(self, messages, tools, core_count, round_num, is_last_round):
+            yield TextDelta(text="one moment")
+            content = [{"type": "tool_use", "id": "tu1", "name": "echo", "input": {}}]
+            yield RoundResult(stop_reason="tool_use", content=content, usage=Usage())
+
+    sid = f"pause-{uuid.uuid4()}"
+    source = bind(0)
+    ctx = TurnContext(
+        cost_source="chat",
+        session_id=sid,
+        model_key="k",
+        model_id="k",
+        messages=[{"role": "user", "content": "build the app"}],
+        adapter=_Asks(),
+        policy=TurnPolicy(max_rounds=3, completion_gate=False),
+        loop=None,
+        executor=None,
+        tool_exec_model_id="",
+        midturn_inbox=True,
+        turn_source=source,
+    )
+
+    async def go():
+        return [c async for c in run_turn(ctx)]
+
+    try:
+        asyncio.run(go())
+        assert paused_sessions[sid]["turn_source"] is source
+    finally:
+        paused_sessions.pop(sid, None)
+        midturn_inbox.clear(sid)
 
 
 # ── A row the turn did not read stays after the summary ───────────────────────
@@ -337,13 +381,12 @@ def test_a_message_delivered_between_rounds_reaches_the_next_prompt_once(
     monkeypatch, summaries, published
 ):
     sid = new_session([user("build", 0)])
-    clock(monkeypatch, 1)
-    turn_end_compaction.bind_source(sid, 0)
+    source = bind(0, [])
     # Another session sends a message while the turn runs its tools. The row
     # is stored and shown, and the running turn does not read it.
     set_history(sid, [user("build", 0), session_message("the port is 8123", 5), reply("done", 10)])
     clock(monkeypatch, 30)
-    finish_turn(sid, since=8)
+    finish_turn(sid, source, since=8)
 
     stored = history_of(sid)
     assert [r["role"] for r in stored] == [
@@ -367,12 +410,12 @@ def test_a_message_that_was_in_the_history_of_the_turn_is_behind_the_summary(
 ):
     history = [user("first", 0), session_message("old news", 1), reply("one", 2)]
     sid = new_session(history)
-    clock(monkeypatch, 3)
-    turn_end_compaction.bind_source(sid, 0)
+    source = bind(0, history)
     set_history(sid, [*history, user("build", 3), reply("done", 10)])
     clock(monkeypatch, 30)
-    finish_turn(sid, since=8)
+    finish_turn(sid, source, since=8)
     assert [r["role"] for r in history_of(sid)][-1] == "compact_summary"
+    assert history_of(sid)[-1]["compactSummary"]["unread"] == []
     assert prompt_texts(sid) == [SUMMARY]
 
 
@@ -380,20 +423,23 @@ def test_a_report_the_turn_read_from_its_inbox_is_behind_the_summary(
     monkeypatch, summaries, published
 ):
     sid = new_session([user("build", 0)])
-    clock(monkeypatch, 1)
     stream_slot.claim(sid, 1.0, fresh=True)
     try:
-        turn_end_compaction.bind_source(sid, 0)
+        source = bind(0, [])
         read, unread = task_report("task-read", 4), task_report("task-late", 6)
-        # The first result reaches the running turn, which reads it.
+        # The first result reaches the running turn, which reads it. The
+        # producer names the row of the result (server/tasks/wake.py).
         assert midturn_inbox.push(
-            sid, "result", kind=midturn_inbox.TASK_REPORT, payload=read["taskReport"]
+            sid,
+            "result",
+            kind=midturn_inbox.TASK_REPORT,
+            payload={**read["taskReport"], "row_ids": [read["id"]]},
         )
-        assert [e.kind for e in midturn_inbox.drain(sid)] == [midturn_inbox.TASK_REPORT]
+        assert [e.kind for e in midturn_inbox.drain(sid, 1.0)] == [midturn_inbox.TASK_REPORT]
         # The second one comes while the turn waits on a card: no turn reads it.
         set_history(sid, [user("build", 0), read, unread, reply("done", 10)])
         clock(monkeypatch, 30)
-        finish_turn(sid, since=8)
+        finish_turn(sid, source, since=8, read=midturn_inbox.rows_read(sid))
     finally:
         stream_slot.drop(sid)
         midturn_inbox.clear(sid)
@@ -413,15 +459,16 @@ def test_a_new_turn_forgets_what_the_turn_before_it_read():
     sid = f"inbox-{uuid.uuid4()}"
     stream_slot.claim(sid, 1.0, fresh=True)
     try:
-        payload = task_report("task-a", 4)["taskReport"]
+        row = task_report("task-a", 4)
+        payload = {**row["taskReport"], "row_ids": [row["id"]]}
         midturn_inbox.push(sid, "result", kind=midturn_inbox.TASK_REPORT, payload=payload)
-        midturn_inbox.drain(sid)
-        assert midturn_inbox.reports_read(sid) == {payload["timestamp"]}
+        midturn_inbox.drain(sid, 1.0)
+        assert midturn_inbox.rows_read(sid) == {row["id"]}
         # A continuation is the same turn.
         stream_slot.claim(sid, 2.0, fresh=False)
-        assert midturn_inbox.reports_read(sid) == {payload["timestamp"]}
+        assert midturn_inbox.rows_read(sid) == {row["id"]}
         stream_slot.claim(sid, 3.0, fresh=True)
-        assert midturn_inbox.reports_read(sid) == frozenset()
+        assert midturn_inbox.rows_read(sid) == frozenset()
     finally:
         stream_slot.drop(sid)
         midturn_inbox.clear(sid)
@@ -470,9 +517,8 @@ def _times(sid: str) -> list[datetime]:
 def test_the_row_is_not_older_than_the_reply_it_follows(monkeypatch, summaries, published):
     # The last model call began at 8 s; its reply row was written at 10 s.
     sid = new_session([user("build", 0), reply("done", 10)])
-    turn_end_compaction.bind_source(sid, 0)
     clock(monkeypatch, 30)
-    finish_turn(sid, since=8)
+    finish_turn(sid, bind(0), since=8)
     stored = history_of(sid)
     assert [r["role"] for r in stored] == ["user", "assistant", "compact_summary"]
     assert _times(sid) == sorted(_times(sid))
@@ -483,12 +529,12 @@ def test_the_row_is_not_older_than_the_reply_it_follows(monkeypatch, summaries, 
 def test_the_row_is_not_newer_than_the_row_that_follows_it(monkeypatch, summaries, published):
     history = [user("build", 0), reply("done", 10)]
     sid = new_session(history)
-    turn_end_compaction.bind_source(sid, 0)
+    source = bind(0, history)
     # An answer to reports lands while the summary runs.
     answer = {"id": "ans", "role": "agent_answer", "content": "", "timestamp": at(11)}
     set_history(sid, [*history, answer])
     clock(monkeypatch, 30)
-    finish_turn(sid, since=8)
+    finish_turn(sid, source, since=8)
     assert [r["role"] for r in history_of(sid)] == [
         "user",
         "assistant",
@@ -533,8 +579,7 @@ def test_a_cloud_summary_does_not_start_after_a_cap(
     spend["caps"] = caps
     spend.update(spent)
     sid = new_session([user("build", 0), reply("done", 10)])
-    turn_end_compaction.bind_source(sid, 0)
-    finish_turn(sid)
+    finish_turn(sid, bind(0))
     assert summaries == [] and published == []
     assert [r["role"] for r in history_of(sid)] == ["user", "assistant"]
 
@@ -548,8 +593,7 @@ def test_a_summary_a_cap_stops_leaves_the_reason_in_the_compaction_record(
     spend["caps"] = {"max_session_cost_usd": 5.0}
     spend["session"] = 5.2
     sid = new_session([user("build", 0), reply("done", 10)])
-    turn_end_compaction.bind_source(sid, 0)
-    finish_turn(sid)
+    finish_turn(sid, bind(0))
     records = asyncio.run(list_compactions(sid))["records"]
     assert [(r["event"], r.get("trigger") or r.get("outcome")) for r in records] == [
         ("start", "turn-end"),
@@ -563,8 +607,7 @@ def test_a_cloud_summary_under_the_caps_runs(monkeypatch, summaries, published, 
     spend["caps"] = {"max_session_cost_usd": 5.0, "max_daily_cost_usd": 20.0}
     spend.update({"session": 4.9, "daily": 12.0})
     sid = new_session([user("build", 0), reply("done", 10)])
-    turn_end_compaction.bind_source(sid, 0)
-    finish_turn(sid)
+    finish_turn(sid, bind(0))
     assert summaries == [sid]
     assert [r["role"] for r in history_of(sid)][-1] == "compact_summary"
 
@@ -574,7 +617,6 @@ def test_an_on_device_summary_runs_after_a_cap(monkeypatch, summaries, published
     spend["caps"] = {"max_session_cost_usd": 5.0}
     spend["session"] = 9.0
     sid = new_session([user("build", 0), reply("done", 10)])
-    turn_end_compaction.bind_source(sid, 0)
-    finish_turn(sid)
+    finish_turn(sid, bind(0))
     assert summaries == [sid]
     assert [r["role"] for r in history_of(sid)][-1] == "compact_summary"

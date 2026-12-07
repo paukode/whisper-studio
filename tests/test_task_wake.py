@@ -101,7 +101,7 @@ def test_a_running_turn_reads_it_at_its_next_round(out):
     assert task_wake.report_finished(_task(), stopped_on_request=False) == "live"
     assert [r for r, _ in rows] == ["task_report"]
     assert _wake_frames(frames) == []
-    (entry,) = midturn_inbox.drain(SID)
+    (entry,) = midturn_inbox.drain(SID, stream_slot.active_streams[SID])
     assert entry.kind == midturn_inbox.TASK_REPORT
     assert "make release" in entry.text and entry.payload["task_id"] == "t1"
 
@@ -109,7 +109,7 @@ def test_a_running_turn_reads_it_at_its_next_round(out):
 def test_a_turn_that_is_ending_hands_it_to_a_wake(out):
     _, frames = out
     stream_slot.active_streams[SID] = time.monotonic()
-    midturn_inbox.close_and_take(SID)
+    midturn_inbox.close_and_take(SID, stream_slot.active_streams[SID])
     assert task_wake.report_finished(_task(), stopped_on_request=False) == "wake"
     assert _wake_frames(frames) == [{"task_ids": ["t1"]}]
 

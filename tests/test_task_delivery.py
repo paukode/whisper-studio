@@ -379,8 +379,24 @@ def test_a_result_the_chat_read_before_its_report_asks_for_no_wake(frames, monke
 
     assert how == ["skipped:read", "live"]
     assert rows == [read, unread]
-    assert [e.payload["task_id"] for e in midturn_inbox.drain(SID)] == [unread]
+    token = stream_slot.active_streams[SID]
+    assert [e.payload["task_id"] for e in midturn_inbox.drain(SID, token)] == [unread]
     assert [ev for _, ev in frames if ev["taskWake"]["task_ids"]] == []
+
+
+def test_the_turn_on_the_slot_notes_a_result_it_read_with_its_own_call(frames):
+    """The summary of a long turn holds the report row of a result the turn
+    read itself (server/chat/turn_end_compaction.py unread_rows). A read
+    with no chat turn on the slot is the read of no turn."""
+    idle, live = _command(), _command()
+    execute_background_task_tool("Job.output", {"task_id": idle}, SID)
+    assert midturn_inbox.tasks_read(SID) == frozenset()
+    stream_slot.active_streams[SID] = time.monotonic()
+    execute_background_task_tool("Job.output", {"task_id": live}, SID)
+    # An agent's call reads the task for the agent, not for the chat.
+    other = _command()
+    execute_background_task_tool("Job.output", {"task_id": other, "__agent__": True}, SID)
+    assert midturn_inbox.tasks_read(SID) == {live}
 
 
 # ── the next turn's background updates ───────────────────────────────────────

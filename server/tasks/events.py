@@ -73,16 +73,18 @@ def is_cut(session_id: str, task_ids) -> bool:
     return bool(cut) and any(t in cut for t in task_ids if t)
 
 
-def emit_session_event(session_id: str, *, role: str, payload_key: str, payload: dict) -> None:
+def emit_session_event(session_id: str, *, role: str, payload_key: str, payload: dict) -> str:
     """Persist ``{role, content:"", timestamp, <payload_key>: payload}`` into
     the session's chat_history and publish ``{type: role, <payload_key>:
-    payload}`` on the event bus.
+    payload}`` on the event bus. Returns the id of the row ("" with no
+    session): a turn that reads the payload from its inbox notes the row as
+    read by it (server/chat/engine/midturn_inbox.py).
 
     The two deliveries are independent best-effort: a persist failure never
     blocks the live publish and vice versa.
     """
     if not session_id:
-        return
+        return ""
 
     timestamp = payload.get("timestamp") or _utc_now_iso()
     # The live frame carries the stored row's timestamp. The client keys its
@@ -144,6 +146,7 @@ def emit_session_event(session_id: str, *, role: str, payload_key: str, payload:
         event_bus.publish(session_id, {"type": role, payload_key: payload, "row_id": row_id})
     except Exception as exc:
         log.warning("session event (%s): failed to publish to event_bus: %s", role, exc)
+    return row_id
 
 
 def _duration_ms(task: dict) -> int | None:
@@ -215,12 +218,16 @@ def emit_agent_report(session_id: str, payload: dict, *, wake: bool = True) -> N
         log.info("agent report of %s dropped: a cut of the chat stopped it", payload.get("team_id"))
         return
     payload = {**payload, "timestamp": payload.get("timestamp") or _utc_now_iso()}
-    emit_session_event(session_id, role="agent_report", payload_key="agentReport", payload=payload)
+    row_id = emit_session_event(
+        session_id, role="agent_report", payload_key="agentReport", payload=payload
+    )
     try:
         if wake:
             from server.agents.wake import maybe_wake
 
-            maybe_wake(session_id, payload)
+            # The row of these reports, for the turn that reads them from
+            # its inbox.
+            maybe_wake(session_id, {**payload, "row_ids": [row_id]})
     except Exception as e:  # noqa: BLE001 - the row is already persisted; the wake is extra
         log.warning("agent report wake skipped: %s", e)
     try:

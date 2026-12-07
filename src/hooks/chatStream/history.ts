@@ -63,7 +63,14 @@ const isEmptyReply = (m: ChatMessage) =>
  *
  *  A /compact summary row stands in for every row above it, so the payload
  *  starts there, and the summary always travels even when the window cap
- *  falls below it. `uncapped` sends every row (the /compact request itself). */
+ *  falls below it. So does each row the summary names as `unread` (a message
+ *  or a report the summarized turn did not read): the summary does not hold
+ *  it, so the cap must not drop it. `uncapped` sends every row (the /compact
+ *  request itself).
+ *
+ *  Each row travels with its id. The server records the ids as the rows
+ *  this turn read (server/chat/turn_end_compaction.py), so the summary of
+ *  the turn knows which stored rows the model did not get. */
 export function buildHistoryPayload(
   allMessages: ChatMessage[],
   isContinuation: boolean,
@@ -82,8 +89,14 @@ export function buildHistoryPayload(
       break;
     }
   }
-  const kept = start > 0 && lastSummary >= 0 ? [rows[0], ...rows.slice(start)] : rows.slice(start);
+  const summary = lastSummary >= 0 ? rows[0] : undefined;
+  const unread = new Set(summary?.compactSummary?.unread ?? []);
+  const below = rows
+    .slice(0, start)
+    .filter((m) => m === summary || (m.id !== undefined && unread.has(m.id)));
+  const kept = [...below, ...rows.slice(start)];
   return kept.map(m => ({
+    ...(m.id ? { id: m.id } : {}),
     role: m.role,
     content: m.content,
     ...(m.attachmentIds?.length ? { attachmentIds: m.attachmentIds } : {}),

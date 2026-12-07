@@ -114,7 +114,7 @@ class _MessageWatch:
 _ANSWER_EVENTS = (TextDelta, ToolCallStart, ToolCall, Incomplete, RoundResult, RoundError)
 
 
-async def _until_user_message(events, session_id: str, watch: _MessageWatch):
+async def _until_user_message(events, session_id: str, watch: _MessageWatch, turn=None):
     """A round's provider events, cut off when a message the user sent is
     waiting while the model has not started its answer (it is thinking, or
     still silent). The round is then answered again with the message in it,
@@ -126,7 +126,7 @@ async def _until_user_message(events, session_id: str, watch: _MessageWatch):
     answering = False
     async for ev in events:
         answering = answering or isinstance(ev, _ANSWER_EVENTS)
-        if not answering and has_user_message(session_id):
+        if not answering and has_user_message(session_id, turn):
             watch.dropped = True
             return
         yield ev
@@ -214,20 +214,34 @@ def _turn_end_frames(ctx: TurnContext, end: _TurnEnd) -> list[str]:
         return []
     from server.chat.engine import midturn_inbox as _inbox
 
-    return _inbox.close_and_announce(ctx.session_id)
+    return _inbox.close_and_announce(ctx.session_id, ctx.slot_token)
 
 
 def _compact_after_turn(ctx: TurnContext, end: _TurnEnd) -> None:
     """A chat turn that ended with its context recorded hands it to the
-    background summary, which starts when the last call was large
-    (turn_end_compaction.start decides). Never fails the turn."""
+    background summary with its own source (ctx.turn_source) and what it
+    read. The summary starts when the last call was large
+    (turn_end_compaction.start decides). A turn that does not hold the
+    session's slot any more (a reset or a newer turn took it) hands nothing
+    on: the chat is not its chat now. Never fails the turn."""
     if not ctx.midturn_inbox or end.paused or end.context is None:
         return
     try:
-        from server.chat import turn_end_compaction
+        from server.chat import stream_slot, turn_end_compaction
+        from server.chat.engine import midturn_inbox as _inbox
 
+        if not stream_slot.owns(ctx.session_id, ctx.slot_token):
+            log.info("Turn of session %s ended after it lost the session", ctx.session_id)
+            return
         turn_end_compaction.start(
-            ctx.session_id, end.context, ctx.model_key, end.prompt_tokens, end.last_call_at
+            ctx.session_id,
+            ctx.turn_source,
+            end.context,
+            ctx.model_key,
+            end.prompt_tokens,
+            end.last_call_at,
+            read=_inbox.rows_read(ctx.session_id),
+            tasks_read=_inbox.tasks_read(ctx.session_id),
         )
     except Exception:  # noqa: BLE001 - the turn has ended; its [DONE] must go out
         log.exception("Could not start the background compaction of %s", ctx.session_id)
@@ -246,9 +260,13 @@ async def run_turn(ctx: TurnContext):
     try:
         async for chunk in rounds:
             if chunk == _DONE:
-                for frame in _turn_end_frames(ctx, end):
-                    yield frame
+                # The close of the inbox and the handoff run with no yield
+                # between them: a message the closed inbox refuses starts
+                # the next turn, which takes the session's slot.
+                frames = _turn_end_frames(ctx, end)
                 _compact_after_turn(ctx, end)
+                for frame in frames:
+                    yield frame
             yield chunk
     finally:
         await rounds.aclose()
@@ -386,7 +404,7 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
             from server.chat.engine.midturn_inbox import USER as _MIDTURN_USER
             from server.chat.engine.midturn_inbox import drain as _drain_midturn
 
-            for _entry in _drain_midturn(session_id):
+            for _entry in _drain_midturn(session_id, ctx.slot_token):
                 _remind(messages, _midturn_text(_entry))
                 log.info("Injected mid-turn %s (session %s)", _entry.kind, session_id)
                 if _entry.kind == _MIDTURN_USER:
@@ -541,7 +559,7 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                 )
                 watch = _MessageWatch()
                 round_events = (
-                    _until_user_message(adapter_round, session_id, watch)
+                    _until_user_message(adapter_round, session_id, watch, ctx.slot_token)
                     if ctx.midturn_inbox and not is_last_round
                     else adapter_round
                 )
@@ -839,7 +857,7 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                 # the drain empties the inbox, so this cannot spin.
                 from server.chat.engine import midturn_inbox as _inbox
 
-                _mid_pending = ctx.midturn_inbox and _inbox.has_pending(session_id)
+                _mid_pending = ctx.midturn_inbox and _inbox.has_pending(session_id, ctx.slot_token)
 
                 # Completion gate: Stop hooks + goal judge. A block
                 # injects the feedback and loops again, bounded by the cap. A
@@ -922,7 +940,7 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                 if (
                     ctx.midturn_inbox
                     and not is_last_round
-                    and not _inbox.close_if_empty(session_id)
+                    and not _inbox.close_if_empty(session_id, ctx.slot_token)
                 ):
                     log.info(
                         "Mid-turn message arrived after the last drain; "

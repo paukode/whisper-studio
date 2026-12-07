@@ -484,9 +484,28 @@
       the same type of row that <code>/compact</code> writes. The row has two values that give
       its limit. <code>through</code> is the start of the last model call. <code>unread</code> is
       the list of the ids of the rows that the turn did not read.</p>
-    <p>A message from another session, a report, or a result can come while the turn runs. The
-      server stores such a row immediately. The turn reads the row only when it gets the row from
-      its mid-turn inbox. A row that the turn did not get is in <code>unread</code>.</p>
+    <p>A message from another session, a report, or a result becomes a stored row immediately.
+      The server keeps a record of the rows that the turn read. The record has three parts:</p>
+    <ul>
+      <li>The ids of the rows in the <code>history</code> of the request.</li>
+      <li>The ids of the rows that the turn got from its mid-turn inbox.</li>
+      <li>The tasks for which the turn read the result with a tool call.</li>
+    </ul>
+    <p>The server does not use the time of a row. A row that the server stored after the
+      client made the request, and before the server received it, is not in the record.</p>
+    <p>A row that is not in the record is in <code>unread</code>. If the last stored summary
+      names a row in <code>unread</code> and the turn did not read that row, the new summary
+      names the row again. A row before the oldest row of the request stays in its position,
+      unless the last stored summary names it. The client sends the id of each row. When the
+      client decreases the history to the last 40 conversation rows, it keeps the summary and
+      the rows in <code>unread</code>
+      (<code class="path">src/hooks/chatStream/history.ts</code>).</p>
+    <p>Each turn has its own source: a turn id, the <code>history_rev</code>, and the row ids
+      of its request. The route gives the source to the turn at the start. A continuation after
+      a card uses the source of the paused turn. A Clear, a reset, or a newer turn can remove
+      the session slot from a turn. Such a turn reads nothing from the mid-turn inbox, closes
+      nothing, and starts no summary. An older turn does not stop the summary of a newer
+      turn.</p>
     <p>The row goes before the first row that the summary does not hold. That is a row in
       <code>unread</code>, or a row after <code>through</code> that is not an assistant row. If
       there is no such row, the row goes at the end. Thus a message or a report that the turn did

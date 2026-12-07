@@ -56,8 +56,11 @@ def test_an_approval_continuation_keeps_what_was_sent_to_its_turn():
     sid = "life-continuation"
     midturn_inbox.clear(sid)
     midturn_inbox.push(sid, "also check the tests")
-    stream_slot.claim(sid, time.monotonic(), fresh=False)
-    assert [e.text for e in midturn_inbox.drain(sid)] == ["also check the tests"]
+    token = time.monotonic()
+    stream_slot.claim(sid, token, fresh=False)
+    # Only the turn that holds the slot reads it.
+    assert midturn_inbox.drain(sid, token - 1) == []
+    assert [e.text for e in midturn_inbox.drain(sid, token)] == ["also check the tests"]
 
 
 def test_stop_drops_what_was_queued_for_the_stopped_turn(local_stack):
@@ -94,8 +97,9 @@ def test_a_turn_that_is_ending_refuses_the_push_and_the_message_starts_the_next(
     sid = "life-ending"
     midturn_inbox.clear(sid)
     # A live slot whose turn has already taken its last look.
-    stream_slot.claim(sid, time.monotonic(), fresh=True)
-    assert midturn_inbox.close_if_empty(sid) is True
+    token = time.monotonic()
+    stream_slot.claim(sid, token, fresh=True)
+    assert midturn_inbox.close_if_empty(sid, token) is True
     http = client()
 
     steer = http.post("/api/chat", json={"question": "and?", "session_id": sid, "midturn": True})

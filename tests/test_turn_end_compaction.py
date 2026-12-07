@@ -79,10 +79,8 @@ def _fresh(monkeypatch):
     # The session locks are asyncio locks: each test runs its own loop.
     monkeypatch.setattr(S, "_session_locks", {})
     turn_end_compaction._running.clear()
-    turn_end_compaction._sources.clear()
     yield
     turn_end_compaction._running.clear()
-    turn_end_compaction._sources.clear()
 
 
 @pytest.fixture
@@ -112,8 +110,8 @@ def fake_summary(monkeypatch, *, fail=False, during=None) -> list:
 
 def start(session_id, context, prompt_tokens, since):
     """The end of a turn whose history came from revision 0 of the chat."""
-    turn_end_compaction.bind_source(session_id, 0)
-    return turn_end_compaction.start(session_id, context, "opus", prompt_tokens, since)
+    source = turn_end_compaction.bind_source(0, [])
+    return turn_end_compaction.start(session_id, source, context, "opus", prompt_tokens, since)
 
 
 def run_start(session_id, context, prompt_tokens, since):
@@ -271,7 +269,7 @@ def test_a_newer_turn_end_summary_stops_the_older_one(monkeypatch):
         await asyncio.sleep(0)
         assert older.cancelled()
         assert not newer.done()
-        assert turn_end_compaction._running["s1"] is newer
+        assert turn_end_compaction._running["s1"].task is newer
         newer.cancel()
         await asyncio.gather(newer, return_exceptions=True)
 
@@ -470,7 +468,7 @@ def _tool_pipeline(monkeypatch, *, pending=False):
 def starts(monkeypatch) -> list:
     got: list = []
     monkeypatch.setattr(
-        "server.chat.turn_end_compaction.start", lambda *args: got.append(args) or None
+        "server.chat.turn_end_compaction.start", lambda *args, **read: got.append(args) or None
     )
     return got
 
@@ -506,7 +504,7 @@ def test_a_chat_turn_hands_its_whole_context_and_last_prompt_size_on(starts):
     after = datetime.now(UTC)
     assert out.endswith("data: [DONE]\n\n")
     assert len(starts) == 1
-    session_id, context, model_key, prompt_tokens, since = starts[0]
+    session_id, _source, context, model_key, prompt_tokens, since = starts[0]
     assert (session_id, model_key, prompt_tokens) == ("turn-answer", "k", 312_000)
     # The context is what the turn ended with: its answer included.
     assert context == [
@@ -525,7 +523,7 @@ def test_a_round_that_asked_twice_hands_on_the_size_of_its_last_request(monkeypa
     rows: list[dict] = []
     monkeypatch.setattr("server.costs.tracker.record_turn", lambda **kw: rows.append(kw))
     out = _turn("turn-retried", _Answer(260_000, last_attempt=131_000))
-    assert [args[3] for args in starts] == [131_000]
+    assert [args[4] for args in starts] == [131_000]
     assert 131_000 <= turn_end_compaction.TURN_END_TOKENS < 260_000
     usage = [
         json.loads(line[len("data: ") :])["usage"]
@@ -543,7 +541,7 @@ def test_a_turn_at_the_round_cap_hands_its_context_on(monkeypatch, starts):
     out = _turn("turn-cap", _Answer(300_000, tool_call=True), max_rounds=1)
     assert "Reached maximum tool rounds" in out
     assert len(starts) == 1
-    context, prompt_tokens = starts[0][1], starts[0][3]
+    context, prompt_tokens = starts[0][2], starts[0][4]
     assert prompt_tokens == 300_000
     assert context[1]["content"][1]["type"] == "tool_use"
     assert context[-1]["content"][0]["type"] == "tool_result"
@@ -561,7 +559,7 @@ def test_a_turn_that_is_not_a_chat_turn_hands_nothing_on(starts):
 
 
 def test_a_turn_whose_start_fails_still_ends(monkeypatch, caplog):
-    def broken(*args):
+    def broken(*args, **read):
         raise RuntimeError("no loop")
 
     monkeypatch.setattr("server.chat.turn_end_compaction.start", broken)

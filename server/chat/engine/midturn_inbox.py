@@ -36,10 +36,18 @@ Lifecycle, driven by the slot owner:
   get a wake turn, and a user message is announced as unanswered;
 - a turn that is stopped or disconnected clears it, as does /reset.
 
-The inbox also keeps which reports and results the turn read (``reports_read``,
-by the time of their chat rows), from the fresh turn's start through its
-continuations. The summary of a long turn uses it: a row the turn did not read
-stays after the summary (server/chat/turn_end_compaction.py).
+The reader says which turn it is (``turn``: the token it claimed the
+session's slot with, server/chat/stream_slot.py). A turn that does not hold
+the slot any more (a reset, a stale reclaim or a newer turn took it) reads
+nothing and closes nothing: what is queued belongs to the turn that holds
+the slot now.
+
+The inbox also keeps what the turn read, from the fresh turn's start through
+its continuations: the ids of the report and result rows it took from here
+(``rows_read``), and the tasks whose result it read with a call of its own
+(``tasks_read``, noted by server/tasks/delivery.py). The summary of a long
+turn uses both: a row the turn did not read stays after the summary
+(server/chat/turn_end_compaction.py).
 
 A turn that ends before its round loop runs (a failed or cancelled local
 model load, a setup error, a refusal) takes the same last look
@@ -66,8 +74,25 @@ _lock = threading.Lock()
 _inboxes: dict[str, list[Entry]] = {}
 # Sessions whose running turn has taken its last look at the inbox.
 _closed: set[str] = set()
-# Session id -> the row times of the reports and results its turn read.
+# Session id -> the ids of the report and result rows its turn read here.
 _read: dict[str, set[str]] = {}
+# Session id -> the tasks whose result its turn read with a call of its own.
+_tasks_read: dict[str, set[str]] = {}
+# A reader that is no turn (a wait that looks for a message of the user).
+ANY = object()
+
+
+def _owns(session_id: str, turn) -> bool:
+    from server.chat import stream_slot
+
+    return stream_slot.owns(session_id, turn)
+
+
+def _row_ids(payload: dict | None) -> list[str]:
+    """The ids of the chat rows a report payload stands for: the producer
+    puts them in ``row_ids`` (server/tasks/wake.py, server/tasks/events.py)."""
+    ids = payload.get("row_ids") if isinstance(payload, dict) else None
+    return [i for i in ids if isinstance(i, str) and i] if isinstance(ids, list) else []
 
 
 def push(session_id: str, text: str, kind: str = USER, payload: dict | None = None) -> bool:
@@ -87,17 +112,19 @@ def push(session_id: str, text: str, kind: str = USER, payload: dict | None = No
         return True
 
 
-def drain(session_id: str) -> list[Entry]:
+def drain(session_id: str, turn=None) -> list[Entry]:
     """Return and clear every entry queued for this session, in order. The
     running chat turn is the one reader (server/chat/engine/runner.py), so
     the reports and results it takes here are delivered
-    (server/tasks/delivery.py) and their times are noted (reports_read)."""
+    (server/tasks/delivery.py) and their rows are noted (rows_read). A turn
+    that does not hold the session's slot gets nothing."""
     with _lock:
+        if not _owns(session_id, turn):
+            return []
         entries = _inboxes.pop(session_id, [])
         for entry in entries:
-            stamp = entry.payload.get("timestamp") if entry.payload else None
-            if entry.kind != USER and isinstance(stamp, str) and stamp:
-                _read.setdefault(session_id, set()).add(stamp)
+            if entry.kind != USER:
+                _read.setdefault(session_id, set()).update(_row_ids(entry.payload))
     reports = [e.payload for e in entries if e.kind != USER and e.payload]
     if reports:
         from server.tasks import delivery
@@ -106,40 +133,68 @@ def drain(session_id: str) -> list[Entry]:
     return entries
 
 
-def reports_read(session_id: str) -> frozenset[str]:
-    """The times of the agent_report and task_report rows this session's
-    turn read from its inbox (a row has the time of its payload,
-    server/tasks/events.py emit_session_event)."""
+def rows_read(session_id: str) -> frozenset[str]:
+    """The ids of the agent_report and task_report rows this session's turn
+    read from its inbox."""
     with _lock:
         return frozenset(_read.get(session_id, ()))
 
 
-def has_pending(session_id: str) -> bool:
+def note_tasks_read(session_id: str, task_ids) -> None:
+    """The turn that holds the session's slot read the results of
+    ``task_ids`` (server/tasks/delivery.py mark_read). With no turn on the
+    slot nothing is noted: a wake turn is not the chat's turn."""
+    from server.chat import stream_slot
+
+    ids = {str(t) for t in task_ids or [] if t}
     with _lock:
+        if ids and session_id in stream_slot.active_streams:
+            _tasks_read.setdefault(session_id, set()).update(ids)
+
+
+def tasks_read(session_id: str) -> frozenset[str]:
+    """The tasks whose result this session's turn read: from its inbox, in
+    the history it started with, or with a call of its own."""
+    with _lock:
+        return frozenset(_tasks_read.get(session_id, ()))
+
+
+def has_pending(session_id: str, turn=ANY) -> bool:
+    with _lock:
+        if turn is not ANY and not _owns(session_id, turn):
+            return False
         return bool(_inboxes.get(session_id))
 
 
-def has_user_message(session_id: str) -> bool:
+def has_user_message(session_id: str, turn=ANY) -> bool:
     """Whether a message the user sent is waiting. Agent reports and command
     results do not count: only the user's own words make the running chat
     turn stop a round that has not answered yet (server/chat/engine/runner.py)."""
     with _lock:
+        if turn is not ANY and not _owns(session_id, turn):
+            return False
         return any(e.kind == USER for e in _inboxes.get(session_id, ()))
 
 
-def close_if_empty(session_id: str) -> bool:
+def close_if_empty(session_id: str, turn=None) -> bool:
     """Close the inbox when nothing is pending; False means something landed
-    and the turn should read it before it ends."""
+    and the turn should read it before it ends. For a turn that does not
+    hold the session's slot nothing is pending and nothing is closed."""
     with _lock:
+        if not _owns(session_id, turn):
+            return True
         if _inboxes.get(session_id):
             return False
         _closed.add(session_id)
         return True
 
 
-def close_and_take(session_id: str) -> list[Entry]:
-    """Stop accepting pushes and return what was queued but never read."""
+def close_and_take(session_id: str, turn=None) -> list[Entry]:
+    """Stop accepting pushes and return what was queued but never read. A
+    turn that does not hold the session's slot closes and takes nothing."""
     with _lock:
+        if not _owns(session_id, turn):
+            return []
         _closed.add(session_id)
         return _inboxes.pop(session_id, [])
 
@@ -156,6 +211,7 @@ def clear(session_id: str) -> None:
     with _lock:
         _inboxes.pop(session_id, None)
         _read.pop(session_id, None)
+        _tasks_read.pop(session_id, None)
         _closed.discard(session_id)
 
 
@@ -165,7 +221,7 @@ UNANSWERED = (
 )
 
 
-def close_and_announce(session_id: str) -> list[str]:
+def close_and_announce(session_id: str, turn=None) -> list[str]:
     """Close the chat turn's inbox for good and hand on what it accepted but
     never read: agent reports get a wake turn (server/agents/wake.py) and
     command results ask the app for one (server/tasks/wake.py), the same as a
@@ -173,11 +229,12 @@ def close_and_announce(session_id: str) -> list[str]:
     announced as unanswered, on the stream and in the notifications, instead
     of going quiet on the composer's promise. Returns the SSE frames to send
     before the turn's [DONE]. Synchronous on purpose: nothing may reach the
-    inbox between the close and the hand-on. A push after it is refused."""
+    inbox between the close and the hand-on. A push after it is refused.
+    A turn that does not hold the session's slot hands nothing on."""
     import logging
 
     log = logging.getLogger("whisper-studio")
-    left = close_and_take(session_id)
+    left = close_and_take(session_id, turn)
     reports = [e.payload for e in left if e.kind == AGENT_REPORT and e.payload]
     if reports:
         try:

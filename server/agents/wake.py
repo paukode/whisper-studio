@@ -176,6 +176,7 @@ def _merged(payloads: list[dict]) -> dict:
         "team_name": ", ".join(dict.fromkeys(names)),
         "reason": "; ".join(dict.fromkeys(r for r in reasons if r)),
         "agents": [a for p in payloads for a in (p.get("agents") or [])],
+        "row_ids": [i for p in payloads for i in (p.get("row_ids") or [])],
     }
 
 
