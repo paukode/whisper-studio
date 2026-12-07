@@ -13,6 +13,7 @@ from .. import router
 from ..filesystem import _list_dir, _ws_folder_listing, _ws_search_files
 from ..paths import _resolve_path, _ws_validate_path
 from ..state import get_workspace_path
+from .expected_root import refuse_other_root
 
 
 @router.get("/browse")
@@ -177,16 +178,17 @@ async def list_dir_endpoint(path: str = ""):
 
 
 @router.get("/search-files")
-async def ws_search_files_endpoint(q: str = "", limit: int = 100, folders: bool = False):
+async def ws_search_files_endpoint(
+    q: str = "", limit: int = 100, folders: bool = False, root: str = ""
+):
     """Search for files matching a query across the entire workspace, and
-    for folders too with ``folders=true`` (the composer's @ menu)."""
+    for folders too with ``folders=true`` (the composer's @ menu). ``root``
+    is the workspace the client searches; another root is refused with no
+    results (expected_root.py)."""
     ws = get_workspace_path()
-    if not ws:
-        return Response(
-            content=json.dumps({"error": "No workspace"}),
-            status_code=400,
-            media_type="application/json",
-        )
+    refused = refuse_other_root(ws, root)
+    if refused:
+        return refused
     if not q.strip():
         return {"results": []}
     # A walk of the whole workspace, fired per keystroke by the @-mention

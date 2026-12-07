@@ -22,19 +22,19 @@ from ..paths import (
     _ws_validate_path,
 )
 from ..state import get_workspace_path
+from .expected_root import refuse_other_root
 
 log = logging.getLogger("whisper-studio")
 
 
 @router.get("/file")
-async def read_file_endpoint(path: str = "", raw: bool = False):
+async def read_file_endpoint(path: str = "", raw: bool = False, root: str = ""):
+    """A file of the connected workspace. ``root`` is the workspace the client
+    asked about; another root is refused with no data (expected_root.py)."""
     ws = get_workspace_path()
-    if not ws:
-        return Response(
-            content=json.dumps({"error": "No workspace"}),
-            status_code=400,
-            media_type="application/json",
-        )
+    refused = refuse_other_root(ws, root)
+    if refused:
+        return refused
     full = os.path.join(ws, path)
     if not _ws_validate_path(full, ws) or not os.path.isfile(full):
         return Response(
@@ -228,15 +228,14 @@ OFFICE_DOCUMENT_EXTS = frozenset({".docx", ".xlsx", ".pptx", ".doc", ".xls", ".p
 
 @router.post("/write")
 async def ws_write_endpoint(request: Request):
-    """The editor's save (and New File): writes text to a workspace file."""
+    """The editor's save (and New File): writes text to a workspace file.
+    The body names the workspace it was made for (``root``); a save made for
+    another folder is refused and writes nothing (expected_root.py)."""
     body = await request.json()
     ws = get_workspace_path()
-    if not ws:
-        return Response(
-            content=json.dumps({"error": "No workspace"}),
-            status_code=400,
-            media_type="application/json",
-        )
+    refused = refuse_other_root(ws, body.get("root"))
+    if refused:
+        return refused
     path = body.get("path", "")
     if os.path.splitext(path)[1].lower() in OFFICE_DOCUMENT_EXTS:
         name = os.path.basename(path) or path

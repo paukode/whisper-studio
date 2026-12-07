@@ -585,7 +585,9 @@ def test_a_slow_file_search_does_not_block_other_requests(ws_a, monkeypatch):
 
     async def go():
         async with _client() as client:
-            search = asyncio.create_task(client.get("/api/workspace/search-files?q=a"))
+            search = asyncio.create_task(
+                client.get("/api/workspace/search-files", params={"q": "a", "root": str(ws_a)})
+            )
             while not walking.is_set():
                 await asyncio.sleep(0.01)
             t0 = time.perf_counter()
