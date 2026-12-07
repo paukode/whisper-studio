@@ -28,6 +28,7 @@ from .config import (
 )
 from .relations_vocab import PREDICATES, canonicalize_predicate
 from .salience import is_hard_junk
+from .store.entities import _norm_entity
 
 log = logging.getLogger("whisper-studio")
 
@@ -433,12 +434,18 @@ def extract_relations_gliner2(
     endpoints mapped to KNOWN entity names, predicates snapped to the vocabulary,
     and ``score`` on the same 1–5 scale the LLM path emits (from GLiNER2's head/tail
     confidence). Empty with fewer than two entities or when the text states no
-    relation. None when the pass did not run: the schema build failed, or the
-    model failed on every window of the text."""
+    relation. None when the pass did not finish: the model could not load, the
+    schema build failed, or the model failed on any window of the text (a
+    partial set would replace the file's facts and mark it mapped).
+
+    Endpoints match the known names through the dedupe normaliser
+    (``store.entities._norm_entity``), so a span in the spelling of a variant
+    that dedupe merged into a known name still lands on that name."""
     names = [n for n in dict.fromkeys(entity_names) if n]
     if len(names) < 2 or not (text or "").strip():
         return []
-    by_lower = {n.lower(): n for n in names}
+    by_norm = {_norm_entity(n): n for n in names}
+    by_norm.pop("", None)  # an empty span never matches a name
     # Pass predicates in a readable form; canonicalize the returned label back.
     rel_labels = [p.replace("_", " ") for p in PREDICATES]
     # GLiNER2 over-generates: it scores many predicates for the same pair. Keep one
@@ -446,11 +453,11 @@ def extract_relations_gliner2(
     # floor, so the graph gets clean single edges instead of a fan of noisy guesses.
     best: dict[tuple, tuple] = {}  # (s, t) -> (predicate, score)
     with _lock:
-        _load_gliner2()
         try:
+            _load_gliner2()
             schema = _gliner2_model.create_schema().entities(labels).relations(rel_labels)
         except Exception as e:  # noqa: BLE001 — best-effort; never break a build
-            log.warning("GLiNER2 relation schema build failed: %s", e)
+            log.warning("GLiNER2 relations unavailable (model load or schema build): %s", e)
             return None
         answered = failed = 0
         for window in _windows(text):
@@ -471,8 +478,8 @@ def extract_relations_gliner2(
                 for it in items or []:
                     head = str((it.get("head") or {}).get("text") or "").strip()
                     tail = str((it.get("tail") or {}).get("text") or "").strip()
-                    s = by_lower.get(head.lower())
-                    t = by_lower.get(tail.lower())
+                    s = by_norm.get(_norm_entity(head))
+                    t = by_norm.get(_norm_entity(tail))
                     if not (s and t) or s == t:
                         continue
                     if swap:
@@ -487,7 +494,7 @@ def extract_relations_gliner2(
                     key = (s, t)
                     if key not in best or score > best[key][1]:
                         best[key] = (ptype, score)
-    if failed and not answered:
-        log.warning("GLiNER2 relations failed on every window of the text")
+    if failed:
+        log.warning("GLiNER2 relations failed on %d of %d windows", failed, failed + answered)
         return None
     return [(s, t, p, sc) for (s, t), (p, sc) in best.items()]

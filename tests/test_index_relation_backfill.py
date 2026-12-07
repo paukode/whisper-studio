@@ -27,6 +27,9 @@ from server.index import (
 )
 from server.index.config import EMBED_DIM
 
+# The real pass, saved before the `work` fixture replaces it.
+_real_gliner2_relations = extractor.extract_relations_gliner2
+
 
 @pytest.fixture(autouse=True)
 def _tmp_index(tmp_path, monkeypatch):
@@ -345,3 +348,102 @@ def test_gliner2_relations_tell_a_failure_from_no_relations(monkeypatch):
     assert extractor.extract_relations_gliner2(*args) is None
     monkeypatch.setattr(extractor, "_gliner2_model", Quiet())
     assert extractor.extract_relations_gliner2(*args) == []
+
+
+class _Schema:
+    def create_schema(self):
+        return self
+
+    def entities(self, labels):
+        return self
+
+    def relations(self, labels):
+        return self
+
+
+def test_gliner2_relations_fail_when_any_window_fails(monkeypatch):
+    """A partial set would replace the file's facts and mark it mapped."""
+
+    class FirstWindowFails(_Schema):
+        def __init__(self):
+            self.calls = 0
+
+        def extract(self, window, schema, include_confidence):
+            self.calls += 1
+            if self.calls == 1:
+                raise RuntimeError("out of memory")
+            return {"relation_extraction": {}}
+
+    model = FirstWindowFails()
+    monkeypatch.setattr(extractor, "_load_gliner2", lambda: None)
+    monkeypatch.setattr(extractor, "_gliner2_model", model)
+    text = "Imre reports to Oksana. " * 120  # several windows
+    assert extractor.extract_relations_gliner2(text, ["Imre", "Oksana"], ["person"]) is None
+    assert model.calls > 1  # one window failed, the others answered
+
+
+def test_gliner2_that_cannot_load_does_not_stop_the_build(tmp_path, work, monkeypatch):
+    ws = _folder(tmp_path)
+    pipeline.build(ws)  # relationship mapping is off
+    _map_with(ws, "gliner2")
+
+    def no_model():
+        raise OSError("the model download failed")
+
+    monkeypatch.setattr(extractor, "_load_gliner2", no_model)
+    monkeypatch.setattr(extractor, "extract_relations_gliner2", _real_gliner2_relations)
+    assert _real_gliner2_relations("Imre reports to Oksana.", ["Imre", "Oksana"], []) is None
+
+    stats = pipeline.build(ws)  # does not raise
+    assert stats["files"] == 2
+    # org.md stays unmapped for the next build; misc.md names one person and is done.
+    manifest = store.get_manifest(ws)
+    assert manifest["org.md"]["relations"] == "" and manifest["misc.md"]["relations"] == "gliner2"
+
+
+def test_a_fact_in_a_merged_spelling_reaches_the_surviving_entity(tmp_path, work, monkeypatch):
+    """Dedupe merged "Acme Corp." into "Acme Corp" and deleted the variant. The
+    backfill reads the survivor name only, and the model returns the text
+    spelling: the fact still lands on the survivor."""
+    ws = tmp_path / "firm"
+    ws.mkdir()
+    (ws / "org.md").write_text("# Org\n\nImre works at Acme Corp.\n")
+    (ws / "a.md").write_text("# A\n\nAcme Corp is hiring.\n")
+    (ws / "b.md").write_text("# B\n\nAcme Corp ships on Friday.\n")
+    ws = str(ws)
+
+    def entities(text, *a, **k):
+        found = [{"name": "Imre", "label": "Person", "score": 0.9}] if "Imre" in text else []
+        for spelling in ("Acme Corp.", "Acme Corp"):
+            if spelling in text:
+                found.append({"name": spelling, "label": "Organization", "score": 0.9})
+                break
+        return found
+
+    monkeypatch.setattr(extractor, "extract_entities", entities)
+    pipeline.build(ws)  # relationship mapping is off; dedupe merges the variants
+    assert set(store.indexed_document(ws, "org.md")[1]) == {"Imre", "Acme Corp"}
+
+    class TextSpelling(_Schema):
+        def extract(self, window, schema, include_confidence):
+            fact = {
+                "head": {"text": "Imre", "confidence": 0.9},
+                "tail": {"text": "Acme Corp.", "confidence": 0.9},
+            }
+            return {"relation_extraction": {"works at": [fact]}}
+
+    monkeypatch.setattr(extractor, "_load_gliner2", lambda: None)
+    monkeypatch.setattr(extractor, "_gliner2_model", TextSpelling())
+    monkeypatch.setattr(extractor, "extract_relations_gliner2", _real_gliner2_relations)
+    _map_with(ws, "gliner2")
+    pipeline.build(ws)
+
+    facts = relstore.facts_for_entity(ws, "Imre")
+    assert [(f["predicate"], f["other"]) for f in facts] == [("works_at", "Acme Corp")]
+
+
+def test_an_llm_endpoint_in_a_variant_spelling_matches_the_known_name():
+    out = '[{"source":"Imre","target":"Acme Corp.","type":"works_at","strength":4}]'
+    assert relations.parse_relations(out, ["Imre", "Acme Corp"]) == [
+        ("Imre", "Acme Corp", "works_at", 4.0)
+    ]
