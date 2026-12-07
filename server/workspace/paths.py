@@ -74,30 +74,45 @@ def _atomic_write_bytes(full: str, data: bytes) -> None:
 
 def _create_new_text(full: str, content: str) -> None:
     """Create ``full`` holding ``content`` as UTF-8, only if nothing is at
-    that path. Anything there (a file, a folder, a symlink, a dangling one
-    too) raises FileExistsError and stays as it is.
-
-    The check and the create are one system call (O_CREAT with O_EXCL), so
-    a file that another program saves at any moment before it is never
-    replaced: there is no window between a test for the path and the write.
-    The new file gets the process umask default, as a plain open() gives. A
-    write that fails after the create removes the partial file: it is this
-    call's own, and it must not stand in the way of the next create.
-    """
+    that path (see :func:`_create_new_file`)."""
     data = content.encode("utf-8")
-    os.makedirs(os.path.dirname(full) or ".", exist_ok=True)
-    fd = os.open(full, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+    _create_new_file(full, lambda f: f.write(data))
+
+
+def _create_new_file(full: str, fill) -> None:
+    """Create ``full`` only if nothing is at that path. ``fill`` writes the
+    content to the open binary file it is given. Anything at the path (a
+    file, a folder, a symlink, a dangling one too) raises FileExistsError
+    and stays as it is.
+
+    The content goes to a private temporary file in the destination's
+    folder (the same volume) and is complete and on disk before anything
+    appears at ``full``. Then one system call publishes it: a hard link
+    to ``full``, which fails with EEXIST when the path is taken, so a file
+    another program saves at any moment before it is never replaced. The
+    new file gets the process umask default, as a plain open() gives.
+
+    Every exit removes only the private file. The destination path is
+    never removed: after a failure, what is there belongs to another writer.
+    A volume that has no hard links (FAT, exFAT) refuses the create.
+    """
+    parent = os.path.dirname(full) or "."
+    os.makedirs(parent, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=parent, prefix=f".{os.path.basename(full)}.", suffix=".tmp")
     try:
         with os.fdopen(fd, "wb") as f:
-            f.write(data)
+            fill(f)
             f.flush()
             os.fsync(f.fileno())
-    except BaseException:
+        umask = os.umask(0)
+        os.umask(umask)
+        os.chmod(tmp, 0o666 & ~umask)
+        os.link(tmp, full, follow_symlinks=False)
+    finally:
         try:
-            os.remove(full)
-        except OSError:
-            pass
-        raise
+            os.remove(tmp)
+        except OSError as e:
+            log.warning("create %s: private file %s not removed: %s", full, tmp, e)
 
 
 def _resolve_path(path: str) -> str:
