@@ -194,6 +194,30 @@ describe('opens', () => {
 });
 
 describe('re-reads', () => {
+  it.each(['succeeds', 'fails'] as const)(
+    'a pending first refresh cannot steal the third refresh after the second %s', async (outcome) => {
+      const server = fakeServer('arrival');
+      useWorkspaceStore.getState().openTab(PATH, 'initial', 'plaintext');
+      renderPanel();
+      server.files[ALPHA][PATH] = 'first';
+      refreshNotice(ALPHA, [PATH]);
+      server.files[ALPHA][PATH] = 'second';
+      if (outcome === 'fails') server.connected = BETA; // the server refuses the expected root
+      refreshNotice(ALPHA, [PATH]);
+      await release(server, 1);
+      const beforeThird = outcome === 'fails' ? 'initial' : 'second';
+      expect(tabs()[0].content).toBe(beforeThird);
+
+      server.connected = ALPHA;
+      server.files[ALPHA][PATH] = 'third';
+      refreshNotice(ALPHA, [PATH]);
+      await release(server, 0);
+      expect(tabs()[0].content).toBe(beforeThird);
+      await release(server, 2);
+      expect(tabs()[0]).toMatchObject({ content: 'third', originalContent: 'third', isDirty: false });
+    },
+  );
+
   it('a stale re-read cannot overwrite the tab opened again at the same path', async () => {
     const server = fakeServer('arrival');
     server.files[ALPHA][PATH] = 'v1';

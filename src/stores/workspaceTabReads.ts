@@ -67,8 +67,9 @@ export async function openFileTab(path: string): Promise<void> {
  *  bytes), and the synthetic comparison tab. */
 const NO_TEXT_VIEWERS = new Set<EditorTab['viewerType']>(['image', 'pdf', 'binary', 'diff']);
 
-/** The newest re-read per tab opening. */
-const rereadSeq = new Map<number, number>();
+/** A fresh token per read: clearing the newest one cannot let a later read
+ *  reuse the identity of an older request still in flight. */
+const latestReread = new Map<number, symbol>();
 
 /**
  * Re-read open tabs after workspace files changed (AI writes, approvals, the
@@ -94,20 +95,20 @@ export function rereadOpenTabs(files: string[] | null | undefined, root?: string
 }
 
 async function rereadTab(path: string, instanceId: number, root: string): Promise<void> {
-  const seq = (rereadSeq.get(instanceId) ?? 0) + 1;
-  rereadSeq.set(instanceId, seq);
-  const newest = () => rereadSeq.get(instanceId) === seq;
+  const token = Symbol();
+  latestReread.set(instanceId, token);
+  const newest = () => latestReread.get(instanceId) === token;
   let data;
   try {
     data = await readWorkspaceFile(path, root);
   } catch {
     // The file is gone, or its folder is no longer connected.
-    if (newest()) rereadSeq.delete(instanceId);
+    if (newest()) latestReread.delete(instanceId);
     return;
   }
   // A newer re-read of this tab answers for it.
   if (!newest()) return;
-  rereadSeq.delete(instanceId);
+  latestReread.delete(instanceId);
   if (!('content' in data) || typeof data.content !== 'string') return;
   const store = useWorkspaceStore.getState();
   const current = store.editorTabs.find((t) => t.instanceId === instanceId);
