@@ -20,7 +20,7 @@ import {
   getChatStore,
   getTranscriptionStore,
 } from '@/stores/sessionRuntimes';
-import { useSessionStore } from '@/stores/sessionStore';
+import { reloadHistory, useSessionStore } from '@/stores/sessionStore';
 import { newRowId } from '@/stores/chatStore';
 import { refreshSessionUsage } from '@/stores/sessionUsage';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -112,7 +112,18 @@ export const MAX_ACTIVE_SESSIONS = 8;
 interface ChatJsonReply {
   queued_into_running_turn?: boolean;
   error?: string;
+  /** STALE_HISTORY: the request carried an older history_rev than the
+   *  stored chat (a Clear or a versions operation came first); nothing of it
+   *  was queued or run (server/chat/request_rev.py). */
+  error_code?: string;
   detail?: unknown;
+}
+
+/** A refusal of a request sent before the chat's history changed: this
+ *  window's copy is old, so it loads the stored chat again. */
+function reloadIfStale(sessionId: string, data: ChatJsonReply | null): void {
+  if (data?.error_code !== 'STALE_HISTORY') return;
+  reloadHistory(sessionId).catch((err) => console.warn('Failed to reload the chat history:', err));
 }
 
 function isJsonReply(response: Response): boolean {
@@ -366,10 +377,9 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
       // carries the results in its history.
       if (opts?.runtimeWake) return false;
       let msg = 'This session is busy. If it looks stuck, reset it from the chat ⋯ menu.';
-      try {
-        const data = await response.json() as { error?: string };
-        if (data?.error) msg = data.error;
-      } catch { /* keep the fallback message */ }
+      const data = await readJsonReply(response);
+      if (data?.error) msg = data.error;
+      reloadIfStale(activeSessionId, data);
       useUIStore.getState().addToast({
         type: 'error',
         message: msg,
@@ -640,9 +650,11 @@ export function useChatStream(): UseChatStreamReturn {
     if (held) chat.queueMidTurnNote(note);
 
     let delivered = false;
+    let stale: ChatJsonReply | null = null;
     try {
-      // Deliberately a minimal body: the backend only needs `question` +
-      // `session_id` to queue it into the turn that's actually running.
+      // Deliberately a minimal body: the backend only needs `question`,
+      // `session_id` and `history_rev` to queue it into the turn that's
+      // actually running.
       // `midturn` tells it this body may ONLY be queued: if the turn took its
       // last look at the inbox before the request arrived, the backend
       // answers 409 instead of starting a fresh turn from an incomplete
@@ -652,12 +664,21 @@ export function useChatStream(): UseChatStreamReturn {
       const response = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question, session_id: activeSessionId, midturn: true }),
+        // The revision of the chat the message was typed in: one sent
+        // before a Clear is refused (server/chat/request_rev.py).
+        body: JSON.stringify({
+          question,
+          session_id: activeSessionId,
+          midturn: true,
+          history_rev: getChatStore(activeSessionId).getState().historyRev,
+        }),
       });
       // Delivered only when the server SAYS it queued the text; a 200 alone
       // (or any other JSON body) is not a confirmation.
-      if (response.ok && isJsonReply(response)) {
-        delivered = (await readJsonReply(response))?.queued_into_running_turn === true;
+      if (isJsonReply(response)) {
+        const data = await readJsonReply(response);
+        delivered = response.ok && data?.queued_into_running_turn === true;
+        if (data?.error_code === 'STALE_HISTORY') stale = data;
       } else {
         void response.body?.cancel();
       }
@@ -673,6 +694,10 @@ export function useChatStream(): UseChatStreamReturn {
       // already running, not a turn of its own. Without this, the silence
       // after sending read as a lost message.
       toastQueuedIntoRunningTurn();
+    } else if (stale) {
+      if (held) getChatStore(activeSessionId).getState().dropMidTurnNote(note);
+      useUIStore.getState().addToast({ type: 'error', message: stale.error ?? 'Not delivered.', duration: 5000 });
+      reloadIfStale(activeSessionId, stale);
     } else {
       if (held) getChatStore(activeSessionId).getState().dropMidTurnNote(note);
       useUIStore.getState().addToast({

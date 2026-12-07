@@ -931,52 +931,62 @@ async def chat_endpoint(request: Request):
     # the user nothing was sent.
     is_new_turn = approved_tool_result is None
     midturn_only = bool(body.get("midturn"))
-    _busy_since = stream_slot.active_streams.get(session_id)
-    _now = time.monotonic()
-    _last_seen = stream_slot.heartbeats.get(session_id, _busy_since)
-    _slot_live = stream_slot.is_live(session_id, _now)
-    _turn_ending = False
-    if runtime_wake and _slot_live:
-        # A turn started meanwhile (another window, or the user): it carries
-        # the results in its history, and the wake text is no user message
-        # to fold into it.
-        return JSONResponse(
-            {"queued_into_running_turn": False, "error": "session_busy"}, status_code=409
-        )
-    from server.tasks import delivery
+    # A request sent before a Clear or another versions operation is
+    # refused before any of it is queued or starts a turn. The check and
+    # the push or the claim below run under the session's store lock with
+    # no await between them, so the operation cannot land in between
+    # (server/chat/request_rev.py).
+    from server.chat import request_rev
 
-    if runtime_wake and not delivery.wake_has_news(session_id, body.get("runtime_wake")):
-        # The chat has every result this wake names (a turn read them with
-        # a call of its own, from its inbox or in its history): a turn for
-        # them would answer a second time. No turn, no model call, no row.
-        log.info("Session %s: wake refused, the chat has every result it names", session_id)
-        return JSONResponse(
-            {"queued_into_running_turn": False, "error": delivery.NOTHING_TO_REPORT},
-            status_code=409,
-        )
-    if is_new_turn and _slot_live:
-        from server.chat.engine.midturn_inbox import push as _push_midturn
+    with request_rev.held(session_id, body) as _refused:
+        if _refused is not None:
+            return _refused
+        _busy_since = stream_slot.active_streams.get(session_id)
+        _now = time.monotonic()
+        _last_seen = stream_slot.heartbeats.get(session_id, _busy_since)
+        _slot_live = stream_slot.is_live(session_id, _now)
+        _turn_ending = False
+        if runtime_wake and _slot_live:
+            # A turn started meanwhile (another window, or the user): it carries
+            # the results in its history, and the wake text is no user message
+            # to fold into it.
+            return JSONResponse(
+                {"queued_into_running_turn": False, "error": "session_busy"}, status_code=409
+            )
+        from server.tasks import delivery
 
-        if _push_midturn(session_id, question):
-            return JSONResponse({"queued_into_running_turn": True})
-        # The running turn has already taken its last look at the inbox and
-        # is ending: queued, this text would never be read. It is not running
-        # any more for this message, which starts the next turn instead.
-        _turn_ending = True
-    if midturn_only:
-        return JSONResponse(
-            {"queued_into_running_turn": False, "error": "no_running_turn"}, status_code=409
-        )
-    if _turn_ending:
-        log.info("Session %s: the running turn is ending; starting the next one", session_id)
-    elif _busy_since is not None and not _slot_live:
-        log.warning(
-            "Reclaiming stale stream slot for session %s (age %.0fs)",
-            session_id,
-            _now - _last_seen,
-        )
-    stream_token: float = _now
-    stream_slot.claim(session_id, stream_token, fresh=is_new_turn)
+        if runtime_wake and not delivery.wake_has_news(session_id, body.get("runtime_wake")):
+            # The chat has every result this wake names (a turn read them with
+            # a call of its own, from its inbox or in its history): a turn for
+            # them would answer a second time. No turn, no model call, no row.
+            log.info("Session %s: wake refused, the chat has every result it names", session_id)
+            return JSONResponse(
+                {"queued_into_running_turn": False, "error": delivery.NOTHING_TO_REPORT},
+                status_code=409,
+            )
+        if is_new_turn and _slot_live:
+            from server.chat.engine.midturn_inbox import push as _push_midturn
+
+            if _push_midturn(session_id, question):
+                return JSONResponse({"queued_into_running_turn": True})
+            # The running turn has already taken its last look at the inbox and
+            # is ending: queued, this text would never be read. It is not running
+            # any more for this message, which starts the next turn instead.
+            _turn_ending = True
+        if midturn_only:
+            return JSONResponse(
+                {"queued_into_running_turn": False, "error": "no_running_turn"}, status_code=409
+            )
+        if _turn_ending:
+            log.info("Session %s: the running turn is ending; starting the next one", session_id)
+        elif _busy_since is not None and not _slot_live:
+            log.warning(
+                "Reclaiming stale stream slot for session %s (age %.0fs)",
+                session_id,
+                _now - _last_seen,
+            )
+        stream_token: float = _now
+        stream_slot.claim(session_id, stream_token, fresh=is_new_turn)
     # The turn has its history from here on: bind which revision of the chat
     # it is and which rows it holds, for the summary a long turn leaves
     # (turn_end_compaction.py).

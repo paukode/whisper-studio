@@ -169,6 +169,39 @@ describe('useChatStream', () => {
       expect(s.isStreaming).toBe(true);
     });
 
+    it('carries the chat revision, and a refusal as stale is not delivered and says why', async () => {
+      useSessionStore.setState({ currentSessionId: 'stale-sess', liveSessions: {}, sessions: [] });
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            queued_into_running_turn: false,
+            error: 'This chat changed after the message was sent.',
+            error_code: 'STALE_HISTORY',
+            history_rev: 3,
+          }),
+          { status: 409, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+      const store = getChatStore('stale-sess');
+      store.getState().setHistory([], {}, 2);
+      store.getState().startTurn('streaming');
+      const addToast = vi.spyOn(useUIStore.getState(), 'addToast');
+
+      const { result } = renderHook(() => useChatStream());
+      let delivered: boolean | undefined;
+      await act(async () => {
+        delivered = await result.current.sendMidTurn('words from before the clear');
+      });
+
+      expect(delivered).toBe(false);
+      const [, init] = fetchSpy.mock.calls.find(([url]) => String(url) === '/api/chat')!;
+      expect(JSON.parse(String(init!.body))).toMatchObject({ midturn: true, history_rev: 2 });
+      expect(store.getState().pendingMidTurn).toEqual([]);
+      expect(addToast).toHaveBeenCalledWith(expect.objectContaining({
+        message: 'This chat changed after the message was sent.',
+      }));
+    });
+
     it('not delivered: shows nothing, resolves false, and closes the stray response', async () => {
       useSessionStore.setState({ currentSessionId: 'race-sess', liveSessions: {}, sessions: [] });
       const cancel = vi.fn();
