@@ -727,6 +727,20 @@ def test_missed_fire_finds_a_weekly_run_older_than_two_days():
     assert CS.missed_fire(sch, "2026-11-30T09:00:30Z", now) is None
 
 
+def test_missed_fire_counts_the_next_minute_after_a_late_run_start():
+    from datetime import datetime
+
+    # 09:00 and 09:01 on Mondays. The 09:00 run started 59.5 s late, so the
+    # 09:01 fire came after it and was missed.
+    sch = {"type": "cron", "hour": 9, "minute": "0,1", "day_of_week": "mon", "tz": "UTC"}
+    now = datetime(2026, 11, 26, 12, 0, tzinfo=UTC)
+    nine_one = datetime(2026, 11, 23, 9, 1, tzinfo=UTC)
+    assert CS.missed_fire(sch, "2026-11-23T09:00:59.500Z", now) == nine_one
+    assert CS.missed_fire(sch, "2026-11-23T09:00:00.300Z", now) == nine_one
+    # A run that started at 09:01 itself missed nothing.
+    assert CS.missed_fire(sch, "2026-11-23T09:01:00.200Z", now) is None
+
+
 class _HardLimit:
     """Fail the test after ``seconds`` in place of a hang. SIGALRM stops a
     loop that never returns, which no assertion after the call can do."""
