@@ -307,6 +307,8 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
   const skippedCards = isContinuation || opts?.runtimeWake ? [] : [...store().skippedCards];
 
   // Add user message (unless hidden or continuation)
+  // The id the store gave the user row: a 409 below takes it back.
+  let userRowId: string | undefined;
   if (!opts?.hideUserMessage && !isContinuation) {
     const displayQuestion = buildDisplayQuestion(question, opts);
     const userMsg: ChatMessage = {
@@ -319,6 +321,7 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
       ...(opts?.command ? { command: opts.command } : {}),
     };
     store().addMessage(userMsg);
+    userRowId = store().messages[store().messages.length - 1]?.id;
   }
 
   // A genuinely new turn (not a continuation) starts with a clean auto-mode
@@ -409,6 +412,11 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
       // suspended/abandoned). Surface the server's actionable guidance: the
       // slot auto-reclaims after a short timeout, or the user can reset it
       // immediately from the chat ⋯ menu.
+      // The server did not take the message: its bubble goes, and the
+      // composer gets the text back (ChatInput), so it shows one time.
+      if (userRowId) {
+        store().setMessages(store().messages.filter((m) => m.id !== userRowId));
+      }
       store().finishStream(undefined, leg);
       // A wake that found a turn running has nothing to say: that turn
       // carries the results in its history.
