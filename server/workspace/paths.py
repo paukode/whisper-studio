@@ -56,9 +56,7 @@ def _atomic_write_bytes(full: str, data: bytes) -> None:
             # New file: match a plain open()'s umask-derived permissions
             # rather than mkstemp's 0o600, which would silently tighten
             # new files.
-            umask = os.umask(0)
-            os.umask(umask)
-            target_mode = 0o666 & ~umask
+            target_mode = 0o666 & ~_UMASK
         # Applied to the temp file so the atomic replace lands with the right
         # permissions (no window where ``full`` carries the wrong mode).
         os.chmod(tmp, target_mode)
@@ -70,6 +68,18 @@ def _atomic_write_bytes(full: str, data: bytes) -> None:
         except OSError:
             pass
         raise
+
+
+def _process_umask() -> int:
+    """The process umask. Read once, at import: reading it means setting it,
+    and the umask is shared by every thread of the process, so a read during
+    a request could let another thread create a file with open permissions."""
+    mask = os.umask(0o022)
+    os.umask(mask)
+    return mask
+
+
+_UMASK = _process_umask()
 
 
 def _create_new_text(full: str, content: str) -> None:
@@ -104,9 +114,7 @@ def _create_new_file(full: str, fill) -> None:
             fill(f)
             f.flush()
             os.fsync(f.fileno())
-        umask = os.umask(0)
-        os.umask(umask)
-        os.chmod(tmp, 0o666 & ~umask)
+        os.chmod(tmp, 0o666 & ~_UMASK)
         os.link(tmp, full, follow_symlinks=False)
     finally:
         try:
