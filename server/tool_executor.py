@@ -784,6 +784,7 @@ async def process_tool_results(
     unattended: bool = False,
     workspace_latch=None,
     ask_person=None,
+    slot_token: float | None = None,
 ) -> tuple[list[dict], list[str], bool, bool]:
     """Post-process completed tool states into Bedrock messages and SSE events.
 
@@ -839,6 +840,7 @@ async def process_tool_results(
             cost_session_id=cost_session_id,
             unattended=unattended,
             ask_person=ask_person,
+            slot_token=slot_token,
         )
     finally:
         reset_turn_latch(latch_token)
@@ -856,6 +858,7 @@ async def _process_tool_results(
     cost_session_id: str,
     unattended: bool,
     ask_person=None,
+    slot_token: float | None = None,
 ) -> tuple[list[dict], list[str], bool, bool]:
     """process_tool_results' body, run under the turn's workspace latch."""
     from server.chat import result_store
@@ -961,6 +964,7 @@ async def _process_tool_results(
                 cost_session_id=cost_session_id,
                 unattended=unattended,
                 ask_person=ask_person,
+                slot_token=slot_token,
             )
             if step.kind == APPROVAL_PAUSE:
                 has_pending_approval = True

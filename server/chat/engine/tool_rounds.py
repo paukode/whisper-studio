@@ -26,6 +26,7 @@ import logging
 import time
 from dataclasses import dataclass, field
 
+from server.chat import stream_slot
 from server.utils import ndjson_dumps
 
 from .cache_watch import latch_key
@@ -228,6 +229,7 @@ async def run_tool_round(
                     # Pre-approved actions run in there, under the batch's latch.
                     workspace_latch=ctx.ws_latch,
                     ask_person=ctx.ask_person,
+                    slot_token=ctx.slot_token,
                 ),
             )
             async for _frame in _relay(_gate_task):
@@ -243,13 +245,15 @@ async def run_tool_round(
 
         outcome.tool_results = tool_results
 
-        for evt in sse_events:
-            yield f"data: {evt}\n\n"
-
         if has_user_question or has_pending_approval:
-            # Stash the paused conversation so the continuation turn can
-            # rebuild a well-formed request with placeholders replaced.
+            outcome.paused = True
+            if not stream_slot.owns(scope_id, ctx.slot_token):
+                return
+            # Publish before yielding any card: its answer can arrive as
+            # soon as the client sees it. No yield separates the slot check
+            # from this write, and no later write can resurrect the pause.
             paused_sessions[scope_id] = {
+                "slot_token": ctx.slot_token,
                 "messages": list(messages),
                 "pending_tool_results": list(tool_results),
                 "provider": ctx.adapter.provider,
@@ -277,7 +281,12 @@ async def run_tool_round(
                     ),
                 ),
             }
-            outcome.paused = True
+
+        for evt in sse_events:
+            if outcome.paused and not stream_slot.owns(scope_id, ctx.slot_token):
+                return
+            yield f"data: {evt}\n\n"
+        if outcome.paused:
             return
 
         log.info("Round %d: %d tool results, continuing loop", round_num, len(tool_results))

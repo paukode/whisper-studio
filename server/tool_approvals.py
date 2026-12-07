@@ -221,6 +221,7 @@ async def gate_approval(
     unattended: bool,
     card_for: CardFor | None = None,
     raise_card: bool = True,
+    slot_token: float | None = None,
     ask_person=None,
 ) -> ApprovalStep:
     """Decide what happens to ``state``, whose output is the ``[WS_APPROVAL]``
@@ -274,6 +275,7 @@ async def gate_approval(
                 cost_session_id=cost_session_id,
                 unattended=unattended,
                 ask_person=ask_person,
+                slot_token=slot_token,
             ),
             unattended=unattended,
         )
@@ -505,6 +507,12 @@ async def gate_approval(
         card_action = card_for.action
         payload = {**payload, **card_for.extra}
         summary = f"{card_for.lead}{summary}{card_for.tail}"
+    # A Clear during the permission check must not leave a runnable card
+    # behind. The tool round will discard this pause when it sees the lost slot.
+    from server.chat import stream_slot
+
+    if slot_token is not None and not stream_slot.owns(cost_session_id, slot_token):
+        return ApprovalStep(PAUSE)
     card_id = cards.issue(
         session_id=cost_session_id, action=card_action, payload=payload, tool_use_id=state.tool_id
     )

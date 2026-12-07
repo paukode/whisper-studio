@@ -249,7 +249,7 @@ async def _run_grounding(
 # store shared by every provider path). The continuation turn pops this state,
 # substitutes the approved tool_use_id's real result, and resumes the loop.
 from server.approval import cards as approval_cards  # noqa: E402
-from server.chat.engine.pause import paused_sessions  # noqa: E402
+from server.chat.engine.pause import answers_this_pause, paused_sessions  # noqa: E402
 from server.chat.resume import resume_messages, resume_with_message  # noqa: E402
 
 
@@ -964,7 +964,31 @@ async def chat_endpoint(request: Request):
                 {"queued_into_running_turn": False, "error": delivery.NOTHING_TO_REPORT},
                 status_code=409,
             )
-        if is_new_turn and _slot_live:
+        # Bind a resume to one pause before setup can yield. A late answer
+        # (including a skipped card) cannot take a different turn's pause,
+        # nor take a running turn's slot while it has no card to answer.
+        answers = []
+        if not is_new_turn:
+            answers = (
+                approved_tool_result
+                if isinstance(approved_tool_result, list)
+                else [approved_tool_result]
+            )
+            if not answers or not all(isinstance(a, dict) for a in answers):
+                return JSONResponse(
+                    {"error": "A card answer must name a tool call."}, status_code=400
+                )
+        card_ids = skipped_cards or [str(a.get("tool_use_id") or "") for a in answers]
+        paused = paused_sessions.get(session_id)
+        resuming = not is_new_turn or bool(skipped_cards)
+        if resuming and (
+            (paused is not None and not answers_this_pause(paused, card_ids))
+            or (_slot_live and (paused is None or paused.get("slot_token") != _busy_since))
+        ):
+            return JSONResponse(
+                {"error": "That card does not belong to the current turn."}, status_code=409
+            )
+        if is_new_turn and _slot_live and not (skipped_cards and paused):
             from server.chat.engine.midturn_inbox import push as _push_midturn
 
             if _push_midturn(session_id, question):
@@ -987,30 +1011,18 @@ async def chat_endpoint(request: Request):
             )
         stream_token: float = _now
         stream_slot.claim(session_id, stream_token, fresh=is_new_turn)
-    # The turn has its history from here on: bind which revision of the chat
-    # it is and which rows it holds, for the summary a long turn leaves
-    # (turn_end_compaction.py).
+        if is_new_turn:
+            # A new message supersedes the old pause. Keep it for setup only
+            # when that message explicitly skips its cards.
+            paused_sessions.pop(session_id, None)
+            if not skipped_cards:
+                paused = None
+    # Messages, latched adapter and summary source come from the same pause.
     from server.chat import turn_end_compaction
 
-    # A message that skips a card continues the paused turn on the paused
-    # messages: the source of that turn stays.
-    resumes_paused = bool(skipped_cards) and session_id in paused_sessions
-    # A continuation is the turn that paused: it keeps the source of that
-    # turn, which the paused state holds. The source goes with the turn
-    # (TurnContext.turn_source), never with the session.
-    _paused_turn = paused_sessions.get(session_id) if resumes_paused or not is_new_turn else None
     turn_source = turn_end_compaction.bind_source(
-        body.get("history_rev"),
-        chat_history,
-        resumed=(_paused_turn or {}).get("turn_source"),
+        body.get("history_rev"), chat_history, resumed=(paused or {}).get("turn_source")
     )
-    superseded_pause = None
-    if is_new_turn:
-        # A new turn ends the turn a card paused. With skipped_cards it
-        # continues that turn (kept here); otherwise a later answer to the
-        # card resumes over the history the client sends, which holds this
-        # turn too, never over the paused turn's older messages.
-        superseded_pause = paused_sessions.pop(session_id, None)
 
     def _heartbeat() -> None:
         stream_slot.beat(session_id, stream_token)
@@ -1404,22 +1416,21 @@ async def chat_endpoint(request: Request):
         # The adapter of the turn this request continues (tool_rounds.py).
         _latched_turn = None
 
-        if approved_tool_result:
-            # Continuation turn. `approved_tool_result` accepts two shapes:
-            #   1. A single dict {tool_use_id, content}     — approval flow,
-            #                                                 single AskUser
-            #   2. A list of those dicts                     — multi-question batch
-            #                                                 submit (tabbed card)
-            if isinstance(approved_tool_result, list):
-                answers = approved_tool_result
-            else:
-                answers = [approved_tool_result]
+        if resuming:
+            # Setup awaited mentions and attachments. A reset or a second
+            # claim meanwhile can replace both the slot and the card. Leave
+            # that turn's pause and approval records alone.
+            if not stream_slot.owns(session_id, stream_token) or (
+                not is_new_turn and paused_sessions.get(session_id) is not paused
+            ):
+                return JSONResponse(
+                    {"error": "The turn waiting on that card was replaced."}, status_code=409
+                )
+            if not is_new_turn:
+                paused_sessions.pop(session_id, None)
+            approval_cards.close_answered(session_id, card_ids)
 
-            paused = paused_sessions.pop(session_id, None)
-            # The answer closes its approval cards: a denied card cannot run later.
-            approval_cards.close_answered(
-                session_id, [str(a.get("tool_use_id") or "") for a in answers]
-            )
+        if not is_new_turn:
             _latched_turn = (paused or {}).get("latched")
             if not paused:
                 log.warning(
@@ -1577,7 +1588,7 @@ async def chat_endpoint(request: Request):
 
             if not is_local_model(model_key):
                 inject_turn_state(messages, _turn_state)
-            if not (skipped_cards and superseded_pause):
+            if not (skipped_cards and paused):
                 # The model reads every report row of the history this turn
                 # runs on, so no wake turn and no background update reports
                 # them again. A turn that resumes a paused one runs on the
@@ -1600,9 +1611,7 @@ async def chat_endpoint(request: Request):
             # appended (and every rebuilt history row) is never duplicated.
             messages = ensure_attachments_present(messages, session_id)
             if skipped_cards:
-                # The skipped approval cards cannot run later either.
-                approval_cards.close_answered(session_id, skipped_cards)
-                messages = resume_with_message(messages, skipped_cards, superseded_pause)
+                messages = resume_with_message(messages, skipped_cards, paused)
 
         # On-device models bypass Bedrock entirely (isolated local runtime). Branch
         # BEFORE compaction — compaction itself calls Bedrock, so a local turn must
