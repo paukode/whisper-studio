@@ -13,6 +13,17 @@ const NOTEBOOK_EXTS = new Set(['.ipynb']);
 /** Extensions handled as markdown preview */
 export const MARKDOWN_EXTS = new Set(['.md', '.mdx']);
 
+/** One relative file name for the tree (./notes.txt), search and watcher
+ *  (notes.txt). Only remove redundant POSIX separators and dot components.
+ *  A backslash is a filename character, and `..` can cross a symlink. Keep
+ *  absolute paths absolute and a final slash or dot directory-only. */
+export function workspaceFilePath(path: string): string {
+  if (!path.includes('/') || path.startsWith('/')) return path;
+  return path.split('/')
+    .filter((part, i, parts) => i === parts.length - 1 || (part !== '' && part !== '.'))
+    .join('/');
+}
+
 export function getExtension(path: string): string {
   const name = (path.split('/').pop() ?? '').toLowerCase();
   const dotIdx = name.lastIndexOf('.');

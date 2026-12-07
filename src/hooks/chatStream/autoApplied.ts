@@ -1,4 +1,5 @@
 import { readWorkspaceFile } from '@/api/workspace';
+import { workspaceFilePath } from '@/services/workspaceFiles';
 import { useUIStore } from '@/stores/uiStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import type { EditorTab } from '@/types/workspace';
@@ -29,6 +30,7 @@ export function syncAutoAppliedTab(
   written: string | undefined,
   workspaceRoot?: string | null,
 ): void {
+  path = workspaceFilePath(path);
   const ws = useWorkspaceStore.getState();
   const root = workspaceRoot || useUIStore.getState().wsPath || undefined;
   const tab = ws.editorTabs.find((t) => t.path === path);

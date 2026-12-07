@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { FileTreeEntry, EditorTab } from '@/types/workspace';
 import { dialogConfirm, useUIStore } from './uiStore';
 import { listDir } from '@/api/workspace';
+import { workspaceFilePath } from '@/services/workspaceFiles';
 
 /** The connected root a new tab belongs to (undefined with none). */
 const currentRoot = (): string | undefined => useUIStore.getState().wsPath || undefined;
@@ -42,6 +43,7 @@ const endOpens = (path: string): void => {
 };
 
 export function beginOpen(path: string, root: string): OpenTicket {
+  path = workspaceFilePath(path);
   endOpens(path);
   return { path, root, epoch: useUIStore.getState().wsEpoch, seq: openSeq.get(path)! };
 }
@@ -158,7 +160,7 @@ const ROOT_DIR = '.';
  *  the root ('.') prefixes every child path with "./" and the watcher does
  *  not, so without this no folder or tab below the root ever matched. */
 export function eventPath(path: string): string {
-  return path === ROOT_DIR ? '' : path.replace(/^\.\//, '');
+  return path === ROOT_DIR ? '' : workspaceFilePath(path);
 }
 
 /** The newest reload request per folder, so a slower earlier listing of the
@@ -206,6 +208,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   },
 
   openTab: (path: string, content: string, language: string, viewerType?: EditorTab['viewerType']) => {
+    path = workspaceFilePath(path);
     let { editorTabs } = get();
     const existing = editorTabs.find((tab) => tab.path === path);
     if (existing && inConnectedRoot(existing)) {
@@ -248,6 +251,8 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   openDiffTab: (leftPath: string, leftContent: string, rightPath: string, rightContent: string, language: string) => {
     // Synthetic tab key: it is never a real file path, so every file
     // operation (read/save/reload) short-circuits on viewerType === 'diff'.
+    leftPath = workspaceFilePath(leftPath);
+    rightPath = workspaceFilePath(rightPath);
     const key = `${leftPath} ↔ ${rightPath}`;
     const { editorTabs } = get();
     if (editorTabs.some((tab) => tab.path === key)) {
@@ -273,6 +278,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   },
 
   closeTab: (path: string) => {
+    path = workspaceFilePath(path);
     // An open of this path still reading the file must not bring it back.
     endOpens(path);
     const { editorTabs, activeTabPath } = get();
@@ -301,6 +307,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   },
 
   confirmCloseTab: async (path: string) => {
+    path = workspaceFilePath(path);
     const { editorTabs, closeTab } = get();
     const tab = editorTabs.find((t) => t.path === path);
     if (tab?.isDirty) {
@@ -329,6 +336,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   },
 
   setActiveTab: (path: string) => {
+    path = workspaceFilePath(path);
     const { editorTabs } = get();
     const exists = editorTabs.some((tab) => tab.path === path);
     if (exists) {
@@ -337,6 +345,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   },
 
   markDirty: (path: string, content: string) => {
+    path = workspaceFilePath(path);
     set((state) => ({
       editorTabs: state.editorTabs.map((tab) =>
         tab.path === path ? { ...tab, content, isDirty: true } : tab,
@@ -345,6 +354,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   },
 
   applyWrite: (path: string, content: string) => {
+    path = workspaceFilePath(path);
     set((state) => ({
       editorTabs: state.editorTabs.map((tab) =>
         tab.path === path
@@ -355,6 +365,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   },
 
   saveTab: async (path: string) => {
+    path = workspaceFilePath(path);
     const tab = get().editorTabs.find((t) => t.path === path);
     if (!tab) return;
     const connected = useUIStore.getState().wsPath;
@@ -399,6 +410,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   },
 
   refreshTabContent: (path: string, content: string) => {
+    path = workspaceFilePath(path);
     set((state) => ({
       editorTabs: state.editorTabs.map((tab) =>
         tab.path === path
@@ -409,6 +421,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   },
 
   setViewerType: (path: string, viewerType: EditorTab['viewerType']) => {
+    path = workspaceFilePath(path);
     set((state) => ({
       editorTabs: state.editorTabs.map((tab) =>
         tab.path === path ? { ...tab, viewerType } : tab,
@@ -417,6 +430,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   },
 
   toggleDiffMode: (path: string) => {
+    path = workspaceFilePath(path);
     set((state) => {
       if (!state.editorTabs.some((tab) => tab.path === path)) return state;
       return {

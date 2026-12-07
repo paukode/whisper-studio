@@ -13,7 +13,7 @@
  *    or an older re-read answering late, is left alone.
  */
 import { readWorkspaceFile, type BinaryFileInfo } from '@/api/workspace';
-import { textViewerFor } from '@/services/workspaceFiles';
+import { textViewerFor, workspaceFilePath } from '@/services/workspaceFiles';
 import type { EditorTab } from '@/types/workspace';
 import { getLangForPath } from '@/utils/languageDetection';
 import { useUIStore } from './uiStore';
@@ -21,6 +21,7 @@ import { beginOpen, eventPath, inConnectedRoot, openIsCurrent, useWorkspaceStore
 
 /** Open a workspace file in an editor tab, in the viewer its type needs. */
 export async function openFileTab(path: string): Promise<void> {
+  path = workspaceFilePath(path);
   const { openTab, editorTabs } = useWorkspaceStore.getState();
   // Already open. A tab of the same path kept from another root is a
   // different file: openTab replaces it, or keeps it when it holds unsaved

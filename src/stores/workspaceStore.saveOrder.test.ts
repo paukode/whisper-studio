@@ -111,6 +111,42 @@ describe('overlapping saves of one tab', () => {
     expect(tab()).toMatchObject({ content: 'B', originalContent: 'B', isDirty: false });
   });
 
+  it('orders tree and search saves as writes to one file, even across a reopen', async () => {
+    const server = fakeServer();
+    const ws = useWorkspaceStore.getState();
+    ws.openTab('./notes.txt', 'on disk', 'plaintext');
+    ws.markDirty('./notes.txt', 'tree edit');
+    const treeSave = ws.saveTab('./notes.txt');
+    ws.closeTab('./notes.txt');
+    ws.openTab('notes.txt', 'on disk', 'plaintext');
+    ws.markDirty('notes.txt', 'search edit');
+    const searchSave = ws.saveTab('notes.txt');
+
+    // Let the search write land first if the client sent both. The slow
+    // tree write would then replace a file the reopened tab says is clean.
+    if (server.sent().length === 2) {
+      await server.deliver(1);
+      await server.deliver(0);
+    } else {
+      await server.deliver(0);
+      await server.deliver(1);
+    }
+    await Promise.all([treeSave, searchSave]);
+    expect(server.disk.text).toBe('search edit');
+    expect(useWorkspaceStore.getState().editorTabs.find((t) => t.path === 'notes.txt')).toMatchObject({
+      path: 'notes.txt', content: 'search edit', originalContent: server.disk.text, isDirty: false,
+    });
+  });
+
+  it('does not merge paths with meaningful POSIX differences', () => {
+    const ws = useWorkspaceStore.getState();
+    const distinct = ['a/b', 'a\\b', 'a/B', 'a/link/../b', '/a/b'];
+    distinct.forEach((path) => ws.openTab(path, path, 'plaintext'));
+    ws.openTab('./a//./b', 'same file', 'plaintext');
+    expect(useWorkspaceStore.getState().editorTabs.map((t) => t.path)).toEqual([PATH, ...distinct]);
+    expect(useWorkspaceStore.getState().activeTabPath).toBe('a/b');
+  });
+
   it('a save answered after its tab closed never acknowledges the tab opened again', async () => {
     const server = fakeServer();
     const ws = useWorkspaceStore.getState();

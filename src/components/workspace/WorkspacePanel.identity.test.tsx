@@ -8,7 +8,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 // closes, opens again, or another folder connects, and check that no answer
 // lands in a tab or a cache entry it was not made for.
 const { getMock } = vi.hoisted(() => ({ getMock: vi.fn() }));
-vi.mock('@/api/client', () => ({ get: getMock, post: vi.fn(), put: vi.fn() }));
+vi.mock('@/api/client', () => ({ get: getMock, post: vi.fn().mockResolvedValue({}), put: vi.fn() }));
 vi.mock('@/api/workspace', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/workspace')>()),
   indexStatus: vi.fn(async () => ({ indexed: false, building: false })),
@@ -26,6 +26,7 @@ vi.mock('./MonacoEditor', () => ({
   MonacoEditor: ({ content }: { content: string }) => <textarea aria-label="editor" value={content} readOnly />,
 }));
 
+import { openFileTab } from '@/stores/workspaceTabReads';
 import { useUIStore } from '@/stores/uiStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { WorkspacePanel } from './WorkspacePanel';
@@ -61,7 +62,7 @@ function fakeServer(answerAt: 'arrival' | 'release') {
       const name = server.connected.split('/').pop();
       return { results: [{ path: `${name}-only/${q.get('q')}.txt` }] };
     }
-    const path = q.get('path') ?? '';
+    const path = (q.get('path') ?? '').replace(/^\.\//, ''); // same file on disk
     return { path, content: folder[path], size: folder[path].length };
   };
   getMock.mockImplementation((url: string) => {
@@ -123,6 +124,60 @@ afterEach(() => {
 });
 
 describe('opens', () => {
+  it('tree and search select one opening and keep its unsaved edits', async () => {
+    const server = fakeServer('arrival');
+    const tree = openFileTab(`./${PATH}`);
+    await release(server, 0);
+    await tree;
+    const id = tabs()[0].instanceId;
+    useWorkspaceStore.getState().markDirty(`./${PATH}`, 'still editing');
+    const search = openFileTab(PATH);
+    expect(server.reads).toBe(1);
+    await search;
+
+    expect(tabs()).toHaveLength(1);
+    expect(tabs()[0]).toMatchObject({ path: PATH, instanceId: id, content: 'still editing', isDirty: true });
+    expect(useWorkspaceStore.getState().activeTabPath).toBe(PATH);
+  });
+
+  it('only the later of two pending alias opens may supply content', async () => {
+    const server = fakeServer('arrival');
+    const tree = openFileTab(`./${PATH}`);
+    server.files[ALPHA][PATH] = 'new on disk';
+    const search = openFileTab(PATH);
+    await release(server, 0);
+    await tree;
+    expect(tabs()).toEqual([]);
+    await release(server, 1);
+    await search;
+    expect(tabs()).toHaveLength(1);
+    expect(tabs()[0]).toMatchObject({ path: PATH, content: 'new on disk' });
+  });
+
+  it('keeps a dirty tree tab when search selects the same path in another workspace', async () => {
+    const server = fakeServer('arrival');
+    const ws = useWorkspaceStore.getState();
+    ws.openTab(`./${PATH}`, 'original', 'plaintext');
+    ws.markDirty(`./${PATH}`, 'alpha edit');
+    useUIStore.getState().setWsConnected(true, BETA);
+    server.connected = BETA;
+    const search = openFileTab(PATH);
+    expect(server.reads).toBe(0);
+    await search;
+    expect(tabs()).toHaveLength(1);
+    expect(tabs()[0]).toMatchObject({ path: PATH, root: ALPHA, content: 'alpha edit', isDirty: true });
+    await expect(ws.saveTab(PATH)).rejects.toThrow('not the connected workspace');
+  });
+
+  it('a close by the other spelling cancels a pending open before the tab exists', async () => {
+    const server = fakeServer('arrival');
+    const opening = openFileTab(PATH);
+    useWorkspaceStore.getState().closeTab(`./${PATH}`);
+    await release(server, 0);
+    await opening;
+    expect(tabs()).toEqual([]);
+  });
+
   it('a stale open cannot reopen a closed tab', async () => {
     const server = fakeServer('arrival');
     renderPanel();

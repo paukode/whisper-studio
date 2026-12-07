@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { FileTreeEntry } from '@/types/workspace';
 import { listDir, renameFile } from '@/api/workspace';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
+import { workspaceFilePath } from '@/services/workspaceFiles';
 import { useUIStore } from '@/stores/uiStore';
 import { FileTreeNode } from './FileTreeNode';
 import { toError } from '@/utils/toError';
@@ -44,7 +45,7 @@ export const FileTree: React.FC<FileTreeProps> = ({
   }
 
   const handleSelect = useCallback((path: string) => {
-    setSelectedPath(path);
+    setSelectedPath(workspaceFilePath(path));
   }, []);
 
   // Load the root directory via react-query. A new queryKey on ROOT_PATH/wsPath
