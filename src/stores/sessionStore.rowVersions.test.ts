@@ -197,6 +197,33 @@ describe('a reconnect read crossing a save', () => {
     markQuestionsAnswered(SID, [{ tool_use_id: 'ask-1', content: 'north' }], true);
   };
 
+  it.each(['insert', 'update', 'other window'])('keeps the next answer if the GET sees the pending %s', async (kind) => {
+    const inserting = kind === 'insert';
+    const { api, store, chat, save, sentCard, changeCard } = await windowWith(inserting ? [ASKED] : [ASKED, card(2)]);
+    if (inserting) chat().addMessage(card());
+    else changeCard({ content: 'Choose a region' });
+    let acknowledge!: (result: { ok: boolean; revs: Record<string, number> }) => void;
+    vi.mocked(api.updateSession).mockReturnValueOnce(new Promise((resolve) => { acknowledge = resolve; }));
+    const pending = save();
+    await answerCard();
+    const rev = inserting ? undefined : 3;
+    const received = { ...sentCard(0)!, rev: kind === 'other window' ? 4 : rev };
+    if (kind === 'other window') received.content = 'Different question';
+    vi.mocked(api.getSession).mockResolvedValueOnce({ ...live, chatHistory: [ASKED, received] });
+    await store.reloadHistory(SID);
+    acknowledge({ ok: true, revs: rev ? { 'a-card': rev } : {} });
+    await pending;
+    await save();
+    if (kind === 'other window') {
+      expect(chat().messages[1]).toEqual(received);
+      expect(api.updateSession).toHaveBeenCalledTimes(1);
+    } else {
+      expect(chat().messages[1].userQuestions?.[0].answer).toBe('north');
+      expect(sentCard(1)?.userQuestions?.[0].answer).toBe('north');
+      expect(sentCard(1)?.rev).toBe(rev);
+    }
+  });
+
   it('keeps a new card the GET did not yet include when its save was acknowledged', async () => {
     const { api, store, chat, save } = await windowWith([ASKED]);
     let respond!: (value: Session) => void;

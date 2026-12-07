@@ -1,3 +1,4 @@
+import { hashKey } from '@tanstack/react-query';
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import type { Session, TranscriptSegment } from '@/types/session';
@@ -175,7 +176,7 @@ function noteSavedRevs(id: string, sent: ChatMessage[], revs: Record<string, num
  *  that waits for it. A save waits for the answer of the save before it:
  *  that answer gives the new version of each row it changed, and a second
  *  change of the same row must go with that version (see noteSavedRevs). */
-const savesInFlight = new Map<string, Promise<unknown>>();
+const savesInFlight = new Map<string, { promise: Promise<unknown>; sources: SaveSources }>();
 const queuedSaves = new Map<string, Promise<{ ok: boolean }>>();
 
 /** The folder connected when each session's current stream started (see
@@ -300,23 +301,26 @@ function withLocalChanges(
 ): ChatMessage[] | null {
   if (now === before) return null;
   const was = new Map(before.filter((row) => row.id).map((row) => [row.id, row]));
-  const changed = new Map<string, ChatMessage>();
-  const added: ChatMessage[] = [];
-  for (const row of now) {
-    if (!row.id) continue;
-    const old = was.get(row.id);
-    if (!old) added.push(row);
-    else if (old !== row) changed.set(row.id, row);
-  }
+  const pending = savesInFlight.get(id)?.sources;
+  const sent = pending && pending.historyRev === getChatStore(id).getState().historyRev
+    ? new Map(pending.messages.map((row) => [row.id, row])) : undefined;
+  const local = new Map(now.map((row) => [row.id, row]));
   const storedIds = new Set(stored.map((row) => row.id));
-  // A row the server wrote (a report, a summary) comes with the next load.
-  const extra = added.filter(
-    (row) => (row.role === 'user' || row.role === 'assistant') && !storedIds.has(row.id),
-  );
+  const extra = now.filter((row) => row.id && !was.has(row.id) && !storedIds.has(row.id)
+    && (row.role === 'user' || row.role === 'assistant'));
   let kept = false;
   const rows = stored.map((row) => {
-    const mine = row.id ? changed.get(row.id) : undefined;
-    if (!mine || (row.rev ?? 0) !== knownRev(id, mine)) return row;
+    if (!row.id) return row;
+    const mine = local.get(row.id);
+    const old = was.get(row.id);
+    if (!mine || mine === old) return row;
+    // A GET can see our insert/update before its PUT reply arrives. A row
+    // matching the sent contents (regardless of JSON key order) is also a
+    // valid base for the next edit. A different, newer stored row wins.
+    const sending = sent?.get(row.id);
+    if (sending && hashKey([{ ...sending, rev: row.rev }]) === hashKey([row])) {
+      if (mine === sending) return row;
+    } else if (!old || (row.rev ?? 0) !== knownRev(id, mine)) return row;
     kept = true;
     return row.rev === undefined ? mine : { ...mine, rev: row.rev };
   });
@@ -852,7 +856,7 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
       // One save waits, and it sends the rows as they are when it starts.
       let queued = queuedSaves.get(id);
       if (!queued) {
-        queued = ahead
+        queued = ahead.promise
           .catch(() => undefined)
           .then(() => {
             queuedSaves.delete(id);
@@ -866,10 +870,11 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
     // for foreground and background sessions.
     const sources = saveSources(id);
     if (!sources || heldByServer(id, sources)) return;
+    const baseAtSend = serverCopies.get(id);
     const saving = sessionsApi.updateSession(id, saveBody(sources));
-    savesInFlight.set(id, saving);
+    savesInFlight.set(id, { promise: saving, sources });
     const settled = () => {
-      if (savesInFlight.get(id) === saving) savesInFlight.delete(id);
+      if (savesInFlight.get(id)?.promise === saving) savesInFlight.delete(id);
     };
     saving.then(settled, settled);
     saving.then(
@@ -878,7 +883,11 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
         if (!get().liveSessions[id]) return;
         // The rows this save changed have a new version, also in a stale
         // save: the next change of one of them is sent with it.
-        if (result?.revs) noteSavedRevs(id, sources.messages, result.revs);
+        const held = serverCopies.get(id);
+        const { live, segments, speakerNames } = sources;
+        const metadata = { live, segments, speakerNames };
+        const sameRevision = getChatStore(id).getState().historyRev === sources.historyRev;
+        if (sameRevision && result?.revs) noteSavedRevs(id, sources.messages, result.revs);
         // A stale save did not store this chat history: the server's is
         // newer, so this window loads it instead of holding its own. Only
         // when the window still holds the rows it sent: rows added since
@@ -886,13 +895,15 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
         if (result?.stale) {
           // Only chat can be refused. The server did store the other fields
           // of this PUT, not any edits made since it was sent.
-          const { live, segments, speakerNames } = sources;
-          serverCopies.set(id, { ...serverCopies.get(id), live, segments, speakerNames });
+          serverCopies.set(id, { ...held, ...metadata });
           if (saveSources(id)?.messages !== sources.messages) return;
           void reloadHistory(id).catch((err) => reportSaveFailure(id, 'save', err));
           return;
         }
-        serverCopies.set(id, sources);
+        // A history read that crossed this PUT may have brought additional
+        // rows or a new revision. Its snapshot is not replaced by the PUT.
+        serverCopies.set(id, sameRevision && held?.messages === baseAtSend?.messages
+          ? sources : { ...held, ...metadata });
       },
       (err) => reportSaveFailure(id, 'save', err),
     );
