@@ -420,17 +420,26 @@ def fetch_page(url: str, offset: int | None, session_id: str) -> str:
     except _BlockedRedirect as e:
         log.warning("WebFetch blocked redirect to %s: %s", e.url, e.reason)
         return f"[error] blocked redirect to {e.reason}"
+    # An error text can carry the server's words (a reason phrase, a
+    # message), so it is outside content from the same source as the page.
     except urllib.error.HTTPError as e:
         log.warning("WebFetch HTTP error: %s %s", e.code, url)
-        return f"[Fetched {url}]\nStatus: {e.code} {e.reason}\n\n[HTTP error: the page could not be retrieved]"
+        return outside_content.frame(
+            f"[Fetched {url}]\nStatus: {e.code} {e.reason}\n\n"
+            "[HTTP error: the page could not be retrieved]",
+            url,
+            session_id,
+        )
     except urllib.error.URLError as e:
         log.warning("WebFetch URL error: %s %s", e.reason, url)
-        return f"[Fetched {url}]\nStatus: Connection failed\nError: {e.reason}"
+        return outside_content.frame(
+            f"[Fetched {url}]\nStatus: Connection failed\nError: {e.reason}", url, session_id
+        )
     except TimeoutError:
         return f"[Fetched {url}]\nStatus: Timeout\n\n[Request timed out after 15 seconds]"
     except Exception as e:
         log.error("WebFetch error: %s", e, exc_info=True)
-        return f"[Fetched {url}]\nStatus: Error\n\n{e}"
+        return outside_content.frame(f"[Fetched {url}]\nStatus: Error\n\n{e}", url, session_id)
 
 
 def _fetch_summary(payload: dict) -> str:

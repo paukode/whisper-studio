@@ -53,6 +53,9 @@ import os
 import re
 import secrets
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from urllib.parse import urljoin, urlsplit
 
@@ -95,6 +98,13 @@ class _Record:
 
 _SESSIONS: dict[str, _Record] = {}
 _LOCK = threading.Lock()
+
+# The sources one run read (``collect_sources``), rereads included. A
+# ContextVar, so the tasks and the worker threads of the run add to it, and
+# the other work of the chat (its background agents) does not.
+_RUN_SOURCES: ContextVar[list[str] | None] = ContextVar("outside_run_sources", default=None)
+# How many sources a label names before "and N more".
+_LABEL_SOURCES = 3
 
 
 # ── URLs ──────────────────────────────────────────────────────────────────────
@@ -145,6 +155,9 @@ def _urls_in(text: str, base: str = "") -> set[str]:
 
 
 def _record(session_id: str | None, source: str, text: str) -> None:
+    collected = _RUN_SOURCES.get()
+    if collected is not None:
+        collected.append(source)
     if not session_id:
         return
     base = source if url_key(source) else ""
@@ -447,6 +460,31 @@ def frame_nested(text, tool_name: str, session_id: str, reads_before: int):
     sources = read_outside(session_id)
     latest = sources[-1] if sources else "outside the app"
     return frame(text, f"{tool_name} result that used {latest}", session_id)
+
+
+@contextmanager
+def collect_sources() -> Iterator[list[str]]:
+    """The sources of every read inside the block, in order, rereads
+    included: what one tool script run read, and nothing that other work of
+    the chat read at the same time."""
+    found: list[str] = []
+    token = _RUN_SOURCES.set(found)
+    try:
+        yield found
+    finally:
+        _RUN_SOURCES.reset(token)
+
+
+def frame_collected(text, tool_name: str, session_id: str, sources: list[str]):
+    """The result of a run that read ``sources`` (collect_sources), framed
+    with a label that names them; as it is when the run read none."""
+    if not isinstance(text, str) or not sources:
+        return text
+    unique = list(dict.fromkeys(sources))
+    named = ", ".join(unique[:_LABEL_SOURCES])
+    if len(unique) > _LABEL_SOURCES:
+        named += f" and {len(unique) - _LABEL_SOURCES} more"
+    return frame(text, f"{tool_name} result that used {named}", session_id)
 
 
 # ── Commands ──────────────────────────────────────────────────────────────────
