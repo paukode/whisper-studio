@@ -157,6 +157,127 @@ def test_stopped_early_agent_keeps_worktree(repo):
     assert _status(repo).strip() == ""  # main tree untouched
 
 
+def test_resume_applies_only_changes_since_the_original_fork(repo):
+    root = pathlib.Path(repo)
+    base = _git(["rev-parse", "HEAD"], repo).strip()
+    # The recorded fork survives a stopped run even without reflogs.
+    _git(["config", "core.logAllRefUpdates", "false"], repo)
+    s = _spawn(repo)
+    wt = pathlib.Path(s.worktree_path)
+
+    (wt / "first.txt").write_text("before stop\n")
+    _git(["add", "first.txt"], wt)
+    _git(["commit", "-m", "First agent change"], wt)
+    assert _harvest(repo, s, apply=False)["status"] == "kept"
+    (root / "guide.txt").write_text("parent only\n")
+    _git(["add", "guide.txt"], repo)
+    _git(["commit", "-m", "Add guide"], repo)
+
+    resumed = _spawn(repo)
+    (wt / "second.txt").write_text("after resume\n")
+    out = _harvest(repo, resumed)
+    assert (root / "guide.txt").read_text() == "parent only\n"
+    assert resumed.original_head_commit == base
+    assert out["status"] == "applied" and out["files"] == 2
+    assert (root / "first.txt").read_text() == "before stop\n"
+    assert (root / "second.txt").read_text() == "after resume\n"
+    assert _status(repo).splitlines() == ["?? first.txt", "?? second.txt"]
+
+
+@pytest.mark.parametrize("replacement", ["original", "same-tip", "later-parent", "old-base-ref"])
+@pytest.mark.parametrize("checkout", ["retained", "removed"])
+def test_resume_without_recorded_fork_preserves_stopped_work(repo, replacement, checkout):
+    root = pathlib.Path(repo)
+    wt = root / ".whisper" / "worktrees" / "agent-ag1"
+    branch = "worktree-agent-ag1"
+    _git(["worktree", "add", "-b", branch, str(wt), "HEAD"], repo)
+    (wt / "first.txt").write_text("before stop\n")
+    _git(["add", "first.txt"], wt)
+    _git(["commit", "-m", "First agent change"], wt)
+    stopped_tip = _git(["rev-parse", "HEAD"], wt)
+    (root / "guide.txt").write_text("parent only\n")
+    _git(["add", "guide.txt"], repo)
+    _git(["commit", "-m", "Add guide"], repo)
+
+    if replacement != "original":
+        _git(["branch", "-m", "archive"], wt)
+        if replacement == "later-parent":
+            _git(["branch", branch, "feat/thing"], wt)
+            _git(["branch", "-f", branch, "archive"], wt)
+            _git(["switch", branch], wt)
+        else:
+            _git(["switch", "-c", branch], wt)
+            if replacement == "old-base-ref":
+                # A previous resume already promoted the replacement's creation
+                # entry (the stopped tip) to the old, mixed-origin ref.
+                _git(["update-ref", "refs/worktree/whisper-base", "HEAD"], wt)
+    if checkout == "removed":
+        _git(["worktree", "remove", str(wt)], repo)
+    else:
+        (wt / "wip.txt").write_text("do not lose\n")
+
+    with pytest.raises(RuntimeError, match="branch point"):
+        _spawn(repo)
+    assert get_session("agent:ag1") is None
+    assert (root / "guide.txt").read_text() == "parent only\n"
+    assert _status(repo) == ""
+    assert _git(["rev-parse", branch], repo) == stopped_tip
+    assert _git(["show", f"{branch}:first.txt"], repo) == "before stop\n"
+    if checkout == "removed":
+        assert not wt.exists()
+    else:
+        assert (wt / "first.txt").read_text() == "before stop\n"
+        assert (wt / "wip.txt").read_text() == "do not lose\n"
+        assert _status(wt).splitlines() == ["?? wip.txt"]
+
+
+def test_surviving_branch_is_not_reattached_or_reported_clean(repo):
+    s = _spawn(repo)
+    wt = pathlib.Path(s.worktree_path)
+    (wt / "first.txt").write_text("before stop\n")
+    _git(["add", "first.txt"], wt)
+    _git(["commit", "-m", "First agent change"], wt)
+    assert _harvest(repo, s, apply=False)["status"] == "kept"
+    _git(["worktree", "remove", str(wt)], repo)
+
+    # The session still exists, but its checkout (and checkout-local ref) do not.
+    with pytest.raises(RuntimeError, match="branch point"):
+        _spawn(repo)
+    out = _harvest(repo, s)
+    assert out["status"] == "error" and out["files"] == 0
+    assert s.worktree_branch in out["note"]
+    assert get_session("agent:ag1") == s
+    assert not wt.exists() and _status(repo) == ""
+    assert _git(["show", f"{s.worktree_branch}:first.txt"], repo) == "before stop\n"
+
+
+def test_resume_keeps_a_legacy_checkout_with_no_known_branch_point(repo):
+    root = pathlib.Path(repo)
+    wt = root / ".whisper" / "worktrees" / "agent-ag1"
+    _git(["config", "core.logAllRefUpdates", "false"], repo)
+    _git(["worktree", "add", "-b", "worktree-agent-ag1", str(wt), "HEAD"], repo)
+    (wt / "wip.txt").write_text("still here\n")
+
+    with pytest.raises(RuntimeError, match="branch point"):
+        _spawn(repo)
+    assert (wt / "wip.txt").read_text() == "still here\n"
+    assert not (root / "wip.txt").exists()
+    assert get_session("agent:ag1") is None
+
+
+def test_resume_refuses_a_retained_checkout_on_another_branch(repo):
+    session = _spawn(repo)
+    wt = pathlib.Path(session.worktree_path)
+    _git(["switch", "-c", "different-work"], wt)
+    (wt / "wip.txt").write_text("unrelated\n")
+
+    with pytest.raises(RuntimeError, match="retained checkout"):
+        _spawn(repo)
+    assert get_session("agent:ag1") == session
+    assert (wt / "wip.txt").read_text() == "unrelated\n"
+    assert _status(repo) == ""
+
+
 def test_clean_worktree_removed(repo):
     s = _spawn(repo, "agcl")
     out = _harvest(repo, s)

@@ -260,6 +260,19 @@ def harvest_agent_worktree(
     """
     try:
         if not os.path.isdir(worktree_path):
+            ref = _run(
+                ["git", "show-ref", "--verify", "--quiet", f"refs/heads/{branch}"], repo_root
+            )
+            if ref.returncode != 1:  # Only a confirmed missing branch is clean.
+                return {
+                    "status": "error",
+                    "files": 0,
+                    "conflicts": 0,
+                    "note": (
+                        f"Checkout missing at {worktree_path}; nothing was applied. "
+                        f"Inspect branch {branch} for stopped work."
+                    ),
+                }
             set_session(session_key, None)
             return {"status": "clean", "files": 0, "conflicts": 0, "note": ""}
 

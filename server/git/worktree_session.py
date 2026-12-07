@@ -22,6 +22,8 @@ import threading
 import time
 from dataclasses import asdict, dataclass, field
 
+from server.git.core import _run_git, get_branch
+
 log = logging.getLogger("whisper-studio")
 
 # Allowlist matches Claude Code's validateWorktreeSlug: per-segment letters,
@@ -174,6 +176,49 @@ def _git_env() -> dict[str, str]:
     return env
 
 
+# Unlike a shared ref, refs/worktree/* belongs to this one checkout and is
+# removed by git worktree remove. The snapshot survives session reloads and
+# reflog expiry without leaving files in the agent's working tree. Use a
+# creation-only ref: older versions also wrote refs/worktree/whisper-base
+# on resume from a possibly reused branch name.
+_BASE_REF = "refs/worktree/whisper-fork-at-creation"
+
+
+def _retained_base(repo_root: str, target: str, branch: str) -> str:
+    """Read the fork recorded for this checkout, never the parent's current HEAD."""
+    common = _run_git(["rev-parse", "--path-format=absolute", "--git-common-dir"], repo_root)
+    checkout = _run_git(
+        [
+            "rev-parse",
+            "--path-format=absolute",
+            "--show-toplevel",
+            "--git-common-dir",
+            "--symbolic-full-name",
+            "HEAD",
+        ],
+        target,
+    )
+    paths = checkout.stdout.splitlines()
+    if (
+        common.returncode
+        or checkout.returncode
+        or len(paths) != 3
+        or os.path.realpath(paths[0]) != os.path.realpath(target)
+        or os.path.realpath(paths[1]) != os.path.realpath(common.stdout.rstrip("\n"))
+        or paths[2] != f"refs/heads/{branch}"
+    ):
+        raise RuntimeError(f"Cannot confirm the retained checkout of {branch} at {target}")
+
+    # Neither a legacy session's parent HEAD nor a branch creation reflog
+    # identifies the original fork after a resume or reuse of the branch name.
+    recorded = _run_git(["show-ref", "--verify", "--hash", _BASE_REF], target)
+    if not recorded.returncode:
+        base = recorded.stdout.strip()
+        if not _run_git(["merge-base", "--is-ancestor", base, "HEAD"], target).returncode:
+            return base
+    raise RuntimeError(f"Cannot establish the branch point of {branch}; left {target} in place")
+
+
 def enter_worktree(repo_root: str, slug: str, session_id: str) -> WorktreeSession:
     """Create (or resume) a worktree at the conventional path and record
     the session. Returns the WorktreeSession.
@@ -182,45 +227,37 @@ def enter_worktree(repo_root: str, slug: str, session_id: str) -> WorktreeSessio
     already exists, reuse it rather than running `git worktree add` again.
     """
     validate_worktree_slug(slug)
-    from server.git.core import get_branch, get_head
 
     target = worktree_path_for(repo_root, slug)
     branch = worktree_branch_name(slug)
-
     original_branch = get_branch(repo_root)
-    original_head = get_head(repo_root)
 
-    if not os.path.exists(target):
+    if os.path.exists(target):
+        original_head = _retained_base(repo_root, target, branch)
+    else:
         os.makedirs(worktrees_dir(repo_root), exist_ok=True)
-        # `git worktree add -b <branch> <path> HEAD` creates the worktree
-        # branched from current HEAD. -b creates the branch if missing.
-        result = subprocess.run(
-            ["git", "worktree", "add", "-b", branch, target, "HEAD"],
-            cwd=repo_root,
-            capture_output=True,
-            text=True,
-            timeout=30,
-            stdin=subprocess.DEVNULL,
-            env=_git_env(),
+        # Pin the exact commit passed to git, even if the parent advances while
+        # the checkout is being created.
+        original_head = _run_git(
+            ["rev-parse", "--verify", "HEAD^{commit}"], repo_root, check=True
+        ).stdout.strip()
+        result = _run_git(
+            ["worktree", "add", "-b", branch, target, original_head], repo_root, timeout=30
         )
-        if result.returncode != 0:
-            # If the branch already exists (e.g. user manually created it
-            # before), retry without -b. This matches Claude Code's "resume
-            # existing worktree" semantics, same slug = same worktree.
-            if "already exists" in (result.stderr or ""):
-                result = subprocess.run(
-                    ["git", "worktree", "add", target, branch],
-                    cwd=repo_root,
-                    capture_output=True,
-                    text=True,
-                    timeout=30,
-                    stdin=subprocess.DEVNULL,
-                    env=_git_env(),
-                )
-            if result.returncode != 0:
+        if result.returncode:
+            # The per-checkout base is gone with the old checkout. Never retry
+            # without -b: the surviving name might now refer to another branch.
+            if not _run_git(
+                ["show-ref", "--verify", "--quiet", f"refs/heads/{branch}"], repo_root
+            ).returncode:
                 raise RuntimeError(
-                    f"git worktree add failed: {(result.stderr or '').strip() or 'unknown error'}"
+                    f"Cannot establish the branch point of {branch}; left the branch untouched. "
+                    "Inspect its commits before recovering the work manually."
                 )
+            raise RuntimeError(
+                f"git worktree add failed: {(result.stderr or '').strip() or 'unknown error'}"
+            )
+        _run_git(["update-ref", _BASE_REF, original_head, ""], target, check=True)
 
     session = WorktreeSession(
         session_id=session_id,
@@ -229,7 +266,7 @@ def enter_worktree(repo_root: str, slug: str, session_id: str) -> WorktreeSessio
         worktree_name=slug,
         worktree_branch=branch,
         original_branch=original_branch,
-        original_head_commit=original_head or None,
+        original_head_commit=original_head,
     )
     set_session(session_id, session)
     return session

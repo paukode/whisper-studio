@@ -181,6 +181,26 @@
         examine the change before the commit.</p></div>
     </div>
 
+    <h3 id="recover-stopped-work">Recover a stopped agent's work manually</h3>
+    <p>New worktrees record their original branch point in the checkout. If you remove the
+      checkout but keep the branch, that record is gone. Older versions either did not record
+      the fork or could have recorded it on resume rather than at creation. Without a verified
+      fork, the app refuses to resume or harvest. It leaves the branch and
+      any remaining checkout untouched. The branch name alone is not proof: someone may have
+      reused it after the agent stopped.</p>
+    <ol>
+      <li>Find the stopped commits with <code>git log --oneline --all</code> and inspect each
+        candidate with <code>git show &lt;commit&gt;</code>. Check the actual changes against the
+        agent's task. If the branch was renamed, its old name may point somewhere else.</li>
+      <li>If a checkout remains, run <code>git status --short</code> there. Review staged,
+        unstaged, and untracked files separately; they are not part of the commits.</li>
+      <li>From the parent, run <code>git worktree add -b recover-agent ../agent-recovery HEAD</code>
+        with a fresh name and path. In that new checkout, cherry-pick only the verified agent commits,
+        oldest first, and bring over any verified uncommitted changes from the stopped checkout.
+        Review the result before merging it. Keep the original branch and checkout until you have
+        accounted for all the work.</li>
+    </ol>
+
     <h2 id="terminal-worktrees">Terminal worktrees</h2>
     <p>You can also make a worktree yourself in the terminal panel. The branch menu of the terminal
       has a <b>Worktrees</b> section.</p>
