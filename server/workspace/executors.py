@@ -55,7 +55,7 @@ from .state import (
     scratch_work_root,
     workspace_lost_message,
 )
-from .worktree_lookup import find_worktree
+from .worktree_lookup import find_worktree, worktree_names
 
 log = logging.getLogger("whisper-studio")
 
@@ -1017,16 +1017,16 @@ def _exec_create_worktree(tool_input, transcript, current_attachments):
 
 
 def _no_such_worktree(name: str) -> str:
-    """The error for a name the registry does not hold. It opens with an
+    """The error for a name that is no worktree of the tool. It opens with an
     error marker (server/tool_executor.py tool_outcome), so the call does not
     count as one that worked, and it says what the tool can read: a model
     with no shell took the tool for git and gave it branch names."""
     from server.tool_surface import mention
 
-    made = ", ".join(f"'{n}'" for n in sorted(_WORKTREES)) or "none"
+    made = ", ".join(f"'{n}'" for n in worktree_names(get_workspace_path() or "")) or "none"
     return (
         f"Error: no worktree named '{name}'. This tool reads only the worktrees that "
-        f"{mention('Worktree.create')} made in this app session ({made}). It is not a git "
+        f"{mention('Worktree.create')} made for this repository ({made}). It is not a git "
         f"command for a branch or a commit: git runs in {mention('Bash')}."
     )
 

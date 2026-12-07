@@ -69,9 +69,7 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(
         "server.agents.custom_config.load_custom_agent_types", lambda *a, **kw: dict(CUSTOM)
     )
-    executors._WORKTREES.clear()
     yield
-    executors._WORKTREES.clear()
 
 
 @pytest.fixture

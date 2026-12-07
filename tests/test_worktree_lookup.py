@@ -76,8 +76,8 @@ def test_a_worktree_is_found_again_after_a_switch_away_and_back(repos):
 
     connect_workspace(str(beta))
     # Beta has no such worktree: alpha's is not shown and cannot be merged.
-    assert "not found" in _diff("feature")
-    assert "not found" in _merge_request("feature")
+    assert _diff("feature").startswith("Error: no worktree named")
+    assert _merge_request("feature").startswith("Error: no worktree named")
     assert not (beta / "feature.txt").exists()
 
     connect_workspace(str(alpha))
