@@ -12,6 +12,7 @@
  */
 import { activeEffortLevel, activeUltracode, useSettingsStore } from '@/stores/settingsStore';
 import type { ChatMessage, TurnModelSettings } from '@/types/chat';
+import { questionsOf } from '@/utils/questionsOf';
 
 export function turnModelSettings(): TurnModelSettings {
   const s = useSettingsStore.getState();
@@ -39,7 +40,7 @@ export function pausedTurnSettings(
     const m = messages[i];
     if (!m.turnSettings) continue;
     const cardIds = [
-      ...(m.userQuestions ?? []).map((q) => q.toolUseId),
+      ...questionsOf(m).map((q) => q.toolUseId),
       ...(m.toolUse ?? []).filter((t) => t.toolName === 'ws_workspace_prompt').map((t) => t.toolId),
     ];
     if (cardIds.some((id) => toolUseIds.includes(id))) return m.turnSettings;

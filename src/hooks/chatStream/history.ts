@@ -7,6 +7,7 @@
  * sseStream, so that direction would cycle.
  */
 import type { ChatMessage } from '@/types/chat';
+import { questionsOf } from '@/utils/questionsOf';
 
 /** Backend-owned rows the model must read: agent reports that landed with no
  *  turn running, the wake turn's answer to them, the results of background
@@ -33,7 +34,7 @@ const isConversation = (m: ChatMessage) => m.role === 'user' || m.role === 'assi
  *  history ships them: what was asked and, once answered, the answer. */
 function questionsPayload(m: ChatMessage): { userQuestions: Array<Record<string, unknown>> } | undefined {
   if (m.role !== 'assistant') return undefined;
-  const questions = m.userQuestions?.length ? m.userQuestions : m.userQuestion ? [m.userQuestion] : [];
+  const questions = questionsOf(m);
   if (questions.length === 0) return undefined;
   return {
     userQuestions: questions.map((q) => ({

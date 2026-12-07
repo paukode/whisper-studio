@@ -203,24 +203,38 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
   const sessionStore = useSessionStore.getState;
   const settings = useSettingsStore.getState();
 
+  // Resolve the owning session ONCE, at call time: every store access below
+  // goes through this binding, so a session switch (also one during the
+  // consent prompt) changes nothing about where this stream writes. A send
+  // with no session yet makes one only once it is sure to run.
+  const boundSessionId = opts?.sessionId ?? sessionStore().currentSessionId;
+
+  // Model + effort + response length. Resolved once: the body carries them,
+  // and any card this turn pauses on keeps the same values so the resumed
+  // half can never finish on different settings than it started. An answer
+  // to a question or folder prompt IS such a resumed half: it runs on the
+  // settings recorded with its card, not on what the window-wide picker
+  // shows now (another session may have changed it while the card waited).
+  const answered = opts?.approvedToolResult;
+  const settingsForTurn = (answered && boundSessionId && pausedTurnSettings(
+    getChatStore(boundSessionId).getState().messages,
+    (Array.isArray(answered) ? answered : [answered]).map((a) => a.tool_use_id),
+  )) || turnModelSettings();
+
   // Gate Mythos-class models (e.g. Fable 5) behind data-retention consent.
-  // This covers the case where such a model is the default/selected on load
-  // with no explicit picker change. If the user declines, abort the send.
-  const selModel = settings.models.find((m) => m.key === settings.selectedModel);
-  if (selModel?.requires_data_retention && !settings.dataRetentionEnabled) {
+  // The gate tests the model this turn runs on: an answered card resumes on
+  // its own saved model, which can differ from the picker's. A saved model
+  // that is no longer in the list has no flag to test, so the gate passes
+  // and the server decides. If the user declines, abort the send.
+  const turnModel = settings.models.find((m) => m.key === settingsForTurn.model);
+  if (turnModel?.requires_data_retention && !settings.dataRetentionEnabled) {
     // A wake asks nothing of the user: without consent it does not run.
     if (opts?.runtimeWake) return false;
     const ok = await ensureRetentionEnabled();
-    if (!ok) return refuseSend(opts?.sessionId ?? sessionStore().currentSessionId);
+    if (!ok) return refuseSend(boundSessionId);
   }
 
-  // Resolve the owning session ONCE — every store access below goes
-  // through this binding, so a mid-stream session switch changes
-  // nothing about where this stream writes.
-  let activeSessionId = opts?.sessionId ?? sessionStore().currentSessionId;
-  if (!activeSessionId) {
-    activeSessionId = sessionStore().createSession();
-  }
+  const activeSessionId = boundSessionId ?? sessionStore().createSession();
   const chat = getChatStore(activeSessionId);
   const store = () => chat.getState();
 
@@ -306,17 +320,6 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
   // the last row, the result that woke it, travels as history.
   const cappedHistory = buildHistoryPayload(store().messages, isContinuation || !!opts?.runtimeWake);
 
-  // Model + effort + response length. Resolved once: the body carries them,
-  // and any card this turn pauses on keeps the same values so the resumed
-  // half can never finish on different settings than it started. An answer
-  // to a question or folder prompt IS such a resumed half: it runs on the
-  // settings recorded with its card, not on what the window-wide picker
-  // shows now (another session may have changed it while the card waited).
-  const answered = opts?.approvedToolResult;
-  const settingsForTurn = (answered && pausedTurnSettings(
-    store().messages,
-    (Array.isArray(answered) ? answered : [answered]).map((a) => a.tool_use_id),
-  )) || turnModelSettings();
   const body: Record<string, unknown> = {
     question,
     transcript,
