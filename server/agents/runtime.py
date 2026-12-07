@@ -311,6 +311,9 @@ async def run_agent(
                 _fork_request = fork_mod.kept_request(_resume["dir"])
                 if _fork_request is None:
                     raise RecoveryRefused(fork_mod.NO_KEPT_REQUEST)
+                _why = fork_mod.provider_refusal(_fork_request, model_id)
+                if _why:
+                    raise RecoveryRefused(_why)
         except RecoveryRefused as refused:
             log.warning("agent %s was not started again: %s", resume_agent_id, refused)
             return AgentResult(
@@ -806,6 +809,12 @@ async def _run_agent_loop(
         )
     elif effort_label is not None and _provider != "openai_bedrock":
         effort_label = resolve_effort(_agent_meta, model_key, effort_label)
+    if fork_request is not None:
+        # A resumed fork: the adapter of the provider, model and effort its
+        # first run sent with (fork.adapter_choice).
+        _provider, model_key, effort_label = fork_mod.adapter_choice(
+            fork_request, model_key, effort_label
+        )
     if _is_local_agent:
         # Built after _emit exists (below): serving the model can fail, and
         # that failure must reach the team card as a failed phase.
