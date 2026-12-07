@@ -78,7 +78,7 @@
     <p>Rasterization is deliberately bounded so uploads stay responsive:</p>
     <dl class="spec">
       <dt><code class="path">_RENDER_SCALE = 2.0</code></dt><dd>About 144 DPI. A good balance of OCR accuracy against render time.</dd>
-      <dt><code class="path">_MAX_OCR_PAGES = 30</code></dt><dd>The extractor renders only the first 30 pages for OCR. When the text does not cover each page of the document, the output ends with a note. The note gives the number of pages that OCR read and the exact pages that are not in the text.</dd>
+      <dt><code class="path">_MAX_OCR_PAGES = 30</code></dt><dd>The extractor renders only the first 30 pages for OCR. When the text does not cover each page of the document, the output ends with a note. The note identifies omitted pages when known. If the cloud reader stops early, the note reports how many pages were sent without claiming they were fully transcribed.</dd>
     </dl>
     <p>pypdfium2 was chosen partly because it is license-clean (BSD/Apache). A corrupt or unsupported
       PDF that it cannot render becomes an <code>[Error extracting ...]</code> line.</p>
@@ -98,9 +98,9 @@
         <h4>Bedrock Claude Haiku, only as a fallback</h4>
         <p>If Apple Vision fails, is unavailable, or finds no text, <em>and</em> AWS credentials resolve
           locally, <em>and</em> the app is not in Local mode, the pages are sent to Haiku's vision model with a prompt to transcribe them into clean Markdown. Up to 20
-          images go out in a single invoke, so a scanned PDF is usually one request. Haiku reads
-          only the first 20 pages. For a longer scan, the note at the end of the text names the
-          pages from page 21 to the last page of the document.</p>
+          images go out in one request. For a longer scan, pages 21 onward are not sent to Haiku.
+          If Haiku reaches its output limit, the extractor keeps the partial text and marks it incomplete,
+          even if every page was sent.</p>
       </li>
     </ol>
     <p>Credentials are checked without a network call (<code>boto3.Session().get_credentials()</code>), so

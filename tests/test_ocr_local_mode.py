@@ -40,7 +40,7 @@ def cloud_reader(monkeypatch):
 
     def haiku(images):
         seen.append("haiku")
-        return "haiku-text"
+        return ocr.OCRResult("haiku-text", len(images), pages_sent=len(images))
 
     monkeypatch.setattr(ocr, "_aws_available", creds)
     monkeypatch.setattr(ocr, "_ocr_with_haiku", haiku)

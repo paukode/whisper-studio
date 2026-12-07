@@ -101,7 +101,7 @@ def test_haiku_fallback_when_apple_vision_empty(monkeypatch):
 
     monkeypatch.setattr(ocr, "_aws_available", lambda: True)
     monkeypatch.setattr(ocr, "_ocr_with_apple_vision", lambda imgs: "")
-    monkeypatch.setattr(ocr, "_ocr_with_haiku", lambda imgs: "haiku-text")
+    monkeypatch.setattr(ocr, "_ocr_with_haiku", lambda imgs: ocr.OCRResult("haiku-text", 1, 1))
     assert ocr.ocr_images(["img"]) == "haiku-text"
 
 

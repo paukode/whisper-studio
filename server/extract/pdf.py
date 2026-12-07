@@ -14,13 +14,8 @@ _RENDER_SCALE = 2.0  # ~144 DPI: good OCR accuracy vs speed
 def extract_pdf(content: bytes, markitdown_text: str) -> str:
     """Return ``markitdown_text`` when it's substantive, otherwise OCR the pages.
 
-    The OCR text ends with a note when it does not cover the whole document:
-    the note names the exact pages that are not in the text, whether the
-    render limit here, a reader's own limit, or a reader that failed or was
-    not used left them out. One range covers them all: the pages after the
-    ones ``ocr_pages`` reports as covered (see there for how a page that
-    Apple Vision examined and found blank counts) are either rendered and
-    not covered, or not rendered."""
+    Name omitted pages when known. If the cloud reply was cut short, report
+    which pages were sent, not which of them made it into the transcription."""
     stripped = "".join((markitdown_text or "").split())
     if len(stripped) >= _SCANNED_TEXT_THRESHOLD:
         return markitdown_text
@@ -31,8 +26,16 @@ def extract_pdf(content: bytes, markitdown_text: str) -> str:
 
     from server.extract.ocr import ocr_pages
 
-    text, covered = ocr_pages(images)
-    return (text or "[No text recognized]") + _unread_note(covered, total)
+    result = ocr_pages(images)
+    if result.pages_covered is None:
+        sent = result.pages_sent
+        batch = "the page" if total == 1 else f"the first {sent} of {total} pages"
+        note = f"{result.warning} We sent {batch} to the reader; page coverage is unverified."
+        if sent < total:
+            rest = f"Page {total} was" if sent + 1 == total else f"Pages {sent + 1} to {total} were"
+            note += f" {rest} not sent."
+        return "\n\n".join(filter(None, (result.text, f"[{note}]")))
+    return (result.text or "[No text recognized]") + _unread_note(result.pages_covered, total)
 
 
 def _unread_note(read: int, total: int) -> str:

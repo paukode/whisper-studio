@@ -21,6 +21,7 @@ import base64
 import io
 import json
 import logging
+from dataclasses import dataclass
 
 log = logging.getLogger("whisper-studio")
 
@@ -35,7 +36,7 @@ _OCR_PROMPT = (
     "transcription, with no commentary or code fences."
 )
 # Claude accepts many images per request; stay well under the ceiling so a
-# scanned PDF goes out in a single invoke. Haiku reads the first
+# scanned PDF goes out in a single invoke. Haiku receives the first
 # _MAX_HAIKU_IMAGES images and no more: ``ocr_pages`` reports that count, so
 # the caller can name the pages that were left out.
 _MAX_HAIKU_IMAGES = 20
@@ -61,7 +62,16 @@ def _pil_to_png_b64(img) -> str:
     return base64.b64encode(buf.getvalue()).decode()
 
 
-def _ocr_with_haiku(images) -> str:
+@dataclass(frozen=True)
+class OCRResult:
+    text: str
+    # None if the provider did not finish: the batch has no per-page boundaries.
+    pages_covered: int | None
+    pages_sent: int = 0
+    warning: str = ""
+
+
+def _ocr_with_haiku(images) -> OCRResult:
     """Transcribe ``images`` (at most _MAX_HAIKU_IMAGES) in one call."""
     from server.chat.infra import _get_bedrock_client, _get_chat_models
 
@@ -90,7 +100,16 @@ def _ocr_with_haiku(images) -> str:
 
     payload = invoke_claude(client, model_id=model_id, body=body, source="ocr")
     parts = [b.get("text", "") for b in payload.get("content", []) if b.get("type") == "text"]
-    return "\n".join(p for p in parts if p).strip()
+    text = "\n".join(p for p in parts if p).strip()
+    reason = payload.get("stop_reason")  # Anthropic Messages via Bedrock invoke_model
+    if reason in ("end_turn", "stop_sequence"):
+        return OCRResult(text, len(images) if text else 0, pages_sent=len(images))
+    warning = (
+        "Incomplete OCR transcription: the cloud reader reached its output limit."
+        if reason == "max_tokens"
+        else "OCR transcription unverified: the cloud reader did not confirm completion."
+    )
+    return OCRResult(text, None, pages_sent=len(images), warning=warning)
 
 
 def _ocr_with_apple_vision(images) -> str:
@@ -123,46 +142,31 @@ def local_mode_note() -> str:
 
 
 def ocr_images(images) -> str:
-    """OCR a list of PIL images into Markdown text (``ocr_pages`` without the
-    count, for a caller that holds one image)."""
-    return ocr_pages(images)[0]
+    """Markdown for a caller that holds one image, including any OCR warning."""
+    result = ocr_pages(images)
+    if result.warning:
+        return "\n\n".join(filter(None, (result.text, f"[{result.warning}]")))
+    return result.text
 
 
-def ocr_pages(images) -> tuple[str, int]:
-    """OCR a list of PIL images: ``(Markdown text, images covered)``.
+def ocr_pages(images) -> OCRResult:
+    """Report the text and how many leading pages it covers, if known.
 
-    The count is how many of ``images``, from the first, a reader really
-    covered, so the caller can name the rest (server/extract/pdf.py does):
-      - Apple Vision text: all of them.
-      - Haiku text: the images sent, the first _MAX_HAIKU_IMAGES. Apple
-        Vision found nothing on these images, and Haiku found text, so the
-        blank result of Apple Vision does not count for the images not sent.
-      - No text, and Apple Vision completed: all of them. Apple Vision
-        examined every image and found no text, so they are read, not
-        unread: "[No text recognized]" is the result for them.
-      - No text, and Apple Vision did not complete (it raised or is not
-        installed): 0, whether Haiku answered empty, raised, was not
-        called (Local mode, no credentials) or was refused. No reader
-        covered any image.
-
-    Apple Vision (native, on-device) runs first and is the default. Haiku is
-    only tried as a fallback when Apple Vision fails or is unavailable, only
-    when AWS creds resolve, and never in Local mode. A successful-but-empty
-    Apple Vision pass also falls through to Haiku deliberately: Apple Vision
-    frequently returns nothing for images that do contain text, so Haiku is a
-    second reader (see
-    tests/test_attachment_extraction.py::test_haiku_fallback_when_apple_vision_empty).
-    The text is an empty string if no path yields text.
+    Apple Vision examines every image. If it finds nothing (or fails), the
+    cloud reader gets at most _MAX_HAIKU_IMAGES. A finished, nonempty cloud
+    reply covers that batch. An unfinished reply has no known page count,
+    even if Apple Vision previously examined the pages and found no text.
+    If neither reader yields text, count only pages Apple Vision examined.
     """
     global _haiku_ocr_disabled
     if not images:
-        return "", 0
+        return OCRResult("", 0)
     # Apple Vision first: native macOS OCR, on-device, free, private.
     covered_if_empty = 0
     try:
         text = _ocr_with_apple_vision(images)
         if text:
-            return text, len(images)
+            return OCRResult(text, len(images))
         covered_if_empty = len(images)  # it examined every image and found nothing
     except Exception as e:
         log.warning("Apple Vision OCR failed (%s); trying Haiku fallback", e)
@@ -172,14 +176,15 @@ def ocr_pages(images) -> tuple[str, int]:
 
     if not cloud_allowed():
         log.info("image OCR: Apple Vision found no text; Local mode skips the Haiku reader")
-        return "", covered_if_empty
+        return OCRResult("", covered_if_empty)
     # Fallback: Bedrock Haiku, only when credentials are present.
     if _aws_available():
         sent = images[:_MAX_HAIKU_IMAGES]
         try:
-            text = _ocr_with_haiku(sent) or ""
-            if text:
-                return text, len(sent)
+            result = _ocr_with_haiku(sent)
+            if result.text or result.warning:
+                return result
+            return OCRResult("", covered_if_empty, pages_sent=len(sent))
         except Exception as e:
             log.warning("Haiku OCR fallback failed: %s", e)
             from botocore.exceptions import ClientError, NoCredentialsError
@@ -192,4 +197,4 @@ def ocr_pages(images) -> tuple[str, int]:
             if denied:
                 # Credentials/permission won't fix themselves this run.
                 _haiku_ocr_disabled = True
-    return "", covered_if_empty
+    return OCRResult("", covered_if_empty)

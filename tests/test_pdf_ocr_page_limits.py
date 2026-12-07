@@ -51,7 +51,10 @@ def readers(monkeypatch):
         pictures = [b for b in content if b["type"] == "image"]
         state["sent"].append(len(pictures))
         text = "\n\n".join(f"PAGE {i}" for i in range(1, len(pictures) + 1))
-        return {"content": [{"type": "text", "text": text}]}
+        return {
+            "stop_reason": state.get("stop_reason", "end_turn"),
+            "content": [{"type": "text", "text": state.get("text", text)}],
+        }
 
     import server.chat.infra as infra
     import server.costs.calls as calls
@@ -93,6 +96,47 @@ def test_the_cloud_reader_names_the_pages_it_left_out(readers):
     note = _note(text)
     assert f"pages {CLOUD_LIMIT + 1} to {total}" in note
     assert f"{CLOUD_LIMIT} of {total}" in note
+
+
+@pytest.mark.parametrize("total", [CLOUD_LIMIT, RENDER_LIMIT + 3])
+def test_a_truncated_reply_keeps_text_without_claiming_page_coverage(readers, total):
+    state = readers("cloud")
+    state.update(stop_reason="max_tokens", text="Invoice 721\n\nTotal due: ")
+
+    text = convert_document(_scan(total), ".pdf", "scan.pdf")
+
+    assert state["sent"] == [CLOUD_LIMIT]
+    note = _note(text)
+    assert note, "a partial transcription must not be presented as complete"
+    assert text.removesuffix("\n\n" + note) == state["text"].strip()
+    assert "incomplete" in note.lower() and "output limit" in note.lower()
+    assert f"first {CLOUD_LIMIT} of {total} pages" in note and "sent" in note
+    assert "unverified" in note and "read the first" not in note
+    if total > CLOUD_LIMIT:
+        assert f"pages {CLOUD_LIMIT + 1} to {total} were not sent" in note.lower()
+    else:
+        assert "not sent" not in note
+
+
+@pytest.mark.parametrize("reason", ["model_context_window_exceeded", "pause_turn", None])
+def test_an_unfinished_or_unconfirmed_cloud_reply_is_not_a_complete_image(readers, reason):
+    state = readers("cloud")
+    state.update(stop_reason=reason, text="Invoice 721")
+
+    text = ocr.ocr_images([Image.new("L", (24, 24))])
+
+    assert text.startswith("Invoice 721\n\n[")
+    assert "unverified" in text.lower() or "incomplete" in text.lower()
+
+
+def test_an_empty_truncated_reply_does_not_imply_blank_pages(readers):
+    state = readers("cloud")
+    state.update(stop_reason="max_tokens", text="")
+
+    text = convert_document(_scan(CLOUD_LIMIT), ".pdf", "scan.pdf")
+
+    assert "incomplete" in text.lower() and "unverified" in text.lower()
+    assert "No text recognized" not in text
 
 
 def test_a_scan_that_one_reader_read_in_full_has_no_note(readers):
@@ -180,7 +224,7 @@ def test_a_cloud_reader_that_finds_nothing_leaves_every_page_unread(
         if answer == "raises":
             # Not an access error: that would turn the reader off for the process.
             raise RuntimeError("the model stream stopped")
-        return {"content": [{"type": "text", "text": ""}]}
+        return {"stop_reason": "end_turn", "content": [{"type": "text", "text": ""}]}
 
     monkeypatch.setattr(calls, "invoke_claude", invoke)
 
@@ -213,7 +257,7 @@ def test_pages_apple_vision_examined_and_found_blank_count_as_read(readers, monk
 
     def empty(client, *, model_id, body, source, **kwargs):
         state["sent"].append(1)
-        return {"content": [{"type": "text", "text": ""}]}
+        return {"stop_reason": "end_turn", "content": [{"type": "text", "text": ""}]}
 
     monkeypatch.setattr(calls, "invoke_claude", empty)
 
