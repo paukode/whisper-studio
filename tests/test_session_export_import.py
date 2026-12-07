@@ -409,8 +409,8 @@ def test_an_imported_agent_report_gets_the_stop_reasons_of_the_job_vocabulary():
     """An export from before the one job vocabulary holds the stop reasons
     'error' and 'turn_limit'. Migrations 032 and 034 never see an imported
     file, so the import converts them the same way. The stop reason of a
-    model's reply is another vocabulary and stays, and so does a stop reason
-    that is not text."""
+    model's reply is another vocabulary and stays, and so does a tool input
+    (the args of a workflow preview card, for example)."""
     from server.infrastructure.sessions_routes import _parse_session_export
 
     agents = [
@@ -419,11 +419,16 @@ def test_an_imported_agent_report_gets_the_stop_reasons_of_the_job_vocabulary():
         {"agent_id": "ag-3", "status": "completed", "stop_reason": "completed"},
     ]
     call = {"toolId": "t1", "input": {"agent_type": "worker", "stop_reason": ["turn_limit"]}}
+    preview = {
+        "toolId": "t2",
+        "toolName": "workflow_preview",
+        "input": {"args": {"agent_type": "reviewer", "stop_reason": "error"}},
+    }
     lines = [
         {"type": "export_meta", "title": "Old"},
         {"type": "message", "id": "r1", "role": "agent_report", "agentReport": {"agents": agents}},
         {"type": "message", "id": "a1", "role": "assistant", "stop_reason": "error"},
-        {"type": "message", "id": "a2", "role": "assistant", "toolUse": [call]},
+        {"type": "message", "id": "a2", "role": "assistant", "toolUse": [call, preview]},
     ]
 
     _title, _segments, rows, _names = _parse_session_export(
@@ -433,4 +438,4 @@ def test_an_imported_agent_report_gets_the_stop_reasons_of_the_job_vocabulary():
     reasons = [agent["stop_reason"] for agent in rows[0]["agentReport"]["agents"]]
     assert reasons == ["failed", "round_limit", "completed"]
     assert rows[1]["stop_reason"] == "error"
-    assert rows[2]["toolUse"] == [call]
+    assert rows[2]["toolUse"] == [call, preview]

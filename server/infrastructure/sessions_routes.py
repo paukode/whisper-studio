@@ -18,6 +18,7 @@ from fastapi import File, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from server.infrastructure import sessions as _s
+from server.infrastructure.old_stop_reasons import convert_agent_reports
 from server.infrastructure.sessions import (
     CRON_INBOX_ID,
     SaveResult,
@@ -681,35 +682,15 @@ def _parse_session_export(raw: str) -> tuple[str, list, list, dict]:
                     del row["turnSettings"]
                 else:
                     row["turnSettings"] = settings
-            _imported_agent_reports(row)
+            # An imported file never passes migrations 032 and 034: give its
+            # agent records the stop reasons of the one job vocabulary here.
+            convert_agent_reports(row)
             chat_history.append(row)
     if not saw_meta:
         raise ValueError(
             "missing export_meta line: not a session export or a Claude Code transcript"
         )
     return title, segments, chat_history, speaker_names
-
-
-# The stop reasons of an agent record from before the one job vocabulary.
-_OLD_STOP_REASON = {"turn_limit": "round_limit", "error": "failed"}
-
-
-def _imported_agent_reports(value) -> None:
-    """Give the stop reasons of the one job vocabulary to every agent record
-    nested in an imported row, in place, the way migrations 032 and 034
-    convert a stored row (an imported file never passes those migrations). A
-    record of an agent names its agent; the stop reason of a model's reply
-    is another vocabulary and stays."""
-    if isinstance(value, dict):
-        reason = value.get("stop_reason")
-        is_agent = "agent_id" in value or "agent_type" in value
-        if is_agent and isinstance(reason, str) and reason in _OLD_STOP_REASON:
-            value["stop_reason"] = _OLD_STOP_REASON[reason]
-        for v in value.values():
-            _imported_agent_reports(v)
-    elif isinstance(value, list):
-        for v in value:
-            _imported_agent_reports(v)
 
 
 def _imported_turn_settings(settings) -> dict | None:
