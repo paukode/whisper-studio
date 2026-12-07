@@ -72,7 +72,6 @@ def test_the_migration_rewrites_rows_journals_and_saved_reports(storage):
         f.write("\n" + json.dumps({"seq": 2, "phase": "turn_limit", "turns_used": 120}))
         f.write("\n" + json.dumps({"seq": 3, "phase": "stopped", "stop_reason": "cancelled"}))
         f.write("\n")
-    session_file = session_paths.session_file("sess-old")
     report_row = {
         "role": "user",
         "agentReport": {
@@ -80,8 +79,9 @@ def test_the_migration_rewrites_rows_journals_and_saved_reports(storage):
         },
     }
     model_row = {"role": "assistant", "content": "ok", "stop_reason": "error"}
-    with open(session_file, "w") as f:
-        f.write(json.dumps(report_row) + "\n" + json.dumps(model_row) + "\n")
+    session_file = session_store.save(
+        session_store.Session(id="sess-old", chat_history=[report_row, dict(model_row)])
+    )
 
     # The database is at version 31: the run applies each migration above it,
     # this one among them (a later migration must not break this count).
@@ -108,11 +108,10 @@ def test_the_migration_rewrites_rows_journals_and_saved_reports(storage):
         "stop_reason": "round_limit",
     }
     assert events[2] == {"seq": 3, "phase": "killed", "stop_reason": "cancelled"}
-    with open(session_file) as f:
-        saved = [json.loads(line) for line in f]
+    saved = session_store.read_file(session_file).chat_history
     assert saved[0]["agentReport"]["agents"][0]["stop_reason"] == "failed"
     # A row that is not an agent record keeps what it says.
-    assert saved[1] == model_row
+    assert {k: saved[1][k] for k in model_row} == model_row
 
 
 # The characters that end a line for str.splitlines and that the store writes
@@ -331,6 +330,28 @@ def test_a_record_that_ends_with_a_carriage_return_and_a_line_feed_reads(tmp_pat
     with open(path, "wb") as f:
         f.write(data.replace(b"\n", b"\r\n"))
     assert session_store.read_file(path).chat_history[0]["content"] == "go"
+
+
+@pytest.mark.parametrize("tail", [b"null", b"[]", b'"text"'])
+def test_a_record_that_is_not_an_object_leaves_the_whole_file(storage, tail):
+    """The session reader refuses a file with a record that is not an
+    object, so 032 does not convert the report before it either. The same
+    rule holds for an agent journal."""
+    _old_rows(storage)
+    session = session_store.Session(id="sess-null", chat_history=[_old_report("ag-5")])
+    path = session_store.save(session)
+    with open(path, "ab") as f:
+        f.write(tail + b"\n")
+    directory = os.path.join(session_paths.subagents_dir("sess-null"), "ag-5")
+    os.makedirs(directory)
+    journal = os.path.join(directory, "events.jsonl")
+    with open(journal, "wb") as f:
+        f.write(json.dumps({"seq": 1, "phase": "turn_limit"}).encode() + b"\n" + tail + b"\n")
+    before = {p: _snapshot(p) for p in (path, journal)}
+
+    runner.run_migrations()
+
+    assert {p: _snapshot(p) for p in before} == before
 
 
 def test_an_empty_line_is_no_damage_and_a_deep_record_converts(storage):

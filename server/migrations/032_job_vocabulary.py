@@ -84,11 +84,29 @@ def _write(path: str, text: str) -> None:
             os.remove(tmp)
 
 
+def _rewrite_session(path: str) -> None:
+    """Rewrite the agent reports of one session file. The file must first
+    read as a session with the app's own reader (session_store.read_file),
+    the same check the later migrations make: a file it refuses (a record
+    that is ``null`` or names no session line, for example) is damaged and
+    keeps its bytes, also the records of it that this migration could
+    convert."""
+    from server.infrastructure import session_store
+
+    try:
+        session_store.read_file(path)
+    except (OSError, ValueError, RecursionError) as e:
+        log.warning("migration 032: %s is damaged and is left as it is (%s)", path, e)
+        return
+    _rewrite_lines(path, _agent_reports)
+
+
 def _rewrite_lines(path: str, fix) -> None:
     """Rewrite the records of the JSONL file at ``path`` that ``fix``
-    changes. A record is one physical line: only a line feed ends it. A JSON
-    string holds U+2028 and the other Unicode line separators as they are,
-    so ``str.splitlines`` would cut a record in two. A record that does not
+    changes. Each record must be a JSON object. A record is one physical
+    line: only a line feed ends it. A JSON string holds U+2028 and the other
+    Unicode line separators as they are, so ``str.splitlines`` would cut a
+    record in two. A record that does not
     change keeps its bytes.
 
     The whole file is read as records before one byte is written. A file
@@ -109,6 +127,8 @@ def _rewrite_lines(path: str, fix) -> None:
             continue
         try:
             obj = json.loads(record)
+            if not isinstance(obj, dict):
+                raise ValueError("the record is not a JSON object")
             if not fix(obj):
                 continue
             text = json.dumps(obj, ensure_ascii=False)
@@ -166,7 +186,7 @@ def migrate(conn: sqlite3.Connection) -> None:
             if os.path.isfile(meta):
                 _rewrite_meta(meta)
             if os.path.isfile(events):
-                _rewrite_lines(events, lambda obj: isinstance(obj, dict) and _record(obj))
+                _rewrite_lines(events, _record)
 
     for _name, path in session_paths.session_files():
-        _rewrite_lines(path, _agent_reports)
+        _rewrite_session(path)
