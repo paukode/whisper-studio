@@ -74,7 +74,9 @@ describe('/init sent, then sent again', () => {
     expect(rows().every((m) => m.content === TYPED)).toBe(true);
   });
 
-  it('a regenerate reads the project again: a file that exists now is improved, not created', async () => {
+  // The cut keeps the file here (its mock changes nothing, as when the user
+  // edited WHISPER.md after the turn and the rewind skips it).
+  it('a regenerate reads the project again: a file the cut keeps is improved, not created', async () => {
     profile = { content: '', exists: false, path: PATH };
     await runInit(SID, TYPED, sendChatTurn, addToast);
     profile = { content: '# Northwind', exists: true, path: PATH };
@@ -146,5 +148,43 @@ describe('/init sent, then sent again', () => {
     expect(rows().map((m) => m.content)).toEqual(['What does the exporter do?']);
     expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('Wait for the reply') }));
     releaseStreamController(SID, newer);
+  });
+
+  // The cut undoes the removed turn's writes: the WHISPER.md the first /init
+  // created is deleted again. The request is built after the cut, from the
+  // project as the cut left it.
+  it('a regenerate builds its request from the project after the cut', async () => {
+    profile = { content: '', exists: false, path: PATH };
+    await runInit(SID, TYPED, sendChatTurn, addToast);
+    // The first turn wrote the file; the cut deletes it.
+    profile = { content: '# Northwind', exists: true, path: PATH };
+    vi.mocked(runVersionsCut).mockImplementationOnce(async () => {
+      profile = { content: '', exists: false, path: PATH };
+      return true;
+    });
+
+    expect(await resendUserMessage(0)).toBe(true);
+
+    const [first, again] = turns();
+    expect(again.question).toBe(first.question);
+    expect(String(again.question)).toContain(`${PATH}. The file does not exist yet, so create it.`);
+    expect(String(again.question).endsWith('The user adds: say how the export job runs')).toBe(true);
+  });
+
+  it('a project switched during the cut sends nothing and keeps the new version row', async () => {
+    profile = { content: '', exists: false, path: PATH };
+    await runInit(SID, TYPED, sendChatTurn, addToast);
+    vi.mocked(runVersionsCut).mockImplementationOnce(async () => {
+      profile = { content: '', exists: false, path: '/data/projects/tailspin-9f8e7d6c/WHISPER.md' };
+      return true;
+    });
+
+    expect(await resendUserMessage(0)).toBe(true);
+
+    expect(turns()).toHaveLength(1);
+    const head = vi.mocked(runVersionsCut).mock.calls[0][2].new_head_id;
+    const row = chat().messages.find((m) => m.id === head);
+    expect(row?.content).toBe(TYPED);
+    expect(row?.command).toEqual({ name: 'init', note: 'say how the export job runs', path: PATH });
   });
 });

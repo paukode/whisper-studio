@@ -9,7 +9,7 @@ import { ChatMessage } from './ChatMessage';
 import { TurnBubble } from './TurnBubble';
 import { isLiveTurn, turnEntries, turnKey } from './turnEntries';
 import { LiveTaskCard, TaskCard, placeTaskCards } from './TaskCard';
-import { questionsOf } from './messageActions';
+import { questionsOf } from '@/utils/questionsOf';
 import { StreamingMessage } from './StreamingMessage';
 import { ICON } from './activityIcons';
 import { ChatInput } from './ChatInput';

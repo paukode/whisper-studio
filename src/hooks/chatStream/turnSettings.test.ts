@@ -53,4 +53,19 @@ describe('pausedTurnSettings', () => {
     const settings: TurnModelSettings = { model: 'opus', effort_level: 'max', ultracode: true };
     expect(pausedTurnSettings(savedCards(settings, settings), ['tu_other'])).toBeNull();
   });
+
+  // A singular `userQuestion` row (a hand-built or foreign import keeps its
+  // turnSettings): the card resumes on its saved settings, like the list form.
+  it('finds the settings of a row with the singular question card', () => {
+    const saved: TurnModelSettings = { model: 'opus', effort_level: 'max', ultracode: false };
+    const messages: ChatMessage[] = [
+      { role: 'user', content: 'set it up', timestamp: 't0' },
+      {
+        role: 'assistant', content: 'Which DB?', timestamp: 't1',
+        userQuestion: { question: 'Which DB?', options: ['sqlite', 'pg'], toolUseId: 'tu_single' },
+        turnSettings: saved,
+      },
+    ];
+    expect(pausedTurnSettings(messages, ['tu_single'])).toEqual(saved);
+  });
 });

@@ -21,6 +21,7 @@ import {
   getTranscriptionStore,
 } from '@/stores/sessionRuntimes';
 import { reloadHistory, useSessionStore } from '@/stores/sessionStore';
+import { awaitRecovery } from '@/stores/reconnectRecovery';
 import { newRowId } from '@/stores/chatStore';
 import { refreshSessionUsage } from '@/stores/sessionUsage';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -43,7 +44,7 @@ import {
   releaseStreamController,
   wasKillFinalized,
 } from './chatStream/streamControl';
-import { closeWaitingCards } from './chatStream/waitingCards';
+import { closeWaitingCards, sessionIdle } from './chatStream/waitingCards';
 
 export interface SendOptions {
   forceSkill?: string;
@@ -72,6 +73,17 @@ export interface SendOptions {
    *  session started have finished (./backgroundWake): the server words the
    *  request, nothing is asked of the user, and the composer keeps focus. */
   runtimeWake?: { task_ids: string[] };
+  /** The `starting` leg this send continues (a /file upload, see
+   *  ./chatStream/workspaceFileTurn): a refused send ends that leg, and
+   *  never a leg it does not own. */
+  leg?: number;
+  /** Send only when the session is idle at the moment the send claims it:
+   *  no turn starting or streaming, and no approval, question or folder card
+   *  waiting (a typed message would close those cards). Checked after the
+   *  consent prompt, with no await between the check and the claim, so a
+   *  turn that started meanwhile is never replaced. A busy session refuses
+   *  with a toast and nothing is sent (`/init`). */
+  onlyIfIdle?: boolean;
 }
 
 export interface UseChatStreamReturn {
@@ -181,13 +193,14 @@ function toastQueuedIntoReplacedTurn(): void {
 const midTurnInFlight = new Set<string>();
 
 
-/** A send refused before its stream opened. A leg still starting for it (a
- *  /file upload) ends with it, or the session would look busy with nothing
- *  running. */
-function refuseSend(sessionId: string | null | undefined): false {
-  if (sessionId) {
+/** A send refused before its stream opened. The leg still starting for it
+ *  (a /file upload, `opts.leg`) ends with it, or the session would look busy
+ *  with nothing running. Only that leg: a send that owns no leg leaves the
+ *  session's phase alone, so it never ends another turn's upload. */
+function refuseSend(sessionId: string | null | undefined, leg: number | undefined): false {
+  if (sessionId && leg !== undefined) {
     const chat = getChatStore(sessionId).getState();
-    if (chat.turnPhase === 'starting') chat.finishStream();
+    if (chat.turnPhase === 'starting' && chat.turnSeq === leg) chat.finishStream(undefined, leg);
   }
   return false;
 }
@@ -201,25 +214,60 @@ function refuseSend(sessionId: string | null | undefined): false {
  */
 export async function sendChatTurn(question: string, opts?: SendOptions): Promise<boolean> {
   const sessionStore = useSessionStore.getState;
+
+  // A fresh send waits until its chat holds the rows the event channel
+  // missed while it was down (stores/reconnectRecovery). A continuation and
+  // a wake do not wait. On a failure the recovery says why in a toast.
+  if (!opts?.approvedToolResult && !opts?.runtimeWake
+    && !(await awaitRecovery(opts?.sessionId ?? sessionStore().currentSessionId))) {
+    return refuseSend(opts?.sessionId ?? sessionStore().currentSessionId, opts?.leg);
+  }
   const settings = useSettingsStore.getState();
 
+  // Resolve the owning session ONCE, at call time: every store access below
+  // goes through this binding, so a session switch (also one during the
+  // consent prompt) changes nothing about where this stream writes. A send
+  // with no session yet makes one only once it is sure to run.
+  const boundSessionId = opts?.sessionId ?? sessionStore().currentSessionId;
+
+  // Model + effort + response length. Resolved once: the body carries them,
+  // and any card this turn pauses on keeps the same values so the resumed
+  // half can never finish on different settings than it started. An answer
+  // to a question or folder prompt IS such a resumed half: it runs on the
+  // settings recorded with its card, not on what the window-wide picker
+  // shows now (another session may have changed it while the card waited).
+  const answered = opts?.approvedToolResult;
+  const settingsForTurn = (answered && boundSessionId && pausedTurnSettings(
+    getChatStore(boundSessionId).getState().messages,
+    (Array.isArray(answered) ? answered : [answered]).map((a) => a.tool_use_id),
+  )) || turnModelSettings();
+
   // Gate Mythos-class models (e.g. Fable 5) behind data-retention consent.
-  // This covers the case where such a model is the default/selected on load
-  // with no explicit picker change. If the user declines, abort the send.
-  const selModel = settings.models.find((m) => m.key === settings.selectedModel);
-  if (selModel?.requires_data_retention && !settings.dataRetentionEnabled) {
+  // The gate tests the model this turn runs on: an answered card resumes on
+  // its own saved model, which can differ from the picker's. A saved model
+  // that is no longer in the list has no flag to test, so the gate passes
+  // and the server decides. If the user declines, abort the send.
+  const turnModel = settings.models.find((m) => m.key === settingsForTurn.model);
+  if (turnModel?.requires_data_retention && !settings.dataRetentionEnabled) {
     // A wake asks nothing of the user: without consent it does not run.
     if (opts?.runtimeWake) return false;
     const ok = await ensureRetentionEnabled();
-    if (!ok) return refuseSend(opts?.sessionId ?? sessionStore().currentSessionId);
+    if (!ok) return refuseSend(boundSessionId, opts?.leg);
   }
 
-  // Resolve the owning session ONCE — every store access below goes
-  // through this binding, so a mid-stream session switch changes
-  // nothing about where this stream writes.
-  let activeSessionId = opts?.sessionId ?? sessionStore().currentSessionId;
-  if (!activeSessionId) {
-    activeSessionId = sessionStore().createSession();
+  const activeSessionId = boundSessionId ?? sessionStore().createSession();
+
+  // The idle claim: synchronous from here to the claim below (abort, close
+  // the waiting cards, start the turn), so nothing can start in between.
+  if (opts?.onlyIfIdle && !sessionIdle(activeSessionId)) {
+    useUIStore.getState().addToast({
+      type: 'info',
+      message: 'Not sent: this chat is busy or waits on a card. Wait for the reply, or answer the card, then try again.',
+      duration: 4000,
+      key: 'send-busy',
+      persist: false,
+    });
+    return false;
   }
   const chat = getChatStore(activeSessionId);
   const store = () => chat.getState();
@@ -306,17 +354,6 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
   // the last row, the result that woke it, travels as history.
   const cappedHistory = buildHistoryPayload(store().messages, isContinuation || !!opts?.runtimeWake);
 
-  // Model + effort + response length. Resolved once: the body carries them,
-  // and any card this turn pauses on keeps the same values so the resumed
-  // half can never finish on different settings than it started. An answer
-  // to a question or folder prompt IS such a resumed half: it runs on the
-  // settings recorded with its card, not on what the window-wide picker
-  // shows now (another session may have changed it while the card waited).
-  const answered = opts?.approvedToolResult;
-  const settingsForTurn = (answered && pausedTurnSettings(
-    store().messages,
-    (Array.isArray(answered) ? answered : [answered]).map((a) => a.tool_use_id),
-  )) || turnModelSettings();
   const body: Record<string, unknown> = {
     question,
     transcript,

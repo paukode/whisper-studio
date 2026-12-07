@@ -19,6 +19,13 @@
  * the list it sets is the server's list with those applied again, in order:
  * a card that went out meanwhile stays, and a card that closed meanwhile
  * does not come back, also one this window never listed.
+ *
+ * Two reloads can overlap (two quick reconnects), and their answers can come
+ * back in either order. Each reload takes a number when it starts, and its
+ * list applies only when it is newer than the newest list that applied: an
+ * older answer that lands last is dropped, so it cannot bring back a card
+ * that closed or drop a card that went out. A reload that fails applies
+ * nothing and does not count, so an older answer can still apply after it.
  */
 import { create } from 'zustand';
 import { answerAgentApproval, fetchAgentApprovals, type AgentApprovalWire } from '@/api/approval';
@@ -75,6 +82,9 @@ function applyChange(cards: AgentApproval[], change: LiveChange): AgentApproval[
 
 /** One log per reload in flight: the changes that arrived since it started. */
 const reloadsInFlight = new Set<LiveChange[]>();
+/** The number of the newest reload that started, and of the newest whose list applied. */
+let reloadsRequested = 0;
+let reloadsApplied = 0;
 
 export const useAgentApprovalStore = create<AgentApprovalState>()((set, get) => {
   /** Apply a live change now, and record it for each reload in flight (also
@@ -90,9 +100,12 @@ export const useAgentApprovalStore = create<AgentApprovalState>()((set, get) => 
     remove: (cardId) => live({ remove: cardId }),
     hydrate: async () => {
       const since: LiveChange[] = [];
+      const seq = ++reloadsRequested;
       reloadsInFlight.add(since);
       try {
         const { cards } = await fetchAgentApprovals();
+        if (seq <= reloadsApplied) return;
+        reloadsApplied = seq;
         set({ cards: since.reduce(applyChange, cards.map(agentApprovalFromWire)) });
       } catch {
         // The next (re)connect tries again; live frames still arrive.

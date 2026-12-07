@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/utils/downloadFile', () => ({ downloadFile: vi.fn() }));
 
-import { exportTurn, questionsOf } from './messageActions';
+import { exportTurn } from './messageActions';
+import { questionsOf } from '@/utils/questionsOf';
 import { downloadFile } from '@/utils/downloadFile';
 import type { ChatMessage } from '@/types/chat';
 
