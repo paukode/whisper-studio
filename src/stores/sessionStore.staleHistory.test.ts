@@ -71,6 +71,22 @@ describe('a stale copy of the chat history', () => {
     expect(useSessionStore.getState().isSaved(SID)).toBe(true);
   });
 
+  it('retries a refused history after a title save even if the first recovery read failed', async () => {
+    noteServerHolds(SID);
+    useSessionStore.getState().updateSessionTitle(SID, 'Revised title', true);
+    vi.mocked(sessionsApi.updateSession).mockResolvedValue({ ok: true, stale: true });
+    vi.mocked(sessionsApi.getSession).mockRejectedValueOnce(new Error('offline'));
+    await useSessionStore.getState().saveSession(SID);
+    await vi.waitFor(() => expect(sessionsApi.getSession).toHaveBeenCalledTimes(1));
+    expect(useSessionStore.getState().isSaved(SID)).toBe(false);
+
+    await useSessionStore.getState().saveSession(SID);
+    await vi.waitFor(() => expect(chat().historyRev).toBe(serverCopy.historyRev));
+    expect(sessionsApi.getSession).toHaveBeenCalledTimes(2);
+    expect(chat().messages).toEqual(serverCopy.chatHistory);
+    expect(useSessionStore.getState().isSaved(SID)).toBe(true);
+  });
+
   it('a stale answer for rows this window no longer holds loads nothing', async () => {
     let answer: (result: { ok: boolean; stale: boolean }) => void = () => {};
     vi.mocked(sessionsApi.updateSession).mockReturnValue(

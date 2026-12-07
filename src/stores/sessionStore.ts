@@ -133,7 +133,9 @@ interface SaveSources {
  *  a success counts, so a failed or out-of-order save is sent again by the
  *  next 30s tick. A chat-only reload or a stale save acknowledges only
  *  part of a session. Dropped with the live session on eviction. */
-const serverCopies = new Map<string, Partial<SaveSources>>();
+// A stale PUT leaves the previous chat as a merge base, not proof that
+// this window is saved. A failed recovery read must not suppress a retry.
+const serverCopies = new Map<string, Partial<SaveSources> & { staleChat?: boolean }>();
 
 /** Only the latest outstanding read of a session can replace its history. */
 const historyReads = new Map<string, symbol>();
@@ -199,7 +201,7 @@ function saveSources(id: string): SaveSources | null {
 
 function heldByServer(id: string, sources: SaveSources): boolean {
   const held = serverCopies.get(id);
-  return !!held
+  return !!held && !held.staleChat
     && held.live === sources.live
     && held.messages === sources.messages
     && held.historyRev === sources.historyRev
@@ -365,7 +367,7 @@ export async function reloadHistory(id: string): Promise<boolean> {
   // still needs its save, even if there was no prior acknowledgement.
   savedRows.delete(id);
   historyReads.delete(id);
-  serverCopies.set(id, { ...serverCopies.get(id), messages: stored, historyRev });
+  serverCopies.set(id, { ...serverCopies.get(id), messages: stored, historyRev, staleChat: false });
   if (!merged) return true;
   chat().setMessages(merged);
   useSessionStore.getState().debouncedSave(id);
@@ -895,7 +897,7 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
         if (result?.stale) {
           // Only chat can be refused. The server did store the other fields
           // of this PUT, not any edits made since it was sent.
-          serverCopies.set(id, { ...held, ...metadata });
+          serverCopies.set(id, { ...held, ...metadata, staleChat: sameRevision || held?.staleChat });
           if (saveSources(id)?.messages !== sources.messages) return;
           void reloadHistory(id).catch((err) => reportSaveFailure(id, 'save', err));
           return;
