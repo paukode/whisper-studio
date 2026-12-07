@@ -31,14 +31,20 @@ def _agent_reports(rows):
     return [kw["payload"] for _, kw in rows if kw.get("role") == "agent_report"]
 
 
-def test_a_stopped_spawn_keeps_its_report_without_waking_the_parent(monkeypatch, rows_and_wakes):
+@pytest.mark.parametrize("over_limit", [False, True], ids=["fitting", "cut"])
+def test_a_stopped_spawn_keeps_its_report_without_waking_the_parent(
+    monkeypatch, tmp_path, rows_and_wakes, over_limit
+):
     from server.agent_tools import spawn as spawn_mod
+    from server.agents import journal
 
     rows, wakes = rows_and_wakes
-    monkeypatch.setattr(
-        "server.agents.journal.load",
-        lambda agent_id, session_id=None: {"report": "FINDINGS: half done.", "meta": {}},
+    monkeypatch.setenv("WHISPER_DATA_DIR", str(tmp_path / "data"))
+    record = journal.AgentJournal.open(
+        "ag1", session_id="stopped-sess", task="look around", agent_type="general", model="m"
     )
+    report = "A\r\n" + "x" * 6001 if over_limit else "\n" + "a" * 5981 + "\r\nVERDICT: PASS\r\n"
+    record.finish(stop_reason="cancelled", report=report, turns_used=1)
 
     async def _run():
         run_task = asyncio.ensure_future(asyncio.sleep(0))
@@ -48,8 +54,14 @@ def test_a_stopped_spawn_keeps_its_report_without_waking_the_parent(monkeypatch,
         )
 
     asyncio.run(_run())
-    reports = _agent_reports(rows)
-    assert len(reports) == 1 and "FINDINGS: half done." in reports[0]["agents"][0]["result"]
+    [payload] = _agent_reports(rows)
+    result = payload["agents"][0]["result"]
+    if over_limit:
+        head, mark, last = result.splitlines()
+        assert head == "A" and last == "x" * 1000
+        assert "5003 characters of the report cut here" in mark
+    else:
+        assert result == report
     assert wakes == []
 
 

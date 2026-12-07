@@ -153,7 +153,7 @@ def _journal_report(agent_id: str, session_id: str) -> str:
         from server.agents import journal as journal_mod
 
         rec = journal_mod.load(agent_id, session_id or None) or {}
-        return (rec.get("report") or "").strip()
+        return rec.get("report") or ""
     except Exception:  # noqa: BLE001 - best effort
         return ""
 
@@ -197,7 +197,7 @@ async def _deliver_orphaned_spawn(
                     "agent_id": agent_id,
                     "agent_type": agent_type,
                     "task": task,
-                    "result": delivered_text("", (rec.get("report") or "").strip())
+                    "result": delivered_text("", rec.get("report") or "")
                     or "[No record was written before the stop]",
                     **record_outcome(meta),
                 }

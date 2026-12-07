@@ -161,6 +161,18 @@ def test_a_finished_agent_gives_its_whole_report_then_its_trail(tmp_path, monkey
     assert text.index("ONE LINE: the unique closing sentence.") < text.index('"phase": "finished"')
 
 
+def test_job_output_and_agent_feed_keep_the_reports_original_newlines(tmp_path, monkeypatch):
+    from server.agents import journal
+
+    report = "\n" + "a" * 5981 + "\r\nVERDICT: PASS\r\n"
+    tid = _finished_agent(tmp_path, monkeypatch, report)
+
+    text = execute_background_task_tool("Job.output", {"task_id": tid}, "s1")
+
+    assert text.partition("\n")[2].partition("\n\n[Progress log")[0] == report
+    assert journal.load_feed(tid)["report"] == report
+
+
 def test_a_running_agent_gives_its_progress_log(tmp_path, monkeypatch):
     from server.agents import journal
 

@@ -87,7 +87,7 @@ def _now() -> str:
 
 def _write_atomic(path: str, text: str) -> None:
     tmp = f"{path}.tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
+    with open(tmp, "w", encoding="utf-8", newline="") as f:
         f.write(text)
     os.replace(tmp, path)
 
@@ -120,19 +120,21 @@ def delivered_text(notes: str, report: str) -> str:
     head of its body with a mark where the cut is. report.md keeps the
     complete report."""
     notes, report = (notes or "").strip(), report or ""
-    if len(report) + 2 <= REPORT_CHARS:
+    if len(report) <= REPORT_CHARS:
         room = max(0, REPORT_CHARS - len(report) - 2)
         return with_notes(notes[:room], report)
-    lines = report.rstrip().splitlines()
+    lines = report.rstrip().splitlines(keepends=True)
     last = (lines.pop() if lines else "").strip()[:LAST_LINE_CHARS]
-    body = "\n".join(lines).rstrip()
+    body = "".join(lines).rstrip()
     # The last line and the notes are bounded (LAST_LINE_CHARS,
     # CUT_NOTES_CHARS), so the mark and some head always fit after them.
     notes = notes[:CUT_NOTES_CHARS]
     used = len(last) + (len(notes) + 2 if notes else 0)
-    room = REPORT_CHARS - used - len(_CUT_MARK.format(n=len(body))) - 2
+    room = REPORT_CHARS - used - len(_CUT_MARK.format(n=len(report))) - 2
     head = body[: max(0, room)].rstrip()
-    mark = _CUT_MARK.format(n=len(body) - len(head))
+    # Only head and last are copied from the report; notes and the mark's
+    # surrounding newlines are added for delivery.
+    mark = _CUT_MARK.format(n=len(report) - len(head) - len(last))
     return with_notes(notes, "\n".join(x for x in (head, mark, last) if x))
 
 
@@ -234,7 +236,7 @@ def load_feed(agent_id: str) -> dict | None:
         except ValueError:
             continue
     try:
-        with open(os.path.join(d, "report.md"), encoding="utf-8") as f:
+        with open(os.path.join(d, "report.md"), encoding="utf-8", newline="") as f:
             out["report"] = f.read()
     except OSError:
         pass
@@ -259,7 +261,7 @@ def load(agent_id: str, session_id: str | None = None) -> dict | None:
     except (OSError, ValueError):
         pass
     try:
-        with open(os.path.join(d, "report.md"), encoding="utf-8") as f:
+        with open(os.path.join(d, "report.md"), encoding="utf-8", newline="") as f:
             out["report"] = f.read()
     except OSError:
         pass
@@ -281,7 +283,7 @@ def run_report(agent_id: str, session_id: str | None, run_id: str) -> str:
     meta = rec.get("meta") or {}
     if meta.get("run_id") != run_id or meta.get("status") not in END_STATES:
         return ""
-    return (rec.get("report") or "").strip()
+    return rec.get("report") or ""
 
 
 def salvage_report(

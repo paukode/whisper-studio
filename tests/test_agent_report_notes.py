@@ -244,6 +244,26 @@ def test_a_report_close_to_the_limit_keeps_its_last_line_before_the_notes():
     assert journal_mod.delivered_text(note, "") == note.strip()
 
 
+@pytest.mark.parametrize("size", [20, 5998, 5999, 6000])
+def test_a_fitting_report_alone_is_delivered_verbatim(size):
+    report = " " + "x" * (size - 3) + " \n"
+    assert journal_mod.delivered_text("", report) == report
+
+
+@pytest.mark.parametrize(("size", "prefix"), [(5997, "n\n\n"), (5998, ""), (5999, ""), (6000, "")])
+def test_notes_only_take_room_left_by_a_fitting_report(size, prefix):
+    verdict = "\nVERDICT: PASS"
+    report = "x" * (size - len(verdict)) + verdict
+    assert journal_mod.delivered_text("note", report) == prefix + report
+
+
+def test_the_cut_count_includes_the_rest_of_an_over_limit_single_line():
+    text = journal_mod.delivered_text("", "x" * 6001)
+    mark, last = text.splitlines()
+    assert last == "x" * 1000
+    assert "5001 characters of the report cut here" in mark
+
+
 # ── a report longer than the caller reads keeps its last line ──
 
 
@@ -280,11 +300,16 @@ def test_a_report_over_the_limit_keeps_its_last_line_and_its_notes(make, check, 
 
 def test_a_long_last_line_and_long_notes_still_fit():
     limit = journal_mod.REPORT_CHARS
-    report = "start\n" + "y" * 9000 + "\n" + "z" * 20000
+    report = "start\r\n" + "y" * 9000 + "\r\n" + "z" * 20000 + " \n"
     text = journal_mod.delivered_text("n" * 9000, report)
     assert len(text) <= limit
-    assert text.splitlines()[-1] == "z" * journal_mod.LAST_LINE_CHARS
-    assert "start" in text
+    notes, delivered_report = text.split("\n\n", 1)
+    head, mark, last = delivered_report.rsplit("\n", 2)
+    assert notes == "n" * journal_mod.CUT_NOTES_CHARS
+    assert head.startswith("start\r\n") and report.startswith(head)
+    assert last == "z" * journal_mod.LAST_LINE_CHARS
+    omitted = len(report) - len(head) - len(last)
+    assert f"{omitted} characters of the report cut here" in mark
 
 
 def test_the_record_keeps_the_whole_report_while_the_row_is_capped(project):
