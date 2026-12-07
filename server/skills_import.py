@@ -239,24 +239,6 @@ def _safe_dest_name(folder_name: str) -> str | None:
     return dest if real.startswith(root + os.sep) else None
 
 
-def _plain(name: str) -> str:
-    return re.sub(r"[^a-z0-9]", "", name.lower())
-
-
-def _is_reserved(norm_name: str) -> bool:
-    """A folder skill must not claim the name of a built-in tool or of one
-    job of a built-in tool, whatever its case and separators (``ask_user``
-    is AskUser, ``job_stop`` is Job.stop), or the ``mcp_`` prefix
-    of the MCP tools."""
-    if norm_name.startswith("mcp_"):
-        return True
-    from server.chat.tool_pool import assemble_definitions
-    from server.tool_surface import name_of
-
-    builtin = [t["name"] for t in assemble_definitions(ultracode=True) if t["name"][:1].isupper()]
-    return _plain(norm_name) in {_plain(n) for name in builtin for n in (name, name_of(name))}
-
-
 def _safe_write_file(src_file: str, dst_file: str) -> int:
     size = os.path.getsize(src_file)
     if size > _MAX_FILE_BYTES:
@@ -434,7 +416,7 @@ def _import_one(tmp: str, subpath: str, claimed: set[str], overwrite: bool = Fal
     skill = folder_skills.load_folder_skill(src)
     if not skill or not skill.get("name"):
         return {"subpath": subpath, "status": "error", "reason": "unparseable SKILL.md"}
-    if _is_reserved(skill["name"]):
+    if _sk.is_reserved_name(skill["name"]):
         return {"subpath": subpath, "status": "error", "reason": f"reserved name: {skill['name']}"}
     # A loaded name has '_' where the folder or the frontmatter has '-'.
     if not _sk.valid_skill_name(skill["name"].replace("_", "-")):
@@ -537,7 +519,7 @@ def import_skills(url: str, subpaths: list[str], overwrite: bool = False) -> dic
 # We rebuild that tree in a tempdir with the same traversal-safe write
 # discipline the git path uses, then reuse the identical detection/validation/
 # copy helpers (``_skill_dirs_from_tree`` / ``_import_one`` / ``_copy_skill_folder``
-# / ``_safe_dest_name`` / ``_is_reserved``). Nothing here trusts the client's
+# / ``_safe_dest_name`` / ``is_reserved_name``). Nothing here trusts the client's
 # paths: ``_safe_rel`` rejects absolute paths and ``..`` escapes before a byte
 # is written, and every write goes through an O_EXCL|O_NOFOLLOW open under the
 # tempdir root.

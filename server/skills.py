@@ -46,6 +46,39 @@ def valid_skill_name(name: str) -> bool:
     return bool(_SKILL_NAME_RE.match(name or ""))
 
 
+def _plain(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", (name or "").lower())
+
+
+def reserved_names() -> frozenset[str]:
+    """The names a skill may not take, in plain form (no case, no
+    separators): every built-in tool id and the tool a model calls for it
+    (``Job.stop`` is Job and jobstop). Built from the app's own tools only,
+    never from the loaded skills, so a skill does not reserve its own name."""
+    from server.chat.tool_pool import builtin_definitions
+    from server.tool_surface import name_of
+
+    ids = [t["name"] for t in builtin_definitions(ultracode=True)]
+    return frozenset(_plain(n) for tool_id in ids for n in (tool_id, name_of(tool_id)))
+
+
+RESERVED_NAME_RULE = (
+    "A skill cannot take the name of a built-in tool or start with mcp_ "
+    "(the MCP tools): the skill would hide that tool"
+)
+
+
+def is_reserved_name(name: str, reserved: frozenset[str] | None = None) -> bool:
+    """Whether ``name`` is a built-in tool's name, whatever its case and
+    separators (``ask_user`` is AskUser), or starts with the ``mcp_`` prefix
+    of the MCP tools. A skill with such a name would replace the built-in
+    tool's schema, routing and limits. ``reserved`` is a set from
+    reserved_names(), for a caller that checks many names."""
+    if skill_name_key(name).startswith("mcp_"):
+        return True
+    return _plain(name) in (reserved if reserved is not None else reserved_names())
+
+
 def skill_name_taken(name: str, ignore: str = "") -> str | None:
     """The loaded skill that already holds ``name``, or None. ``ignore`` is the
     skill being edited or renamed, which may keep its own name. Every save
@@ -99,6 +132,7 @@ def load_skills(skills_dir: str = None) -> dict:
             for sub in os.listdir(fpath):
                 if sub.endswith(".md"):
                     md_files.append((fpath, sub))
+    reserved = reserved_names()
     for parent_dir, fname in md_files:
         filepath = os.path.join(parent_dir, fname)
         try:
@@ -158,6 +192,9 @@ def load_skills(skills_dir: str = None) -> dict:
                     s.strip() for s in frontmatter["style_options"].split(",")
                 ]
             name = frontmatter.get("name", fname.replace(".md", "").replace("-", "_"))
+            if is_reserved_name(name, reserved):
+                log.warning("Skipping skill %s: %s (%s)", filepath, RESERVED_NAME_RULE, name)
+                continue
             # Per-skill model override
             skill_model = frontmatter.get("model", "").strip() or None
             skills[name] = {
@@ -181,7 +218,7 @@ def load_skills(skills_dir: str = None) -> dict:
             log.warning("Skipping malformed skill file %s: %s", filepath, e)
             continue
     # Folder skills: a directory with SKILL.md + optional scripts/references/assets.
-    for _fname, _fdef in folder_skills.discover_folder_skills(skills_path).items():
+    for _fname, _fdef in folder_skills.discover_folder_skills(skills_path, reserved).items():
         skills[_fname] = _fdef
     return skills
 
