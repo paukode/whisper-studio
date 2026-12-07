@@ -97,6 +97,7 @@ equivalent of).
 import asyncio
 import json
 import logging
+import time
 import uuid
 from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
@@ -394,6 +395,10 @@ async def run_headless_turn(
 
         rounds = max_rounds or round_limit()
         deadline = time_limit_seconds()
+        # The run's time ends here for the turn and for the structured-output
+        # call after it: that call is paid work of the run, as for an agent
+        # (server/agents/run_result.py). The engine reads the same rule.
+        run_ends_at = (time.monotonic() + deadline) if deadline else None
         ctx = TurnContext(
             session_id=session_id,
             model_key=resolved_model_key,
@@ -543,6 +548,7 @@ async def run_headless_turn(
                 usage=final_usage,
                 session_id=session_id,
                 source=cost_source,
+                deadline=run_ends_at,
             )
             yield {"type": "usage", **final_usage}
             if structured is not None:

@@ -579,3 +579,31 @@ def test_a_last_round_the_time_limit_forced_is_a_deadline_stop(monkeypatch):
     )
 
     assert events[-1]["stop_reason"] == "deadline"
+
+
+def test_the_structured_output_call_starts_only_inside_the_runs_time(monkeypatch):
+    """The structured-output call is paid work of the run: when the run's
+    time limit is over, it is not sent and the run gives its text only."""
+    late = _past_the_soft_limit(monkeypatch)
+    fake_stream = FakeBedrockClient(
+        [[msg_start(), late, *text_block("4"), *msg_end(stop_reason="end_turn")]]
+    )
+    _patch_common(monkeypatch, fake_stream)
+    fake_old = _FakeOldBedrock([])
+    monkeypatch.setattr("server.chat.infra._get_bedrock_client", lambda: fake_old)
+
+    events = asyncio.run(
+        _collect(
+            run_headless_turn(
+                "what is 2+2",
+                model_key="sonnet",
+                ephemeral=True,
+                session_id="sess-structured-late",
+                output_schema={"type": "object", "properties": {"answer": {"type": "integer"}}},
+            )
+        )
+    )
+
+    assert fake_old.requests == []
+    assert not [e for e in events if e["type"] == "structured"]
+    assert events[-1]["type"] == "done"
