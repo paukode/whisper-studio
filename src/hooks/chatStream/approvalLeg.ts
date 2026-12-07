@@ -155,8 +155,11 @@ function recordOutcome(
   const idx = messages.findIndex((m) => m.timestamp === row.timestamp && m.content === row.content);
   if (idx < 0) return;
   const next = messages.slice();
+  // The same row with its outcome: it keeps its id, so the save changes the
+  // stored row and does not add a second one.
   next[idx] = {
     ...stoppedActionMessage(approval, row.stopped ? 'stopped' : 'replaced', outcome),
+    id: messages[idx].id,
     timestamp: row.timestamp,
   };
   chat.getState().setMessages(next);

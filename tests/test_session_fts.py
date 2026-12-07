@@ -87,6 +87,8 @@ def test_read_window_scroll_and_browse():
 
 def test_upsert_reindexes_and_delete_drops_rows():
     _seed()
+    # A change of the first row in place: the save has the row's id.
+    first = history_of("kube")[0]["id"]
     sessions._upsert_session(
         "kube",
         title="K8s rollback",
@@ -95,7 +97,9 @@ def test_upsert_reindexes_and_delete_drops_rows():
         created_at="a",
         updated_at="b",
         segments=[],
-        chat_history_frontend=[{"role": "user", "content": "now about terraform state"}],
+        chat_history_frontend=[
+            {"id": first, "role": "user", "content": "now about terraform state"}
+        ],
         speaker_names={},
     )
     assert [h["session_id"] for h in ss.search("terraform")] == ["kube"]
@@ -161,7 +165,7 @@ def test_reindex_is_incremental_and_edits_reindex_from_the_change():
     assert [h["session_id"] for h in ss.search("rollback command")] == ["kube"]
 
     history = history_of("kube")
-    history[0] = {"role": "user", "content": "How do I undo a deployment on openshift?"}
+    history[0] = {**history[0], "content": "How do I undo a deployment on openshift?"}
     sessions._upsert_session(
         "kube",
         title="K8s rollback",
@@ -204,10 +208,9 @@ def test_an_edit_that_keeps_the_length_reindexes_the_message():
         "pets", [{"role": "user", "content": "find cats"}, {"role": "assistant", "content": "ok"}]
     )
     assert [h["session_id"] for h in ss.search("cats")] == ["pets"]
-    # Same role, same text length: only the content differs.
-    _save(
-        "pets", [{"role": "user", "content": "find dogs"}, {"role": "assistant", "content": "ok"}]
-    )
+    # Same row, same role, same text length: only the content differs.
+    asked, answered = history_of("pets")
+    _save("pets", [{**asked, "content": "find dogs"}, answered])
     assert ss.search("cats") == []
     assert [h["session_id"] for h in ss.search("dogs")] == ["pets"]
 

@@ -100,6 +100,12 @@ export interface ChatMessage {
    *  it without one (chatStore withRowIds), and the server stamps the rows it
    *  writes. Message versions key their forks by it. */
   id?: string;
+  /** The row's stored version: how many times a save changed the row in
+   *  place (none: never). The server gives it, and a save sends the version
+   *  it knows the server to hold (sessionStore saveBody): the server takes
+   *  a change of a stored row only from a save with the row's version
+   *  (server/infrastructure/sessions.py _with_stored_versions). */
+  rev?: number;
   role:
     | 'user'
     | 'assistant'

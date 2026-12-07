@@ -20,6 +20,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from server.infrastructure import sessions as _s
 from server.infrastructure.sessions import (
     CRON_INBOX_ID,
+    SaveResult,
     _delete_session_sync,
     _get_conn,
     _lock_for,
@@ -309,12 +310,13 @@ async def get_answer_grounding(session_id: str, grounding_id: str):
     return {"id": grounding_id, "sources": sources}
 
 
-async def _save_session_body(session_id: str, body: dict) -> bool:
+async def _save_session_body(session_id: str, body: dict) -> SaveResult:
     """Write one client save, the PUT and the unload beacon alike, so both
     follow the same rules (see _upsert_session for when updated_at moves).
     A workspacePath in the body is ignored: the server records the folder
-    itself when a chat turn ends (record_session_workspace). True when the
-    stored chat history is not the one the save sent (_upsert_session)."""
+    itself when a chat turn ends (record_session_workspace). The result says
+    if the stored chat history is the one the save sent, and gives the new
+    version of each stored row the save changed (_upsert_session)."""
     title = body.get("title", "Untitled Session")
     custom_title = bool(body.get("customTitle"))
     generated_title = bool(body.get("generatedTitle"))
@@ -353,10 +355,14 @@ async def _save_session_body(session_id: str, body: dict) -> bool:
 @router.put("/api/sessions/{session_id}")
 async def save_session(session_id: str, request: Request):
     # ``stale``: the stored chat history is not the one this save sent. A
-    # versions operation changed it after the client's copy, or the save did
-    # not hold rows that another window wrote. The client loads it.
-    stale = await _save_session_body(session_id, await request.json())
-    return {"ok": True, "stale": stale}
+    # versions operation changed it after the client's copy, the save did
+    # not hold rows that another window wrote, or it changed a row from an
+    # old copy of it. The client loads it.
+    # ``revs``: the new version of each stored row this save changed, by row
+    # id. A later save that changes the row again sends it as the row's
+    # ``rev``.
+    result = await _save_session_body(session_id, await request.json())
+    return {"ok": True, "stale": result.stale, "revs": result.revs}
 
 
 @router.patch("/api/sessions/{session_id}/title")

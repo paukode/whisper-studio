@@ -1,0 +1,192 @@
+/**
+ * The version of a stored row. A window changes a row in place (an answer
+ * on a question card, the outcome of an approved action) and saves its
+ * whole chat history. The server takes the change only from a save that
+ * has the version of the stored row
+ * (server/infrastructure/sessions.py _with_stored_versions), and its answer
+ * gives the row's new version. The window sends that version with its next
+ * save, so it can change the row again. A window with an old copy of the
+ * row sends the old version, and its copy is not written.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ChatMessage } from '@/types/chat';
+import type { Session } from '@/types/session';
+
+vi.mock('@/api/sessions', () => ({
+  getSessions: vi.fn(),
+  getSession: vi.fn(),
+  getSummaries: vi.fn(),
+  createSession: vi.fn(),
+  updateSession: vi.fn(),
+  deleteSession: vi.fn(),
+  bulkDeleteSessions: vi.fn(),
+  setSessionFlags: vi.fn(),
+  branchSession: vi.fn(),
+}));
+
+class FakeEventSource {
+  static CONNECTING = 0;
+  static OPEN = 1;
+  static CLOSED = 2;
+  readyState = FakeEventSource.CONNECTING;
+  onopen: (() => void) | null = null;
+  onmessage: ((e: { data: string }) => void) | null = null;
+  onerror: (() => void) | null = null;
+  close() {
+    this.readyState = FakeEventSource.CLOSED;
+  }
+}
+
+const SID = 'sess-row-versions';
+const at = (seconds: number) => new Date(Date.UTC(2026, 11, 6, 10, 0, seconds)).toISOString();
+const ASKED: ChatMessage = { id: 'u1', role: 'user', content: 'deploy', timestamp: at(0) };
+/** An assistant row with a question card, as the server sent it. */
+const card = (rev?: number): ChatMessage => ({
+  id: 'a-card',
+  role: 'assistant',
+  content: '',
+  timestamp: at(1),
+  userQuestions: [{ question: 'Which region?', options: ['north', 'south'], toolUseId: 'ask-1' }],
+  ...(rev === undefined ? {} : { rev }),
+});
+const live: Session = {
+  id: SID, title: 'T', customTitle: false, generatedTitle: false, createdAt: 'c', updatedAt: 'u',
+  segments: [], chatHistory: [], speakerNames: {},
+};
+
+/** A window that loaded the session with `loaded` as its chat history. */
+async function windowWith(loaded: ChatMessage[]) {
+  vi.resetModules();
+  const api = await import('@/api/sessions');
+  const runtimes = await import('./sessionRuntimes');
+  const store = await import('./sessionStore');
+  vi.mocked(api.updateSession).mockResolvedValue({ ok: true, stale: false, revs: {} });
+  store.useSessionStore.setState({ currentSessionId: SID, liveSessions: { [SID]: live } });
+  const entry = runtimes.getRuntime(SID);
+  entry.chat.getState().setHistory(loaded, {}, 0);
+  entry.hydrated = true;
+  store.noteServerHolds(SID);
+  const chat = () => entry.chat.getState();
+  /** Change the card row in place, as an answer or an outcome does. */
+  const changeCard = (patch: Partial<ChatMessage>) =>
+    chat().setMessages(chat().messages.map((m) => (m.id === 'a-card' ? { ...m, ...patch } : m)));
+  const save = async () => {
+    await store.useSessionStore.getState().saveSession(SID);
+    // The answer of the save is handled in a later microtask.
+    await Promise.resolve();
+  };
+  /** The card row of the n-th save this window sent. */
+  const sentCard = (n: number) =>
+    vi.mocked(api.updateSession).mock.calls[n][1].chatHistory?.find((m) => m.id === 'a-card');
+  return { api, store, chat, changeCard, save, sentCard };
+}
+
+beforeEach(() => {
+  vi.stubGlobal('EventSource', FakeEventSource);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+describe('the version a save sends with a row', () => {
+  it('is the version the server sent the row with', async () => {
+    const { changeCard, save, sentCard } = await windowWith([ASKED, card(3)]);
+    changeCard({ content: 'Pick one.' });
+    await save();
+    expect(sentCard(0)).toMatchObject({ content: 'Pick one.', rev: 3 });
+  });
+
+  it('is the one the answer to the save that changed the row gave', async () => {
+    const { api, changeCard, save, sentCard } = await windowWith([ASKED, card()]);
+    vi.mocked(api.updateSession).mockResolvedValueOnce({ ok: true, stale: false, revs: { 'a-card': 1 } });
+    changeCard({ content: 'Pick one.' });
+    await save();
+    // The row the server knew had no version.
+    expect(sentCard(0)?.rev).toBeUndefined();
+    changeCard({ content: 'Pick one, then I deploy.' });
+    await save();
+    expect(sentCard(1)).toMatchObject({ content: 'Pick one, then I deploy.', rev: 1 });
+  });
+
+  it('is taken from a stale answer too, when this window does not load the chat again', async () => {
+    const { api, chat, changeCard, save, sentCard } = await windowWith([ASKED, card()]);
+    // The save lacks a row of another window (stale) and changed the card.
+    let answer: (value: { ok: boolean; stale: boolean; revs: Record<string, number> }) => void = () => {};
+    vi.mocked(api.updateSession).mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    changeCard({ content: 'Pick one.' });
+    const saving = save();
+    // A row came while the save was on its way: no load follows the answer.
+    chat().addMessage({ id: 'u2', role: 'user', content: 'and the logs', timestamp: at(5) });
+    answer({ ok: true, stale: true, revs: { 'a-card': 1 } });
+    await saving;
+    expect(api.getSession).not.toHaveBeenCalled();
+    changeCard({ content: 'Pick one, then I deploy.' });
+    await save();
+    expect(sentCard(1)).toMatchObject({ content: 'Pick one, then I deploy.', rev: 1 });
+  });
+
+  it('stays the old one for a change the server did not take', async () => {
+    // Another window answered the card: the stored row has version 1. This
+    // window holds the copy from before, and its save is stale. A turn
+    // streams here, so the chat is not loaded again yet.
+    const { api, chat, changeCard, save, sentCard } = await windowWith([ASKED, card()]);
+    vi.mocked(api.updateSession).mockResolvedValue({ ok: true, stale: true, revs: {} });
+    chat().startTurn('streaming');
+    changeCard({ content: 'Pick one.' });
+    await save();
+    changeCard({ content: 'Pick one, then I deploy.' });
+    await save();
+    expect(sentCard(1)?.rev).toBeUndefined();
+    expect(api.getSession).not.toHaveBeenCalled();
+  });
+
+  it('is the one on the row after the server sent the chat history again', async () => {
+    const { api, changeCard, save, sentCard } = await windowWith([ASKED, card()]);
+    vi.mocked(api.updateSession).mockResolvedValueOnce({ ok: true, stale: false, revs: { 'a-card': 1 } });
+    changeCard({ content: 'Pick one.' });
+    await save();
+    // The next save is stale: the window loads the stored chat, where
+    // another window changed the card two more times.
+    const answered = { ...card(3), content: 'Pick one.', userQuestions: [
+      { question: 'Which region?', options: ['north', 'south'], toolUseId: 'ask-1', answered: true, answer: 'north' },
+    ] };
+    vi.mocked(api.getSession).mockResolvedValue({ ...live, chatHistory: [ASKED, answered], historyRev: 0 });
+    vi.mocked(api.updateSession).mockResolvedValueOnce({ ok: true, stale: true, revs: {} });
+    changeCard({ content: 'Pick one, then I deploy.' });
+    await save();
+    await vi.waitFor(() => expect(api.getSession).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(sentCard(1)?.content).toBe('Pick one, then I deploy.'));
+    changeCard({ content: 'Thanks.' });
+    await save();
+    expect(sentCard(2)).toMatchObject({ content: 'Thanks.', rev: 3 });
+    expect(sentCard(2)?.userQuestions?.[0]).toMatchObject({ answer: 'north' });
+  });
+
+  it('of a second change is the one the answer to the save in flight gave', async () => {
+    const { api, store, changeCard, sentCard } = await windowWith([ASKED, card()]);
+    let answer: (value: { ok: boolean; stale: boolean; revs: Record<string, number> }) => void = () => {};
+    vi.mocked(api.updateSession).mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    changeCard({ content: 'Pick one.' });
+    const first = store.useSessionStore.getState().saveSession(SID);
+    // The card changes again before the answer to the first save came.
+    changeCard({ content: 'Pick one, then I deploy.' });
+    const second = store.useSessionStore.getState().saveSession(SID);
+    expect(api.updateSession).toHaveBeenCalledTimes(1);
+    answer({ ok: true, stale: false, revs: { 'a-card': 1 } });
+    await first;
+    await second;
+    expect(api.updateSession).toHaveBeenCalledTimes(2);
+    expect(sentCard(1)).toMatchObject({ content: 'Pick one, then I deploy.', rev: 1 });
+  });
+
+  it('is on no row of a save that changed no stored row', async () => {
+    const { api, chat, save } = await windowWith([ASKED, card()]);
+    chat().addMessage({ id: 'u2', role: 'user', content: 'and the logs', timestamp: at(5) });
+    await save();
+    const sent = vi.mocked(api.updateSession).mock.calls[0][1].chatHistory;
+    // The rows of the store themselves: nothing was copied.
+    expect(sent).toBe(chat().messages);
+  });
+});

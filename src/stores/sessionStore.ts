@@ -134,6 +134,49 @@ interface SaveSources {
  *  kept alive. */
 const serverCopies = new Map<string, SaveSources>();
 
+/** Per session and row id, the stored version of a row this window
+ *  changed: the answer to the save that changed it gave the version (see
+ *  saveBody). Newer than the `rev` on the row's own object, which is the
+ *  version the server sent the row with. Dropped when the server sends the
+ *  chat history again: each row then has its version on it. */
+const savedRevs = new Map<string, Map<string, number>>();
+
+/** The rows as a save sends them: each with the version this window knows
+ *  the server to hold of it. The same array when no row needs another
+ *  `rev` than its own. */
+function rowsWithSavedRevs(id: string, messages: ChatMessage[]): ChatMessage[] {
+  const saved = savedRevs.get(id);
+  if (!saved?.size) return messages;
+  let changed = false;
+  const rows = messages.map((row) => {
+    const rev = row.id ? saved.get(row.id) : undefined;
+    if (rev === undefined || rev === row.rev) return row;
+    changed = true;
+    return { ...row, rev };
+  });
+  return changed ? rows : messages;
+}
+
+/** Take the versions the answer to a save gave for the rows it changed. A
+ *  version is never replaced by a lower one: a load that came between the
+ *  save and its answer has the newer one. */
+function noteSavedRevs(id: string, revs: Record<string, number>): void {
+  const saved = savedRevs.get(id) ?? new Map<string, number>();
+  for (const row of getChatStore(id).getState().messages) {
+    const rev = row.id ? revs[row.id] : undefined;
+    if (!row.id || rev === undefined) continue;
+    if (rev > Math.max(saved.get(row.id) ?? 0, row.rev ?? 0)) saved.set(row.id, rev);
+  }
+  if (saved.size) savedRevs.set(id, saved);
+}
+
+/** Per session, the save whose answer has not come yet, and the one save
+ *  that waits for it. A save waits for the answer of the save before it:
+ *  that answer gives the new version of each row it changed, and a second
+ *  change of the same row must go with that version (see noteSavedRevs). */
+const savesInFlight = new Map<string, Promise<unknown>>();
+const queuedSaves = new Map<string, Promise<{ ok: boolean }>>();
+
 /** The folder connected when each session's current stream started (see
  *  noteStreamStart and syncChatHistory). */
 const streamStartFolders = new Map<string, string>();
@@ -165,7 +208,11 @@ function heldByServer(id: string, sources: SaveSources): boolean {
 function saveBody({ live, messages, historyRev, segments, speakerNames }: SaveSources): Session {
   return {
     ...live,
-    chatHistory: messages,
+    // Each row goes with the version this window knows the server to hold
+    // of it. The server takes a change of a stored row only with the row's
+    // version, so a window with an old copy of a row (a question card
+    // another window answered) does not write it over the stored one.
+    chatHistory: rowsWithSavedRevs(live.id, messages),
     // The version count this chat history was built on. A save older than a
     // versions operation keeps its other fields, but the server keeps its
     // own chat history (server/infrastructure/sessions.py _upsert_session).
@@ -179,10 +226,12 @@ function saveBody({ live, messages, historyRev, segments, speakerNames }: SaveSo
   };
 }
 
-/** The server now holds this session as its stores hold it: a versions
- *  operation answered with the chat history it stored. The next save sends
- *  nothing until something changes. */
+/** The server now holds this session as its stores hold it: it sent the
+ *  chat history it stored (a load, the answer of a versions operation). The
+ *  next save sends nothing until something changes. Each row has its stored
+ *  version on it, so the versions from earlier saves go. */
 export function noteServerHolds(id: string): void {
+  savedRevs.delete(id);
   const sources = saveSources(id);
   if (sources) serverCopies.set(id, sources);
 }
@@ -200,7 +249,8 @@ export function applyStoredRows(id: string, apply: () => void): void {
   const before = saveSources(id);
   const held = !!before && heldByServer(id, before);
   apply();
-  if (held) noteServerHolds(id);
+  const after = held && saveSources(id);
+  if (after) serverCopies.set(id, after);
 }
 
 /**
@@ -425,6 +475,8 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
           // had to give a row an id: the next save then sends it.
           const loaded = saveSources(id);
           if (loaded && loaded.messages === normalized.chatHistory) serverCopies.set(id, loaded);
+          // Each loaded row has its stored version on it.
+          savedRevs.delete(id);
           void refreshSessionUsage(id);
           entry.hydrated = true;
         } catch (err) {
@@ -720,15 +772,38 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
   },
 
   saveSession: (id: string) => {
+    const ahead = savesInFlight.get(id);
+    if (ahead) {
+      // One save waits, and it sends the rows as they are when it starts.
+      let queued = queuedSaves.get(id);
+      if (!queued) {
+        queued = ahead
+          .catch(() => undefined)
+          .then(() => {
+            queuedSaves.delete(id);
+            return get().saveSession(id) ?? { ok: true };
+          });
+        queuedSaves.set(id, queued);
+      }
+      return queued;
+    }
     // Compose from the session's OWN runtime stores, so it works the same
     // for foreground and background sessions.
     const sources = saveSources(id);
     if (!sources || heldByServer(id, sources)) return;
     const saving = sessionsApi.updateSession(id, saveBody(sources));
+    savesInFlight.set(id, saving);
+    const settled = () => {
+      if (savesInFlight.get(id) === saving) savesInFlight.delete(id);
+    };
+    saving.then(settled, settled);
     saving.then(
       (result) => {
         reportedSaveFailures.delete(id);
         if (!get().liveSessions[id]) return;
+        // The rows this save changed have a new version, also in a stale
+        // save: the next change of one of them is sent with it.
+        if (result?.revs) noteSavedRevs(id, result.revs);
         // A stale save did not store this chat history: the server's is
         // newer, so this window loads it instead of holding its own. Only
         // when the window still holds the rows it sent: rows added since
@@ -768,6 +843,9 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
 
   dropLiveSession: (id: string) => {
     serverCopies.delete(id);
+    savedRevs.delete(id);
+    savesInFlight.delete(id);
+    queuedSaves.delete(id);
     streamStartFolders.delete(id);
     set((state) => {
       if (!(id in state.liveSessions)) return state;

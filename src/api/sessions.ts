@@ -31,10 +31,19 @@ export function createSession(session: Partial<Session>): Promise<{ ok: boolean 
 
 /** `stale`: the stored chat history is not the one this save carried (the
  *  other fields were saved). A versions operation changed it after the copy
- *  this window holds, or another window wrote rows this window never got.
- *  The caller loads the history again. */
-export function updateSession(id: string, data: Partial<Session>): Promise<{ ok: boolean; stale?: boolean }> {
-  return put<{ ok: boolean; stale?: boolean }>(`/api/sessions/${encodeURIComponent(id)}`, data);
+ *  this window holds, another window wrote rows this window never got, or
+ *  the save changed a row from an old copy of it. The caller loads the
+ *  history again.
+ *  `revs`: the new version of each stored row this save changed, by row id.
+ *  The next change of the row is sent with it (ChatMessage.rev). */
+export interface SaveAnswer {
+  ok: boolean;
+  stale?: boolean;
+  revs?: Record<string, number>;
+}
+
+export function updateSession(id: string, data: Partial<Session>): Promise<SaveAnswer> {
+  return put<SaveAnswer>(`/api/sessions/${encodeURIComponent(id)}`, data);
 }
 
 /** The stored compact_summary rows of a session and the history_rev of its

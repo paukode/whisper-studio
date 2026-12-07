@@ -151,6 +151,8 @@ describe('approval leg', () => {
     act(() => killSessionStream(SID));
     // Instant: the session is idle the moment Stop returns.
     expect(getChatStore(SID).getState().isStreaming).toBe(false);
+    const stopped = getChatStore(SID).getState().messages;
+    const stopRow = stopped[stopped.length - 1];
 
     await act(async () => {
       finishAction!({ ok: true, output: 'built' });
@@ -163,6 +165,11 @@ describe('approval leg', () => {
     const msgs = getChatStore(SID).getState().messages;
     const last = msgs[msgs.length - 1];
     expect(last?.stopped).toBe(true);
+    // The row Stop wrote, with its outcome: the same row by its id, so the
+    // save changes the stored row and adds no second one.
+    expect(stopRow?.id).toBeTruthy();
+    expect(last?.id).toBe(stopRow?.id);
+    expect(msgs.filter((m) => m.stopped)).toHaveLength(1);
     expect(last?.content).toContain('Terminal.run');
     expect(last?.content).toContain('completed');
   });
