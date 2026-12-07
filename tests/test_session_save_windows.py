@@ -351,17 +351,6 @@ def test_the_save_route_tells_the_window_to_load_the_chat_again(client):
     ]
 
 
-def test_the_summaries_route_gives_the_stored_summaries_and_the_revision(client):
-    sid = new_session([*OLD, *TURN, summary_row(21), user("next", 30)], history_rev=4)
-    resp = client.get(f"/api/sessions/{sid}/summaries")
-    assert resp.status_code == 200
-    assert resp.json() == {"history_rev": 4, "rows": [summary_row(21)]}
-
-
-def test_the_summaries_route_has_no_answer_for_a_session_that_is_not_stored(client):
-    assert client.get(f"/api/sessions/{uuid.uuid4()}/summaries").status_code == 404
-
-
 def test_the_save_route_gives_the_new_version_of_a_row_the_save_changed(client):
     sid = new_session([*OLD, user("deploy", 10), card(answered=False)])
     rows = [*OLD, user("deploy", 10), card(answered=True)]

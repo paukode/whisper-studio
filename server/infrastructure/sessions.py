@@ -661,18 +661,6 @@ def _add_compact_summary_sync(
     return row
 
 
-def compact_summaries(session_id: str) -> dict | None:
-    """The stored compact_summary rows of a session with its history_rev, or
-    None when there is no session. An open chat reads this when its event
-    channel connects again: the channel does not send a missed event again
-    (sessions_routes.py get_session_summaries)."""
-    session = load_session(session_id)
-    if session is None:
-        return None
-    rows = [m for m in session.chat_history if m.get("role") == "compact_summary"]
-    return {"history_rev": session.history_rev, "rows": rows}
-
-
 def get_session_meta(session_id: str) -> dict | None:
     """Lightweight {title, archived} lookup, or None if the session is gone.
 
