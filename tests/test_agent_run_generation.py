@@ -19,6 +19,8 @@ import time
 import types
 import uuid
 
+import pytest
+
 from server.agents import extensions as budget_extensions
 from server.agents import journal as journal_mod
 from server.agents.messaging import message_bus
@@ -241,7 +243,12 @@ def test_resume_agent_checks_the_cap_itself(monkeypatch, project):
     assert agent_registry.get(agent_id).status == "completed"
 
 
-def test_a_stop_before_the_first_step_ends_the_job_without_a_model_call(monkeypatch, project):
+@pytest.mark.parametrize("resume", [False, True], ids=["spawn", "resume"])
+@pytest.mark.filterwarnings("error::pytest.PytestUnraisableExceptionWarning")
+@pytest.mark.filterwarnings("error::RuntimeWarning")
+def test_a_stop_before_the_first_step_ends_the_job_without_a_model_call(
+    monkeypatch, project, resume
+):
     from server.tasks.wait import execute_task_wait
 
     called: list[str] = []
@@ -250,11 +257,16 @@ def test_a_stop_before_the_first_step_ends_the_job_without_a_model_call(monkeypa
         called.append(task)
         raise AssertionError("the model of a job stopped before it started was called")
 
-    monkeypatch.setattr("server.agents.runtime.run_agent", run_agent)
     session_id = f"prestart-{uuid.uuid4().hex[:8]}"
+    ended_id = _ended_agent(monkeypatch, session_id) if resume else None
+    monkeypatch.setattr("server.agents.runtime.run_agent", run_agent)
 
     async def scenario() -> dict:
-        task_id = detached.start_detached_agent("Check the ledger", session_id=session_id)
+        if ended_id:
+            assert detached.resume_agent(ended_id, "Read again", session_id=session_id)
+            task_id = ended_id
+        else:
+            task_id = detached.start_detached_agent("Check the ledger", session_id=session_id)
         # The same synchronous step: the coroutine never ran.
         assert detached.cancel_task(task_id)
         for _ in range(5):

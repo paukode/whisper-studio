@@ -114,25 +114,22 @@ def start_detached_agent(
 
     aio_task = asyncio.create_task(
         # Its own commands: a chat Stop in the session never reaches them.
-        run_owned(
-            f"agent:{task_id}",
-            _run_detached(
-                task_id,
-                task,
-                agent_type,
-                session_id,
-                model_id,
-                out_path,
-                effort_label,
-                read_only,
-                isolation,
-                # The registry row and the on-disk journal share the agent's id.
-                agent_id=task_id,
-                agent_name=agent_name,
-                fork=fork,
-                asks_in_chat=asks_in_chat,
-                generation=generation,
-            ),
+        _run_owned_detached(
+            task_id,
+            task,
+            agent_type,
+            session_id,
+            model_id,
+            out_path,
+            effort_label,
+            read_only,
+            isolation,
+            # The registry row and the on-disk journal share the agent's id.
+            agent_id=task_id,
+            agent_name=agent_name,
+            fork=fork,
+            asks_in_chat=asks_in_chat,
+            generation=generation,
         ),
         name=f"detached-agent-{task_id}",
     )
@@ -173,6 +170,12 @@ def _end_unstarted(task_id: str, generation: int, session_id: str) -> None:
     )
     if finished:
         emit_task_event(session_id, TASK_EVENTS["killed"], finished)
+
+
+async def _run_owned_detached(task_id: str, *args, **kwargs) -> None:
+    # A Stop may cancel this task before its first step. Construct the inner
+    # coroutine here, when there is a running task to await it.
+    await run_owned(f"agent:{task_id}", _run_detached(task_id, *args, **kwargs))
 
 
 async def _run_detached(
@@ -428,26 +431,23 @@ def resume_agent(agent_id: str, follow_up: str, *, session_id: str = "") -> bool
     if row:
         emit_task_event(sid, "task_started", row)
     aio_task = asyncio.create_task(
-        run_owned(
-            f"agent:{agent_id}",
-            _run_detached(
-                agent_id,
-                follow_up,
-                agent_type,
-                sid,
-                model_id,
-                None,
-                None,
-                read_only,
-                isolation,
-                agent_id=agent_id,
-                resume_agent_id=agent_id,
-                # Its name, so a card it shows names it as the first run did.
-                agent_name=saved.agent_name or None,
-                follow_up_queued=True,
-                asks_in_chat=asks_in_chat,
-                generation=generation,
-            ),
+        _run_owned_detached(
+            agent_id,
+            follow_up,
+            agent_type,
+            sid,
+            model_id,
+            None,
+            None,
+            read_only,
+            isolation,
+            agent_id=agent_id,
+            resume_agent_id=agent_id,
+            # Its name, so a card it shows names it as the first run did.
+            agent_name=saved.agent_name or None,
+            follow_up_queued=True,
+            asks_in_chat=asks_in_chat,
+            generation=generation,
         ),
         name=f"resume-agent-{agent_id}",
     )
