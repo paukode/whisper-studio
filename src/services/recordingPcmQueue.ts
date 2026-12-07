@@ -54,19 +54,19 @@ export function createPcmQueue(): PcmQueue {
   };
 }
 
-/** Per socket: audio bytes the browser accepted, and bytes the server
- *  confirmed it received. */
+/** One take's audio delivery across all its sockets, including sockets
+ *  replaced by the watchdog whose close event hasn't fired at Stop. */
 export interface DeliveryLedger {
   sent(sock: object, bytes: number): void;
   /** The server's running total for this socket. */
   confirmed(sock: object, total: number): void;
-  /** Bytes the socket sent that the server never confirmed. Counted once:
-   *  a second call for the same socket returns 0. */
-  settle(sock: object): number;
+  /** Sent but not confirmed, over the whole take. */
+  readonly unconfirmedBytes: number;
 }
 
 export function createDeliveryLedger(): DeliveryLedger {
   const books = new WeakMap<object, { sent: number; confirmed: number }>();
+  let unconfirmedBytes = 0;
   const book = (sock: object) => {
     let b = books.get(sock);
     if (!b) {
@@ -78,16 +78,16 @@ export function createDeliveryLedger(): DeliveryLedger {
   return {
     sent(sock, bytes) {
       book(sock).sent += bytes;
+      unconfirmedBytes += bytes;
     },
     confirmed(sock, total) {
       const b = book(sock);
-      b.confirmed = Math.max(b.confirmed, Math.min(total, b.sent));
+      const confirmed = Math.max(b.confirmed, Math.min(total, b.sent));
+      unconfirmedBytes -= confirmed - b.confirmed;
+      b.confirmed = confirmed;
     },
-    settle(sock) {
-      const b = book(sock);
-      const open = b.sent - b.confirmed;
-      b.confirmed = b.sent;
-      return open;
+    get unconfirmedBytes() {
+      return unconfirmedBytes;
     },
   };
 }
@@ -116,11 +116,11 @@ export function audioLossToast(unsentSeconds: number, unconfirmedSeconds: number
     );
   }
   if (parts.length === 0) return null;
+  // Stop reports loss once per take. A shared key would hide the next take's message.
   return {
     type: 'warning' as const,
     message: parts.join(' '),
     duration: 10000,
-    key: 'recording-audio-lost',
     source: 'recording',
   };
 }

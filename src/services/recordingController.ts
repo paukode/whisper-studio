@@ -66,8 +66,6 @@ let workletNode: AudioWorkletNode | null = null;
 let tabSourceNode: MediaStreamAudioSourceNode | null = null;
 /** Captured audio not sent yet; it stays queued while the socket is down. */
 const pcm = createPcmQueue();
-/** Per socket, the audio bytes sent and the bytes the server confirmed. */
-const delivery = createDeliveryLedger();
 let chunkSamples = WHISPER_CHUNK_SAMPLES;
 let watchdogTimer: ReturnType<typeof setInterval> | null = null;
 let pingTimer: ReturnType<typeof setInterval> | null = null;
@@ -172,7 +170,8 @@ const RECORDER_MIC_OWNER = 'header-recorder';
 function flushPcmBuffer(): boolean {
   if (pcm.samples === 0) return true;
   const sock = ws;
-  if (!sock || sock.readyState !== WebSocket.OPEN) return false;
+  const owner = take;
+  if (!owner || !sock || sock.readyState !== WebSocket.OPEN) return false;
   const pcm16 = pcm.encode();
   // The mark goes ahead of the audio it describes.
   if (!audioSendMarked) {
@@ -185,7 +184,7 @@ function flushPcmBuffer(): boolean {
     return false;
   }
   pcm.clear();
-  delivery.sent(sock, pcm16.byteLength);
+  owner.delivery.sent(sock, pcm16.byteLength);
   return true;
 }
 
@@ -481,7 +480,7 @@ function connectWS(t: Take): void {
         if (stopping?.sock === newWs) stopping.settle();
       } else if (msg.type === 'audio_ack') {
         // The running total of audio bytes the server has received.
-        if (typeof msg.bytes === 'number') delivery.confirmed(newWs, msg.bytes);
+        if (typeof msg.bytes === 'number') t.delivery.confirmed(newWs, msg.bytes);
       } else if (msg.type === 'speaker_update') {
         // Diarization re-clustered and corrected some earlier labels.
         const updates = (Array.isArray(msg.updates) ? msg.updates : []) as {
@@ -570,7 +569,6 @@ function connectWS(t: Take): void {
   };
   newWs.onclose = () => {
     abandonOwed(t, newWs);
-    t.unconfirmedBytes += delivery.settle(newWs);
     // An old socket closing late must not mark a newer one disconnected.
     if (ws === newWs) {
       ws = null;
@@ -654,7 +652,7 @@ async function start(sessionId: string): Promise<void> {
     chunkBase: prev?.chunkBase ?? nextId,
     nextId,
     opened: false,
-    unconfirmedBytes: 0,
+    delivery: createDeliveryLedger(),
   };
   take = t;
   rec.setRecordingSession(sessionId);
@@ -959,7 +957,7 @@ function stop(): void {
     }
     // Audio the reconnect could not deliver, and audio sent that the server
     // never confirmed: say how much speech may be missing, before the save.
-    const unconfirmed = owner ? owner.unconfirmedBytes + (sock ? delivery.settle(sock) : 0) : 0;
+    const unconfirmed = owner?.delivery.unconfirmedBytes ?? 0;
     const loss = audioLossToast(pcm.samples / SAMPLE_RATE, unconfirmed / 2 / SAMPLE_RATE);
     if (loss) useUIStore.getState().addToast(loss);
     pcm.clear();

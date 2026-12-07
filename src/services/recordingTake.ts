@@ -4,6 +4,7 @@
  * The recording controller owns the take's lifetime; these are the parts
  * that only read and change the take itself.
  */
+import type { DeliveryLedger } from '@/services/recordingPcmQueue';
 import { useUIStore } from '@/stores/uiStore';
 import type { TranscriptionState } from '@/stores/transcriptionStore';
 import type { StoreApi } from 'zustand/vanilla';
@@ -32,9 +33,7 @@ export interface Take {
    *  labels restart with the server's numbering, so a new "Speaker 1" must
    *  not grow the previous take's last "Speaker 1" segment. */
   opened: boolean;
-  /** Audio bytes that sockets of this take sent and closed without the
-   *  server confirming. Stop warns about them before the take saves. */
-  unconfirmedBytes: number;
+  delivery: DeliveryLedger;
 }
 
 /** The store-level id of a wire chunk id of take `t`. */

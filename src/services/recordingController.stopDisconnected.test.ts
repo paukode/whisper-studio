@@ -17,6 +17,8 @@ vi.mock('@/services/recordingModels', () => ({
   ensureRecordingModels: vi.fn(async () => 'ready'),
 }));
 
+vi.mock('@/api/notify', () => ({ persistToastNotification: vi.fn() }));
+
 import { recordingController, STOP_RECONNECT_DEADLINE_MS } from './recordingController';
 import { __resetNativeAudioForTests } from './nativeAudioSource';
 import { useRecordingStore } from '@/stores/recordingStore';
@@ -145,7 +147,7 @@ beforeEach(() => {
   RealWS = globalThis.WebSocket;
   globalThis.WebSocket = ManualSocket as unknown as typeof WebSocket;
   useSessionStore.setState({ saveSession: vi.fn(), debouncedSave: vi.fn() });
-  useUIStore.setState({ addToast: vi.fn(() => 'toast') });
+  useUIStore.setState({ toasts: [], toastQueue: [], addToast: vi.fn(useUIStore.getInitialState().addToast) });
   useRecordingStore.setState({
     isRecording: false,
     isConnected: false,
@@ -358,6 +360,69 @@ describe('recordingController: stop while the socket is down', () => {
 
     expect(warnings()).toEqual([]);
     expect(vi.mocked(useSessionStore.getState().saveSession)).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, true])('saves on the replacement before the old socket closes (old audio confirmed: %s)', async (confirmed) => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const sid = 'stop-before-old-close';
+    const first = await startTake(sid);
+    feed(8);
+    expect(first.samplesSent()).toBe(8 * 1600);
+    first.readyState = ManualSocket.CLOSING; // the close event has not fired
+    vi.advanceTimersByTime(3000);
+    const second = lastSocket();
+    expect(second).not.toBe(first);
+    second.open();
+    feed(8);
+    recordingController.stop();
+    expect(second.types().pop()).toBe('stop');
+    expect(second.samplesSent()).toBe(8 * 1600); // only the new audio
+    second.ack();
+    if (confirmed) first.ack();
+    second.receive({ type: 'session_ended' });
+
+    const save = vi.mocked(useSessionStore.getState().saveSession);
+    expect(save).toHaveBeenCalledWith(sid);
+    const expectedWarnings = confirmed ? [] : [expect.stringContaining('0.8 seconds')];
+    expect(warnings()).toEqual(expectedWarnings);
+    if (!confirmed) {
+      const toast = vi.mocked(useUIStore.getState().addToast);
+      expect(toast.mock.invocationCallOrder[0]).toBeLessThan(save.mock.invocationCallOrder[0]);
+    }
+    first.close();
+    expect(warnings()).toEqual(expectedWarnings);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the current loss at save while the previous take’s warning is still visible', async () => {
+    const { render, cleanup } = await import('@testing-library/react/pure');
+    const { createElement } = await import('react');
+    const { ToastContainer } = await import('@/components/common/ToastContainer');
+    const alertsAtSave: string[][] = [];
+    vi.mocked(useSessionStore.getState().saveSession).mockImplementation(() => {
+      const view = render(createElement(ToastContainer));
+      alertsAtSave.push(view.queryAllByRole('alert').map((alert) => alert.textContent ?? ''));
+      cleanup();
+    });
+
+    const sid = 'successive-losses';
+    const first = await startTake(sid);
+    first.close();
+    feed(3);
+    recordingController.stop();
+    lastSocket().fail(); // the first take's queued audio never left this computer
+
+    // Even two takes with the same unconfirmed duration get separate warnings.
+    for (let i = 0; i < 2; i++) {
+      const socket = await startTake(sid);
+      feed(8);
+      recordingController.stop();
+      socket.close(); // sent, but not confirmed
+    }
+
+    const unsent = expect.stringMatching(/0\.3 seconds of audio did not get to it/);
+    const unconfirmed = expect.stringMatching(/0\.8 seconds of audio\. The transcript may be missing/);
+    expect(alertsAtSave).toEqual([[unsent], [unsent, unconfirmed], [unsent, unconfirmed, unconfirmed]]);
   });
 
   it('audio a dropped socket never confirmed is reported at Stop', async () => {
