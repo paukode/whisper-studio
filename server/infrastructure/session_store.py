@@ -125,7 +125,11 @@ def read_file(path: str, fallback_id: str = "") -> Session:
     session: Session | None = None
     segments: list = []
     messages: list = []
-    with open(path, encoding="utf-8") as f:
+    # Only a line feed ends a line, as in the migrations that rewrite these
+    # files (032_job_vocabulary._rewrite_lines): Python's default also ends
+    # one at a lone carriage return, so a file one of them leaves as damaged
+    # would read here as two good lines.
+    with open(path, encoding="utf-8", newline="\n") as f:
         for number, line in enumerate(f, start=1):
             if not line.strip():
                 continue

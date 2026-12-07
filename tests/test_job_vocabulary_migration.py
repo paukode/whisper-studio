@@ -292,6 +292,47 @@ def test_a_truncated_record_after_a_convertible_one_leaves_the_whole_file(storag
         ]
 
 
+def test_a_lone_carriage_return_between_two_records_leaves_the_file(storage, caplog):
+    """Only a line feed ends a record, for 032 and for the session reader the
+    later migrations use. Two records with a lone carriage return between
+    them are one damaged record to both: no migration writes the file."""
+    _old_rows(storage)
+    old_turn = {"id": "row-u0", "role": "user", "content": "go", "turnSettings": {"plan": False}}
+    session = session_store.Session(
+        id="sess-cr", chat_history=[dict(old_turn), _old_report("ag-4")]
+    )
+    path = session_store.save(session)
+    with open(path, "rb") as f:
+        lines = f.read().split(b"\n")
+    # The last two records on one line, with a lone carriage return between.
+    records = [line for line in lines if line]
+    with open(path, "wb") as f:
+        f.write(b"\n".join([*records[:-2], records[-2] + b"\r" + records[-1]]) + b"\n")
+    before = _snapshot(path)
+
+    with caplog.at_level("WARNING", logger="whisper-studio"):
+        runner.run_migrations()
+
+    assert _snapshot(path) == before
+    with pytest.raises(session_store.SessionFileError):
+        session_store.read_file(path)
+    logged = "\n".join(record.getMessage() for record in caplog.records)
+    for version in ("032", "033", "034"):
+        assert f"migration {version}: {path}" in logged
+
+
+def test_a_record_that_ends_with_a_carriage_return_and_a_line_feed_reads(tmp_path):
+    session = session_store.Session(
+        id="sess-crlf", chat_history=[{"id": "row-1", "role": "user", "content": "go"}]
+    )
+    path = session_store.save(session)
+    with open(path, "rb") as f:
+        data = f.read()
+    with open(path, "wb") as f:
+        f.write(data.replace(b"\n", b"\r\n"))
+    assert session_store.read_file(path).chat_history[0]["content"] == "go"
+
+
 def test_an_empty_line_is_no_damage_and_a_deep_record_converts(storage):
     """The session reader skips an empty line, and the JSON reader parses a
     record that is nested deeper than Python recursion goes. The later
