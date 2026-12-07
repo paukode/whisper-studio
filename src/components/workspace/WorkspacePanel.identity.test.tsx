@@ -23,7 +23,12 @@ vi.mock('./FileTree', () => ({
 }));
 vi.mock('@/components/git/GitChangesPanel', () => ({ GitChangesPanel: () => null }));
 vi.mock('./MonacoEditor', () => ({
-  MonacoEditor: ({ content }: { content: string }) => <textarea aria-label="editor" value={content} readOnly />,
+  MonacoEditor: ({ content, filePath, onContentChange, onSave }: import('./MonacoEditor').MonacoEditorProps) => (
+    <>
+      <textarea aria-label="editor" value={content} onChange={(e) => onContentChange?.(e.target.value)} />
+      <button type="button" onClick={() => onSave?.(filePath, content)}>Save editor</button>
+    </>
+  ),
 }));
 
 import { openFileTab } from '@/stores/workspaceTabReads';
@@ -194,6 +199,84 @@ describe('opens', () => {
 });
 
 describe('re-reads', () => {
+  it.each(['edited', 'unchanged'] as const)(
+    'a watcher snapshot from before a save cannot replace the %s text on the next save', async (mode) => {
+      const server = fakeServer('arrival');
+      const write = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+        expect(url).toBe('/api/workspace/write');
+        expect(init?.method).toBe('POST');
+        const body = JSON.parse(String(init?.body));
+        expect(body).toMatchObject({ root: ALPHA, path: PATH });
+        server.files[body.root][body.path] = body.content;
+        return new Response('{}');
+      });
+      const ws = useWorkspaceStore.getState();
+      ws.openTab(PATH, server.files[ALPHA][PATH], 'plaintext');
+      renderPanel();
+      server.files[ALPHA][PATH] = 'old watcher snapshot';
+      refreshNotice(ALPHA, [PATH]);
+
+      const saved = mode === 'edited' ? 'my saved work' : 'alpha text';
+      if (mode === 'edited') act(() => ws.markDirty(PATH, saved));
+      await act(() => ws.saveTab(PATH));
+      expect(server.files[ALPHA][PATH]).toBe(saved);
+      await release(server, 0);
+      const afterRead = tabs()[0];
+      await act(() => ws.saveTab(PATH));
+      expect(write).toHaveBeenCalledTimes(2);
+      expect(server.files[ALPHA][PATH]).toBe(saved);
+      expect(afterRead).toMatchObject({ content: saved, originalContent: saved, isDirty: false });
+
+      server.files[ALPHA][PATH] = 'later external edit';
+      refreshNotice(ALPHA, [PATH]);
+      await release(server, 1);
+      expect(tabs()[0].content).toBe('later external edit');
+    },
+  );
+
+  it.each(['external edit', 'dirty buffer'] as const)(
+    'a notice during an unacknowledged write preserves the %s', async (mode) => {
+      const server = fakeServer('arrival');
+      let acknowledge!: () => void;
+      const ack = new Promise<void>((resolve) => { acknowledge = resolve; });
+      const write = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+        expect(url).toBe('/api/workspace/write');
+        const body = JSON.parse(String(init?.body));
+        expect(body).toMatchObject({ root: ALPHA, path: PATH });
+        server.files[body.root][body.path] = body.content;
+        await ack;
+        return new Response('{}');
+      });
+      useWorkspaceStore.getState().openTab(`./${PATH}`, server.files[ALPHA][PATH], 'plaintext');
+      renderPanel();
+      const editor = screen.getByLabelText('editor');
+      const save = screen.getByText('Save editor');
+      fireEvent.change(editor, { target: { value: 'submitted' } });
+      fireEvent.click(save);
+      expect(server.files[ALPHA][PATH]).toBe('submitted');
+
+      server.files[ALPHA][PATH] = 'external work';
+      refreshNotice(ALPHA, [PATH]);
+      refreshNotice(ALPHA, [`./${PATH}`]);
+      if (mode === 'dirty buffer') fireEvent.change(editor, { target: { value: 'still typing' } });
+      expect(server.reads).toBe(0);
+      await act(async () => acknowledge());
+
+      if (mode === 'dirty buffer') {
+        expect(server.reads).toBe(0);
+        expect(tabs()[0]).toMatchObject({ content: 'still typing', originalContent: 'submitted', isDirty: true });
+      } else {
+        expect(server.reads).toBe(1);
+        await release(server, 0);
+        expect(editor).toHaveValue('external work');
+        expect(tabs()[0]).toMatchObject({ originalContent: 'external work', isDirty: false });
+        await act(async () => fireEvent.click(save));
+      }
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(server.files[ALPHA][PATH]).toBe('external work');
+    },
+  );
+
   it.each(['succeeds', 'fails'] as const)(
     'a pending first refresh cannot steal the third refresh after the second %s', async (outcome) => {
       const server = fakeServer('arrival');

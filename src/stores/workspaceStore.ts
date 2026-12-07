@@ -62,8 +62,33 @@ export function openIsCurrent(ticket: OpenTicket): boolean {
  * then the tab stays as it was, so a late answer can never mark text clean
  * that the next save is about to replace on disk.
  */
-const saveQueues = new Map<string, Promise<void>>();
+const saveKey = (root: string, path: string) => `${root}\u0000${path}`;
+const saveQueues = new Map<string, { settled: Promise<void>; reread?: () => void }>();
+
+/** A GET started during a write can see either side of it. Read after the
+ *  last queued save instead, coalescing notices for the same file. */
+export function readAfterSaves(root: string, path: string, read: () => void): void {
+  const queue = saveQueues.get(saveKey(root, path));
+  if (queue) queue.reread = read;
+  else read();
+}
+
 const saveRuns = new Map<number, { pending: number; written?: string }>();
+
+const latestReread = new Map<number, symbol>();
+
+/** The returned function finishes this read and says whether its answer can
+ *  be used. A newer read, edit or acknowledged save invalidates the token,
+ *  even if the tab is clean and holds the same text again. */
+export function beginReread(instanceId: number): () => boolean {
+  const token = Symbol();
+  latestReread.set(instanceId, token);
+  return () => {
+    if (latestReread.get(instanceId) !== token) return false;
+    latestReread.delete(instanceId);
+    return !saveRuns.has(instanceId);
+  };
+}
 
 async function writeTabText(path: string, content: string, root: string): Promise<void> {
   const res = await fetch('/api/workspace/write', {
@@ -79,17 +104,20 @@ async function writeTabText(path: string, content: string, root: string): Promis
 
 /** Run `write` after every earlier save of the same file has settled. */
 function inSaveOrder(root: string, path: string, write: () => Promise<void>): Promise<void> {
-  const key = `${root}\u0000${path}`;
+  const key = saveKey(root, path);
   // With nothing ahead of it, the write starts at once.
   const ahead = saveQueues.get(key);
-  const run = ahead ? ahead.then(write) : write();
+  const run = ahead ? ahead.settled.then(write) : write();
   const settled = run.then(
     () => undefined,
     () => undefined,
   );
-  saveQueues.set(key, settled);
+  const queue = { settled, reread: ahead?.reread };
+  saveQueues.set(key, queue);
   void settled.then(() => {
-    if (saveQueues.get(key) === settled) saveQueues.delete(key);
+    if (saveQueues.get(key) !== queue) return;
+    saveQueues.delete(key);
+    queue.reread?.();
   });
   return run;
 }
@@ -356,9 +384,11 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   markDirty: (path: string, content: string) => {
     path = workspaceFilePath(path);
     set((state) => ({
-      editorTabs: state.editorTabs.map((tab) =>
-        tab.path === path ? { ...tab, content, isDirty: true } : tab,
-      ),
+      editorTabs: state.editorTabs.map((tab) => {
+        if (tab.path !== path) return tab;
+        latestReread.delete(tab.instanceId);
+        return { ...tab, content, isDirty: true };
+      }),
     }));
   },
 
@@ -404,6 +434,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
         saveRuns.delete(instanceId);
         const written = runs.written;
         if (written !== undefined) {
+          latestReread.delete(instanceId);
           set((state) => ({
             editorTabs: state.editorTabs.map((t) =>
               // The opening that sent the saves: one of the same path opened

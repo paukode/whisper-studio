@@ -131,6 +131,10 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({ onCollapse }) =>
 
   const handleSave = useCallback(
     async (path: string) => {
+      // A clean editor has nothing to write. Its watcher may still be
+      // fetching a newer version of the file.
+      const tab = useWorkspaceStore.getState().editorTabs.find((t) => t.path === path);
+      if (!tab?.isDirty) return;
       try {
         await saveTab(path);
         useUIStore.getState().addToast({ type: 'success', message: 'File saved', duration: 2000, persist: false });

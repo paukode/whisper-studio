@@ -8,16 +8,17 @@
  * in flight. On top of that, each answer is bound to what asked for it:
  *  - an open, to its OpenTicket: a close of the tab, a newer open of the path
  *    or a workspace change ends it, and its answer opens nothing;
- *  - a re-read, to the tab opening (EditorTab.instanceId) and to the newest
- *    re-read of that opening: a tab closed and opened again at the same path,
- *    or an older re-read answering late, is left alone.
+ *  - a re-read, to the opening (EditorTab.instanceId) and its read token:
+ *    a newer re-read, edit or save takes precedence.
  */
 import { readWorkspaceFile, type BinaryFileInfo } from '@/api/workspace';
 import { textViewerFor, workspaceFilePath } from '@/services/workspaceFiles';
 import type { EditorTab } from '@/types/workspace';
 import { getLangForPath } from '@/utils/languageDetection';
 import { useUIStore } from './uiStore';
-import { beginOpen, eventPath, inConnectedRoot, openIsCurrent, useWorkspaceStore } from './workspaceStore';
+import {
+  beginOpen, beginReread, eventPath, inConnectedRoot, openIsCurrent, readAfterSaves, useWorkspaceStore,
+} from './workspaceStore';
 
 /** Open a workspace file in an editor tab, in the viewer its type needs. */
 export async function openFileTab(path: string): Promise<void> {
@@ -67,10 +68,6 @@ export async function openFileTab(path: string): Promise<void> {
  *  bytes), and the synthetic comparison tab. */
 const NO_TEXT_VIEWERS = new Set<EditorTab['viewerType']>(['image', 'pdf', 'binary', 'diff']);
 
-/** A fresh token per read: clearing the newest one cannot let a later read
- *  reuse the identity of an older request still in flight. */
-const latestReread = new Map<number, symbol>();
-
 /**
  * Re-read open tabs after workspace files changed (AI writes, approvals, the
  * watcher). `files` names the files whose content changed (workspace-relative,
@@ -83,32 +80,30 @@ export function rereadOpenTabs(files: string[] | null | undefined, root?: string
   const connected = useUIStore.getState().wsPath;
   if (!connected) return;
   if (root != null && root !== connected) return;
-  const named = files == null ? null : new Set(files);
+  const named = files == null ? null : new Set(files.map(eventPath));
   for (const tab of useWorkspaceStore.getState().editorTabs) {
     if (named && !named.has(eventPath(tab.path))) continue;
-    if (tab.isDirty) continue;
-    // A tab kept from another root is not this workspace's file of that path.
-    if (tab.root !== connected) continue;
-    if (NO_TEXT_VIEWERS.has(tab.viewerType)) continue;
-    void rereadTab(tab.path, tab.instanceId, connected);
+    if (tab.root !== connected || NO_TEXT_VIEWERS.has(tab.viewerType)) continue;
+    readAfterSaves(connected, tab.path, () => {
+      const current = useWorkspaceStore.getState().editorTabs.find((t) => t.instanceId === tab.instanceId);
+      if (current && !current.isDirty && inConnectedRoot(current)) {
+        void rereadTab(current.path, current.instanceId, connected);
+      }
+    });
   }
 }
 
 async function rereadTab(path: string, instanceId: number, root: string): Promise<void> {
-  const token = Symbol();
-  latestReread.set(instanceId, token);
-  const newest = () => latestReread.get(instanceId) === token;
+  const finish = beginReread(instanceId);
   let data;
   try {
     data = await readWorkspaceFile(path, root);
   } catch {
     // The file is gone, or its folder is no longer connected.
-    if (newest()) latestReread.delete(instanceId);
+    finish();
     return;
   }
-  // A newer re-read of this tab answers for it.
-  if (!newest()) return;
-  latestReread.delete(instanceId);
+  if (!finish()) return;
   if (!('content' in data) || typeof data.content !== 'string') return;
   const store = useWorkspaceStore.getState();
   const current = store.editorTabs.find((t) => t.instanceId === instanceId);
