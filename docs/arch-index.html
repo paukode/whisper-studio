@@ -156,7 +156,9 @@
           relations to on for a folder that has an index, the next build makes the relations of
           each file that has no engine in its record. That build uses the text that the index
           holds. It does not read the file again and it does not make new vectors. A later build
-          does not do this work again.</p>
+          does not do this work again. If the engine cannot give an answer (for example, the AWS
+          sign-in is expired or the on-device model is not downloaded), the record of the file
+          stays empty and the next build makes its relations.</p>
       </div>
     </div>
     <p>After the walk, <code>dedupe_entities</code> collapses case, spacing, and punctuation variants

@@ -64,6 +64,24 @@ describe('a stale copy of the chat history', () => {
     expect(useSessionStore.getState().isSaved(SID)).toBe(true);
   });
 
+  it('a stale answer for rows this window no longer holds loads nothing', async () => {
+    let answer: (result: { ok: boolean; stale: boolean }) => void = () => {};
+    vi.mocked(sessionsApi.updateSession).mockReturnValue(
+      new Promise((resolve) => { answer = resolve; }),
+    );
+    const saving = useSessionStore.getState().saveSession(SID);
+    // The reply of the turn lands while the save is on its way.
+    chat().setHistory([...chat().messages, row('a22', 'assistant')], {}, 1);
+    answer({ ok: true, stale: true });
+    await saving;
+    await Promise.resolve();
+
+    expect(sessionsApi.getSession).not.toHaveBeenCalled();
+    expect(chat().messages.map((m) => m.id)).toEqual(['u1', 'a1', 'u2', 'a22']);
+    // The reply is not stored: the next save sends it.
+    expect(useSessionStore.getState().isSaved(SID)).toBe(false);
+  });
+
   it('a save that is not stale is held as before', async () => {
     vi.mocked(sessionsApi.updateSession).mockResolvedValue({ ok: true, stale: false });
     await useSessionStore.getState().saveSession(SID);

@@ -736,9 +736,7 @@ async def _run_agent_loop(
         # caller's prefix. What runs is still the fork's own scope, read again
         # each round.
         _fork_tools = (
-            (fork.tools, fork.core_count)
-            if fork is not None
-            else (fork_request["tools"], fork_request.get("core_count"))
+            (fork.tools, fork.core_count) if fork is not None else fork_mod.kept_tools(fork_request)
         )
 
         def _fork_catalog():

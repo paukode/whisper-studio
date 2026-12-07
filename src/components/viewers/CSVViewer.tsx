@@ -10,7 +10,8 @@ export interface CSVViewerProps {
 /**
  * Parse CSV text into records. A quoted field can hold the separator, a
  * doubled quote and line breaks, so a record ends at a line break outside
- * quotes, not at each line of the file. A line with no text is not a record.
+ * quotes, not at each line of the file. A quote after the start of a field
+ * is text. A line with no text is not a record.
  */
 function parseCSV(content: string, sep: string): string[][] {
   const rows: string[][] = [];
@@ -43,7 +44,9 @@ function parseCSV(content: string, sep: string): string[][] {
       continue;
     }
     if (ch.trim() !== '') hasText = true;
-    if (ch === '"') {
+    if (ch === '"' && current.trim() === '') {
+      // A quote opens a quoted section only at the start of a field. Later
+      // in a field it is text (an inch mark, for example).
       inQuotes = true;
     } else if (ch === sep) {
       fields.push(current.trim());

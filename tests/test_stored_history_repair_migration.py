@@ -356,3 +356,29 @@ def test_versions_in_the_new_vocabulary_are_not_written_and_a_damaged_file_stays
     assert _snapshot(*_homes()) == before
     left = [r.getMessage() for r in caplog.records if "left as it is" in r.getMessage()]
     assert all(any(path in message for message in left) for path in damaged.values())
+
+
+@pytest.mark.parametrize("odd", [["turn_limit"], {"reason": "error"}])
+def test_a_stop_reason_that_is_not_text_in_a_put_away_version_stays(storage, client, odd):
+    """A tool input is model text, stored as an object. It can hold an agent
+    key and a stop reason that is a list or an object. The repair completes,
+    that value stays, and the old reports in the same file convert."""
+    _ledger(storage, 33, _ROW_IDS)
+    _old_chat(client)
+    assert _op(client, "edit", row_id="u1", new_head_id="u1b").status_code == 200
+    path = session_paths.versions_file(SID)
+    with open(path, encoding="utf-8") as f:
+        table = json.load(f)
+    call = {"toolId": "t1", "input": {"agent_type": "worker", "stop_reason": odd}}
+    table["forks"][session_versions.ROOT]["tails"]["u1"]["rows"].append(
+        {"id": "a9", "role": "assistant", "content": "", "toolUse": [call]}
+    )
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(table, f)
+
+    assert runner.run_migrations() == 1
+
+    with open(path, encoding="utf-8") as f:
+        rows = json.load(f)["forks"][session_versions.ROOT]["tails"]["u1"]["rows"]
+    assert rows[-1]["toolUse"] == [call]
+    assert _reasons(rows) == ["failed", "round_limit"]

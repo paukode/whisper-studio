@@ -247,6 +247,22 @@ def attach_pid(task_id: str, pid: int) -> None:
         log.warning("tasks.registry: attach_pid failed: %s", e)
 
 
+# The characters of a result that a task row keeps. A longer result keeps its
+# start and its end: readers show the end (the tail of a wait, the fixed last
+# line of a review report), so the middle is what goes.
+RESULT_CHARS = 4000
+_RESULT_HEAD = 1200
+_RESULT_CUT = "\n[... middle left out ...]\n"
+
+
+def _stored_result(text: str | None) -> str:
+    text = text or ""
+    if len(text) <= RESULT_CHARS:
+        return text
+    tail = RESULT_CHARS - _RESULT_HEAD - len(_RESULT_CUT)
+    return text[:_RESULT_HEAD] + _RESULT_CUT + text[-tail:]
+
+
 def finish_task(
     task_id: str,
     *,
@@ -276,7 +292,7 @@ def finish_task(
                     "UPDATE agent_tasks SET status=?, exit_code=?, result_text=?, "
                     "updated_at=?, finished_at=? "
                     "WHERE task_id=? AND status IN ('pending', 'running')",
-                    (status, exit_code, (result_text or "")[:4000], now, now, task_id),
+                    (status, exit_code, _stored_result(result_text), now, now, task_id),
                 )
                 if not cur.rowcount:
                     return None

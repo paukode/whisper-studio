@@ -9,7 +9,9 @@ entities. The engine is chosen per workspace in that folder's menu and passed to
   - "local" (follow the installed on-device model, engines.resolve_local_model)
     or a specific on-device model key.
 Endpoints are validated against the known entity list so the LLM can't invent
-nodes, and anything that fails returns [] so indexing never breaks.
+nodes. A pass that fails does not break indexing: it returns None, which is not
+the empty list of a pass that ran and found nothing, so the build does not
+record the file as mapped and the next build does the pass again.
 """
 
 import json
@@ -39,10 +41,12 @@ _SYSTEM = (
 
 def extract_relations(
     text: str, entity_names: list[str], engine: str = "haiku"
-) -> list[tuple[str, str, str, float]]:
+) -> list[tuple[str, str, str, float]] | None:
     """Return ``[(source, target, type, score)]`` with endpoints drawn from
-    ``entity_names`` (canonical spelling) and ``score`` the 1–5 strength. Empty on
-    any failure or when there are fewer than two entities. ``engine`` is the
+    ``entity_names`` (canonical spelling) and ``score`` the 1–5 strength. Empty
+    when there are fewer than two entities or the text states no relation.
+    None when the engine could not answer (a failed call, a local model that
+    is not downloaded): the pass did not run. ``engine`` is the
     per-workspace choice: "haiku" (cloud) or an on-device model key (see
     ``engines.resolve_local_model``); anything else extracts nothing."""
     from . import engines as _engines
@@ -66,14 +70,15 @@ def extract_relations(
     return []  # "none" / unknown — nothing to extract
 
 
-def _extract_via_haiku(user: str, names: list[str]) -> list[tuple[str, str, str]]:
-    """Cloud path: Bedrock Claude Haiku."""
+def _extract_via_haiku(user: str, names: list[str]) -> list[tuple[str, str, str, float]] | None:
+    """Cloud path: Bedrock Claude Haiku. None when the call cannot be made or fails."""
     try:
         from server.chat.infra import _get_bedrock_client, _get_chat_models
 
         model_id = _get_chat_models().get("haiku")
         if not model_id:
-            return []
+            log.warning("typed-relation extraction (haiku): no Haiku model configured")
+            return None
         client = _get_bedrock_client()
         body = json.dumps(
             {
@@ -92,14 +97,17 @@ def _extract_via_haiku(user: str, names: list[str]) -> list[tuple[str, str, str]
         return parse_relations(out, names)
     except Exception as e:
         log.warning("typed-relation extraction (haiku) failed: %s", e)
-        return []
+        return None
 
 
-def _extract_via_local(user: str, names: list[str], model_key: str) -> list[tuple[str, str, str]]:
+def _extract_via_local(
+    user: str, names: list[str], model_key: str
+) -> list[tuple[str, str, str, float]] | None:
     """On-device path: the chosen local model via llama.cpp. Generation is
     serialised on the single model executor (shared with chat), so this also
     makes indexing noticeably slower than the cloud path — the trade for
-    keeping file contents on the device."""
+    keeping file contents on the device. None when the model is not
+    downloaded or the call fails."""
     try:
         from server.local import runtime as local_rt
 
@@ -108,12 +116,12 @@ def _extract_via_local(user: str, names: list[str], model_key: str) -> list[tupl
                 "typed-relation local engine: %s not downloaded; skipping relations",
                 model_key,
             )
-            return []
+            return None
         out = local_rt.complete(model_key, _SYSTEM, user, max_tokens=1500)
         return parse_relations(out, names)
     except Exception as e:
         log.warning("typed-relation extraction (local) failed: %s", e)
-        return []
+        return None
 
 
 def parse_relations(out_text: str, entity_names: list[str]) -> list[tuple[str, str, str, float]]:

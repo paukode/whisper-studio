@@ -128,6 +128,81 @@ def test_a_no_on_an_agents_preview_card_trusts_nothing(workspace, spawn):
     assert not launch_trust.is_trusted(str(workspace), ["npm", "run", "dev"])
 
 
+@pytest.fixture
+def pinned_roots(tmp_path, monkeypatch):
+    """Workspace A connected, a folder B to connect later, and the root the
+    agent run is pinned to (a worktree of A)."""
+    from server.workspace import state as ws_state
+
+    monkeypatch.setenv("WHISPER_DATA_DIR", str(tmp_path / "data"))
+    connected = tmp_path / "project-a"
+    other = tmp_path / "project-b"
+    pinned = tmp_path / "worktree-of-a"
+    for folder in (connected, other, pinned):
+        folder.mkdir()
+    monkeypatch.setattr(ws_state, "WORKSPACE_CONFIG_PATH", str(tmp_path / "workspace.json"))
+    ws_state.save_workspace_config({"path": str(connected)})
+    monkeypatch.setattr(
+        "server.security.permissions.load_permissions", lambda: {"mode": MODE_DEFAULT}
+    )
+    return other, pinned
+
+
+async def _pinned_agent_writes(pinned: str, connect_while_waiting: str) -> str:
+    """A Write.create of an agent pinned to ``pinned``. The person connects
+    ``connect_while_waiting`` while the card waits, then clicks Yes."""
+    from server.approval.markers import approval_request
+    from server.workspace import state as ws_state
+
+    token = ws_state.set_workspace_override(pinned)
+    try:
+        sentinel = approval_request(
+            {"action": "Write.create", "path": "note.txt", "content": "hello\n", "session_id": CHAT}
+        )
+        state = _State(sentinel)
+        state.tool_id, state.tool_name = "tu_note", "Write.create"
+        call = asyncio.create_task(
+            te.process_tool_results(
+                [state],
+                session_approvals={},
+                config={},
+                model_id="",
+                recent_messages=[],
+                mode=MODE_DEFAULT,
+                session_id="",
+                cost_session_id=CHAT,
+                unattended=True,
+                ask_person=ASKER,
+            )
+        )
+        waiting: list = []
+        for _ in range(300):
+            await asyncio.sleep(0.01)
+            waiting = agent_asks.pending(CHAT)
+            if waiting:
+                break
+        assert waiting, "no card went out"
+        ws_state.save_workspace_config({"path": connect_while_waiting})
+        assert agent_asks.answer(waiting[0]["card_id"], True) is None
+        results, _sse, _pending, _q = await asyncio.wait_for(call, timeout=10)
+        return results[0]["content"]
+    finally:
+        ws_state.reset_workspace_override(token)
+
+
+def test_a_yes_for_a_pinned_agent_runs_in_its_root_after_another_workspace_connects(
+    pinned_roots,
+):
+    # A pinned run does not depend on the connected workspace
+    # (turn_workspace_refusal): the person's Yes must not be lost when the
+    # connected folder changes while the card waits.
+    other, pinned = pinned_roots
+    result = asyncio.run(_pinned_agent_writes(str(pinned), str(other)))
+    assert "out of date" not in result
+    assert (pinned / "note.txt").read_text() == "hello\n", result
+    assert not (other / "note.txt").exists()
+
+
 def _request(card_id: str, summary: str) -> dict:
     return {"card_id": card_id, "tool": "Edit", "summary": summary}
 

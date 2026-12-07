@@ -385,3 +385,52 @@ def test_bulk_import_corrupt_zip_is_reported_as_a_failure_not_a_500():
     assert body["imported"] == []
     assert len(body["failed"]) == 1
     assert body["failed"][0]["filename"] == "broken.zip"
+
+
+def test_a_line_separator_in_an_export_does_not_end_its_record():
+    """An export that another program wrote can hold U+2028 as it is inside a
+    JSON string. Only a line feed ends a record."""
+    from server.infrastructure.sessions_routes import _parse_session_export
+
+    pasted = "Northwind notes line two line three\x85end"
+    lines = [
+        {"type": "export_meta", "title": "Pasted"},
+        {"type": "message", "id": "u1", "role": "user", "content": pasted},
+    ]
+    raw = "\r\n".join(json.dumps(line, ensure_ascii=False) for line in lines) + "\r\n"
+
+    title, _segments, rows, _names = _parse_session_export(raw)
+
+    assert title == "Pasted"
+    assert rows == [{"id": "u1", "role": "user", "content": pasted}]
+
+
+def test_an_imported_agent_report_gets_the_stop_reasons_of_the_job_vocabulary():
+    """An export from before the one job vocabulary holds the stop reasons
+    'error' and 'turn_limit'. Migrations 032 and 034 never see an imported
+    file, so the import converts them the same way. The stop reason of a
+    model's reply is another vocabulary and stays, and so does a stop reason
+    that is not text."""
+    from server.infrastructure.sessions_routes import _parse_session_export
+
+    agents = [
+        {"agent_id": "ag-1", "agent_type": "explore", "status": "failed", "stop_reason": "error"},
+        {"agent_id": "ag-2", "status": "completed", "stop_reason": "turn_limit"},
+        {"agent_id": "ag-3", "status": "completed", "stop_reason": "completed"},
+    ]
+    call = {"toolId": "t1", "input": {"agent_type": "worker", "stop_reason": ["turn_limit"]}}
+    lines = [
+        {"type": "export_meta", "title": "Old"},
+        {"type": "message", "id": "r1", "role": "agent_report", "agentReport": {"agents": agents}},
+        {"type": "message", "id": "a1", "role": "assistant", "stop_reason": "error"},
+        {"type": "message", "id": "a2", "role": "assistant", "toolUse": [call]},
+    ]
+
+    _title, _segments, rows, _names = _parse_session_export(
+        "\n".join(json.dumps(line) for line in lines)
+    )
+
+    reasons = [agent["stop_reason"] for agent in rows[0]["agentReport"]["agents"]]
+    assert reasons == ["failed", "round_limit", "completed"]
+    assert rows[1]["stop_reason"] == "error"
+    assert rows[2]["toolUse"] == [call]

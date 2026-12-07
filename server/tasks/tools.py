@@ -15,7 +15,7 @@ for agents — deliberate containment.
 import json
 import logging
 
-from server.agents.outcome import is_active
+from server.agents.outcome import END_STATES, is_active
 from server.executors import register_executor
 from server.tasks import registry
 
@@ -158,7 +158,7 @@ def _exec_task_status(tool_input, transcript, current_attachments):
         full = _public_view(task)
         if task.get("result_text"):
             full["result_tail"] = task["result_text"][-1000:]
-        _chat_read(tool_input, session_id, task_id)
+        _chat_read(tool_input, session_id, task)
         return json.dumps(full, indent=2)
 
     mine = registry.list_tasks(session_id=session_id, limit=20) if session_id else []
@@ -176,14 +176,15 @@ def _exec_task_status(tool_input, transcript, current_attachments):
     return json.dumps(out, indent=2)
 
 
-def _chat_read(tool_input: dict, session_id: str, task_id: str) -> None:
-    """The chat's own turn read this task: when it has finished, the chat
-    has its result, so no wake turn reports it again
-    (server/tasks/delivery.py)."""
+def _chat_read(tool_input: dict, session_id: str, task: dict) -> None:
+    """The chat's own turn read ``task``, the row its answer shows: when
+    that row has finished, the chat has its result, so no wake turn reports
+    it again (server/tasks/delivery.py). A row the answer shows as running
+    is not read, also when the task ended after that look."""
     from server.tasks import delivery
 
-    if delivery.by_chat_turn(tool_input):
-        delivery.mark_read(session_id, [task_id])
+    if task.get("status") in END_STATES and delivery.by_chat_turn(tool_input):
+        delivery.mark_read(session_id, [task["task_id"]])
 
 
 def _ownership_error(task: dict, session_id: str) -> str | None:
@@ -246,7 +247,7 @@ def _exec_task_output(tool_input, transcript, current_attachments):
     if task.get("exit_code") is not None:
         header += f", exit {task['exit_code']}"
     header += "]\n"
-    _chat_read(tool_input, session_id, task_id)
+    _chat_read(tool_input, session_id, task)
     return header + text
 
 

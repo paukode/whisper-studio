@@ -426,13 +426,15 @@ def extract_entities(
 
 def extract_relations_gliner2(
     text: str, entity_names: list[str], labels: list[str]
-) -> list[tuple[str, str, str, float]]:
+) -> list[tuple[str, str, str, float]] | None:
     """Native GLiNER2 relation extraction — the local, LLM-free replacement for the
     per-file LLM relations pass. One schema pass (entities + the closed predicate
     vocabulary) per window; returns ``[(source, target, predicate, score)]`` with
     endpoints mapped to KNOWN entity names, predicates snapped to the vocabulary,
     and ``score`` on the same 1–5 scale the LLM path emits (from GLiNER2's head/tail
-    confidence). Empty on any failure or fewer than two entities."""
+    confidence). Empty with fewer than two entities or when the text states no
+    relation. None when the pass did not run: the schema build failed, or the
+    model failed on every window of the text."""
     names = [n for n in dict.fromkeys(entity_names) if n]
     if len(names) < 2 or not (text or "").strip():
         return []
@@ -449,7 +451,8 @@ def extract_relations_gliner2(
             schema = _gliner2_model.create_schema().entities(labels).relations(rel_labels)
         except Exception as e:  # noqa: BLE001 — best-effort; never break a build
             log.warning("GLiNER2 relation schema build failed: %s", e)
-            return []
+            return None
+        answered = failed = 0
         for window in _windows(text):
             if not window.strip():
                 continue
@@ -457,7 +460,9 @@ def extract_relations_gliner2(
                 res = _gliner2_model.extract(window, schema, include_confidence=True)
             except Exception as e:  # noqa: BLE001
                 log.debug("GLiNER2 relations failed on a window: %s", e)
+                failed += 1
                 continue
+            answered += 1
             for pred, items in (res.get("relation_extraction") or {}).items():
                 mapped = canonicalize_predicate(pred)
                 if not mapped:
@@ -482,4 +487,7 @@ def extract_relations_gliner2(
                     key = (s, t)
                     if key not in best or score > best[key][1]:
                         best[key] = (ptype, score)
+    if failed and not answered:
+        log.warning("GLiNER2 relations failed on every window of the text")
+        return None
     return [(s, t, p, sc) for (s, t), (p, sc) in best.items()]

@@ -262,6 +262,74 @@ def test_the_chat_request_binds_the_revision_of_its_history(monkeypatch):
     assert bound == [(sid, 3, True), (sid, 4, False)]
 
 
+def test_a_new_message_that_skips_a_card_keeps_the_source_of_the_paused_turn(
+    monkeypatch, summaries, published
+):
+    """A message typed while a card waits continues the paused turn on the
+    paused messages. A row that came before it is a row the turn did not read."""
+    from server.chat import routes
+
+    class _Stop(Exception):
+        pass
+
+    def stop(*args, **kwargs):
+        raise _Stop
+
+    monkeypatch.setattr(routes.asyncio, "Queue", stop)
+
+    class _Request:
+        def __init__(self, body):
+            self._body = body
+
+        async def json(self):
+            return self._body
+
+    def post(body):
+        with pytest.raises(_Stop):
+            asyncio.run(routes.chat_endpoint(_Request(body)))
+
+    sid = new_session([user("build", 0)])
+    try:
+        clock(monkeypatch, 1)
+        post({"question": "build", "session_id": sid, "history": [], "history_rev": 0})
+        stream_slot.drop(sid)
+        routes.paused_sessions[sid] = {
+            "messages": [{"role": "user", "content": "build"}],
+            "pending_tool_results": [
+                {"type": "tool_result", "tool_use_id": "tu1", "content": "pending"}
+            ],
+        }
+        # A message from another session comes at 5 s, while the card waits.
+        clock(monkeypatch, 6)
+        post(
+            {
+                "question": "skip that, use npm",
+                "session_id": sid,
+                "history": [],
+                "history_rev": 0,
+                "skipped_cards": ["tu1"],
+            }
+        )
+        stream_slot.drop(sid)
+        set_history(
+            sid,
+            [
+                user("build", 0),
+                session_message("the port is 8123", 5),
+                user("skip that, use npm", 6),
+                reply("done", 10),
+            ],
+        )
+        clock(monkeypatch, 30)
+        finish_turn(sid, since=8)
+    finally:
+        stream_slot.drop(sid)
+        midturn_inbox.clear(sid)
+        routes.paused_sessions.pop(sid, None)
+
+    assert sum("the port is 8123" in t for t in prompt_texts(sid)) == 1
+
+
 # ── A row the turn did not read stays after the summary ───────────────────────
 
 

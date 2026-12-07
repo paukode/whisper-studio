@@ -484,6 +484,38 @@ describe('approval leg', () => {
       });
     });
 
+    it('shows the text without the frame lines of outside content, and sends the frame to the model', async () => {
+      seed();
+      const framed = '<outside-content id="ab12" source="ToolScript result that used https://docs.example/a">\nSummary of the page.\n</outside-content id="ab12">';
+      let answered: Promise<boolean> = Promise.resolve(true);
+      await act(async () => {
+        answered = answerApproval(writeApproval(), true, false);
+        await tick();
+      });
+      await act(async () => {
+        finishAction!({ ok: true, output: framed, shown_output: 'Summary of the page.' });
+        await answered;
+      });
+      expect(rows()[1].result).toBe('Summary of the page.');
+      expect(JSON.stringify(chatCalls()[0])).toContain('outside-content');
+    });
+
+    it('a failed action shows its error without the frame lines, in the row and in the toast', async () => {
+      seed();
+      const framed = '<outside-content id="ab12" source="ToolScript result that used https://docs.example/a">\nError: bad page\n</outside-content id="ab12">';
+      let answered: Promise<boolean> = Promise.resolve(true);
+      await act(async () => {
+        answered = answerApproval(writeApproval(), true, false);
+        await tick();
+      });
+      await act(async () => {
+        finishAction!({ ok: false, error: framed, shown_error: 'Error: bad page' });
+        await answered;
+      });
+      expect(rows()[1].result).toBe('Error: Error: bad page');
+      expect(useUIStore.getState().toasts.map((t) => t.message)).toEqual(['Approval failed: Error: bad page']);
+    });
+
     it("a refused card's row says the user refused it, and saves before the turn resumes", async () => {
       seed();
       const saves: Array<{ result?: string; resumed: number }> = [];

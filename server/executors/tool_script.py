@@ -83,6 +83,7 @@ async def _run(payload: dict) -> tuple[bool, str]:
         session_id=(payload.get("session_id") or ""),
         workspace_path=get_workspace_path(),
         agent_runner=_no_agent,
+        raw_tool_data=True,
     )
     try:
         outcome = await asyncio.wait_for(run.run(), timeout=_SCRIPT_TIMEOUT_S)

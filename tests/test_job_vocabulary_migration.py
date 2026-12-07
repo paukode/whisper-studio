@@ -233,3 +233,46 @@ def test_one_damaged_file_is_left_as_it_is_and_the_others_convert(storage):
         assert [json.loads(line) for line in f] == [
             {"seq": 1, "phase": "killed", "stop_reason": "round_limit"}
         ]
+
+
+@pytest.mark.parametrize("odd", [["turn_limit"], {"reason": "error"}])
+def test_a_stop_reason_that_is_not_text_stays_and_the_others_convert(storage, odd):
+    """A tool input is model text, stored as an object. It can hold an agent
+    key and a stop reason that is a list or an object. The same shape can be
+    in a journal. The upgrade completes, those values stay, and the old
+    records next to them convert."""
+    _old_rows(storage)
+    call = {
+        "toolId": "t1",
+        "toolName": "mcp__northwind__report",
+        "input": {"agent_type": "worker", "stop_reason": odd},
+    }
+    rows = [
+        {"id": "row-a1", "role": "assistant", "content": "", "toolUse": [call]},
+        _old_report("ag-4"),
+    ]
+    path = session_store.save(session_store.Session(id="sess-odd", chat_history=rows))
+    journal = os.path.join(session_paths.subagents_dir("sess-odd"), "ag-4")
+    os.makedirs(journal)
+    with open(f"{journal}/meta.json", "w") as f:
+        json.dump({"agent_id": "ag-4", "status": [odd], "stop_reason": odd}, f)
+    events = [
+        {"seq": 1, "phase": "finished", "status": odd, "stop_reason": odd},
+        {"seq": 2, "phase": "turn_limit"},
+    ]
+    with open(f"{journal}/events.jsonl", "w") as f:
+        f.write("".join(json.dumps(e) + "\n" for e in events))
+
+    pending = [m["version"] for m in runner._discover_migrations() if m["version"] > 31]
+    assert runner.run_migrations() == len(pending)
+
+    stored = session_store.read_file(path).chat_history
+    assert stored[0]["toolUse"] == [call]
+    assert stored[1]["agentReport"]["agents"][0]["stop_reason"] == "failed"
+    with open(f"{journal}/meta.json") as f:
+        assert json.load(f) == {"agent_id": "ag-4", "status": [odd], "stop_reason": odd}
+    with open(f"{journal}/events.jsonl") as f:
+        assert [json.loads(line) for line in f] == [
+            events[0],
+            {"seq": 2, "phase": "killed", "stop_reason": "round_limit"},
+        ]

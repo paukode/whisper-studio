@@ -343,11 +343,13 @@ def test_the_loop_guards_refusals_count_too(monkeypatch, workspace):
 
 
 def test_a_scheduled_run_starts_with_the_read_only_scope_off(monkeypatch):
-    """The scheduler's timer can carry the context of a plan-mode Cron.create;
-    a scheduled run must not inherit it."""
+    """The scheduler's timer can carry the context of a plan-mode Cron.create,
+    or of a background agent that asks in its chat; a scheduled run must not
+    inherit either scope."""
     import asyncio as _asyncio
 
     import server.cron_scheduler as sched
+    from server.approval.agent_asks import asks_in_chat_scope
 
     seen = {}
 
@@ -356,20 +358,22 @@ def test_a_scheduled_run_starts_with_the_read_only_scope_off(monkeypatch):
 
         async def scheduled_run(job_id):
             # What the run itself sees, in the task the scheduler started.
-            seen[job_id] = started_read_only()
+            seen[job_id] = (started_read_only(), asks_in_chat_scope.get())
             ran.set()
 
         monkeypatch.setattr(sched, "_server_loop", _asyncio.get_running_loop())
         monkeypatch.setattr(sched, "_execute_cron_prompt", scheduled_run)
         token = read_only_scope.set(True)
+        asks_token = asks_in_chat_scope.set(True)
         try:
             sched._spawn_cron_run("job-x")
         finally:
+            asks_in_chat_scope.reset(asks_token)
             read_only_scope.reset(token)
         await _asyncio.wait_for(ran.wait(), timeout=5)
 
     _asyncio.run(go())
-    assert seen == {"job-x": False}
+    assert seen == {"job-x": (False, False)}
 
 
 def test_a_stopped_runs_report_reaches_its_structured_result(monkeypatch):

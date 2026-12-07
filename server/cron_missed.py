@@ -22,10 +22,12 @@ def _when(moment: datetime, tz: str | None) -> str:
     return moment.astimezone(_zone(tz)).strftime("%Y-%m-%d %H:%M %Z").strip()
 
 
-def _missed_run(job: dict, now: datetime, grace: int) -> tuple[str, bool] | None:
-    """The notice line for one stored job, and whether the job is a one-shot,
-    or None when the job missed nothing. Raises for a job that cannot be read
-    (an unknown time zone, a field of the wrong kind)."""
+def _missed_run(job: dict, now: datetime, grace: int) -> tuple[str, str | None] | None:
+    """The notice line for one stored job and the missed fire of a recurring
+    job (UTC, ISO 8601; None for a one-shot), or None when the job missed
+    nothing or its missed fire was reported at an earlier startup. Raises for
+    a job that cannot be read (an unknown time zone, a field of the wrong
+    kind)."""
     from server.cron_scheduler import _has_schedule
 
     if not job.get("enabled", True) or not _has_schedule(job):
@@ -44,10 +46,13 @@ def _missed_run(job: dict, now: datetime, grace: int) -> tuple[str, bool] | None
             f"'{name}' was due {_when(run_at, sch.get('tz'))} and did not run. "
             "A one-shot never runs late on its own: click 'Run now' in Settings, "
             "Scheduled tasks, to run it, or delete it.",
-            True,
+            None,
         )
     fire = missed_fire(sch, job.get("last_run"), now)
     if fire is None:
+        return None
+    fire_iso = fire.astimezone(UTC).isoformat()
+    if job.get("missed_noticed_fire") == fire_iso:
         return None
     when = _when(fire, sch.get("tz"))
     if sch.get("type") == "interval":
@@ -59,7 +64,7 @@ def _missed_run(job: dict, now: datetime, grace: int) -> tuple[str, bool] | None
             f"That is more than {max(1, grace // 60)} minutes ago, so it is not made "
             "up; the job runs again at its next scheduled time."
         )
-    return f"'{name}' missed its run at {when}. {outcome}", False
+    return f"'{name}' missed its run at {when}. {outcome}", fire_iso
 
 
 def report_missed_runs(jobs: list[dict]) -> None:
@@ -73,6 +78,11 @@ def report_missed_runs(jobs: list[dict]) -> None:
     - a cron job makes it up only inside the catch-up window
       (``cron_misfire_grace_sec``), and an older missed run is skipped.
 
+    A missed fire of a recurring job is listed once too: ``missed_noticed_fire``
+    on the job holds the fire that was reported, and ``last_run`` does not
+    change before the next run, so without it each startup until then would
+    repeat the notice.
+
     A stored job that cannot be read is left out and logged: it never stops
     the notice for the other jobs.
     """
@@ -83,6 +93,7 @@ def report_missed_runs(jobs: list[dict]) -> None:
     now = datetime.now(UTC)
     lines: list[str] = []
     one_shots: list[str] = []
+    reported_fires: dict[str, str] = {}
     for job in jobs:
         try:
             missed = _missed_run(job, now, grace)
@@ -92,17 +103,21 @@ def report_missed_runs(jobs: list[dict]) -> None:
             continue
         if missed is None:
             continue
-        line, one_shot = missed
+        line, fire_iso = missed
         lines.append(line)
-        if one_shot:
+        if fire_iso is None:
             one_shots.append(job.get("id", ""))
-    if one_shots:
+        else:
+            reported_fires[job.get("id", "")] = fire_iso
+    if one_shots or reported_fires:
         stamp = _utc_now_iso()
 
         def _mark(stored):
             for j in stored:
                 if j.get("id") in one_shots:
                     j["missed_noticed_at"] = stamp
+                elif j.get("id") in reported_fires:
+                    j["missed_noticed_fire"] = reported_fires[j["id"]]
 
         _mutate_jobs(_mark)
     if lines:

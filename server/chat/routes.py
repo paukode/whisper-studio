@@ -981,7 +981,12 @@ async def chat_endpoint(request: Request):
     # it is, for the summary a long turn leaves (turn_end_compaction.py).
     from server.chat import turn_end_compaction
 
-    turn_end_compaction.bind_source(session_id, body.get("history_rev"), new_turn=is_new_turn)
+    # A message that skips a card continues the paused turn on the paused
+    # messages: the source of that turn stays.
+    resumes_paused = bool(skipped_cards) and session_id in paused_sessions
+    turn_end_compaction.bind_source(
+        session_id, body.get("history_rev"), new_turn=is_new_turn and not resumes_paused
+    )
     superseded_pause = None
     if is_new_turn:
         # A new turn ends the turn a card paused. With skipped_cards it

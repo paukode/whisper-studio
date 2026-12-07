@@ -44,7 +44,9 @@ _STOPPED = "*(Stopped)*"
 
 def _load(line: str) -> dict | None:
     """One JSONL line as a dict, or None. A live session's last line can be
-    half written, so a bad line is skipped rather than fatal."""
+    half written, so a bad line is skipped rather than fatal. Only a line
+    feed ends a line: a JSON string holds U+2028 and the other Unicode line
+    separators as they are, so ``str.splitlines`` would cut a record in two."""
     line = line.strip()
     if not line:
         return None
@@ -63,7 +65,7 @@ def is_transcript(raw: str) -> bool:
     """True when ``raw`` is a Claude Code transcript rather than a Whisper
     export. Decided by the first line that tells them apart, so a long file
     is not parsed twice."""
-    for line in raw.splitlines():
+    for line in raw.split("\n"):
         obj = _load(line)
         if obj is None:
             continue
@@ -249,7 +251,7 @@ def _title(entries: list[dict], rows: list[dict]) -> str:
 def parse(raw: str) -> tuple[str, list[dict]]:
     """``(title, chat_history)`` for a Claude Code transcript. Raises
     ValueError with a user-facing message when it holds no conversation."""
-    entries = [obj for obj in map(_load, raw.splitlines()) if obj is not None]
+    entries = [obj for obj in map(_load, raw.split("\n")) if obj is not None]
     messages = [e for e in entries if _is_message(e) and e.get("uuid")]
     # A subagent's own transcript is all sidechain; it stands on its own.
     main = [e for e in messages if not e.get("isSidechain")] or messages

@@ -427,11 +427,11 @@ def _build_claimed(ws_path: str, ws_root: str, progress) -> dict:
 
     def _backfill_relations(rel: str, prev: dict) -> int:
         """Map an unchanged file that no relationship engine has mapped, from
-        the text the index holds. 1 when the pass ran."""
+        the text the index holds. 1 when the pass ran, 0 when the engine
+        could not answer (the next build does the pass again)."""
         if not rel_engine or prev["relations"]:
             return 0
-        relpass.backfill(ws_path, rel, rel_engine)
-        return 1
+        return int(relpass.backfill(ws_path, rel, rel_engine))
 
     try:
         for i, (ap, rel) in enumerate(candidates):

@@ -181,13 +181,15 @@ function patchApprovedRow(
   outcome: ApprovalOutcome,
 ): void {
   if (!approval.toolUseId) return;
+  // The row shows the text without the frame lines of outside content.
+  const output = outcome.shown_output ?? outcome.output;
   let result: string;
   if (outcome.ok) {
-    result = outcome.output || `[OK] ${approvalName(approval)}`;
+    result = output || `[OK] ${approvalName(approval)}`;
   } else {
     // A command that ran and failed carries its output next to the exit code.
-    const error = `Error: ${outcome.error || 'unknown error'}`;
-    result = outcome.output ? `${error}\n\n${outcome.output}` : error;
+    const error = `Error: ${(outcome.shown_error ?? outcome.error) || 'unknown error'}`;
+    result = output ? `${error}\n\n${output}` : error;
   }
   if (result.length > RESULT_PREVIEW_CHARS) result = `${result.slice(0, RESULT_PREVIEW_CHARS)}...`;
   const stats = outcome.stats;
@@ -229,7 +231,7 @@ async function runApprovedAction(approval: PendingApproval): Promise<ApprovalOut
   if (!outcome.ok) {
     useUIStore.getState().addToast({
       type: 'error',
-      message: `Approval failed: ${outcome.error ?? 'unknown error'}`,
+      message: `Approval failed: ${outcome.shown_error ?? outcome.error ?? 'unknown error'}`,
       duration: 6000,
       key: 'approval-apply-error',
     });

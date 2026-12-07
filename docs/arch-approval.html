@@ -153,7 +153,9 @@
       that is not on this Mac gets a frame. The tool gives the source of a frame (the URL, the
       name of the MCP server). The text does not: text that starts with a line that looks like a
       frame gets a frame as all other text does. A tool script receives the data without the
-      frame lines. Then the script can parse the data, for example the JSON of an MCP tool.
+      frame lines. Then the script can parse the data, for example the JSON of an MCP tool. A
+      workflow script receives the text with the frame lines, because the text can go into the
+      brief of an agent and into the result of the workflow.
       <code class="path">server/security/outside_content.py</code> records, for each chat, the
       sources that the chat read and the URLs that it knows. The agents and the tool scripts of a
       chat add to the record of that chat. At the start of each turn, the runner reads the history

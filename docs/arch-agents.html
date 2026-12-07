@@ -260,8 +260,10 @@
       The tools array of a fork is the array of its caller, so the scope check at execution decides
       what the fork can run. The <code>Agent</code> tool refuses a fork with an
       <code>agent_type</code>, and a fork that a fork starts. The record of a fork keeps the shape of
-      its request in <code>fork.json</code>: the system prompt, the cache and effort settings, and
-      the tools array. A resumed fork sends this shape again with its stored messages. The scope
+      its request in <code>fork.json</code>: the system prompt, the cache and effort settings, the
+      tools array, and the definitions of all tools. A resumed fork sends this shape again with its
+      stored messages, so a tool that the caller found with <code>ToolSearch</code> stays in the
+      request. The scope
       check and the approval gate of the new run decide again what the fork can run. If the record
       has no <code>fork.json</code>, the fork does not resume, and the caller gets an error.</p>
 

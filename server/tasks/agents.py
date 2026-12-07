@@ -13,7 +13,7 @@ import logging
 import os
 
 from server.agents.fork import FORK_TYPE
-from server.agents.journal import REPORT_CHARS, with_notes
+from server.agents.journal import REPORT_CHARS, delivered_text
 from server.agents.outcome import TASK_EVENTS
 from server.tasks import registry, shell
 from server.tasks.events import emit_agent_report, emit_task_event
@@ -187,7 +187,7 @@ async def _run_detached(
                 asks_in_chat=asks_in_chat,
             )
         # The run's notes, then its report (server/agents/run_result.py).
-        result_text = with_notes(result.notes, result.output).strip()
+        result_text = delivered_text(result.notes, result.output).strip()
         status = result.status
         stop_reason = result.stop_reason
         turns_used = result.turns_used
@@ -323,7 +323,14 @@ def resume_agent(agent_id: str, follow_up: str, *, session_id: str = "") -> bool
         session_id=sid,
         title=str(meta.get("task") or "")[:200],
         output_path=os.path.join(rec["dir"], "events.jsonl"),
-        meta={"agent_type": agent_type, "model": model_id or "", "journal_dir": rec["dir"]},
+        # The name stays on the row: a later message addressed by name finds
+        # the scheduled run (server/agent_tools/spawn.py).
+        meta={
+            "agent_type": agent_type,
+            "model": model_id or "",
+            "journal_dir": rec["dir"],
+            "agent_name": str(meta.get("agent_name") or ""),
+        },
         pending=True,
     )
     row = registry.get_task(agent_id)

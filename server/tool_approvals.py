@@ -598,10 +598,19 @@ async def _run_card_yes(state, spec, ws_parsed: dict, payload: dict) -> Approval
     every card's Yes (execute_approved_by_human), so what the Yes makes the
     app remember (a launch config's pinned command) is remembered here too,
     and no origin stamp says an agent approved it. The run's time and a
-    write's stats go on ``state``, as for an inline run."""
+    write's stats go on ``state``, as for an inline run.
+
+    A run pinned to its own root (a worktree, a workflow's folder) acts
+    there, whatever is connected: its payload goes without the stamp of the
+    connected workspace, so a workspace change while the card waited does
+    not make the Yes out of date. For a run that is not pinned, the caller
+    checked the connected workspace in this same step."""
     from server.approval.spec import execute_approved_by_human
+    from server.workspace.state import get_workspace_override
 
     payload = dict(payload)
+    if get_workspace_override():
+        payload.pop(WORKSPACE_ROOT_KEY, None)
     if "session_id" in ws_parsed and "session_id" not in payload:
         payload["session_id"] = ws_parsed["session_id"]
     if state.tool_id:

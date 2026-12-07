@@ -229,6 +229,50 @@ def test_a_weekly_job_missed_three_days_ago_is_reported(boot):
     assert "is not made up" in text
 
 
+def test_a_missed_recurring_run_is_reported_once(boot, monkeypatch):
+    # The bell joins equal notices of a short time into one row, so this
+    # counts the notices the startup records, not the rows.
+    recorded: list[str] = []
+    real = notifications.record_notification
+
+    def _record(**kwargs):
+        recorded.append(kwargs["message"])
+        return real(**kwargs)
+
+    monkeypatch.setattr(notifications, "record_notification", _record)
+    now = datetime.now(UTC)
+    slot = (now - timedelta(days=3)).replace(second=0, microsecond=0)
+    weekday = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")[slot.weekday()]
+    schedule = {
+        "type": "cron",
+        "minute": slot.minute,
+        "hour": slot.hour,
+        "day_of_week": weekday,
+        "tz": "UTC",
+    }
+    _write_jobs(
+        [_job("weekly", "Weekly digest", schedule, last_run=_iso(now - timedelta(days=10)))]
+    )
+
+    assert boot() == []
+    assert len(recorded) == 1
+    assert _jobs()["weekly"]["missed_noticed_fire"] == slot.isoformat()
+
+    # The run is not made up, so last_run stays. Each later start of that
+    # week must not fill the bell with the same notice.
+    assert boot() == []
+    assert len(recorded) == 1
+
+    # The fire of the week after is a new fact: it is reported. Here the
+    # stored mark is the fire of the week before.
+    stored = _jobs()["weekly"]
+    stored["missed_noticed_fire"] = (slot - timedelta(days=7)).isoformat()
+    _write_jobs([stored])
+    assert boot() == []
+    assert len(recorded) == 2
+    assert _jobs()["weekly"]["missed_noticed_fire"] == slot.isoformat()
+
+
 def _half_hourly(now: datetime) -> dict:
     """A healthy job whose last fire is inside the catch-up window."""
     return _job(

@@ -215,6 +215,8 @@ async def execute_task_wait(tool_input: dict, session_id: str) -> str:
     from server.tasks import delivery
 
     if delivery.by_chat_turn(tool_input):
-        # The chat's own turn has these results now: no wake turn for them.
-        delivery.mark_read(session_id, [v["task_id"] for v in result["items"]])
+        # The chat's own turn has the results this answer shows: no wake turn
+        # for them. A task the answer shows as running is not read, also
+        # when it ended after that look.
+        delivery.mark_read(session_id, [v["task_id"] for v in result["items"] if v.get("finished")])
     return json.dumps(result, indent=2)

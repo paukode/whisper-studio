@@ -609,11 +609,12 @@ async def execute_tool_batch(
             from server.tasks.wait import waits_on_agents
 
             _waits = waits_on_agents(tool_name, call_input)
-        if tool_scope is not None and not _waits:
-            # A skill called by its own name that runs in an agent.
-            from server.skill_invoke import runs_in_agent
+        # A skill called by its own name that runs in an agent.
+        from server.skill_invoke import runs_in_agent
 
-            _waits = runs_in_agent(tool_name)
+        _forked = runs_in_agent(tool_name)
+        if tool_scope is not None and not _waits:
+            _waits = _forked
         _started = time.monotonic()
         if _waits:
             tool_scope.begin_wait()
@@ -649,7 +650,8 @@ async def execute_tool_batch(
             # an AppRequest the app made is a request (server/approval/markers.py).
             state.model_prompt = isinstance(output, ModelPrompt)
             output = as_plain_text(_explain_lost_workspace(output))
-            if outside_content.runs_nested(tool_name) and not isinstance(output, AppRequest):
+            _nested = _forked or outside_content.runs_nested(tool_name)
+            if _nested and not isinstance(output, AppRequest):
                 output = outside_content.frame_nested(output, tool_name, session_id, _reads)
             if is_app_request(output, APPROVAL):
                 from server.workspace.state import load_workspace_config

@@ -102,6 +102,14 @@ def with_notes(notes: str, report: str) -> str:
     return notes or report
 
 
+def delivered_text(notes: str, report: str) -> str:
+    """``with_notes`` in the REPORT_CHARS the caller reads. The notes give
+    way to the report: a cut at the end would take the report's last line."""
+    report = report or ""
+    room = max(0, REPORT_CHARS - len(report) - 2)
+    return with_notes((notes or "").strip()[:room], report)[:REPORT_CHARS]
+
+
 def find_dir(agent_id: str, session_id: str | None = None) -> str | None:
     """Locate an agent's journal directory; scans every session dir when the
     session is unknown (a resume request only carries the agent id)."""
@@ -498,7 +506,7 @@ class AgentJournal:
                 self.agent_id,
                 status=status,
                 exit_code=None,
-                result_text=with_notes(notes, report)[:REPORT_CHARS],
+                result_text=delivered_text(notes, report),
             )
             if finished:
                 emit_task_event(

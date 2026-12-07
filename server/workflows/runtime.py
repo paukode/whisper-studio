@@ -144,7 +144,13 @@ class WorkflowRun:
         agent_runner=None,
         nested_runner=None,
         on_event=None,
+        raw_tool_data: bool = False,
     ):
+        # True only for a run that labels what it returns (a tool script,
+        # server/executors/tool_script.py): its program gets tool results
+        # without the frame lines of outside content. A workflow script gets
+        # the frame, which stays in the briefs and the result it builds.
+        self.raw_tool_data = raw_tool_data
         self.run_id = run_id
         self.source = source
         self.args = args
@@ -455,13 +461,16 @@ class WorkflowRun:
                 {"seq": seq, "name": name, "status": "ok", "bytes": len(result), "preview": result}
             )
         self._emit({"type": "tool", "seq": seq, "name": name, "bytes": len(result)})
-        # The program gets the data without the frame lines of outside
+        # A tool script gets the data without the frame lines of outside
         # content, so it can parse a result (the JSON of an MCP tool). The
         # source is in the chat's record, and the run's own result gets its
-        # label from there (server/executors/tool_script.py).
-        from server.security import outside_content
+        # label from there (server/executors/tool_script.py). No code labels
+        # what a workflow script builds, so that script keeps the frame.
+        if self.raw_tool_data:
+            from server.security import outside_content
 
-        await self._respond(mid, {"output": outside_content.data(result)})
+            result = outside_content.data(result)
+        await self._respond(mid, {"output": result})
 
     async def _handle_agent(self, mid, params: dict) -> None:
         prompt = params.get("prompt", "")

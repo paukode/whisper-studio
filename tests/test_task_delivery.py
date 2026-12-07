@@ -303,6 +303,61 @@ def test_a_users_turn_that_carries_a_report_row_leaves_no_wake_for_it(monkeypatc
     assert _read_ids(frames) == [tid]
 
 
+def test_a_command_that_ends_after_the_wait_looked_is_not_marked_read(frames, monkeypatch):
+    """The wait answers from one look at the row. A command that ends right
+    after that look was shown as running: the chat does not have its result."""
+    from server.tasks import wait
+
+    tid = _command(done=False)
+    real_view = wait._task_view
+    started = time.monotonic()
+
+    def view_then_the_command_ends(task_id, session_id):
+        seen = real_view(task_id, session_id)
+        if time.monotonic() - started >= 0.015:
+            registry.finish_task(task_id, status="completed", exit_code=0, result_text="built")
+        return seen
+
+    monkeypatch.setattr(wait, "_task_view", view_then_the_command_ends)
+
+    out = json.loads(
+        asyncio.run(execute_task_wait({"task_ids": [tid], "timeout_seconds": 0.02}, SID))
+    )
+
+    assert out["items"][0]["status"] == "running"
+    assert registry.get_task(tid)["status"] == "completed"
+    assert delivery.undelivered(SID, [tid]) == [tid]
+    assert _read_ids(frames) == []
+
+
+@pytest.mark.parametrize("tool", ["Job.status", "Job.output"])
+def test_a_command_that_ends_after_the_read_looked_is_not_marked_read(tool, frames, monkeypatch):
+    """Job.status and Job.output answer from one look at the row, and mark
+    from the status that answer shows."""
+    from server.tasks import tools
+
+    tid = _command(done=False)
+    real_view, real_tail = tools._public_view, registry.tail_lines_of_file
+
+    def ends(real):
+        def look(*args, **kwargs):
+            seen = real(*args, **kwargs)
+            registry.finish_task(tid, status="completed", exit_code=0, result_text="built")
+            return seen
+
+        return look
+
+    monkeypatch.setattr(tools, "_public_view", ends(real_view))
+    monkeypatch.setattr(registry, "tail_lines_of_file", ends(real_tail))
+
+    out = execute_background_task_tool(tool, {"task_id": tid}, SID)
+
+    assert "running" in out
+    assert registry.get_task(tid)["status"] == "completed"
+    assert delivery.undelivered(SID, [tid]) == [tid]
+    assert _read_ids(frames) == []
+
+
 def test_a_result_the_chat_read_before_its_report_asks_for_no_wake(frames, monkeypatch):
     """A wait that returns as the command ends reads the result before the
     command's waiter reports it: the row is kept, and nobody is woken."""
@@ -381,3 +436,19 @@ def test_an_agent_of_a_workflow_run_is_not_a_background_update(tmp_path, monkeyp
         registry.finish_task(agent_id, status="completed", result_text="Reviewed.")
 
     assert [t["task_id"] for t in completion_inject.pending_completions(SID)] == ["agent-alone"]
+
+
+def test_a_long_result_keeps_its_start_and_its_last_line_in_the_task_row():
+    tid = registry.create_task("agent", session_id=SID, title="review")
+    last_line = "ISSUES: 0"
+    report = "First line of the report.\n" + "x" * (registry.RESULT_CHARS * 2) + "\n" + last_line
+
+    row = registry.finish_task(tid, status="completed", result_text=report)
+
+    assert len(row["result_text"]) <= registry.RESULT_CHARS
+    assert row["result_text"].startswith("First line of the report.")
+    assert row["result_text"].endswith(last_line)
+    short = registry.create_task("agent", session_id=SID, title="short")
+    assert (
+        registry.finish_task(short, status="completed", result_text="done")["result_text"] == "done"
+    )

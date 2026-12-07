@@ -68,8 +68,11 @@ def _agent_reports(value) -> bool:
     changed = False
     if isinstance(value, dict):
         is_agent = "agent_id" in value or "agent_type" in value
-        if is_agent and value.get("stop_reason") in _REASON:
-            value["stop_reason"] = _REASON[value["stop_reason"]]
+        reason = value.get("stop_reason")
+        # A stored value can be a list or an object (a tool input is model
+        # text): only text is looked up.
+        if is_agent and isinstance(reason, str) and reason in _REASON:
+            value["stop_reason"] = _REASON[reason]
             changed = True
         for v in value.values():
             changed |= _agent_reports(v)
@@ -119,7 +122,7 @@ def _convert_versions(path: str, table_key: str | None) -> None:
         changed = False
         for rows in _stored_row_lists(table):
             changed |= _agent_reports(rows)
-    except (OSError, ValueError, AttributeError, RecursionError) as e:
+    except (OSError, ValueError, TypeError, AttributeError, RecursionError) as e:
         log.error("migration 034: %s is not readable and is left as it is (%s)", path, e)
         return
     if not changed:

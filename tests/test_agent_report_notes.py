@@ -222,3 +222,23 @@ def test_the_agent_tool_gives_the_notes_apart_from_the_report(monkeypatch, proje
     assert verdict_problem(nested) is None
     assert nested.strip().splitlines()[-1] == "VERDICT: PASS"
     assert nested.index(note) < nested.index("CHECK: the exporter test suite")
+
+
+def test_a_report_close_to_the_limit_keeps_its_last_line_before_the_notes():
+    """A caller reads REPORT_CHARS characters of one text. With a long report
+    the notes give way: a cut at the end would take the ISSUES line."""
+    limit = journal_mod.REPORT_CHARS
+    report = "The change is correct.\n" + "x" * (limit - 60) + "\n\nISSUES: 0"
+    note = "[messages] m-1 from the caller: read in round 2. " * 3
+    assert len(report) < limit < len(note) + len(report)
+
+    text = journal_mod.delivered_text(note, report)
+
+    assert len(text) <= limit
+    assert issues_problem(text) is None
+    assert text.startswith("[messages] m-1") and text.endswith(report)
+    # A short report keeps all its notes, and a run with no report its notes.
+    assert journal_mod.delivered_text(note, REVIEW_REPORT) == journal_mod.with_notes(
+        note, REVIEW_REPORT
+    )
+    assert journal_mod.delivered_text(note, "") == note.strip()

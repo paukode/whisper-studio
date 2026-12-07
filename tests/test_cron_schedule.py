@@ -727,6 +727,117 @@ def test_missed_fire_finds_a_weekly_run_older_than_two_days():
     assert CS.missed_fire(sch, "2026-11-30T09:00:30Z", now) is None
 
 
+class _HardLimit:
+    """Fail the test after ``seconds`` in place of a hang. SIGALRM stops a
+    loop that never returns, which no assertion after the call can do."""
+
+    def __init__(self, seconds: float):
+        self.seconds = seconds
+
+    def __enter__(self):
+        import signal
+
+        def _too_long(_signum, _frame):
+            raise AssertionError(f"no answer in {self.seconds} s: the search does not end")
+
+        self._old = signal.signal(signal.SIGALRM, _too_long)
+        signal.setitimer(signal.ITIMER_REAL, self.seconds)
+
+    def __exit__(self, *_exc):
+        import signal
+
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, self._old)
+
+
+@pytest.mark.parametrize(
+    "sch, last_run, now_iso, missed_iso",
+    [
+        # Sundays 02:00 in Berlin: on 25 October 2026 the clock shows 02:00
+        # two times. The app starts in the week after.
+        (
+            {"type": "cron", "hour": 2, "minute": 0, "day_of_week": "sun", "tz": "Europe/Berlin"},
+            "2026-10-18T00:00:30Z",
+            "2026-10-29T12:00:00+00:00",
+            "2026-10-25T01:00:00+00:00",
+        ),
+        # The app starts on the day of the clock change.
+        (
+            {"type": "cron", "hour": 2, "minute": 0, "day_of_week": "sun", "tz": "Europe/Berlin"},
+            "2026-10-18T00:00:30Z",
+            "2026-10-25T09:00:00+00:00",
+            "2026-10-25T01:00:00+00:00",
+        ),
+        # Hours around the repeated one.
+        (
+            {
+                "type": "cron",
+                "hour": "1,2,3",
+                "minute": 0,
+                "day_of_week": "sun",
+                "tz": "Europe/Berlin",
+            },
+            "2026-10-18T02:00:30Z",
+            "2026-10-28T12:00:00+00:00",
+            "2026-10-25T02:00:00+00:00",
+        ),
+        # Sundays 01:30 in New York, repeated on 1 November 2026.
+        (
+            {
+                "type": "cron",
+                "hour": 1,
+                "minute": 30,
+                "day_of_week": "sun",
+                "tz": "America/New_York",
+            },
+            "2026-10-25T05:30:30Z",
+            "2026-11-04T12:00:00+00:00",
+            "2026-11-01T06:30:00+00:00",
+        ),
+    ],
+)
+def test_missed_fire_ends_for_a_job_in_the_repeated_hour_of_a_clock_change(
+    monkeypatch, sch, last_run, now_iso, missed_iso
+):
+    from datetime import datetime
+
+    calls = {"n": 0}
+    real = CS.build_trigger
+
+    class _Counted:
+        def __init__(self, trigger):
+            self._trigger = trigger
+
+        def get_next_fire_time(self, previous, moment):
+            calls["n"] += 1
+            return self._trigger.get_next_fire_time(previous, moment)
+
+    def _counted(*args, **kwargs):
+        return _Counted(real(*args, **kwargs))
+
+    monkeypatch.setattr(CS, "build_trigger", _counted)
+    with _HardLimit(5):
+        fire = CS.missed_fire(sch, last_run, datetime.fromisoformat(now_iso))
+    assert fire == datetime.fromisoformat(missed_iso)
+    # A bisection of some weeks down to one second: a few dozen questions.
+    assert calls["n"] < 60
+
+
+def test_cron_catch_up_due_ends_in_the_repeated_hour_of_a_clock_change(monkeypatch):
+    from datetime import datetime
+
+    # The app starts 20 minutes after the second 02:00 of 25 October 2026.
+    class _Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 10, 25, 1, 20, tzinfo=UTC).astimezone(tz)
+
+    monkeypatch.setattr(CS, "datetime", _Clock)
+    sch = {"type": "cron", "hour": 2, "minute": 0, "day_of_week": "sun", "tz": "Europe/Berlin"}
+    with _HardLimit(5):
+        assert CS.cron_catch_up_due(sch, "2026-10-18T00:00:30Z", 3600) is True
+
+
 def test_missed_fire_does_not_step_through_every_fire(monkeypatch):
     from datetime import datetime, timedelta
 

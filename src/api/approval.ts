@@ -11,8 +11,14 @@ import { get, post } from './client';
  */
 export interface ApprovalOutcome {
   ok: boolean;
+  /** What the model reads: outside content keeps its frame lines. */
   output?: string;
   error?: string;
+  /** What the person reads (the row, the toast): `output` and `error`
+   *  without the frame lines of outside content. The server sets them; an
+   *  outcome made in the client (a failed request) has no frame to remove. */
+  shown_output?: string | null;
+  shown_error?: string | null;
   /**
    * Set when the approved action connected a new workspace (e.g.
    * OpenFolder). The frontend switches the active workspace to this path.

@@ -169,8 +169,10 @@
       <code class="path">server/cron_schedule.py</code> finds the last fire after
       <code>last_run</code>, however old it is: a weekly job that missed its day three days
       ago is in the notice. The search halves the time span at each step, so it does not go
-      through each fire. A one-shot gets <code>missed_noticed_at</code>, so the next boot does
-      not list it again. A stored job that the sweep cannot read (for example, a job with an
+      through each fire, and it calculates in UTC, so a job in the hour that a clock change
+      repeats does not stop it. A one-shot gets <code>missed_noticed_at</code>, so the next boot
+      does not list it again. A recurring job gets <code>missed_noticed_fire</code> (the fire
+      that the notice gave), so a later boot lists the job again only for a newer missed fire. A stored job that the sweep cannot read (for example, a job with an
       unknown time zone) is written to the log and left out. It does not stop the notice, the
       other jobs or the boot.</p>
 

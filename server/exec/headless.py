@@ -97,7 +97,6 @@ equivalent of).
 import asyncio
 import json
 import logging
-import time
 import uuid
 from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
@@ -395,7 +394,6 @@ async def run_headless_turn(
 
         rounds = max_rounds or round_limit()
         deadline = time_limit_seconds()
-        run_started = time.monotonic()
         ctx = TurnContext(
             session_id=session_id,
             model_key=resolved_model_key,
@@ -523,14 +521,10 @@ async def run_headless_turn(
             }
             return
 
-        from server.chat.engine.runner import SOFT_LIMIT_FRACTION
-
         # Ended by a limit, not by the model: the round limit, or the soft time
-        # limit at which the engine forced the last round.
-        time_up = (
-            deadline is not None
-            and time.monotonic() - run_started >= SOFT_LIMIT_FRACTION * deadline
-        )
+        # limit at which the engine forced the last round. An answer the model
+        # gave by itself is a completed run, also when the clock was late.
+        time_up = bool(ctx.deadline_forced)
         stop_reason = "deadline" if time_up else "round_limit"
         stopped_early = rounds_used >= rounds or time_up
         collected_text = "\n\n".join(all_text_parts)

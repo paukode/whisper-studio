@@ -234,7 +234,8 @@ def test_a_pending_job_waits_and_a_stop_ends_it_before_its_model_is_called(monke
         assert registry.get_task(task_id)["status"] == "completed"
 
 
-def test_two_follow_ups_while_the_slots_are_held_give_one_resume(monkeypatch, project):
+@pytest.mark.parametrize("address", ["id", "name"])
+def test_two_follow_ups_while_the_slots_are_held_give_one_resume(monkeypatch, project, address):
     slots = detached.DETACHED_CONCURRENCY
     holders = [f"holder-{i}" for i in range(slots)]
     release = threading.Event()
@@ -271,7 +272,8 @@ def test_two_follow_ups_while_the_slots_are_held_give_one_resume(monkeypatch, pr
         return script
 
     def send(call_id: str, content: str) -> tuple[str, str, dict]:
-        message = {"action": "agent", "to_agent_id": agent_id, "content": content}
+        to = agent_id if address == "id" else "reader"
+        message = {"action": "agent", "to_agent_id": to, "content": content}
         return (call_id, "SendMessage", message)
 
     def follow_up(request: dict, n: int) -> list[dict]:

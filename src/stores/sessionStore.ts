@@ -730,8 +730,11 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
         reportedSaveFailures.delete(id);
         if (!get().liveSessions[id]) return;
         // A stale save did not store this chat history: the server's is
-        // newer, so this window loads it instead of holding its own.
+        // newer, so this window loads it instead of holding its own. Only
+        // when the window still holds the rows it sent: rows added since
+        // (the reply of a turn that ended) go with the next save.
         if (result?.stale) {
+          if (saveSources(id)?.messages !== sources.messages) return;
           void reloadHistory(id).catch((err) => reportSaveFailure(id, 'save', err));
           return;
         }

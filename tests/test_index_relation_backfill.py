@@ -225,3 +225,123 @@ def test_an_index_from_before_the_record_keeps_its_mapped_files(tmp_path, work):
     assert stats["relations_backfilled"] == 1
     assert work["map"][2:] == [["Imre"]]  # only the file with no facts
     assert pipeline.build(ws)["relations_backfilled"] == 0
+
+
+def _haiku_engine(monkeypatch) -> dict:
+    """A Haiku relation engine that the test can make fail. Cloud is allowed."""
+    from server.chat import infra
+    from server.costs import calls
+    from server.infrastructure import cloud_guard
+
+    monkeypatch.setattr(cloud_guard, "cloud_refusal", lambda *a, **k: None)
+    monkeypatch.setattr(cloud_guard, "cloud_allowed", lambda *a, **k: True)
+    monkeypatch.setattr(infra, "_get_bedrock_client", lambda *a, **k: object())
+    monkeypatch.setattr(infra, "_get_chat_models", lambda *a, **k: {"haiku": "m"})
+    state = {"fail": True, "calls": 0}
+
+    def invoke(client, *, model_id, body, source):
+        state["calls"] += 1
+        if state["fail"]:
+            raise RuntimeError("ExpiredTokenException: the security token is expired")
+        fact = '[{"source":"Imre","target":"Oksana","type":"reports_to","strength":4}]'
+        return {"content": [{"type": "text", "text": fact}]}
+
+    monkeypatch.setattr(calls, "invoke_claude", invoke)
+    return state
+
+
+def test_a_failed_pass_is_not_recorded_and_the_next_build_maps_the_file(
+    tmp_path, work, monkeypatch
+):
+    ws = _folder(tmp_path)
+    pipeline.build(ws)  # relationship mapping is off
+    _map_with(ws, "haiku")
+    engine = _haiku_engine(monkeypatch)
+
+    # misc.md names one person: the pass has nothing to ask and is done.
+    second = pipeline.build(ws)  # the engine cannot answer for org.md
+    assert engine["calls"] == 1
+    assert second["relations_backfilled"] == 1
+    manifest = store.get_manifest(ws)
+    assert manifest["org.md"]["relations"] == "" and manifest["misc.md"]["relations"] == "haiku"
+    assert relstore.facts_for_entity(ws, "Imre") == []
+
+    engine["fail"] = False  # the user signs in again
+    third = pipeline.build(ws)
+    assert third["relations_backfilled"] == 1 and third["changed_files"] == 0
+    assert store.get_manifest(ws)["org.md"]["relations"] == "haiku"
+    assert relstore.facts_for_entity(ws, "Imre")
+
+    pipeline.build(ws)  # the file has its record: no more calls
+    assert engine["calls"] == 2
+
+
+def test_a_failed_pass_keeps_the_facts_a_file_has(tmp_path, monkeypatch):
+    from server.index import relpass
+
+    ws = _folder(tmp_path)
+    store.replace_file(ws, "org.md", {"hash": "h", "size": 1, "mtime": 1.0}, [])
+    monkeypatch.setattr(relations, "extract_relations", lambda *a, **k: None)
+    marks: list[str] = []
+    monkeypatch.setattr(store, "mark_relations", lambda ws, rel, e: marks.append(rel))
+    monkeypatch.setattr(
+        relstore, "set_file_relations_v2", lambda *a, **k: marks.append("facts replaced")
+    )
+
+    assert (
+        relpass.map_file(ws, "org.md", "Imre reports to Oksana.", ["Imre", "Oksana"], "x") is False
+    )
+    assert marks == []
+
+
+def test_a_missing_local_model_and_a_failed_call_are_not_an_empty_result(monkeypatch):
+    import server.local.registry as reg
+    import server.local.runtime as rt
+
+    monkeypatch.setattr(reg, "local_models", lambda: {"local_gemma": {"label": "Gemma"}})
+    monkeypatch.setattr(rt, "is_downloaded", lambda key: False)
+    text, names = "Imre reports to Oksana.", ["Imre", "Oksana"]
+    assert relations.extract_relations(text, names, "local") is None
+
+    monkeypatch.setattr(rt, "is_downloaded", lambda key: True)
+
+    def broken(*a, **k):
+        raise RuntimeError("the model process stopped")
+
+    monkeypatch.setattr(rt, "complete", broken)
+    assert relations.extract_relations(text, names, "local") is None
+
+    monkeypatch.setattr(rt, "complete", lambda *a, **k: "[]")
+    assert relations.extract_relations(text, names, "local") == []
+
+
+def test_gliner2_relations_tell_a_failure_from_no_relations(monkeypatch):
+    class Broken:
+        def create_schema(self):
+            raise RuntimeError("no schema")
+
+    class NoAnswer:
+        def create_schema(self):
+            return self
+
+        def entities(self, labels):
+            return self
+
+        def relations(self, labels):
+            return self
+
+        def extract(self, window, schema, include_confidence):
+            raise RuntimeError("out of memory")
+
+    class Quiet(NoAnswer):
+        def extract(self, window, schema, include_confidence):
+            return {"relation_extraction": {}}
+
+    monkeypatch.setattr(extractor, "_load_gliner2", lambda: None)
+    args = ("Imre reports to Oksana.", ["Imre", "Oksana"], ["person"])
+    monkeypatch.setattr(extractor, "_gliner2_model", Broken())
+    assert extractor.extract_relations_gliner2(*args) is None
+    monkeypatch.setattr(extractor, "_gliner2_model", NoAnswer())
+    assert extractor.extract_relations_gliner2(*args) is None
+    monkeypatch.setattr(extractor, "_gliner2_model", Quiet())
+    assert extractor.extract_relations_gliner2(*args) == []

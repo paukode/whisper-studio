@@ -305,13 +305,23 @@ def _most_recent_fire_before(trigger, now: datetime, floor: datetime):
     moment is before ``now`` for each moment up to the last fire, and for no
     later one. Each step halves the span left, so a span of years costs a few
     dozen questions to the trigger, however often the job fires.
+
+    Every moment here is in UTC, the answer too. The trigger answers in the
+    job's zone, and arithmetic on such a value is on the wall clock: in the
+    hour a clock change repeats, the middle of a span falls back into the
+    first pass of that hour, the trigger gives the same fire again, and the
+    span never gets smaller.
     """
+    now = now.astimezone(UTC)
 
     def _fire_from(moment: datetime):
         nxt = trigger.get_next_fire_time(None, moment)
-        return nxt if nxt is not None and nxt < now else None
+        if nxt is None:
+            return None
+        nxt = nxt.astimezone(UTC)
+        return nxt if nxt < now else None
 
-    last = _fire_from(floor)
+    last = _fire_from(floor.astimezone(UTC))
     if last is None:
         return None
     # No fire lies in [end, now). A trigger fires on whole seconds, so the

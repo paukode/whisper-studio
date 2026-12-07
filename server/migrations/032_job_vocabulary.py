@@ -39,11 +39,13 @@ def _record(obj: dict) -> bool:
     elif obj.get("phase") == "stopped":
         obj["phase"] = "killed"
         changed = True
-    if obj.get("status") in _STATUS:
-        obj["status"] = _STATUS[obj["status"]]
+    status = obj.get("status")
+    if isinstance(status, str) and status in _STATUS:
+        obj["status"] = _STATUS[status]
         changed = True
-    if obj.get("stop_reason") in _REASON:
-        obj["stop_reason"] = _REASON[obj["stop_reason"]]
+    reason = obj.get("stop_reason")
+    if isinstance(reason, str) and reason in _REASON:
+        obj["stop_reason"] = _REASON[reason]
         changed = True
     return changed
 
@@ -53,8 +55,11 @@ def _agent_reports(value) -> bool:
     changed = False
     if isinstance(value, dict):
         is_agent = "agent_id" in value or "agent_type" in value
-        if is_agent and value.get("stop_reason") in _REASON:
-            value["stop_reason"] = _REASON[value["stop_reason"]]
+        reason = value.get("stop_reason")
+        # A stored value can be a list or an object (a tool input is model
+        # text): only text is looked up.
+        if is_agent and isinstance(reason, str) and reason in _REASON:
+            value["stop_reason"] = _REASON[reason]
             changed = True
         for v in value.values():
             changed |= _agent_reports(v)
@@ -95,7 +100,7 @@ def _rewrite_lines(path: str, fix) -> None:
             if not fix(obj):
                 continue
             text = json.dumps(obj, ensure_ascii=False)
-        except (ValueError, RecursionError):
+        except (ValueError, TypeError, RecursionError):
             continue
         records[index] = text + ("\r" if record.endswith("\r") else "")
         changed = True

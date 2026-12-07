@@ -149,7 +149,8 @@
     <h3 id="missed-runs">If the app was closed at the run time</h3>
     <p>When Whisper Studio starts, it finds the jobs that did not run while the app was closed.
       It shows one notice, "Missed scheduled runs", in the notifications bell. The notice gives
-      each missed job and what the app does with it.</p>
+      each missed job and what the app does with it. The notice shows each missed run only one
+      time.</p>
     <ul>
       <li>A clock job runs one time at the start if its missed time is in a time limit. The
         default limit is 1 hour (<code>cron_misfire_grace_sec</code>, 3600 s). If the missed time

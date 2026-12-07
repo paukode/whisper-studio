@@ -180,6 +180,48 @@ def test_a_resumed_fork_sends_its_callers_system_prompt_and_tools_again(monkeypa
     assert "FORK REPORT 2" in talk.seen["waited"]
 
 
+class _ConversationWithAFoundTool(_Conversation):
+    """The chat finds Cron with ToolSearch before it starts its agents."""
+
+    def _first_turn(self) -> list[dict]:
+        if len(self.chat_requests) == 1:
+            return tool_round(("find", "ToolSearch", {"query": "select:Cron"}))
+        if len(self.chat_requests) == 2:
+            brief = {"report": "What you did and found"}
+            return tool_round(
+                ("call-fresh", "Agent", {"task": "List the files [fresh]", **brief}),
+                ("call-fork", "Agent", {"task": "Draft the release note", "fork": True, **brief}),
+            )
+        return text_round("Both agents reported.")
+
+
+def test_a_resumed_fork_keeps_the_tools_its_caller_found(monkeypatch, project):
+    def fork_rounds(request: dict, n: int) -> list[dict]:
+        if n == 1:
+            return text_round("FORK REPORT 1: the release note is drafted.")
+        if n == 2:
+            return tool_round(("cron", "Cron", {"action": "list"}))
+        return text_round(f"FORK GOT: {tool_results(request)[0][:200]}")
+
+    talk = _ConversationWithAFoundTool(fork_rounds)
+    talk.first_turn(monkeypatch)
+    talk.second_turn(monkeypatch)
+
+    assert talk.seen["reply"].get("resumed") is True, talk.seen["reply"]
+    first, resumed = talk.fork_requests[:2]
+    # The found tool is declared in the fork's first request, and the resumed
+    # request declares the same tools.
+    assert "Cron" in [t["name"] for t in first["tools"]]
+    assert _without_cache_marks(resumed["tools"]) == _without_cache_marks(first["tools"])
+    # The stored search result is the same reference in the two requests.
+    assert json.dumps(first["messages"]).count('"tool_reference"') == 1
+    assert json.dumps(resumed["messages"]).count('"tool_reference"') == 1
+    # The resumed fork can call the tool.
+    assert "FORK GOT:" in talk.seen["waited"]
+    assert "[Refused]" not in talk.seen["waited"]
+    assert "scheduler_active" in talk.seen["waited"]
+
+
 def test_a_resumed_fork_asks_a_person_before_it_writes(monkeypatch, project):
     edit = {"path": "notes.md", "old_string": "Status: draft", "new_string": "Status: reviewed"}
 

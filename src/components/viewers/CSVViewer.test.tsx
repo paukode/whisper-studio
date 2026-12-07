@@ -54,4 +54,16 @@ describe('CSVViewer', () => {
 
     expect(tableRows()).toEqual([['1', 'open\nand cut off']]);
   });
+
+  it('reads a quote in the middle of a field as text and keeps the rows after it', () => {
+    const content = 'item,size,qty\nscrew,5" long,10\nnail,3,20\nbolt,8" x 2",30\n';
+    render(<CSVViewer filePath="stock.csv" content={content} />);
+
+    expect(tableRows()).toEqual([
+      ['screw', '5" long', '10'],
+      ['nail', '3', '20'],
+      ['bolt', '8" x 2"', '30'],
+    ]);
+    expect(screen.getByText('4 rows')).toBeTruthy();
+  });
 });

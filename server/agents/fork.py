@@ -107,12 +107,15 @@ _SHAPE_FIELDS = {
 
 def keep_request(record_dir: str, source: ForkSource) -> None:
     """Write the shape of a fork's request into its record, so a resume
-    sends the same system prompt and tools array."""
+    sends the same system prompt and tools array. ``available`` is the
+    definitions behind the array (tool_inputs.ToolCatalog): a tool the
+    caller found is declared from them, so the resume declares it again."""
     provider = source.adapter.provider
     kept = {
         "provider": provider,
         "adapter": {name: getattr(source.adapter, name) for name in _SHAPE_FIELDS[provider]},
-        "tools": source.tools,
+        "tools": list(source.tools),
+        "available": list(getattr(source.tools, "available", source.tools)),
         "core_count": source.core_count,
     }
     path = os.path.join(record_dir, REQUEST_FILE)
@@ -129,9 +132,19 @@ def kept_request(record_dir: str) -> dict | None:
             kept = json.load(f)
     except (OSError, ValueError):
         return None
-    if not isinstance(kept, dict) or not isinstance(kept.get("tools"), list):
+    if not isinstance(kept, dict):
+        return None
+    if not isinstance(kept.get("tools"), list) or not isinstance(kept.get("available"), list):
         return None
     return kept
+
+
+def kept_tools(kept: dict) -> tuple[list[dict], int | None]:
+    """(tools, core_count) of a kept request, as the catalog the fork's
+    first run sent."""
+    from server.tool_inputs import ToolCatalog
+
+    return ToolCatalog(kept["tools"], available=kept["available"]), kept.get("core_count")
 
 
 NO_KEPT_REQUEST = (

@@ -155,10 +155,18 @@ async def _execute(action: str, payload: dict) -> dict:
     ws_after = get_workspace_path()
     ws_folder_opened = ws_after if (outcome.ok and ws_after and ws_after != ws_before) else None
 
+    from server.security import outside_content
+
     return {
         "ok": outcome.ok,
+        # For the model: the card's continuation sends these as the tool
+        # result, with the frame of outside content.
         "output": outcome.output,
         "error": outcome.error,
+        # For the person: the row and the toast show the text without the
+        # frame lines, as the row of an inline run does (tool_executor.py).
+        "shown_output": outside_content.unframe(outcome.output),
+        "shown_error": outside_content.unframe(outcome.error),
         "stopped": bool(getattr(outcome, "stopped", False)),
         "ws_folder_opened": ws_folder_opened,
         # A write's diff stats (ApprovalOutcome.stats), the same dict the
