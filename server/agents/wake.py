@@ -41,7 +41,7 @@ import asyncio
 import logging
 from datetime import UTC, datetime
 
-from server.agents.journal import REPORT_CHARS
+from server.agents.journal import delivered_text
 from server.infrastructure.async_tasks import spawn
 from server.infrastructure.config import load_config
 from server.notifications import record_notification
@@ -90,10 +90,18 @@ def turn_is_live(session_id: str) -> bool:
 
 
 def reports_text(payload: dict) -> str:
-    """The reports rendered the way the model reads an agent_report row."""
+    """The reports rendered the way the model reads an agent_report row. Each
+    agent's result is held to REPORT_CHARS on its own (delivered_text), so
+    a long first report never cuts the last line of the next one."""
     from server.infrastructure.sessions import _agent_report_prompt_view
 
-    return _agent_report_prompt_view({"agentReport": payload})["content"]
+    agents = [
+        {**a, "result": delivered_text("", str(a.get("result") or ""))}
+        if isinstance(a, dict)
+        else a
+        for a in payload.get("agents") or []
+    ]
+    return _agent_report_prompt_view({"agentReport": {**payload, "agents": agents}})["content"]
 
 
 def maybe_wake(session_id: str, payload: dict, *, previous_answer: str = "") -> str:
@@ -114,9 +122,7 @@ def maybe_wake(session_id: str, payload: dict, *, previous_answer: str = "") -> 
     text = reports_text(payload)
     # A live chat turn that has already taken its last look at the inbox
     # refuses the push: it is ending, so the reports get a wake turn instead.
-    if turn_is_live(session_id) and push(
-        session_id, text[: REPORT_CHARS * 2], kind=AGENT_REPORT, payload=payload
-    ):
+    if turn_is_live(session_id) and push(session_id, text, kind=AGENT_REPORT, payload=payload):
         return "live"
     if session_id in _tasks:
         _late.setdefault(session_id, []).append(payload)
@@ -153,7 +159,7 @@ def yield_to_chat_turn(session_id: str, *, fresh: bool) -> None:
     from server.chat.engine.midturn_inbox import AGENT_REPORT, push
 
     for p in payloads:
-        push(session_id, reports_text(p)[: REPORT_CHARS * 2], kind=AGENT_REPORT, payload=p)
+        push(session_id, reports_text(p), kind=AGENT_REPORT, payload=p)
 
 
 def deliver_unread(session_id: str, payloads: list[dict]) -> str:

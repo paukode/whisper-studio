@@ -262,3 +262,90 @@ def test_a_fork_record_without_its_request_is_not_resumed_as_another_agent(monke
     assert "fork" in talk.seen["reply"]["error"]
     assert len(talk.fork_requests) == 1, "the fork ran again with another agent's request"
     assert journal_mod.load(talk.fork_id, talk.session_id)["meta"]["runs"] == 1
+
+
+def _edit_kept(talk, change) -> None:
+    path = os.path.join(journal_mod.load(talk.fork_id, talk.session_id)["dir"], "fork.json")
+    with open(path, encoding="utf-8") as f:
+        kept = json.load(f)
+    change(kept)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(kept, f)
+
+
+def test_a_resumed_fork_sends_the_output_cap_and_effort_its_first_run_sent(monkeypatch, project):
+    def fork_rounds(request: dict, n: int) -> list[dict]:
+        return text_round(f"FORK REPORT {n}: the release note is drafted.")
+
+    talk = _Conversation(fork_rounds)
+    talk.first_turn(monkeypatch)
+    kept: dict = {}
+    _edit_kept(talk, kept.update)
+    assert kept["model_key"] and kept["adapter"]["max_tokens"]
+    assert kept["adapter"]["max_tokens"] == talk.fork_requests[0]["max_tokens"]
+    # The kept cap wins over the one the config gives now.
+    _edit_kept(talk, lambda k: k["adapter"].update(max_tokens=1234))
+
+    talk.second_turn(monkeypatch)
+
+    first, resumed = talk.fork_requests
+    assert resumed["max_tokens"] == 1234
+    for key in ("thinking", "output_config"):
+        assert resumed.get(key) == first.get(key)
+
+
+def test_a_fork_kept_for_another_provider_is_refused_before_any_request(monkeypatch, project):
+    def fork_rounds(request: dict, n: int) -> list[dict]:
+        return text_round(f"FORK REPORT {n}: the release note is drafted.")
+
+    talk = _Conversation(fork_rounds)
+    talk.first_turn(monkeypatch)
+    _edit_kept(
+        talk, lambda k: k.update(provider="openai", adapter={"system": "x", "effort": "high"})
+    )
+
+    talk.second_turn(monkeypatch)
+
+    assert len(talk.fork_requests) == 1, "the fork sent a request after a refusal"
+    said = json.dumps(talk.seen)
+    assert "cannot continue: this fork started on a openai model" in said
+
+
+def test_a_fork_on_a_model_only_the_workspace_knows_keeps_its_provider():
+    from server.agents import fork as fork_mod
+
+    kept = {"provider": "openai", "model_key": "proj-gpt", "adapter": {"effort": "high"}}
+    assert fork_mod.provider_refusal(kept, "proj.gpt-unknown-id") is None
+    provider, key, _ = fork_mod.adapter_choice(kept, "", None)
+    assert (provider, key) == ("openai_bedrock", "proj-gpt")
+
+
+def test_a_resumed_local_fork_derives_its_thinking_fields_from_the_kept_level(
+    monkeypatch, tmp_path
+):
+    from server.agents import fork as fork_mod
+    from server.chat.engine.local import LocalAdapter
+    from server.local import thinking as local_thinking
+
+    monkeypatch.setattr(
+        local_thinking, "fields_for", lambda key, level, mt: {"max_tokens": mt, "level": level}
+    )
+
+    def build(level):
+        return LocalAdapter(
+            model_key="tiny",
+            base_url="http://127.0.0.1:1",
+            system_prompt="sys",
+            thinking_level=level,
+            tools_enabled=True,
+        )
+
+    first = build("low")
+    source = fork_mod.ForkSource(adapter=first, tools=[], core_count=None, messages=[])
+    fork_mod.keep_request(str(tmp_path), source)
+    kept = fork_mod.kept_request(str(tmp_path))
+    # The resume's own default level would be "max"; the kept one is used.
+    _, _, level = fork_mod.adapter_choice(kept, "tiny", "max")
+    resumed = fork_mod.shaped_like(build(level), kept)
+    msgs = [{"role": "user", "content": "hi"}]
+    assert resumed.wire_request(msgs, [], False) == first.wire_request(msgs, [], False)

@@ -14,7 +14,7 @@ import json
 import logging
 import uuid
 
-from server.agents.journal import RELAY_NOTE, REPORT_CHARS, record_outcome, with_notes
+from server.agents.journal import RELAY_NOTE, delivered_text, record_outcome, with_notes
 from server.agents.outcome import is_active
 
 log = logging.getLogger("whisper-studio")
@@ -197,10 +197,8 @@ async def _deliver_orphaned_spawn(
                     "agent_id": agent_id,
                     "agent_type": agent_type,
                     "task": task,
-                    "result": (
-                        (rec.get("report") or "").strip()
-                        or "[No record was written before the stop]"
-                    )[:REPORT_CHARS],
+                    "result": delivered_text("", (rec.get("report") or "").strip())
+                    or "[No record was written before the stop]",
                     **record_outcome(meta),
                 }
             ],

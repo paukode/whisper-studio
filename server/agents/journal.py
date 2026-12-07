@@ -30,7 +30,7 @@ import os
 from collections import Counter
 from datetime import UTC, datetime
 
-from server.agents.outcome import TASK_EVENTS, known_reason, run_status
+from server.agents.outcome import END_STATES, TASK_EVENTS, known_reason, run_status
 from server.infrastructure import session_paths
 
 log = logging.getLogger("whisper-studio")
@@ -102,12 +102,38 @@ def with_notes(notes: str, report: str) -> str:
     return notes or report
 
 
+# The longest last line a delivered report keeps, and the share of the
+# REPORT_CHARS the notes may take when the report itself is cut.
+LAST_LINE_CHARS = 1000
+CUT_NOTES_CHARS = REPORT_CHARS // 2
+_CUT_MARK = (
+    "[... {n} characters of the report cut here; Job (action output) gives the full report ...]"
+)
+
+
 def delivered_text(notes: str, report: str) -> str:
-    """``with_notes`` in the REPORT_CHARS the caller reads. The notes give
-    way to the report: a cut at the end would take the report's last line."""
-    report = report or ""
-    room = max(0, REPORT_CHARS - len(report) - 2)
-    return with_notes((notes or "").strip()[:room], report)[:REPORT_CHARS]
+    """``with_notes`` in the REPORT_CHARS the caller reads. The last line of
+    the report always stays last: the fixed last line of a review or verify
+    report (server/agents/report_checks.py) is what a caller reads. A report
+    that fits keeps all of its text and the notes give way. A longer report
+    keeps its last non-empty line (capped) first, then the notes, then the
+    head of its body with a mark where the cut is. report.md keeps the
+    complete report."""
+    notes, report = (notes or "").strip(), report or ""
+    if len(report) + 2 <= REPORT_CHARS:
+        room = max(0, REPORT_CHARS - len(report) - 2)
+        return with_notes(notes[:room], report)
+    lines = report.rstrip().splitlines()
+    last = (lines.pop() if lines else "").strip()[:LAST_LINE_CHARS]
+    body = "\n".join(lines).rstrip()
+    # The last line and the notes are bounded (LAST_LINE_CHARS,
+    # CUT_NOTES_CHARS), so the mark and some head always fit after them.
+    notes = notes[:CUT_NOTES_CHARS]
+    used = len(last) + (len(notes) + 2 if notes else 0)
+    room = REPORT_CHARS - used - len(_CUT_MARK.format(n=len(body))) - 2
+    head = body[: max(0, room)].rstrip()
+    mark = _CUT_MARK.format(n=len(body) - len(head))
+    return with_notes(notes, "\n".join(x for x in (head, mark, last) if x))
 
 
 def find_dir(agent_id: str, session_id: str | None = None) -> str | None:
@@ -238,6 +264,24 @@ def load(agent_id: str, session_id: str | None = None) -> dict | None:
     except OSError:
         pass
     return out
+
+
+def run_report(agent_id: str, session_id: str | None, run_id: str) -> str:
+    """The complete report of the run ``run_id``, or "" when the record does
+    not hold it. report.md and meta.json belong to the last run that wrote
+    them: a resume that has not opened its record yet (it waits for a slot)
+    still finds the previous run's report there. So the report counts only
+    when the record names the same run and that run has ended."""
+    if not run_id:
+        return ""
+    try:
+        rec = load(agent_id, session_id or None) or {}
+    except Exception:  # noqa: BLE001 - best effort, the caller has a fallback
+        return ""
+    meta = rec.get("meta") or {}
+    if meta.get("run_id") != run_id or meta.get("status") not in END_STATES:
+        return ""
+    return (rec.get("report") or "").strip()
 
 
 def salvage_report(

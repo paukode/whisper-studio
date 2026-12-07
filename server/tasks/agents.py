@@ -262,12 +262,16 @@ _PUMP_STOP: dict = {"__pump_stop__": True}
 
 
 def _journal_record(agent_id: str, session_id: str) -> str:
-    """The salvage report a cancelled run left in its journal, if any."""
+    """The salvage report a cancelled run left in its journal, if any. Only
+    the report of the row's own run counts (journal.run_report): a resume
+    stopped while it waits for a slot has no run yet, and the record still
+    holds the previous run's report."""
     try:
         from server.agents import journal as journal_mod
 
-        rec = journal_mod.load(agent_id, session_id or None) or {}
-        return (rec.get("report") or "").strip()
+        row = registry.get_task(agent_id) or {}
+        run_id = str((row.get("meta") or {}).get("run_id") or "")
+        return delivered_text("", journal_mod.run_report(agent_id, session_id, run_id))
     except Exception:  # noqa: BLE001 - best effort
         return ""
 

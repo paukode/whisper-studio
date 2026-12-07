@@ -99,6 +99,9 @@ _SHAPE_FIELDS = {
         "caching_on",
         "cache_ttl",
         "effort_label",
+        # The output cap the first run sent: the kept value wins on a resume,
+        # also when the configured cap changed since.
+        "max_tokens",
     ),
     "openai": ("system", "effort"),
     "local": ("system_prompt", "thinking_level", "tools_enabled"),
@@ -113,6 +116,9 @@ def keep_request(record_dir: str, source: ForkSource) -> None:
     provider = source.adapter.provider
     kept = {
         "provider": provider,
+        # The model the first run sent to; a resume builds the adapter of the
+        # kept provider for it (adapter_choice).
+        "model_key": getattr(source.adapter, "model_key", "") or "",
         "adapter": {name: getattr(source.adapter, name) for name in _SHAPE_FIELDS[provider]},
         "tools": list(source.tools),
         "available": list(getattr(source.tools, "available", source.tools)),
@@ -151,6 +157,54 @@ NO_KEPT_REQUEST = (
     "the record of this fork does not hold its request (the system prompt and tools "
     "it started with), so it cannot continue as a fork. Start a new fork."
 )
+
+
+def _provider_of(model_id: str) -> str | None:
+    """The adapter provider a run on ``model_id`` gets now, or None when the
+    global config does not know the model (a model a workspace alone
+    defines)."""
+    from server.agents.providers import model_key_for_id
+    from server.chat.infra import _get_chat_model_meta
+    from server.local.runtime import is_local_model_id
+
+    if is_local_model_id(model_id):
+        return "local"
+    key = model_key_for_id(model_id)
+    if not key:
+        return None
+    return (
+        "openai"
+        if _get_chat_model_meta().get(key, {}).get("provider") == "openai_bedrock"
+        else "anthropic"
+    )
+
+
+def provider_refusal(kept: dict, model_id: str) -> str | None:
+    """Why a fork whose record kept ``kept`` cannot continue on
+    ``model_id``, or None when it can. A model the config does not know is
+    taken as the kept provider's: the adapter is built by the kept provider."""
+    provider = kept.get("provider")
+    if provider not in _SHAPE_FIELDS:
+        return f"its record names no known provider ({provider!r})"
+    now = _provider_of(model_id)
+    if now is not None and now != provider:
+        return f"this fork started on a {provider} model and cannot continue on a {now} model"
+    return None
+
+
+def adapter_choice(kept: dict, model_key: str, effort_label: str | None):
+    """(provider setting, model key, effort label) for the adapter of a
+    resumed fork: the kept provider and model, and the kept effort, so the
+    constructor derives its fields (the local thinking switches) from the
+    level the first run sent."""
+    shape = kept.get("adapter") or {}
+    provider = {"openai": "openai_bedrock"}.get(kept.get("provider"), "anthropic")
+    model_key = model_key or str(kept.get("model_key") or "")
+    if kept.get("provider") == "local":
+        effort_label = shape.get("thinking_level")
+    elif kept.get("provider") == "anthropic":
+        effort_label = shape.get("effort_label")
+    return provider, model_key, effort_label
 
 
 def shaped_like(adapter: Any, kept: dict) -> Any:

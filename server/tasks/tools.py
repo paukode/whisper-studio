@@ -22,6 +22,8 @@ from server.tasks import registry
 log = logging.getLogger("whisper-studio")
 
 DEFAULT_TAIL_LINES = 200
+# The progress log lines a finished agent's output gives after its report.
+AGENT_TRAIL_LINES = 40
 
 BACKGROUND_TASK_TOOLS: list[dict] = [
     {
@@ -48,10 +50,12 @@ BACKGROUND_TASK_TOOLS: list[dict] = [
     {
         "name": "Job.output",
         "description": (
-            "Read a background task's output (shell command output, or an "
-            "agent task's progress log). Returns the last tail_lines lines "
-            "(default 200). An output over the size limit is saved to a file, "
-            "and the result gives its path and a preview."
+            "Read a background task's output. A shell command or a running "
+            "agent gives the last tail_lines lines of its output or progress "
+            "log (default 200). A finished agent gives its complete report, "
+            "then the last tail_lines lines of its progress log (default 40). "
+            "An output over the size limit is saved to a file, and the result "
+            "gives its path and a preview."
         ),
         "input_schema": {
             "type": "object",
@@ -240,7 +244,11 @@ def _exec_task_output(tool_input, transcript, current_attachments):
         tail_lines = DEFAULT_TAIL_LINES
     tail_lines = max(1, min(tail_lines, 5000))
 
-    text = registry.tail_lines_of_file(task.get("output_path"), tail_lines)
+    if task.get("kind") == "agent" and task.get("status") in END_STATES:
+        explicit = tool_input.get("tail_lines") not in (None, "")
+        text = _agent_output(task, tail_lines if explicit else AGENT_TRAIL_LINES)
+    else:
+        text = registry.tail_lines_of_file(task.get("output_path"), tail_lines)
     if not text:
         text = _workflow_output(task, session_id) or task.get("result_text") or "(no output yet)"
     header = f"[{task['kind']} task {task_id} — {task['status']}"
@@ -249,6 +257,24 @@ def _exec_task_output(tool_input, transcript, current_attachments):
     header += "]\n"
     _chat_read(tool_input, session_id, task)
     return header + text
+
+
+def _agent_output(task: dict, trail_lines: int) -> str:
+    """A finished agent's output: its complete report, then the end of its
+    progress log. The report is the one in its record when that record is
+    of this row's run (journal.run_report); otherwise the row's own result
+    text, which journal.finish wrote for this run. The log stays after it: a
+    report the runtime assembled points here for the agent's trail."""
+    from server.agents import journal
+
+    run_id = str((task.get("meta") or {}).get("run_id") or "")
+    report = journal.run_report(task["task_id"], task.get("session_id"), run_id)
+    report = report or (task.get("result_text") or "").strip()
+    trail = registry.tail_lines_of_file(task.get("output_path"), trail_lines)
+    if not trail:
+        return report
+    trail = f"[Progress log, last {trail_lines} lines]\n{trail}"
+    return f"{report}\n\n{trail}" if report else trail
 
 
 def _workflow_output(task: dict, session_id: str) -> str:
