@@ -230,16 +230,22 @@ function saveBody({ live, messages, historyRev, segments, speakerNames }: SaveSo
   };
 }
 
-/** The server now holds this session as its stores hold it: it sent the
- *  chat history it stored (a load, the answer of a versions operation). The
- *  next save sends nothing until something changes. Each row has its stored
- *  version on it, so the versions from earlier saves go. */
+/** A full hydration includes the transcript and metadata as well as chat. */
 export function noteServerHolds(id: string): void {
-  // A versions operation can start and finish while a GET is on its way.
   historyReads.delete(id);
   savedRows.delete(id);
   const sources = saveSources(id);
   if (sources) serverCopies.set(id, sources);
+}
+
+/** A versions operation (including Clear) or a reload only returns history.
+ *  Invalidate older reads, but never acknowledge unsent metadata or audio. */
+export function noteServerHoldsHistory(id: string): void {
+  historyReads.delete(id);
+  savedRows.delete(id);
+  if (!useSessionStore.getState().liveSessions[id]) return;
+  const { messages, historyRev } = getChatStore(id).getState();
+  serverCopies.set(id, { ...serverCopies.get(id), messages, historyRev, staleChat: false });
 }
 
 /**
@@ -365,9 +371,7 @@ export async function reloadHistory(id: string): Promise<boolean> {
   chat().setHistory(stored, session.forks ?? {}, historyRev);
   // Only chat was applied. A title edit, a recording or a speaker rename
   // still needs its save, even if there was no prior acknowledgement.
-  savedRows.delete(id);
-  historyReads.delete(id);
-  serverCopies.set(id, { ...serverCopies.get(id), messages: stored, historyRev, staleChat: false });
+  noteServerHoldsHistory(id);
   if (!merged) return true;
   chat().setMessages(merged);
   useSessionStore.getState().debouncedSave(id);
@@ -554,10 +558,7 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
           );
           // The server holds exactly what was just loaded, unless the store
           // had to give a row an id: the next save then sends it.
-          const loaded = saveSources(id);
-          if (loaded && loaded.messages === normalized.chatHistory) serverCopies.set(id, loaded);
-          // Each loaded row has its stored version on it.
-          savedRows.delete(id);
+          if (entry.chat.getState().messages === normalized.chatHistory) noteServerHolds(id);
           void refreshSessionUsage(id);
           entry.hydrated = true;
         } catch (err) {
@@ -952,9 +953,14 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
     set((state) => {
       const live = state.liveSessions[id];
       if (!live) return state;
+      const cleared = { ...live, chatHistory: [] };
+      // Only the redundant chat copy changed in this metadata object. Carry
+      // its acknowledgement forward only if the metadata was already saved.
+      const held = serverCopies.get(id);
+      if (held?.live === live) serverCopies.set(id, { ...held, live: cleared });
       return {
         sessions: state.sessions.map((s) => (s.id === id ? { ...s, chatCount: 0 } : s)),
-        liveSessions: { ...state.liveSessions, [id]: { ...live, chatHistory: [] } },
+        liveSessions: { ...state.liveSessions, [id]: cleared },
       };
     });
     get().debouncedSave(id);

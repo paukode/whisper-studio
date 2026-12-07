@@ -8,7 +8,7 @@
  */
 import { clearVersions, resetChatSession } from '@/api/sessions';
 import { getChatStore } from '@/stores/sessionRuntimes';
-import { noteServerHolds, useSessionStore } from '@/stores/sessionStore';
+import { noteServerHoldsHistory, useSessionStore } from '@/stores/sessionStore';
 import { useUIStore } from '@/stores/uiStore';
 import { toError } from '@/utils/toError';
 import { killSessionStream } from './streamControl';
@@ -56,7 +56,7 @@ export async function clearConversation(sessionId: string): Promise<boolean> {
   chat.clearMessages();
   chat.setHistory(cleared.chat_history, cleared.forks, cleared.history_rev);
   useSessionStore.getState().clearChat(sessionId);
-  noteServerHolds(sessionId);
+  noteServerHoldsHistory(sessionId);
   if (!(await resetSession(sessionId))) {
     useUIStore.getState().addToast({
       type: 'error',
