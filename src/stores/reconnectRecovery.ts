@@ -45,6 +45,7 @@ interface Recovery {
 const recoveries = new Map<string, Recovery>();
 /** 'never' until the channel first opened: no row could be missed before. */
 let channel: 'never' | 'up' | 'down' = 'never';
+let disconnectGeneration = 0;
 
 function newRecovery(): Recovery {
   let resolve: () => void = () => {};
@@ -62,9 +63,11 @@ function newRecovery(): Recovery {
 /** The channel dropped (an error, or a recycle closed it): every chat in
  *  `sessionIds` needs a recovery before its next fresh send. */
 export function markChannelDown(sessionIds: Iterable<string>): void {
+  if (channel !== 'down') disconnectGeneration++;
   channel = 'down';
   for (const sid of sessionIds) {
-    if (!recoveries.has(sid)) recoveries.set(sid, newRecovery());
+    const entry = recoveries.get(sid);
+    if (!entry || entry.state === 'failed') recoveries.set(sid, newRecovery());
   }
 }
 
@@ -98,25 +101,33 @@ function run(sid: string): Recovery {
   if (entry.state === 'running') return entry;
   entry.state = 'running';
   const mine = entry;
-  // A turn or an operation that starts while the load is on its way makes
-  // reloadHistory skip it: wait for the chat to be quiet and load again, so
-  // a recovery is done only once the stored history was applied.
-  const load = (): Promise<void> =>
-    whenQuiet(sid)
-      .then(() => reloadHistory(sid))
-      .then((loaded) => (loaded ? undefined : load()));
-  load()
-    .then(
-      () => {
-        if (recoveries.get(sid) === mine) recoveries.delete(sid);
-        mine.resolve();
-      },
-      (err) => {
+  // Keep one waiter promise and serialize reads: an older response must
+  // neither release the send nor overwrite the history from a newer read.
+  async function load(): Promise<void> {
+    while (recoveries.get(sid) === mine) {
+      if (channel !== 'up') {
+        mine.state = 'waiting'; // The next open resumes this recovery.
+        return;
+      }
+      const generation = disconnectGeneration;
+      try {
+        await whenQuiet(sid);
+        if (generation !== disconnectGeneration) continue;
+        // A turn or versions operation can still make the load skip.
+        if (!(await reloadHistory(sid)) || generation !== disconnectGeneration) continue;
+      } catch (err) {
+        if (generation !== disconnectGeneration) continue;
         console.warn('Failed to load the chat again after a reconnect:', err);
         mine.state = 'failed';
         mine.reject(err);
-      },
-    );
+        return;
+      }
+      recoveries.delete(sid);
+      mine.resolve();
+      return;
+    }
+  }
+  void load();
   return mine;
 }
 
@@ -164,4 +175,5 @@ export async function awaitRecovery(sessionId: string | null | undefined): Promi
 export function _resetRecoveries(): void {
   recoveries.clear();
   channel = 'never';
+  disconnectGeneration++;
 }

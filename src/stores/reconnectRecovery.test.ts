@@ -97,6 +97,64 @@ describe('a send after the event channel dropped', () => {
     expect(history.map((m) => m.role)).toEqual(['user', 'assistant', 'task_report']);
   });
 
+  it.each(['down', 'up'] as const)('waits for the second outage even if the first read finishes while %s', async (channel) => {
+    vi.useFakeTimers();
+    const answers: Array<(s: Session) => void> = [];
+    vi.mocked(api.getSession).mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+    markChannelDown([SID]);
+    const sent = sendChatTurn('what did make print?', { sessionId: SID });
+    recoverOnReconnect([SID]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(answers).toHaveLength(1);
+
+    markChannelDown([SID]);
+    if (channel === 'up') recoverOnReconnect([SID]);
+    answers[0]({ ...stored, chatHistory: LOADED });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(bodies).toEqual([]);
+    if (channel === 'down') {
+      expect(answers).toHaveLength(1);
+      recoverOnReconnect([SID]);
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    expect(answers).toHaveLength(2);
+    answers[1](stored);
+    expect(await sent).toBe(true);
+    const history = bodies[0].history as Array<{ role: string }>;
+    expect(history.map((m) => m.role)).toEqual(['user', 'assistant', 'task_report']);
+  });
+
+  it('does not refuse a waiting send when the obsolete read fails', async () => {
+    let fail!: (e: Error) => void;
+    vi.mocked(api.getSession).mockReturnValueOnce(new Promise((_, reject) => { fail = reject; })).mockResolvedValueOnce(stored);
+    markChannelDown([SID]);
+    recoverOnReconnect([SID]);
+    const waiting = awaitRecovery(SID);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(api.getSession).toHaveBeenCalledTimes(1);
+    markChannelDown([SID]);
+    recoverOnReconnect([SID]);
+    fail(new Error('old request failed'));
+    expect(await waiting).toBe(true);
+    expect(api.getSession).toHaveBeenCalledTimes(2);
+  });
+
+  it('waits for the next open if the chat becomes quiet during another outage', async () => {
+    vi.mocked(api.getSession).mockResolvedValue(stored);
+    const chat = getRuntime(SID).chat;
+    chat.setState({ versionsBusy: true });
+    markChannelDown([SID]);
+    recoverOnReconnect([SID]);
+    const waiting = awaitRecovery(SID);
+    markChannelDown([SID]);
+    chat.setState({ versionsBusy: false });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(api.getSession).not.toHaveBeenCalled();
+    recoverOnReconnect([SID]);
+    expect(await waiting).toBe(true);
+    expect(api.getSession).toHaveBeenCalledTimes(1);
+  });
+
   it('a failed reload sends nothing and says why', async () => {
     vi.mocked(api.getSession).mockRejectedValue(new Error('offline'));
     const toast = vi.spyOn(useUIStore.getState(), 'addToast');
@@ -125,6 +183,19 @@ describe('a send after the event channel dropped', () => {
     recoverOnReconnect([SID]);
     expect(await awaitRecovery(SID)).toBe(false);
     expect(await awaitRecovery(SID)).toBe(true);
+    expect(api.getSession).toHaveBeenCalledTimes(2);
+  });
+
+  it('waits on a new outage instead of reusing the last failure', async () => {
+    vi.mocked(api.getSession).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(stored);
+    markChannelDown([SID]);
+    recoverOnReconnect([SID]);
+    expect(await awaitRecovery(SID)).toBe(false);
+
+    markChannelDown([SID]);
+    const waiting = awaitRecovery(SID);
+    recoverOnReconnect([SID]);
+    expect(await waiting).toBe(true);
     expect(api.getSession).toHaveBeenCalledTimes(2);
   });
 
