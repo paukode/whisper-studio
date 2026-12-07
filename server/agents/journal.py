@@ -30,7 +30,7 @@ import os
 from collections import Counter
 from datetime import UTC, datetime
 
-from server.agents.outcome import TASK_EVENTS, known_reason, run_status
+from server.agents.outcome import END_STATES, TASK_EVENTS, known_reason, run_status
 from server.infrastructure import session_paths
 
 log = logging.getLogger("whisper-studio")
@@ -264,6 +264,24 @@ def load(agent_id: str, session_id: str | None = None) -> dict | None:
     except OSError:
         pass
     return out
+
+
+def run_report(agent_id: str, session_id: str | None, run_id: str) -> str:
+    """The complete report of the run ``run_id``, or "" when the record does
+    not hold it. report.md and meta.json belong to the last run that wrote
+    them: a resume that has not opened its record yet (it waits for a slot)
+    still finds the previous run's report there. So the report counts only
+    when the record names the same run and that run has ended."""
+    if not run_id:
+        return ""
+    try:
+        rec = load(agent_id, session_id or None) or {}
+    except Exception:  # noqa: BLE001 - best effort, the caller has a fallback
+        return ""
+    meta = rec.get("meta") or {}
+    if meta.get("run_id") != run_id or meta.get("status") not in END_STATES:
+        return ""
+    return (rec.get("report") or "").strip()
 
 
 def salvage_report(
