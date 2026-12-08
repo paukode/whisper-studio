@@ -1,7 +1,7 @@
 """Give stored agent reports the stop reasons of the one job vocabulary.
 
 Before the one job vocabulary (server/agents/outcome.py), an agent record
-could name its stop reason 'turn_limit' or 'error'. Migrations 032, 034 and 035
+could name its stop reason 'turn_limit' or 'error'. Migrations 032 and 034
 convert the stored rows, and a session import converts the rows of the
 imported file, all with ``convert_agent_reports``.
 """

@@ -38,4 +38,4 @@ DESCRIPTION = "Give an id to chat rows that have none and convert stored agent r
 
 
 def migrate(conn: sqlite3.Connection) -> None:
-    repair_stored_history(VERSION, stamp_ids=True)
+    repair_stored_history(VERSION)

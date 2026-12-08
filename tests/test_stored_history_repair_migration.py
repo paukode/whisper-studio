@@ -74,7 +74,7 @@ def _ledger(db, last: int, description_31: str) -> None:
 def _upgrade_from(last: int) -> None:
     """The real runner applies every version newer than the fixture's ledger."""
     pending = [m["version"] for m in runner._discover_migrations() if m["version"] > last]
-    assert 35 in pending
+    assert 34 in pending
     assert runner.run_migrations() == len(pending)
 
 
@@ -537,43 +537,28 @@ def _workflow_row() -> dict:
     }
 
 
-def _install_through_034(storage, monkeypatch):
-    """Let startup stamp 034; next startup must not depend on running it again."""
+def test_loading_chat_with_workflow_but_no_reports_writes_nothing(storage, client):
     _ledger(storage, 33, _ROW_IDS)
-    migrations = runner._discover_migrations()
-    with monkeypatch.context() as patch:
-        patch.setattr(
-            runner, "_discover_migrations", lambda: [m for m in migrations if m["version"] <= 34]
-        )
-        assert runner.run_migrations() == 1
-
-
-def test_loading_chat_with_workflow_but_no_reports_writes_nothing(storage, client, monkeypatch):
-    _install_through_034(storage, monkeypatch)
     url = f"/api/sessions/{SID}"
     row = _workflow_row()
     assert client.put(url, json={"title": "Workflow", "chatHistory": [row]}).status_code == 200
     assert client.get(url).json()["chatHistory"] == [row]
     before = _snapshot(*_homes())
 
-    _upgrade_from(34)
+    _upgrade_from(33)
 
     assert client.get(url).json()["chatHistory"] == [row]
     assert _snapshot(*_homes()) == before
 
 
-@pytest.mark.parametrize("last", [31, 34])
+@pytest.mark.parametrize("last", [31, 33])
 @pytest.mark.parametrize("where", ["active", "version", "journal"])
 def test_the_args_of_a_workflow_preview_stay_byte_for_byte(
     storage, client, monkeypatch, where, last
 ):
-    """The first 034 left old reports in the active path. By the next upgrade
-    those rows might still be active, put away, or in a pending versions journal.
+    """Old reports can be active, put away, or in a pending versions journal.
     Tool inputs travel with them but are not agent reports."""
-    if last == 34:
-        _install_through_034(storage, monkeypatch)
-    else:
-        _ledger(storage, last, _ROW_IDS)
+    _ledger(storage, last, _ROW_IDS)
     _old_chat(client, (_PREVIEW_ROW, _workflow_row()))
     journal = session_paths.versions_file(SID, session_paths.VERSIONS_JOURNAL)
     if where == "version":
@@ -611,7 +596,7 @@ def test_the_args_of_a_workflow_preview_stay_byte_for_byte(
     assert runner.run_migrations() == 0
     # Even if explicitly replayed, the repair writes no healthy history file.
     before = _snapshot(*_homes())
-    assert _run_again(35 if last == 34 else 34) == 1
+    assert _run_again() == 1
     assert _snapshot(*_homes()) == before
 
 
@@ -630,7 +615,7 @@ def test_the_args_of_a_workflow_preview_stay_byte_for_byte(
     ],
 )
 def test_damaged_version_is_not_partly_converted(storage, client, filename, damage, caplog):
-    # Both 034 and 035 will see the damage. Start with a real edit whose
+    # Migration 034 will see the damage. Start with a real edit whose
     # put-away tail holds old reports, then spoil another part of its file.
     _ledger(storage, 33, _ROW_IDS)
     _old_chat(client)
@@ -676,7 +661,7 @@ def test_damaged_version_is_not_partly_converted(storage, client, filename, dama
     _upgrade_from(33)
 
     assert _snapshot(*_homes())[path] == before
-    assert all(f"migration {v}: {path}" in caplog.text for v in ("034", "035"))
+    assert f"migration 034: {path}" in caplog.text
     assert _reasons(session_store.read_file(neighbor).chat_history) == ["failed", "round_limit"]
 
 
@@ -686,7 +671,7 @@ def test_damaged_version_is_not_partly_converted(storage, client, filename, dama
     ids=["damaged-target", "recoverable-target", "legacy-target-without-undo"],
 )
 def test_pending_undo_target_needs_writes(storage, client, tmp_path, undo_write, include_writes):
-    _ledger(storage, 34, _ROW_IDS)
+    _ledger(storage, 33, _ROW_IDS)
     session_store.save(session_store.Session(id=SID, history_rev=1))
     path = tmp_path / "proj" / "notes.txt"
     undo = []
@@ -713,7 +698,7 @@ def test_pending_undo_target_needs_writes(storage, client, tmp_path, undo_write,
     journal = session_paths.versions_file(SID, session_paths.VERSIONS_JOURNAL)
     before = _snapshot(*_homes())[journal]
 
-    _upgrade_from(34)
+    _upgrade_from(33)
 
     if undo_write and not include_writes:
         assert _snapshot(*_homes())[journal] == before
@@ -730,18 +715,18 @@ def test_pending_undo_target_needs_writes(storage, client, tmp_path, undo_write,
         assert "writes" not in tails["u1"]
 
 
-def test_upgrade_from_034_leaves_a_damaged_neighbor_untouched(storage, tmp_path, caplog):
-    _ledger(storage, 34, _ROW_IDS)
+def test_upgrade_leaves_a_damaged_neighbor_untouched(storage, tmp_path, caplog):
+    _ledger(storage, 33, _ROW_IDS)
     paths = _two_sessions(tmp_path, [_report_row()], [_report_row()])
     damaged = paths["s-loose"]
     with open(damaged, "ab") as f:
         f.write(b'{"type":"not-a-session-record"}\n')
     before = _snapshot(*_homes())[damaged]
 
-    _upgrade_from(34)
+    _upgrade_from(33)
 
     assert _snapshot(*_homes())[damaged] == before
-    assert f"migration 035: {damaged}" in caplog.text
+    assert f"migration 034: {damaged}" in caplog.text
     assert _reasons(session_store.read_file(paths["s-proj"]).chat_history) == [
         "failed",
         "round_limit",

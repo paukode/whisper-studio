@@ -1,4 +1,4 @@
-"""Repair active, put-away and pending chat history for migrations 034 and 035."""
+"""Repair active, put-away and pending chat history for migration 034."""
 
 import json
 import logging
@@ -19,9 +19,9 @@ def _convert_rows(rows: list) -> bool:
     return changed
 
 
-def _repair_session(name: str, path: str, version: int, stamp_ids: bool) -> None:
-    """Convert active agent reports, and optionally stamp missing row ids, in
-    one locked pass. A file that needs neither is not written."""
+def _repair_session(name: str, path: str, version: int) -> None:
+    """Convert active agent reports and stamp missing row ids in one locked
+    pass. A file that needs neither is not written."""
     from server.infrastructure import session_store
 
     with session_store.locked(name):
@@ -32,7 +32,7 @@ def _repair_session(name: str, path: str, version: int, stamp_ids: bool) -> None
                 "migration %03d: %s is not readable and is left as it is (%s)", version, path, e
             )
             return
-        stamped = stamp_ids and session_store.stamp_ids(session.chat_history)
+        stamped = session_store.stamp_ids(session.chat_history)
         converted = _convert_rows(session.chat_history)
         if not (stamped or converted):
             return
@@ -128,11 +128,11 @@ def _convert_versions(path: str, version: int, *, journal: bool = False) -> None
         log.error("migration %03d: %s was not written and is left as it is (%s)", version, path, e)
 
 
-def repair_stored_history(version: int, *, stamp_ids: bool) -> None:
+def repair_stored_history(version: int) -> None:
     from server.infrastructure import session_paths
 
     for name, path in session_paths.session_files():
-        _repair_session(name, path, version, stamp_ids)
+        _repair_session(name, path, version)
         # The session's folder is next to its file, with the same name.
         folder = path[: -len(session_paths.SESSION_SUFFIX)]
         _convert_versions(os.path.join(folder, session_paths.VERSIONS_FILE), version)
