@@ -14,8 +14,9 @@ SECRET_ACCESS_SCHEMA = {
     "description": (
         "Set true when the command reads the CONTENT of a credential store "
         "(a key or token file in ~/.ssh, ~/.aws, ~/.snowflake and similar, or a "
-        "Keychain secret). The user approves this exact command first, in every "
-        "permission mode; Don't ask mode refuses it. Not needed to list such a "
+        "Keychain secret). In Bypass mode it runs with no approval; in the other "
+        "modes the user approves this exact command first, and Don't ask mode "
+        "refuses it. Not needed to list such a "
         "folder, or for git, ssh, gh, aws and other programs that use their own "
         "credentials."
     ),

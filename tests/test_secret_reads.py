@@ -1,10 +1,9 @@
 """Reading the credential stores follows the permission mode.
 
 The user's table (server/security/secret_reads.py): bypassPermissions reads
-the Keychain, ~/.ssh, ~/.aws and the rest with no card; dontAsk refuses;
-every other mode asks a person each time, never the classifier or a blanket
-"Yes, all"; an unattended run outside bypass is refused. The OS sandbox
-never lets a command write them, whatever the mode.
+the Keychain, ~/.ssh, ~/.aws and the rest with no card (2026-12-08); dontAsk
+refuses; every other mode asks a person each time, never the classifier or a
+blanket "Yes, all"; an unattended run outside bypass is refused.
 """
 
 from __future__ import annotations
@@ -44,7 +43,7 @@ needs_sandbox_exec = pytest.mark.skipif(
 )
 
 TABLE = {
-    MODE_BYPASS: "ask",
+    MODE_BYPASS: "allow",
     MODE_DONT_ASK: "deny",
     MODE_DEFAULT: "ask",
     MODE_ACCEPT_EDITS: "ask",
@@ -123,7 +122,7 @@ def test_a_command_asking_for_secrets_asks_every_time(monkeypatch):
         "server.executors.code.do_run_python", lambda p: ran.append(p) or (True, "")
     )
     payload = {"action": "Python", "code": "print(1)", "secret_access": True}
-    for mode in (MODE_DEFAULT, MODE_ACCEPT_EDITS, MODE_PLAN, MODE_AUTO, MODE_BYPASS):
+    for mode in (MODE_DEFAULT, MODE_ACCEPT_EDITS, MODE_PLAN, MODE_AUTO):
         _out, request = _gate("Python", payload, mode=mode)
         assert request is not None and request["always_asks"] is True, mode
         assert request["payload"]["secret_access"] is True
@@ -133,6 +132,17 @@ def test_a_command_asking_for_secrets_asks_every_time(monkeypatch):
     out, request = _gate("Python", payload, mode=MODE_DEFAULT, unattended=True)
     assert request is None and "no person to ask" in out
     assert ran == []
+
+
+def test_bypass_runs_a_command_asking_for_secrets_with_no_card(monkeypatch):
+    ran = []
+    monkeypatch.setattr(
+        "server.executors.code.do_run_python", lambda p: ran.append(p) or (True, "")
+    )
+    payload = {"action": "Python", "code": "print(1)", "secret_access": True}
+    _out, request = _gate("Python", payload, mode=MODE_BYPASS)
+    assert request is None
+    assert len(ran) == 1 and ran[0]["secret_access"] is True
 
 
 # ── a file read of a secret path ─────────────────────────────────────────────
@@ -173,9 +183,9 @@ def test_a_secret_file_read_is_refused_without_a_person(ssh):
     assert request is None and "secret-host" not in out and "no person to ask" in out
 
 
-def test_bypass_reads_a_secret_file_directly(ssh):
-    stamped = {"path": str(ssh / "config"), secret_reads.SECRET_READS_KEY: True}
-    assert "secret-host" in executors._exec_read_file(stamped, [], [])
+def test_bypass_reads_a_secret_file_with_no_card(ssh):
+    out, request = _gate("Read", _read_request(ssh), mode=MODE_BYPASS)
+    assert request is None and "secret-host" in out
 
 
 def test_the_executor_overwrites_a_forged_stamp_in_every_mode(monkeypatch):

@@ -81,7 +81,7 @@
           <td><code>bypassPermissions</code></td>
           <td>Bypass</td>
           <td>Auto-allow</td>
-          <td>Every action runs with no card, inside the workspace and outside it (the user's decision of 2026-11-02). Only the MCP-approve floor, a read of the content of a credential store, and a change to the instructions of the assistant after the chat read outside content ask (see <a href="#outside-content">Changes after outside content</a>).</td>
+          <td>Every action runs with no card, inside the workspace and outside it (the user's decision of 2026-11-02). Only the MCP-approve floor and a change to the instructions of the assistant after the chat read outside content ask (see <a href="#outside-content">Changes after outside content</a>).</td>
         </tr>
         <tr>
           <td><code>dontAsk</code></td>
@@ -126,7 +126,8 @@
       <thead><tr><th>Mode</th><th>Read of the content of a credential store</th></tr></thead>
       <tbody>
         <tr><td><code>dontAsk</code></td><td>Refused.</td></tr>
-        <tr><td>Every other mode, <code>bypassPermissions</code> included</td><td>A person approves each read on a card. The classifier does not decide it, and a "Yes, all cli" answer does not include it.</td></tr>
+        <tr><td><code>bypassPermissions</code></td><td>Runs with no card (the user's decision of 2026-12-08).</td></tr>
+        <tr><td>Every other mode</td><td>A person approves each read on a card. The classifier does not decide it, and a "Yes, all cli" answer does not include it.</td></tr>
         <tr><td>A background agent that a chat started</td><td>The mode of that chat decides, as in the rows above. The card shows in that chat.</td></tr>
         <tr><td>Other unattended runs (a foreground agent, cron jobs, headless runs)</td><td>Refused, because no person can answer the card.</td></tr>
       </tbody>

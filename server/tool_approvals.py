@@ -174,9 +174,9 @@ def _explainer_input(spec, ws_parsed: dict, secret: str | None) -> dict:
 
 def _settle_secret_access(spec, ws_parsed: dict, mode: str) -> str | None:
     """Settle the payload's credential-store read for ``mode``: None when the
-    call asks for none, else "ask" | "deny" (secret_reads.decision). In every
-    mode, bypassPermissions included, the request is kept only for a person
-    to approve on the card; dontAsk refuses it."""
+    call asks for none, else "allow" | "ask" | "deny" (secret_reads.decision).
+    bypassPermissions runs it with no card; every other mode with a person
+    keeps the request for a person to approve on the card; dontAsk refuses it."""
     key = secret_reads.SECRET_ACCESS_KEY
     asked = spec.category == secret_reads.SECRET_READ_CATEGORY or secret_reads.requested(ws_parsed)
     ws_parsed.pop(secret_reads.SECRET_READS_KEY, None)
@@ -290,9 +290,9 @@ async def gate_approval(
     if refusal:
         return ApprovalStep(OUTPUT, refusal)
     # Reading the credential stores (server/security/secret_reads.py): the
-    # one place a command's secret_access is settled. The request asks a
-    # person every time, in every mode with a person (bypassPermissions
-    # included); Don't ask refuses it, and so does a run with no person to ask.
+    # one place a command's secret_access is settled. bypassPermissions runs
+    # it with no card; every other mode with a person asks a person every
+    # time; Don't ask refuses it, and so does a run with no person to ask.
     # A background agent a chat started asks a person in that chat, by the
     # mode the chat has now (agent_asks.py); every other unattended run has
     # no person.

@@ -71,11 +71,13 @@ def test_a_command_blocked_for_another_reason_is_not_a_secret_read():
     assert not reads_secret_content("rm -rf /")
 
 
-@pytest.mark.parametrize(
-    "mode", [MODE_DEFAULT, MODE_AUTO, MODE_PLAN, MODE_ACCEPT_EDITS, MODE_BYPASS]
-)
-def test_every_mode_with_a_person_asks(mode):
+@pytest.mark.parametrize("mode", [MODE_DEFAULT, MODE_AUTO, MODE_PLAN, MODE_ACCEPT_EDITS])
+def test_every_mode_with_a_person_but_bypass_asks(mode):
     assert secret_reads.decision(mode) == "ask"
+
+
+def test_bypass_allows():
+    assert secret_reads.decision(MODE_BYPASS) == "allow"
 
 
 def test_dont_ask_refuses():
