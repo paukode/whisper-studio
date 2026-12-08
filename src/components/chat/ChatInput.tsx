@@ -552,7 +552,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
     }
 
     // Claim the welcome draft before the first await. createSession moves its
-    // text, edit token and chips together; manual New conversation starts empty.
+    // text, edit token and chips together, so a New conversation clicked
+    // while this send waits starts empty.
     const owner = sessionId ?? useSessionStore.getState().createSession();
     const key = JSON.stringify([owner, raw, chips.map(a => a.placeholderId ?? a.id)]);
     const pending = pendingSubmits.current;
