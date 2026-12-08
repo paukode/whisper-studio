@@ -100,6 +100,22 @@ describe('a composer submit that waits', () => {
     expect(useComposerAttachmentsStore.getState().bySession[A]).toEqual([original]);
   });
 
+  it('restores a refused send next to a file added while it waited', async () => {
+    const recovery = deferred<boolean>();
+    vi.mocked(awaitRecovery).mockReturnValueOnce(recovery.promise);
+    h.send.mockResolvedValueOnce(false);
+    renderComposer();
+    addChip(A, original);
+    typeInto('hello');
+    pressKey('Enter');
+    addChip(A, later);
+    await act(async () => recovery.resolve(true));
+    await waitFor(() => expect(h.send).toHaveBeenCalledTimes(1));
+    expect(h.send.mock.calls[0][1].attachmentIds).toEqual(['first']);
+    expect(editorOf().getText()).toBe('hello');
+    expect(useComposerAttachmentsStore.getState().bySession[A]).toEqual([original, later]);
+  });
+
   it('does not restore over an edited draft when the visible chat is empty', async () => {
     const response = deferred<boolean>();
     h.send.mockReturnValueOnce(response.promise);

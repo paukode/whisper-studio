@@ -508,14 +508,16 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
         return;
       }
       const accepted = await chatStream.send(messageToSend, { ...send, sessionId: owner });
-      if (accepted !== false || !clearedText || remainingChips.length) return;
-      // Restore only if neither the text nor the chip list has changed.
-      const drafts = useComposerDraftStore.getState();
+      if (accepted !== false) return;
+      // Put the refused files back in front of any added since, unless the
+      // chip list changed after the send took them. Restore the text only if
+      // it was cleared and has not been edited since.
       const chips = useComposerAttachmentsStore.getState();
-      if (drafts.edits[owner] !== clearedEdit || chips.bySession[owner] !== remainingChips) return;
+      if (chips.bySession[owner] === remainingChips) chips.update(owner, [...settled, ...remainingChips]);
+      const drafts = useComposerDraftStore.getState();
+      if (!clearedText || drafts.edits[owner] !== clearedEdit) return;
       if (useSessionStore.getState().currentSessionId === owner) inputTextRef.current = raw;
       drafts.update(owner, raw);
-      chips.update(owner, settled);
     },
     [chatStream, clearSubmittedText, skills, mcpPrompts, inputTextRef, stopMic],
   );
