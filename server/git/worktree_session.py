@@ -178,9 +178,8 @@ def _git_env() -> dict[str, str]:
 
 # Unlike a shared ref, refs/worktree/* belongs to this one checkout and is
 # removed by git worktree remove. The snapshot survives session reloads and
-# reflog expiry without leaving files in the agent's working tree. Use a
-# creation-only ref: older versions also wrote refs/worktree/whisper-base
-# on resume from a possibly reused branch name.
+# reflog expiry without leaving files in the agent's working tree. It is
+# written only when the checkout is created, never on resume.
 _BASE_REF = "refs/worktree/whisper-fork-at-creation"
 
 

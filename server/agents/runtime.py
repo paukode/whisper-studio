@@ -412,6 +412,7 @@ async def run_agent(
     _ws_token = None
     _wt_session = None
     _override_path = None
+    _read_only_note = ""
     if isolation == "worktree":
         # git worktree add does a full checkout (seconds on a big repo) — offload
         # it so a fan-out of agents doesn't serialize on the event loop. Fork
@@ -439,6 +440,10 @@ async def run_agent(
                 from dataclasses import replace as _dc_replace
 
                 config = _dc_replace(config, read_only=True)
+                _read_only_note = (
+                    "[worktree] No isolated checkout could be made or resumed (see the "
+                    "server log), so this run was read-only and changed no files."
+                )
                 log.warning(
                     "agent %s requested worktree isolation but none was created; "
                     "running read-only to protect the shared workspace",
@@ -488,6 +493,8 @@ async def run_agent(
             asks_in_chat=asks_in_chat,
         )
         result.run_id = run_id
+        if _read_only_note:
+            result.add_note(_read_only_note)
         if _wt_session is not None:
             # Bring the agent's work home: apply its changes UNCOMMITTED to the
             # originating working tree (git status shows them) and remove the

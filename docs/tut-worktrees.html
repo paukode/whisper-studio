@@ -183,8 +183,8 @@
 
     <h3 id="recover-stopped-work">Recover a stopped agent's work manually</h3>
     <p>New worktrees record their original branch point in the checkout. If you remove the
-      checkout but keep the branch, that record is gone. Older versions either did not record
-      the fork or could have recorded it on resume rather than at creation. Without a verified
+      checkout but keep the branch, that record is gone. Older versions did not record
+      the fork. Such an agent resumes read-only and says so in its result. Without a verified
       fork, the app refuses to resume or harvest. It leaves the branch and
       any remaining checkout untouched. The branch name alone is not proof: someone may have
       reused it after the agent stopped.</p>

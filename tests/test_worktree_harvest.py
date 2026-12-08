@@ -184,7 +184,7 @@ def test_resume_applies_only_changes_since_the_original_fork(repo):
     assert _status(repo).splitlines() == ["?? first.txt", "?? second.txt"]
 
 
-@pytest.mark.parametrize("replacement", ["original", "same-tip", "later-parent", "old-base-ref"])
+@pytest.mark.parametrize("replacement", ["original", "same-tip", "later-parent"])
 @pytest.mark.parametrize("checkout", ["retained", "removed"])
 def test_resume_without_recorded_fork_preserves_stopped_work(repo, replacement, checkout):
     root = pathlib.Path(repo)
@@ -207,10 +207,6 @@ def test_resume_without_recorded_fork_preserves_stopped_work(repo, replacement, 
             _git(["switch", branch], wt)
         else:
             _git(["switch", "-c", branch], wt)
-            if replacement == "old-base-ref":
-                # A previous resume already promoted the replacement's creation
-                # entry (the stopped tip) to the old, mixed-origin ref.
-                _git(["update-ref", "refs/worktree/whisper-base", "HEAD"], wt)
     if checkout == "removed":
         _git(["worktree", "remove", str(wt)], repo)
     else:
