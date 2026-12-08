@@ -138,13 +138,11 @@ def test_gpt_rechecks_limits_before_retrying_the_post(monkeypatch, limit):
             content=b'data: {"type":"response.output_text.delta","delta":"{\\"ok\\":true}"}\n\ndata: [DONE]\n\n',
         )
 
-    sdk = openai.AsyncOpenAI
+    # The app's own client and request hook, over a fake transport.
     monkeypatch.setattr(
         openai,
-        "AsyncOpenAI",
-        lambda **kw: sdk(
-            **kw, http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(send))
-        ),
+        "DefaultAsyncHttpx2Client",
+        lambda **kw: httpx2.AsyncClient(transport=httpx2.MockTransport(send), **kw),
     )
     allowed = limit == "under-budget"
     assert asyncio.run(_distill(adapter, "queued", deadline=60, clock=lambda: now)) == (
