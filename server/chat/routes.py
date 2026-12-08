@@ -1604,7 +1604,9 @@ async def chat_endpoint(request: Request):
                 inject_turn_state(messages, _turn_state)
             if fresh_history:
                 # A resume reads queued reports in the runner. Only a fresh
-                # turn reads the posted report rows and next-turn updates.
+                # turn reads the posted report rows and next-turn updates. A
+                # skip resumes the paused messages, so finished background
+                # tasks stay undelivered for the next fresh turn or a wake.
                 delivery.read_in_history(session_id, chat_history)
                 try:
                     from server.agents.completion_inject import inject_completions
