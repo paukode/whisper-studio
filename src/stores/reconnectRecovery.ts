@@ -161,7 +161,9 @@ export async function awaitRecovery(sessionId: string | null | undefined): Promi
   if (!entry) return true;
   const chat = getChatStore(sessionId).getState();
   if (chat.isStreaming || chat.currentApproval !== null) return true;
-  if (entry.state === 'failed' && channel === 'up') entry = run(sessionId);
+  // A recovery left waiting (its chat was not open when the channel came
+  // back) or failed starts again now.
+  if (entry.state !== 'running' && channel === 'up') entry = run(sessionId);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<boolean>((resolve) => {
     timer = setTimeout(() => resolve(false), RECOVERY_WAIT_MS);
@@ -169,6 +171,13 @@ export async function awaitRecovery(sessionId: string | null | undefined): Promi
   const ok = await Promise.race([entry.promise.then(() => true, () => false), timeout]);
   clearTimeout(timer);
   return ok || refuse();
+}
+
+/** The chat's runtime went away: its next open loads the whole chat again,
+ *  so a recovery for it has nothing left to do. */
+export function forgetRecovery(sessionId: string): void {
+  recoveries.get(sessionId)?.resolve();
+  recoveries.delete(sessionId);
 }
 
 /** Test hook: forget every recovery and the channel state. */

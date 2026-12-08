@@ -177,6 +177,23 @@ describe('a send after the event channel dropped', () => {
     expect(api.getSession).not.toHaveBeenCalled();
   });
 
+  it('a chat left out of the reconnect loads when its next send waits', async () => {
+    vi.mocked(api.getSession).mockResolvedValueOnce(stored);
+    markChannelDown([SID]);
+    recoverOnReconnect([]);
+    expect(await awaitRecovery(SID)).toBe(true);
+    expect(api.getSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('a dropped chat forgets its recovery', async () => {
+    markChannelDown([SID]);
+    const waiting = awaitRecovery(SID);
+    dropRuntime(SID);
+    recoverOnReconnect([]);
+    expect(await waiting).toBe(true);
+    expect(api.getSession).not.toHaveBeenCalled();
+  });
+
   it('a failed reload is tried again by the next send', async () => {
     vi.mocked(api.getSession).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(stored);
     markChannelDown([SID]);

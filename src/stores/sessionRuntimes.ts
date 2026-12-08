@@ -21,7 +21,7 @@ import type { StoreApi } from 'zustand/vanilla';
 import { createChatStore, type ChatState } from './chatStore';
 import { createTranscriptionStore, type TranscriptionState } from './transcriptionStore';
 import { applyStoredRows, reloadHistory, useSessionStore } from './sessionStore';
-import { markChannelDown, recoverOnReconnect } from './reconnectRecovery';
+import { forgetRecovery, markChannelDown, recoverOnReconnect } from './reconnectRecovery';
 import { useRecordingStore } from './recordingStore';
 import { useCronUnreadStore } from './cronUnreadStore';
 import { agentApprovalFromWire, useAgentApprovalStore } from './agentApprovalStore';
@@ -576,6 +576,7 @@ export function dropRuntime(sessionId: string): void {
   entry.abort?.abort();
   for (const unsub of entry.unsubs) unsub();
   runtimes.delete(sessionId);
+  forgetRecovery(sessionId);
   syncIndex();
 }
 
