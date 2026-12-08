@@ -385,7 +385,9 @@ export async function reloadHistory(id: string): Promise<boolean> {
     stored = newestStoredRows(id, stored, before);
     merged = withLocalChanges(id, before, chat().messages, stored, base?.submittedInserts);
   }
-  chat().setHistory(stored, session.forks ?? {}, historyRev);
+  // Skip ids follow the rows this window keeps showing: a paused turn whose
+  // save did not land yet is still there after the merge.
+  chat().setHistory(stored, session.forks ?? {}, historyRev, merged ?? stored);
   // Only chat was applied. A title edit, a recording or a speaker rename
   // still needs its save, even if there was no prior acknowledgement.
   // A GET that predates an insert cannot confirm or refute its contents.

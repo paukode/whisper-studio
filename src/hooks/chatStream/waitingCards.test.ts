@@ -234,6 +234,19 @@ describe('a message sent while a card waits', () => {
     expect(chat().skippedCards).toEqual([]);
   });
 
+  it('keeps a skip whose paused row this window holds but the server does not yet', async () => {
+    const rows = [{ ...ask, id: 'u1' }, { ...question('fruit'), id: 'a1' }];
+    chat().setHistory(rows, {}, 0);
+    chat().addSkippedCards(['fruit']);
+    vi.mocked(globalThis.fetch).mockImplementation(async (url) => (String(url) === `/api/sessions/${SID}`
+      ? Response.json({ id: SID, chatHistory: [rows[0]], historyRev: 0 })
+      : Response.json({ ok: true })));
+
+    expect(await reloadHistory(SID)).toBe(true);
+    expect(chat().messages.map((row) => row.id)).toEqual(['u1', 'a1']);
+    expect(chat().skippedCards).toEqual(['fruit']);
+  });
+
   it('retries only the genuine skip when one ID in a batch is refused', async () => {
     chat().setMessages([ask, question('current')]);
     chat().addSkippedCards(['old']);

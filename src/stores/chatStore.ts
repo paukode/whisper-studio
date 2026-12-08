@@ -268,8 +268,9 @@ export interface ChatState {
   // Message versions
   /** Put the chat history the server holds in place, with its version
    *  switchers and version count: a session load, or the answer of a
-   *  versions operation. */
-  setHistory: (messages: ChatMessage[], forks: ForksIndex, historyRev: number) => void;
+   *  versions operation. `shownRows` decides which skip ids stay
+   *  (default: `messages`). */
+  setHistory: (messages: ChatMessage[], forks: ForksIndex, historyRev: number, shownRows?: ChatMessage[]) => void;
   setVersionsBusy: (busy: boolean) => void;
 
   // Approval actions
@@ -639,8 +640,8 @@ export const createChatStore = () => createStore<ChatState>()((rawSet, get) => {
 
   // ── Message versions ──
 
-  setHistory: (messages: ChatMessage[], forks: ForksIndex, historyRev: number) => {
-    set((state) => ({ messages, forks, historyRev, skippedCards: retainedSkipIds(state.skippedCards, messages) }));
+  setHistory: (messages: ChatMessage[], forks: ForksIndex, historyRev: number, shownRows = messages) => {
+    set((state) => ({ messages, forks, historyRev, skippedCards: retainedSkipIds(state.skippedCards, shownRows) }));
   },
 
   setVersionsBusy: (busy: boolean) => {
