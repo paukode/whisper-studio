@@ -279,6 +279,19 @@ describe('a reconnect read crossing a save', () => {
     expect(api.updateSession).toHaveBeenCalledTimes(1);
   });
 
+  it('puts the acknowledged row back before a row the server added after it', async () => {
+    const { api, store, chat, save } = await windowWith([ASKED]);
+    const report: ChatMessage = { id: 'rep-1', role: 'task_report', content: '', timestamp: at(2) };
+    let respond!: (value: Session) => void;
+    vi.mocked(api.getSession).mockReturnValueOnce(new Promise((resolve) => { respond = resolve; }));
+    const pending = store.reloadHistory(SID);
+    chat().addMessage(card());
+    await save();
+    respond({ ...live, chatHistory: [ASKED, report] });
+    expect(await pending).toBe(true);
+    expect(chat().messages.map((m) => m.id)).toEqual(['u1', 'a-card', 'rep-1']);
+  });
+
   it.each([false, true])('keeps the acknowledged answer and revision (edited again: %s)', async (editAgain) => {
     const { api, store, chat, changeCard, save, sentCard } = await windowWith([ASKED, card(2)]);
     const { markChannelDown, recoverOnReconnect, awaitRecovery } = await import('./reconnectRecovery');

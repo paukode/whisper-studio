@@ -291,11 +291,19 @@ function newestStoredRows(id: string, received: ChatMessage[], before: ChatMessa
     const ack = row.id ? saved?.get(row.id) : undefined;
     return ack && ack.rev > (newest.rev ?? 0) ? { ...ack.row, rev: ack.rev } : newest;
   });
-  for (const row of known.values()) {
-    if (row.id && (row.role === 'user' || row.role === 'assistant')) {
-      const ack = saved?.get(row.id);
-      rows.push(ack && ack.rev > (row.rev ?? 0) ? { ...ack.row, rev: ack.rev } : row);
+  // Put each missing row back after the row it followed in `before`, not at
+  // the end: rows the server added after it stay after it.
+  let after: string | undefined;
+  for (const row of before) {
+    if (!known.has(row.id)) {
+      if (rows.some((r) => r.id === row.id)) after = row.id;
+      continue;
     }
+    if (!row.id || (row.role !== 'user' && row.role !== 'assistant')) continue;
+    const ack = saved?.get(row.id);
+    const at = after === undefined ? 0 : rows.findIndex((r) => r.id === after) + 1;
+    rows.splice(at, 0, ack && ack.rev > (row.rev ?? 0) ? { ...ack.row, rev: ack.rev } : row);
+    after = row.id;
   }
   return rows;
 }
