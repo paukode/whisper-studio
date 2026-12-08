@@ -153,7 +153,9 @@ def _journal_report(agent_id: str, session_id: str) -> str:
         from server.agents import journal as journal_mod
 
         rec = journal_mod.load(agent_id, session_id or None) or {}
-        return rec.get("report") or ""
+        report = rec.get("report") or ""
+        # A report of only whitespace says nothing: the caller's fallback shows.
+        return report if report.strip() else ""
     except Exception:  # noqa: BLE001 - best effort
         return ""
 
@@ -181,6 +183,7 @@ async def _deliver_orphaned_spawn(
         pass
     rec = journal_mod.load(agent_id, session_id or None) or {}
     meta = rec.get("meta") or {}
+    report = rec.get("report") or ""
     emit_agent_report(
         session_id,
         {
@@ -197,8 +200,9 @@ async def _deliver_orphaned_spawn(
                     "agent_id": agent_id,
                     "agent_type": agent_type,
                     "task": task,
-                    "result": delivered_text("", rec.get("report") or "")
-                    or "[No record was written before the stop]",
+                    "result": delivered_text("", report)
+                    if report.strip()
+                    else "[No record was written before the stop]",
                     **record_outcome(meta),
                 }
             ],

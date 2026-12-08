@@ -269,7 +269,8 @@ def _agent_output(task: dict, trail_lines: int) -> str:
 
     run_id = str((task.get("meta") or {}).get("run_id") or "")
     report = journal.run_report(task["task_id"], task.get("session_id"), run_id)
-    report = report or (task.get("result_text") or "").strip()
+    if not (report or "").strip():
+        report = (task.get("result_text") or "").strip()
     trail = registry.tail_lines_of_file(task.get("output_path"), trail_lines)
     if not trail:
         return report
