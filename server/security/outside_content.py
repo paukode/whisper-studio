@@ -76,6 +76,9 @@ _RUNS_NESTED = frozenset({"Agent", "Skill.run", "Job.wait", "Workflow.wait"})
 
 # The card category of a WebFetch that ``needs_send_card`` holds back.
 SEND_CATEGORY = "web"
+# The category of an instruction-change card: a session's "Yes, all" or
+# "Block" on one covers every later instruction change in that session.
+CHANGE_CATEGORY = "instruction-change"
 
 # Actions that change the assistant's instructions, whatever their payload.
 _INSTRUCTION_ACTIONS = frozenset({"Remember", "Cron.create", "Cron.update", "Config.set"})
@@ -836,3 +839,4 @@ def refused_fetch(url: str, why: str) -> str:
 
 DONT_ASK = "The permission mode is Don't ask."
 NO_PERSON = "This run has no person to ask."
+BLOCKED_IN_SESSION = "The user blocked these changes for this session."

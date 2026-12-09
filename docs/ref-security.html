@@ -104,7 +104,8 @@
         folder, and a program such as <code>git</code>, <code>ssh</code> or <code>aws</code> can use
         its own credentials, with no card. A file read or a command that shows the content of a
         store needs an approval card in every permission mode except Bypass, where it runs with no card. The Auto classifier
-        does not decide it, and a "yes to all" answer for commands does not include it. In
+        does not decide it. "Yes, all secret-read" or "Block secret-read" on the card holds for the
+        rest of the session, and a "yes to all" answer for commands does not include it. In
         <code>dontAsk</code> the read is refused. An unattended run (a subagent, a cron job) is
         refused, because no person can answer the card
         (<code class="path">server/security/secret_reads.py</code>). See
@@ -141,7 +142,8 @@
         depend on the model (<code class="path">server/security/outside_content.py</code>):
         <ul>
           <li>After a chat reads outside content, a change to the instructions of the assistant
-            shows a card in every permission mode, Bypass included. The instructions are the rules,
+            shows a card in every permission mode except Bypass. "Yes, all instruction-change" or
+            "Block instruction-change" on the card holds for the rest of the session. The instructions are the rules,
             the WHISPER.md files, the memory, the skills, the agent types, the scheduled jobs and
             the configuration files of the app. In <code>dontAsk</code> and in an unattended run, the
             change is refused.</li>

@@ -134,7 +134,9 @@
       (<code>reads_secret_content</code> in the command rules) and ask for the card. The model
       can also ask with the tool input <code>secret_access: true</code>. The card summary of a
       command starts with "READS THE KEYCHAIN AND CREDENTIAL STORES:". The Auto classifier does
-      not decide this card, and a "Yes, all" answer for commands does not include it.</p>
+      not decide this card. The card has the category <code>secret-read</code>: its "Yes, all"
+      or "Block" holds for the rest of the session, and a "Yes, all" answer for commands does not
+      include it.</p>
     <p>The executor sets the mark <code>__secret_reads__</code> to false on each call that comes
       in, so a value from the model or from a hook has no effect. Only an approved card sets the
       mark. The approval gate (<code class="path">server/tool_approvals.py</code>) is the one

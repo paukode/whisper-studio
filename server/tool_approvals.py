@@ -176,7 +176,7 @@ def _settle_secret_access(spec, ws_parsed: dict, mode: str) -> str | None:
     """Settle the payload's credential-store read for ``mode``: None when the
     call asks for none, else "allow" | "ask" | "deny" (secret_reads.decision).
     bypassPermissions runs it with no card; every other mode with a person
-    keeps the request for a person to approve on the card; dontAsk refuses it."""
+    keeps the request for a person to decide; dontAsk refuses it."""
     key = secret_reads.SECRET_ACCESS_KEY
     asked = spec.category == secret_reads.SECRET_READ_CATEGORY or secret_reads.requested(ws_parsed)
     ws_parsed.pop(secret_reads.SECRET_READS_KEY, None)
@@ -185,6 +185,15 @@ def _settle_secret_access(spec, ws_parsed: dict, mode: str) -> str | None:
         return None
     ws_parsed[key] = True
     return secret_reads.decision(mode)
+
+
+def card_category(category: str, secret: str | None, steer: bool) -> str:
+    """The category a card shows and a session choice on it remembers."""
+    if secret == "ask":
+        return secret_reads.SECRET_READ_CATEGORY
+    if steer:
+        return outside_content.CHANGE_CATEGORY
+    return category
 
 
 def skill_refusal(name: str, why: str) -> str:
@@ -291,8 +300,9 @@ async def gate_approval(
         return ApprovalStep(OUTPUT, refusal)
     # Reading the credential stores (server/security/secret_reads.py): the
     # one place a command's secret_access is settled. bypassPermissions runs
-    # it with no card; every other mode with a person asks a person every
-    # time; Don't ask refuses it, and so does a run with no person to ask.
+    # it with no card; every other mode with a person asks a person, until a
+    # "Yes, all" or "Block" on the card settles it for the session; Don't ask
+    # refuses it, and so does a run with no person to ask.
     # A background agent a chat started asks a person in that chat, by the
     # mode the chat has now (agent_asks.py); every other unattended run has
     # no person.
@@ -314,6 +324,14 @@ async def gate_approval(
         return ApprovalStep(OUTPUT, secret_reads.REFUSED_DONT_ASK)
     if secret == "ask" and no_person:
         return ApprovalStep(OUTPUT, secret_reads.REFUSED_UNATTENDED)
+    # A person's "Yes, all" or "Block" on a credential card holds for the
+    # rest of the session (the user's rule of 2026-12-09).
+    if secret == "ask":
+        remembered = session_approvals.get(secret_reads.SECRET_READ_CATEGORY)
+        if remembered == "deny":
+            return ApprovalStep(OUTPUT, secret_reads.BLOCKED_IN_SESSION)
+        if remembered == "allow":
+            secret = "allow"
     # The first run of a skill's own script (server/skills.py): a person
     # decides it in every mode but bypassPermissions, and the card's Yes
     # trusts the skill, so its later scripts run with no card.
@@ -327,11 +345,15 @@ async def gate_approval(
         return ApprovalStep(OUTPUT, skill_refusal(new_skill, "this run has no person to ask"))
     # After the chat read text from outside the app
     # (server/security/outside_content.py), a change to the assistant's own
-    # instructions asks a person in every mode, bypassPermissions included
-    # (the user's rule of 2026-12-06), and a WebFetch of a URL from nowhere
-    # waits for the mode. Don't ask and a run with no person refuse both.
+    # instructions asks a person in every mode but bypassPermissions (the
+    # user's rule of 2026-12-09), and a WebFetch of a URL from nowhere waits
+    # for the mode. Don't ask and a run with no person refuse both.
     sources = outside_content.read_outside(cost_session_id or session_id)
-    steer = bool(sources) and outside_content.changes_instructions(action, spec.category, ws_parsed)
+    steer = (
+        bool(sources)
+        and mode != MODE_BYPASS
+        and outside_content.changes_instructions(action, spec.category, ws_parsed)
+    )
     sends = spec.category == outside_content.SEND_CATEGORY
     held = outside_content.DONT_ASK if mode == MODE_DONT_ASK else ""
     held = held or (outside_content.NO_PERSON if no_person else "")
@@ -339,6 +361,13 @@ async def gate_approval(
         return ApprovalStep(OUTPUT, outside_content.refused_change(action, held))
     if sends and held:
         return ApprovalStep(OUTPUT, outside_content.refused_fetch(str(ws_parsed.get("url")), held))
+    if steer:
+        remembered = session_approvals.get(outside_content.CHANGE_CATEGORY)
+        if remembered == "deny":
+            return ApprovalStep(
+                OUTPUT, outside_content.refused_change(action, outside_content.BLOCKED_IN_SESSION)
+            )
+        steer = remembered != "allow"
     lead = outside_content.card_lead(sources) if steer else ""
     if no_person:
         # A write to the app's own grant or config files follows the permission
@@ -525,7 +554,9 @@ async def gate_approval(
             # What the model calls this tool. The UI puts it in the text the
             # model reads when the person answers the card.
             "tool": tool_name_for_model(card_action),
-            "category": category,
+            # A credential read or an instruction change has its own
+            # category, so the card's "Yes, all" and "Block" cover only it.
+            "category": card_category(category, secret, steer),
             "preview": spec.preview,
             "summary": summary,
             "payload": payload,
@@ -537,9 +568,7 @@ async def gate_approval(
             # grant or config files is the same: it never falls under a
             # blanket "yes for all writes", so the card must not offer it.
             "always_asks": (
-                secret == "ask"
-                or bool(new_skill)
-                or steer
+                bool(new_skill)
                 or approval_floor(state.tool_name, ws_parsed, category, mode) is not None
                 or changes_app_config(category, ws_parsed)
             ),

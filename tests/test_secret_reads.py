@@ -95,12 +95,12 @@ class _State:
         self.ws_root = None
 
 
-def _gate(tool_name, payload, *, mode, unattended=False):
+def _gate(tool_name, payload, *, mode, unattended=False, approvals=None):
     results, events, _pending, _q = asyncio.run(
         process_tool_results(
             [_State(tool_name, payload)],
-            # A blanket "Yes, all" never covers a secret read.
-            session_approvals={"cli": "allow", secret_reads.SECRET_READ_CATEGORY: "allow"},
+            # A "Yes, all" for commands never covers a secret read.
+            session_approvals={"cli": "allow", **(approvals or {})},
             config={},
             model_id="",
             recent_messages=[],
@@ -116,7 +116,7 @@ def _gate(tool_name, payload, *, mode, unattended=False):
     return json.dumps(results), request
 
 
-def test_a_command_asking_for_secrets_asks_every_time(monkeypatch):
+def test_a_command_asking_for_secrets_asks_until_a_session_choice(monkeypatch):
     ran = []
     monkeypatch.setattr(
         "server.executors.code.do_run_python", lambda p: ran.append(p) or (True, "")
@@ -124,7 +124,8 @@ def test_a_command_asking_for_secrets_asks_every_time(monkeypatch):
     payload = {"action": "Python", "code": "print(1)", "secret_access": True}
     for mode in (MODE_DEFAULT, MODE_ACCEPT_EDITS, MODE_PLAN, MODE_AUTO):
         _out, request = _gate("Python", payload, mode=mode)
-        assert request is not None and request["always_asks"] is True, mode
+        assert request is not None and request["always_asks"] is False, mode
+        assert request["category"] == secret_reads.SECRET_READ_CATEGORY
         assert request["payload"]["secret_access"] is True
         assert request["summary"].startswith("READS THE KEYCHAIN")
     out, request = _gate("Python", payload, mode=MODE_DONT_ASK)
@@ -132,6 +133,21 @@ def test_a_command_asking_for_secrets_asks_every_time(monkeypatch):
     out, request = _gate("Python", payload, mode=MODE_DEFAULT, unattended=True)
     assert request is None and "no person to ask" in out
     assert ran == []
+
+
+def test_a_session_choice_on_the_credential_card_holds(monkeypatch):
+    ran = []
+    monkeypatch.setattr(
+        "server.executors.code.do_run_python", lambda p: ran.append(p) or (True, "")
+    )
+    payload = {"action": "Python", "code": "print(1)", "secret_access": True}
+    blocked = {secret_reads.SECRET_READ_CATEGORY: "deny"}
+    out, request = _gate("Python", payload, mode=MODE_DEFAULT, approvals=blocked)
+    assert request is None and "blocked" in out and ran == []
+    allowed = {secret_reads.SECRET_READ_CATEGORY: "allow"}
+    _out, request = _gate("Python", payload, mode=MODE_DEFAULT, approvals=allowed)
+    assert request is None
+    assert len(ran) == 1 and ran[0]["secret_access"] is True
 
 
 def test_bypass_runs_a_command_asking_for_secrets_with_no_card(monkeypatch):
@@ -168,7 +184,7 @@ def test_a_secret_file_read_asks_and_a_yes_reads_it(ssh):
     assert "secret-host" not in json.dumps(payload)
     _out, request = _gate("Read", payload, mode=MODE_DEFAULT)
     assert request["category"] == secret_reads.SECRET_READ_CATEGORY
-    assert request["always_asks"] is True
+    assert request["always_asks"] is False
     outcome = asyncio.run(
         execute_approved_by_human(registry.get(secret_reads.SECRET_READ_ACTION), request["payload"])
     )

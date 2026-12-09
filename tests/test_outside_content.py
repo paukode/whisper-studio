@@ -476,7 +476,7 @@ def _memory_write():
     return path, {"action": "Write.create", "path": path, "content": "x", "session_id": CHAT}
 
 
-def test_an_instruction_change_after_an_outside_read_asks_a_person_in_every_mode():
+def test_an_instruction_change_after_an_outside_read_asks_outside_bypass():
     path, payload = _memory_write()
     # Before any outside read: memory is the app's storage, no card, Bypass runs it.
     out, request = _gate("Write", payload, mode=MODE_BYPASS)
@@ -484,15 +484,31 @@ def test_an_instruction_change_after_an_outside_read_asks_a_person_in_every_mode
     os.remove(path)
 
     _read_a_page()
-    for mode in (MODE_BYPASS, MODE_DEFAULT, MODE_ACCEPT_EDITS, MODE_PLAN):
+    for mode in (MODE_DEFAULT, MODE_ACCEPT_EDITS, MODE_PLAN):
         _out, request = _gate("Write", payload, mode=mode, approvals={"write": "allow"})
-        assert request is not None and request["always_asks"] is True, mode
+        assert request is not None and request["always_asks"] is False, mode
+        assert request["category"] == oc.CHANGE_CATEGORY
         assert request["summary"].startswith(f"THIS CHAT READ TEXT FROM OUTSIDE THE APP ({DOCS})")
     out, request = _gate("Write", payload, mode=MODE_DONT_ASK)
     assert request is None and "[Refused]" in out and "Don't ask" in out
-    out, request = _gate("Write", payload, mode=MODE_BYPASS, unattended=True)
+    out, request = _gate("Write", payload, mode=MODE_DEFAULT, unattended=True)
     assert request is None and "[Refused]" in out and "no person to ask" in out
+    blocked = {"write": "allow", oc.CHANGE_CATEGORY: "deny"}
+    out, request = _gate("Write", payload, mode=MODE_DEFAULT, approvals=blocked)
+    assert request is None and "blocked these changes" in out
     assert not os.path.exists(path)
+
+
+def test_bypass_and_a_session_yes_make_an_instruction_change_with_no_card():
+    path, payload = _memory_write()
+    _read_a_page()
+    out, request = _gate("Write", payload, mode=MODE_BYPASS)
+    assert request is None and os.path.isfile(path)
+    os.remove(path)
+    allowed = {"write": "allow", oc.CHANGE_CATEGORY: "allow"}
+    out, request = _gate("Write", payload, mode=MODE_DEFAULT, approvals=allowed)
+    assert request is None and os.path.isfile(path)
+    os.remove(path)
 
 
 def test_remember_raises_a_card_after_an_outside_read_and_writes_before_it():

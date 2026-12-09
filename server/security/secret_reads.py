@@ -16,8 +16,10 @@ bypassPermissions a read never asks (2026-12-08).
   for anything but listing it or logging in with a key
   (server/security/command_validator.py::reads_secret_content). The command
   tools raise the card themselves; the model may also ask with
-  ``secret_access=true``. The Auto classifier never decides it, and a
-  blanket "Yes, all" never covers it.
+  ``secret_access=true``. The Auto classifier never decides it. The card
+  has its own category (``secret-read``): its "Yes, all" or "Block" holds
+  for the rest of the session, and a "Yes, all" for commands never covers
+  it.
 - Refused: dontAsk, and an unattended run (an agent, cron), which has no
   person to ask.
 
@@ -49,6 +51,11 @@ REFUSED_DONT_ASK = (
     "[Refused] Reading the credential stores (Keychain, ~/.ssh, ~/.aws and "
     "similar) is not allowed in Don't ask mode. Ask the user to switch the "
     "permission mode if this read is needed."
+)
+BLOCKED_IN_SESSION = (
+    "[Refused] The user blocked reads of the credential stores (Keychain, ~/.ssh, "
+    "~/.aws and similar) for this session. Do not try again; tell the user what "
+    "you wanted to read."
 )
 REFUSED_UNATTENDED = (
     "[Refused] Reading the credential stores (Keychain, ~/.ssh, ~/.aws and "

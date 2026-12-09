@@ -127,7 +127,7 @@
       <tbody>
         <tr><td><code>dontAsk</code></td><td>Refused.</td></tr>
         <tr><td><code>bypassPermissions</code></td><td>Runs with no card (the user's decision of 2026-12-08).</td></tr>
-        <tr><td>Every other mode</td><td>A person approves each read on a card. The classifier does not decide it, and a "Yes, all cli" answer does not include it.</td></tr>
+        <tr><td>Every other mode</td><td>A person decides on a card of the category <code>secret-read</code>. "Yes, all secret-read" or "Block secret-read" holds for the rest of the session. The classifier does not decide it, and a "Yes, all cli" answer does not include it.</td></tr>
         <tr><td>A background agent that a chat started</td><td>The mode of that chat decides, as in the rows above. The card shows in that chat.</td></tr>
         <tr><td>Other unattended runs (a foreground agent, cron jobs, headless runs)</td><td>Refused, because no person can answer the card.</td></tr>
       </tbody>
@@ -175,7 +175,8 @@
       <thead><tr><th>Mode</th><th>A change to the instructions after outside content</th></tr></thead>
       <tbody>
         <tr><td><code>dontAsk</code></td><td>Refused.</td></tr>
-        <tr><td>Every other mode, <code>bypassPermissions</code> included</td><td>A person approves each change on a card. The classifier does not decide it, and a "Yes, all" answer does not include it. The card summary starts with "THIS CHAT READ TEXT FROM OUTSIDE THE APP".</td></tr>
+        <tr><td><code>bypassPermissions</code></td><td>Runs with no card (the user's decision of 2026-12-09).</td></tr>
+        <tr><td>Every other mode</td><td>A person decides on a card of the category <code>instruction-change</code>. "Yes, all instruction-change" or "Block instruction-change" holds for the rest of the session. The classifier does not decide it, and a "Yes, all" for another category does not include it. The card summary starts with "THIS CHAT READ TEXT FROM OUTSIDE THE APP".</td></tr>
         <tr><td>A background agent that a chat started</td><td>The mode of that chat decides, as in the rows above. The card shows in that chat.</td></tr>
         <tr><td>Other unattended runs (a foreground agent, cron jobs, headless runs)</td><td>Refused, because no person can answer the card.</td></tr>
       </tbody>
@@ -476,7 +477,7 @@
       and in unattended runs. The folder picker (<code>workspace_prompt</code>) and the preview image
       (<code>preview_image</code>) use the same rule.</p>
     <div class="spec">
-      <dt><code class="path">category</code></dt><dd>The session-memory bucket - <code>write</code>, <code>delete</code>, <code>cli</code>, <code>save</code>, <code>folder-access</code>, <code>worktree</code>, <code>preview</code>, <code>mcp</code>, <code>mcp-elicit</code>, <code>config</code> (sensitive <code>Config.set</code> keys), <code>cron</code> (scheduled-job tools), or <code>secret-read</code>. "Yes, all cli" stores <code>allow</code> here, so it also covers <code>git</code> and <code>gh</code> commands, which are commands of the <code>cli</code> category.</dd>
+      <dt><code class="path">category</code></dt><dd>The session-memory bucket - <code>write</code>, <code>delete</code>, <code>cli</code>, <code>save</code>, <code>folder-access</code>, <code>worktree</code>, <code>preview</code>, <code>mcp</code>, <code>mcp-elicit</code>, <code>config</code> (sensitive <code>Config.set</code> keys), <code>cron</code> (scheduled-job tools), <code>secret-read</code> (a read of a credential store), or <code>instruction-change</code> (a change to the instructions after outside content). "Yes, all cli" stores <code>allow</code> here, so it also covers <code>git</code> and <code>gh</code> commands, which are commands of the <code>cli</code> category.</dd>
       <dt><code class="path">preview</code></dt><dd>Which of the three frontend renderers shows the action: <code>diff</code> (file changes), <code>command</code> (shell), or <code>text</code> (free-form).</dd>
       <dt><code class="path">summary</code></dt><dd>A one-line label - a constant string or a callable over the tool input (for example <code>Delete src/old.py</code>).</dd>
       <dt><code class="path">executor</code></dt><dd>The async function that runs on Yes. Sync functions are wrapped at registration so the registry always exposes an awaitable.</dd>
