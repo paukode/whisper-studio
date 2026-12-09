@@ -9,7 +9,7 @@
  * The rest pins the theme contract: the model never names a colour, so the
  * class hooks that carry the theme must survive sanitisation.
  */
-import { render, waitFor } from '@testing-library/react';
+import { fireEvent, render, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { VizCard } from './VizCard';
 import type { VizArtifact } from '@/types/chat';
@@ -58,6 +58,18 @@ describe('VizCard: SVG diagrams', () => {
     const { getByText } = render(<VizCard viz={viz()} />);
     expect(getByText('Indexing flow')).toBeTruthy();
     expect(getByText('how a file becomes searchable')).toBeTruthy();
+  });
+});
+
+describe('VizCard: zoom', () => {
+  it('shows the diagram larger on a click, and Escape closes it', async () => {
+    const { container } = render(<VizCard viz={viz()} />);
+    fireEvent.click(container.querySelector('.viz-card-body')!);
+    await waitFor(() => expect(document.querySelector('.viz-zoom img')).toBeTruthy());
+    const img = document.querySelector('.viz-zoom img')!;
+    expect(img.getAttribute('src')).toMatch(/^data:image\/svg\+xml/);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(document.querySelector('.viz-zoom')).toBeNull();
   });
 });
 

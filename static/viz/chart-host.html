@@ -6,8 +6,11 @@
 <script src="/static/viz/vendor/vega.min.js"></script>
 <script src="/static/viz/vendor/vega-lite.min.js"></script>
 <style>
-  html, body { margin: 0; padding: 0; background: transparent; }
+  /* A chart never scrolls inside its card: it fits the card's width. */
+  html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
   #c { width: 100%; }
+  /* A multi-view chart keeps its own size, so it scales down to the width. */
+  #c svg { max-width: 100%; height: auto; }
   /* Filling: the parent set this frame's height, and the chart takes it. */
   html.fill, html.fill body, html.fill #c { height: 100%; overflow: hidden; }
   #c svg { display: block; }
@@ -37,6 +40,7 @@
  *        {type:'height', height}           after every render
  *        {type:'error',  message}          spec failed to compile or run
  *        {type:'exported', id, format, data}
+ *        {type:'zoom'}                     the person clicked the chart
  */
 const container = document.getElementById('c');
 let view = null;
@@ -131,15 +135,16 @@ function showError(message) {
   post({ type: 'error', message: String(message) });
 }
 
-/* `width: "container"` makes the chart track the card width, but Vega-Lite
- * rejects it on multi-view specs (facet/concat/repeat), so only single views
- * that did not ask for an explicit width get it. */
+/* `width: "container"` makes the chart track the card width, so a single
+ * view always gets it, also when the spec asked for a fixed or a per-step
+ * width: a chart in chat never scrolls. Vega-Lite rejects it on multi-view
+ * specs (facet/concat/repeat); those scale down to the width in CSS. */
 function isMultiView(spec) {
   return Boolean(spec.facet || spec.hconcat || spec.vconcat || spec.concat || spec.repeat);
 }
 
 function fitWidth(spec) {
-  if (isMultiView(spec) || spec.width != null) return spec;
+  if (isMultiView(spec)) return spec;
   return { ...spec, width: 'container' };
 }
 
@@ -189,6 +194,8 @@ async function exportAs(format, id) {
   }
 }
 
+// A click asks the parent to show the chart larger. Hover tooltips still work.
+document.addEventListener('click', () => post({ type: 'zoom' }));
 window.addEventListener('message', (e) => {
   if (e.source !== parent) return;
   const m = e.data;
