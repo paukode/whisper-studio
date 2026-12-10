@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { rawFileUrl } from '@/api/workspace';
+import { useUIStore } from '@/stores/uiStore';
 
 export interface ImageViewerProps {
   filePath: string;
@@ -17,7 +18,8 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({ filePath, rawUrl }) =>
   const [hasError, setHasError] = useState(false);
   const [zoom, setZoom] = useState(1);
   const fileName = filePath.split('/').pop() ?? filePath;
-  const imageUrl = rawUrl ?? rawFileUrl(filePath);
+  const wsPath = useUIStore((s) => s.wsPath);
+  const imageUrl = rawUrl ?? rawFileUrl(filePath, wsPath);
 
   const handleZoomIn = useCallback(() => setZoom((z) => Math.min(z + 0.25, 10)), []);
   const handleZoomOut = useCallback(() => setZoom((z) => Math.max(z - 0.25, 0.1)), []);

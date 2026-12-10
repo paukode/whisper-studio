@@ -28,7 +28,7 @@ def snap_root(tmp_path, monkeypatch):
     return tmp_path
 
 
-def _record(session="sess-1", round_num=0, tools=None, messages=None):
+def _record(session="sess-1", round_num=0, tools=None, messages=None, **extra):
     snap.record_request_snapshot(
         session_id=session,
         round_num=round_num,
@@ -36,7 +36,24 @@ def _record(session="sess-1", round_num=0, tools=None, messages=None):
         tools=tools if tools is not None else [{"name": "Read", "input_schema": {}}],
         messages=messages if messages is not None else [{"role": "user", "content": "hi"}],
         effort_label="high",
+        **extra,
     )
+
+
+def _only_snapshot(snap_root, session):
+    [path] = list((snap_root / "sessions" / session / "requests").iterdir())
+    with gzip.open(path, "rt") as f:
+        return json.load(f)
+
+
+def test_snapshot_records_the_ultracode_switch_apart_from_the_level(snap_root):
+    """The level no longer says whether the round was built with the workflow
+    tools and directive, so the snapshot says it on its own."""
+    _record(session="sess-on", ultracode=True)
+    _record(session="sess-off")
+    on, off = _only_snapshot(snap_root, "sess-on"), _only_snapshot(snap_root, "sess-off")
+    assert on["ultracode"] is True and off["ultracode"] is False
+    assert on["effort_label"] == off["effort_label"] == "high"
 
 
 def test_snapshot_roundtrips_the_full_request(snap_root):

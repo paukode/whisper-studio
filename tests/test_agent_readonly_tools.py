@@ -31,7 +31,7 @@ EXEC_TOOLS = ("AwsCli", "Python", "AwsRead")
 # Dispatched directly in tool_router.py (never registered), so only the
 # explicit denylist catches them — the registry backstop sees no metadata at
 # all and treats an unknown name as a read by default.
-DIRECT_DISPATCH_WRITE_TOOLS = ("OpenFolder", "Config.set", "PromoteAgentType")
+DIRECT_DISPATCH_WRITE_TOOLS = ("OpenFolder", "Config.set")
 
 
 def test_read_only_agent_drops_execution_tools_keeps_read_tools():

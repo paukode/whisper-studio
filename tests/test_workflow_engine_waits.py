@@ -53,6 +53,7 @@ def _agent_result(**kw):
         "agent_id": "a1",
         "agent_type": "general",
         "output": "partial notes",
+        "notes": "",
         "status": "completed",
         "stop_reason": "completed",
         "structured_output": None,
@@ -102,7 +103,7 @@ def test_limit_stop_reaches_the_script_as_incomplete(monkeypatch):
 def test_clean_finish_and_failure_keep_their_status(monkeypatch):
     done, _ = _adapter_call(monkeypatch, _agent_result())
     assert done["status"] == "completed" and done["stopped_early"] is False
-    failed, _ = _adapter_call(monkeypatch, _agent_result(status="failed", stop_reason="error"))
+    failed, _ = _adapter_call(monkeypatch, _agent_result(status="failed", stop_reason="failed"))
     assert failed["status"] == "failed"
 
 
@@ -118,7 +119,7 @@ def test_incomplete_agents_are_counted_journaled_and_never_replayed(tmp_path):
             "output": None,
             "usage": {"output_tokens": 1},
             "status": "incomplete" if stopped else "completed",
-            "stop_reason": "turn_limit" if stopped else "completed",
+            "stop_reason": "round_limit" if stopped else "completed",
         }
 
     src = (
@@ -132,15 +133,15 @@ def test_incomplete_agents_are_counted_journaled_and_never_replayed(tmp_path):
     assert out["agents_incomplete"] == 1
     calls = [e for e in read_journal("run-inc") if e.get("type") == "agent_call"]
     stopped = [e for e in calls if e["status"] == "incomplete"]
-    assert [e["stop_reason"] for e in stopped] == ["turn_limit"]
+    assert [e["stop_reason"] for e in stopped] == ["round_limit"]
     # A resume replays the finished agent only; the partial one runs again.
     cache = load_resume_cache("run-inc")
     assert sum(len(v) for v in cache.values()) == len(calls) - len(stopped)
 
 
 def test_status_view_and_result_text_name_incomplete_agents():
-    from server.workflows.manager import _task_result_text
-    from server.workflows.tools import _status_view
+    from server.workflows.manager import _task_result_text, agent_call_rows
+    from server.workflows.readback import status_view
 
     journal = [
         {"type": "agent_call", "seq": 0, "status": "completed", "label": "ok"},
@@ -152,8 +153,11 @@ def test_status_view_and_result_text_name_incomplete_agents():
             "stop_reason": "deadline",
         },
     ]
-    view = _status_view({"run_id": "r", "status": "done", "journal": journal})
-    assert [a["label"] for a in view["incomplete_agents"]] == ["cut"]
+    run = {"run_id": "r", "status": "done", "agent_calls": agent_call_rows(journal)}
+    view = status_view("s1", run)
+    marked = [line for line in view["agents"] if "incomplete" in line]
+    assert len(marked) == 1 and "cut" in marked[0] and "deadline" in marked[0]
+    assert "partial" in view["incomplete_note"]
     text = _task_result_text("done", {"agents_spawned": 2, "agents_incomplete": 1})
     assert "incomplete" in text and "partial" in text
 
@@ -407,11 +411,11 @@ def test_hints_teach_waiting_not_polling():
     assert mention("Job.wait") in SLEEP_TOOL["description"]
 
 
-def test_detached_spawn_hint_says_completion_wakes_you(monkeypatch):
+def test_background_spawn_hint_says_completion_wakes_you(monkeypatch):
     from server.agent_tools import spawn
 
     monkeypatch.setattr("server.tasks.agents.start_detached_agent", lambda *a, **k: "t-1")
-    out = json.loads(spawn._start_detached_from_tool("task", "general", "", "s1", "m", None))
+    out = json.loads(spawn._start_background("task", "general", "s1", "m", None, "none", "task"))
     from server.tool_surface import mention
 
     assert mention("Job.wait") in out["hint"] and "Poll" not in out["hint"]
@@ -441,7 +445,7 @@ def test_sleep_gets_a_note_then_a_cap(monkeypatch):
     lg.reset_for_turn(scope)
 
 
-# 7. The ultracode directive.
+# 7. The Ultracode directive.
 
 
 def test_directive_states_live_limits_and_sizing(monkeypatch):
@@ -462,6 +466,31 @@ def test_directive_states_live_limits_and_sizing(monkeypatch):
     assert [i for i in MERGED_IDS if i in text] == []
     assert "Do not set `opts.model` unless the user asked" in text
     assert "\u2014" not in text and "{round_limit}" not in text
+
+
+def test_directive_is_not_tied_to_a_thinking_depth(monkeypatch):
+    """Ultracode is on at whatever level the chat shows, so the directive
+    names no depth of its own: agents think at the chat's thinking level
+    unless the script sets effort for one."""
+    from server.infrastructure.effort import EFFORT_TIERS
+    from server.prompts import ultracode
+
+    monkeypatch.setattr("server.workflows.store.list_scripts", lambda: [])
+    text = ultracode.build_ultracode_directive()
+    flat = " ".join(text.split())
+    assert "It does not change the thinking level" in flat
+    assert "unless the script sets `effort` for that agent" in flat
+    assert "omit it and the agent thinks at the chat's thinking level" in flat
+    # The effort option lists the rungs of the full ladder, and only those:
+    # "ultracode" is not a value a script can ask for.
+    option = flat.split("`effort` (", 1)[1].split(";", 1)[0]
+    assert [rung.strip() for rung in option.split("|")] == EFFORT_TIERS["full"]
+    # Nothing in it promises the deepest reasoning or unlimited spend.
+    for claim in ("token cost is not a constraint", "most thorough", "deepest", "top rung"):
+        assert claim not in flat
+    # The script contract and the API text are still there.
+    for kept in ("export const meta", "pipeline(items, ...stages)", "parallel(thunks)"):
+        assert kept in text
 
 
 # 8. The default agent model is the chat's selected model.
@@ -492,7 +521,7 @@ def test_spawn_agent_default_model_is_the_chat_model(monkeypatch, session_model)
     monkeypatch.setattr("server.tasks.agents.start_detached_agent", fake_start)
     asyncio.run(
         spawn.execute_spawn_agent(
-            {"report": "what you found", "task": "look", "detach": True},
+            {"report": "what you found", "task": "look", "background": True},
             "s1",
             model_id=session_model,
         )

@@ -1,5 +1,6 @@
 import type { ChatMessage as ChatMessageType } from '@/types/chat';
 import { downloadFile } from '@/utils/downloadFile';
+import { questionsOf } from '@/utils/questionsOf';
 import { renderMarkdownSafe } from '@/utils/sanitizeHtml';
 import { sumUsage, usageLine } from '@/utils/usageLine';
 
@@ -10,13 +11,6 @@ export function turnText(rows: readonly ChatMessageType[]): string {
     .map((r) => r.content ?? '')
     .filter((c) => c.trim())
     .join('\n\n');
-}
-
-/** The question cards a row carries: the `userQuestions` list the stream
- *  writes, or the singular `userQuestion` of a row saved before that list. */
-export function questionsOf(m: ChatMessageType): NonNullable<ChatMessageType['userQuestions']> {
-  if (m.userQuestions?.length) return m.userQuestions;
-  return m.userQuestion ? [m.userQuestion] : [];
 }
 
 /**

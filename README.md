@@ -51,7 +51,7 @@ Deploy setup is in [`docs/README.md`](docs/README.md).
 | Configure region, model, keys, feature flags | [Configuration](https://paukode.github.io/whisper-studio/configuration.html) · [Env vars](https://paukode.github.io/whisper-studio/ref-env.html) · [Settings keys](https://paukode.github.io/whisper-studio/ref-settings.html) |
 | Learn a task (chat, meetings, docs, research, coding, cron) | [Tutorials](https://paukode.github.io/whisper-studio/tut-first-chat.html) |
 | Record mic, a Chrome tab, or system audio for meetings | [Voice & meetings](https://paukode.github.io/whisper-studio/tut-voice.html) |
-| Run parallel agents and read what they found | [Sub-agents & teams](https://paukode.github.io/whisper-studio/tut-subagents.html) · [Agent flight recorder](https://paukode.github.io/whisper-studio/arch-agent-recorder.html) |
+| Run parallel agents and read what they found | [Sub-agents](https://paukode.github.io/whisper-studio/tut-subagents.html) · [Agent flight recorder](https://paukode.github.io/whisper-studio/arch-agent-recorder.html) |
 | Look up a slash command or agent tool | [Slash commands](https://paukode.github.io/whisper-studio/ref-slash-commands.html) · [Agent tools](https://paukode.github.io/whisper-studio/ref-tools.html) |
 | Understand the internals | [Architecture](https://paukode.github.io/whisper-studio/arch-overview.html) |
 | Understand the security model | [Security](https://paukode.github.io/whisper-studio/ref-security.html) |
@@ -304,7 +304,19 @@ and full tech stack are documented in
 
 ## License
 
-MIT License. See [LICENSE](LICENSE) for the exact terms.
+Whisper Studio uses the
+[PolyForm Shield License 1.0.0](https://polyformproject.org/licenses/shield/1.0.0).
+The exact terms are in [LICENSE](LICENSE).
+
+- You can use, change, and share Whisper Studio at no cost, also in your
+  business.
+- You cannot use it to provide a product that competes with Whisper Studio, or
+  with a product that the licensor provides with it.
+- For a license that permits a competing product, contact the licensor.
+
+PolyForm Shield is a source-available license. It is not an open source
+license as the Open Source Initiative defines the term. The third-party
+components and models that Whisper Studio uses keep their own licenses.
 
 ## Disclaimer
 
@@ -337,4 +349,4 @@ use; running in on-device (local) mode makes no cloud calls. Model names and
 availability are described as of this writing and may change without notice.
 
 The software itself is provided "as is", without warranty of any kind, under the
-terms of the MIT License in [LICENSE](LICENSE).
+terms of the PolyForm Shield License 1.0.0 in [LICENSE](LICENSE).

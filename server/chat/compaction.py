@@ -4,7 +4,10 @@ results after a long pause.
 A summary uses exactly one selected model. A failed, empty, oversized or
 non-shrinking summary never replaces the caller's history. When the window
 still has room (every trigger but a real overflow), a failed summary does not
-end the turn: the turn goes on with the history as it was.
+end the turn: the turn goes on with the history as it was. Inside a turn the
+summary starts at 90% of the model's input budget (windows.py); a turn that
+ends large is summarized after it, in the background
+(server/chat/turn_end_compaction.py, through compact_on_request).
 
 Nothing here shortens an earlier tool result while a turn runs: each changed
 byte of the history ends the provider's prompt cache from that byte on, and
@@ -27,11 +30,14 @@ log = logging.getLogger("whisper-studio")
 class CompactionError(RuntimeError):
     """Compaction could not safely replace history; callers must stop or retry."""
 
-    def __init__(self, reason: str = ""):
-        # ``reason`` is for the log and the compaction record, not for the user.
+    def __init__(self, reason: str = "", message: str = ""):
+        # ``reason`` is for the log and the compaction record. ``message`` is
+        # for the user, when the default text would not say what to do (a
+        # spend cap).
         self.reason = reason
         super().__init__(
-            "Context compaction failed; conversation history is unchanged. "
+            message
+            or "Context compaction failed; conversation history is unchanged. "
             "Check the compaction model and its availability, then retry, "
             "or start a new conversation with less context."
         )
@@ -436,13 +442,14 @@ async def _compact_strategies(
     # fit the summary model, else the old part with its tool results cleared
     # (one long turn can be larger than any model's window).
     try:
+        summary_key = _summary_model_key(model_key)
         old_messages, recent_messages = messages[:split], messages[split:]
-        if not _summary_input_fits(old_messages, model_key):
+        if not _summary_input_fits(old_messages, summary_key):
             old_messages = clear_old_tool_results(old_messages, keep=0)
         # The kept prompt is not repeated in the summary's verbatim user excerpts.
         extras_from = None if turn is None else [m for i, m in enumerate(old_messages) if i != turn]
         summary = await summarize_messages(
-            old_messages, model_key, session_id, extras_from=extras_from
+            old_messages, summary_key, session_id, extras_from=extras_from
         )
         if turn is None:
             result = [{"role": "user", "content": summary}, *recent_messages]
@@ -503,27 +510,31 @@ SUMMARY_MAX_TOKENS = 8192
 SUMMARY_CUT_OFF = "[The summary was cut off here.]"
 
 
-def _summary_input_fits(messages: list, model_key: str) -> bool:
-    """Whether a summary of ``messages`` (with no note) fits the compaction
-    model's window, measured the way summarize_messages measures it."""
+def _summary_input_fits(messages: list, summary_key: str) -> bool:
+    """Whether a summary of ``messages`` (with no note) fits the window of
+    the compaction model ``summary_key``, measured the way
+    summarize_messages measures it."""
     size = len(_SUMMARY_SYSTEM) + len(_SUMMARY_INSTRUCTIONS) + 40
     size += len(_serialize_history(messages))
-    return size <= thresholds_for(_summary_model_key(model_key))[1]
+    return size <= thresholds_for(summary_key)[1]
 
 
 async def summarize_messages(
     messages: list,
-    model_key: str,
+    summary_key: str,
     session_id: str = "",
     note: str = "",
     extras_from: list | None = None,
 ) -> str:
-    """One summary of ``messages`` by the compaction model, as the user message
+    """One summary of ``messages`` by the compaction model ``summary_key``
+    (resolved once by the caller with _summary_model_key, so the model the
+    caps are checked for is the model that is called), as the user message
     that stands in for them (header, summary, deterministic extras). ``note``
     is what the user asked the summary to keep. ``extras_from`` is the part
-    the extras are taken from, when not all of ``messages``. Raises
+    the extras are taken from, when not all of ``messages``. A cloud summary
+    after a session or daily spend cap is refused with CompactionError; a
+    summary by a model on this Mac costs nothing and always runs. Raises
     CompactionError."""
-    summary_key = _summary_model_key(model_key)
     extras = _summary_extras(messages if extras_from is None else extras_from, session_id)
     keep = (
         f"The user asked the summary to keep this in particular: {note.strip()}\n\n"
@@ -542,6 +553,15 @@ async def summarize_messages(
     local = is_local_model(summary_key)
 
     def call():
+        # The caps are checked on the summary's own thread, right before the
+        # call that costs: every cloud summary (/compact, in a turn, after a
+        # turn) obeys them. A cap that is reached is not reserved for.
+        if not local:
+            from server.costs.budget import check_budget
+
+            over = check_budget(session_id)
+            if over is not None:
+                raise CompactionError(over.message, message=over.message)
         return one_shot(
             summary_system,
             summary_prompt,
@@ -574,23 +594,31 @@ NOT_SMALLER = "the summary was not smaller than the history"
 
 
 async def compact_on_request(
-    messages: list, model_key: str, session_id: str, note: str = ""
+    messages: list, model_key: str, session_id: str, note: str = "", trigger: str = "manual"
 ) -> tuple[str, int, int]:
-    """The /compact command: always one summary of the whole prompt history.
-    Returns ``(summary, before_chars, after_chars)``; a summary that does not
-    shrink the history raises CompactionError, so nothing is replaced."""
+    """One summary of the whole prompt history, for a compact_summary row:
+    the /compact command (trigger "manual") and the background summary at
+    the end of a long turn (trigger "turn-end",
+    server/chat/turn_end_compaction.py). A history too large for the summary
+    model is summarized with its tool results cleared. Returns
+    ``(summary, before_chars, after_chars)``; a summary that does not shrink
+    the history raises CompactionError, so nothing is replaced."""
     from server.chat.compaction_log import record_end, record_start
 
     before = estimate_message_size(messages)
     outcome, after, detail = "error", before, ""
     try:
-        record_start(session_id, trigger="manual", before_chars=before)
+        record_start(session_id, trigger=trigger, before_chars=before)
     except Exception:  # noqa: BLE001 - diagnostics cannot change the outcome
         log.debug("Compaction diagnostics unavailable")
     try:
         if not messages:
             raise CompactionError()
-        summary = await summarize_messages(messages, model_key, session_id, note)
+        summary_key = _summary_model_key(model_key)
+        source = messages
+        if not _summary_input_fits(messages, summary_key):
+            source = clear_old_tool_results(messages, keep=0)
+        summary = await summarize_messages(source, summary_key, session_id, note)
         after = estimate_message_size([{"role": "user", "content": summary}])
         if after >= before:
             raise CompactionError(NOT_SMALLER)
@@ -598,14 +626,14 @@ async def compact_on_request(
         return summary, before, after
     except CompactionError as exc:
         detail = exc.reason
-        log.warning("Compaction on request failed: %s", detail or "no reason given")
+        log.warning("Compaction (%s) failed: %s", trigger, detail or "no reason given")
         raise
     except asyncio.CancelledError:
         detail = "cancelled"
         raise
     except Exception as exc:  # noqa: BLE001 - no provider response or prompt in public errors
         detail = _failure_reason(exc)
-        log.warning("Compaction on request failed: %s", detail)
+        log.warning("Compaction (%s) failed: %s", trigger, detail)
         raise CompactionError(detail) from None
     finally:
         try:

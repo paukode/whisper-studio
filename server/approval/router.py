@@ -1,12 +1,17 @@
 """FastAPI router for the declarative approval system.
 
-One endpoint:
+Endpoints:
 - POST /api/approval/execute, single hub the frontend calls when the
   user clicks Yes on an approval card. It names the card by its id, and the
   hub runs the action and payload the server recorded for that card, once
   (server/approval/cards.py). Only a `direct` action (one a person starts
   from the app's own UI, with no card) is named by action and payload.
   Returns {ok, output?, error?}.
+- POST /api/approval/agent-answer, the answer to a background agent's card
+  (server/approval/agent_asks.py): the waiting agent runs the action on Yes
+  and gets a denial on No. Returns {ok, error?}.
+- GET /api/approval/agent-cards, the agent cards still waiting, for a
+  window that opened after they went out.
 
 The frontend does not fetch the category list from the backend. It
 seeds its session-memory approval state from a small hardcoded default
@@ -37,9 +42,34 @@ class ExecuteRequest(BaseModel):
     payload: dict = {}
 
 
+class AgentAnswerRequest(BaseModel):
+    card_id: str
+    approved: bool
+
+
+@router.post("/agent-answer")
+async def approval_agent_answer(req: AgentAnswerRequest):
+    from . import agent_asks
+
+    error = agent_asks.answer(req.card_id, req.approved)
+    return {"ok": error is None, "error": error}
+
+
+@router.get("/agent-cards")
+async def approval_agent_cards(session_id: str | None = None):
+    from . import agent_asks
+
+    return {"cards": agent_asks.pending(session_id)}
+
+
 @router.post("/execute")
 async def approval_execute(req: ExecuteRequest):
     if req.card_id:
+        from . import agent_asks
+
+        if agent_asks.is_waiting(req.card_id):
+            # A background agent runs its own card's action after the answer.
+            return {"ok": False, "error": agent_asks.ANSWER_IT}
         taken = cards.take(req.card_id)
         if isinstance(taken, str):
             log.info("approval/execute: card %s refused: %s", req.card_id, taken)
@@ -125,10 +155,18 @@ async def _execute(action: str, payload: dict) -> dict:
     ws_after = get_workspace_path()
     ws_folder_opened = ws_after if (outcome.ok and ws_after and ws_after != ws_before) else None
 
+    from server.security import outside_content
+
     return {
         "ok": outcome.ok,
+        # For the model: the card's continuation sends these as the tool
+        # result, with the frame of outside content.
         "output": outcome.output,
         "error": outcome.error,
+        # For the person: the row and the toast show the text without the
+        # frame lines, as the row of an inline run does (tool_executor.py).
+        "shown_output": outside_content.unframe(outcome.output),
+        "shown_error": outside_content.unframe(outcome.error),
         "stopped": bool(getattr(outcome, "stopped", False)),
         "ws_folder_opened": ws_folder_opened,
         # A write's diff stats (ApprovalOutcome.stats), the same dict the

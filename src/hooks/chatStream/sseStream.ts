@@ -34,6 +34,7 @@ import { toolMetaFromFrame } from './toolMeta';
 import { patchCommittedRows } from './committedRows';
 import { NOT_RUN_RESULT } from './notRun';
 import { activeMs } from './waitClock';
+import { turnDowngradeMessage } from './turnDowngrade';
 
 // Augment Window for SSE diagnostics access
 declare global {
@@ -78,6 +79,7 @@ export function committedToolUse(t: SkillTrace): ToolUseEvent {
   const notRun = !t.resolved && !t.paused;
   return {
     toolId: rowKey(t),
+    ...(t.approvalCardId ? { approvalCardId: t.approvalCardId } : {}),
     toolName: t.name,
     input: t.input ?? {},
     result: t.output || (notRun ? NOT_RUN_RESULT : undefined),
@@ -518,12 +520,8 @@ export async function readSSEStream(
 
           // ── ws_workspace_prompt ──
           if (parsed.ws_workspace_prompt) {
-            // server/tool_executor.py merges the real tool_use_id into this
-            // payload before emitting it (see prompt_parsed = {**prompt_parsed,
-            // "tool_use_id": state.tool_id}). Use it as the toolId so the
-            // resume flow (WorkspacePromptCard) can answer the ACTUAL paused
-            // tool_use block via the answers-array continuation path instead
-            // of a hardcoded id that never matches anything server-side.
+            // This is the folder card's public id. Echo it on answer or
+            // skip; only the server maps it back to the provider's call.
             const wp = parsed.ws_workspace_prompt as Record<string, unknown>;
             const toolUseId = typeof wp.tool_use_id === 'string' ? wp.tool_use_id : '';
             if (!toolUseId) {
@@ -574,6 +572,7 @@ export async function readSSEStream(
             if (paused) {
               store().updateStreamToolUse(paused.toolId, {
                 status: 'complete',
+                approvalCardId: req.card_id,
                 result: `Awaiting approval: ${req.summary}`,
               });
               const localTrace =
@@ -582,6 +581,7 @@ export async function readSSEStream(
               if (localTrace) {
                 localTrace.output = `Awaiting approval: ${req.summary}`;
                 localTrace.paused = true;
+                localTrace.approvalCardId = req.card_id;
               }
             }
 
@@ -794,18 +794,16 @@ export async function readSSEStream(
 
           // ── turn_downgrade (this turn isn't what the composer shows) ──
           // Emitted once by server/chat/routes.py when a budget fallback
-          // swapped the model and/or the resolved model couldn't honour the
-          // requested effort. Without this the turn silently runs cheaper
-          // and shallower while the chips still read what the user picked.
+          // swapped the model, the resolved model couldn't honour the
+          // requested effort, and/or the turn asked for Ultracode on a model
+          // that cannot orchestrate. Without this the turn silently runs
+          // cheaper and shallower while the chips still read what the user
+          // picked.
           if (parsed.turn_downgrade) {
-            const d = parsed.turn_downgrade;
-            const parts: string[] = [];
-            if (d.model_changed) parts.push(`model ${d.requested_model} → ${d.effective_model}`);
-            if (d.effort_changed) parts.push(`effort ${d.requested_effort} → ${d.effective_effort}`);
             useUIStore.getState().addToast({
               type: 'info',
               title: 'This turn was downgraded',
-              message: `${parts.join(', ')} (${d.reason}).`,
+              message: turnDowngradeMessage(parsed.turn_downgrade),
               duration: 8000,
               persist: false,
             });
@@ -828,15 +826,6 @@ export async function readSSEStream(
           // the commit sites move it onto the final assistant message.
           if (parsed.team_progress) {
             store().foldTeamEvent(parsed.team_progress as TeamProgressEvent);
-          }
-
-          // ── team_results ──
-          // The final structured payload from execute_team_create. Fold it
-          // into the same turn-local report; it reaches the conversation on
-          // the committed assistant message alongside the Team.create trace,
-          // where the agent rows render it.
-          if (parsed.team_results) {
-            store().foldTeamResults(parsed.team_results);
           }
 
           // ── cron_event (live cron card) ──

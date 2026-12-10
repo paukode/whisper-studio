@@ -57,7 +57,9 @@
         <tr><td>Code defaults</td><td><code>DEFAULTS</code> in <code class="path">server/infrastructure/config.py</code></td><td>Lowest</td><td>Built-in fallbacks you never edit</td></tr>
       </tbody>
     </table></div>
-    <p>The Settings UI edits the user layer, and startup never changes it. The project layer is a
+    <p>The Settings UI edits the user layer. Startup does not change the user layer, with one
+      exception: a numbered migration that converts a value that the app no longer uses, one time.
+      Migration 033 is that exception (see <a href="arch-persistence.html#migrations">Persistence</a>). The project layer is a
       hand-authored file you can check into the repo; the server reads it but never writes it. The
       environment layer is shell-only: there is no UI field for it, and it exists so the Tavily key
       can stay off disk. (<code>HOST</code> and <code>PORT</code> are launch settings for
@@ -68,13 +70,15 @@
       <code>chat_models_disabled</code>, the default model, region, effort, the permission explainer,
       cost caps, model fallback, and feature flags), so a checked-in project file can never smuggle
       in, say, a global API key. The permission mode and the auto-mode rules are never read from a
-      project file, because a workspace is untrusted input: they are user-level only. See
+      project file, because a workspace is untrusted input: they are user-level only. The
+      <code>ultracode</code> key is also a user-level key. A project file cannot set it, because
+      the Ultracode switch starts runs that have a high cost. See
       <a href="ref-settings.html">Settings &amp; config keys</a> for the exact per-key breakdown.</p>
 
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg></span>
       <div class="callout__body"><p><b>Latched per session.</b> A small set of fields (region, model
-        catalog, default model, effort level, permission mode) is snapshotted at the first
+        catalog, default model, effort level, the Ultracode switch, permission mode) is snapshotted at the first
         turn of a session and frozen for its lifetime. Changing them mid-conversation in Settings takes
         effect on your next new session, not the one already running. This keeps a live turn stable and
         avoids invalidating prompt caches. See <a href="arch-chat-pipeline.html">Chat &amp; tool
@@ -225,29 +229,35 @@ source ~/.zshrc</code></pre></div>
     </div>
 
     <h3 id="session-controls">Controls that live in the composer, not in Settings</h3>
-    <p>Two dials sit in the <b>How it thinks</b> chip under the chat input rather than in the
-      Settings panel, because you change them mid-conversation. The model is
-      kept in the app's browser storage; the thinking level starts from <code>effort_level</code>
-      and returns to it on reload.</p>
+    <p>Three controls are in the <b>How it thinks</b> panel below the chat input, and not in the
+      Settings panel. You change them during a conversation. The app keeps the model in its
+      browser storage. The thinking level starts from <code>effort_level</code>, and the Ultracode
+      switch starts from <code>ultracode</code>. The composer saves each change of these two
+      controls to its key.</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Control</th><th>Values</th><th>What it does</th></tr></thead>
       <tbody>
         <tr><td>Model</td><td>the models your mode exposes</td><td>The model that answers. Rows carry a <b>Local</b> badge for on-device models and a <b>Mythos</b> badge for models that need the data-retention consent flow (Fable 5.2). Starting default: <code>default_chat_model</code>.</td></tr>
-        <tr><td>Thinking</td><td><code>none</code> / <code>low</code> / <code>medium</code> / <code>high</code> / <code>extra</code> (alias <code>xhigh</code>) / <code>max</code> / <code>ultracode</code></td><td>The reasoning budget for a turn (<code>effort_level</code>, shipped default <code>max</code>). Levels are per-model and the value is clamped to the nearest supported one when you switch. See the table below.</td></tr>
+        <tr><td>Thinking</td><td><code>none</code> / <code>low</code> / <code>medium</code> / <code>high</code> / <code>extra</code> (alias <code>xhigh</code>) / <code>max</code></td><td>The reasoning budget for a turn (<code>effort_level</code>, shipped default <code>medium</code>). Levels are per-model and the value is clamped to the nearest supported one when you switch. See the table below.</td></tr>
+        <tr><td>Ultracode</td><td>on / off</td><td>Workflow orchestration for a turn (<code>ultracode</code>, default <code>false</code>). The switch is directly below the Thinking row, and it operates at each thinking level. The workflow agents use the selected thinking level, unless the script sets <code>effort</code> for an agent. See <a href="arch-ultracode.html#the-switch">The Ultracode switch</a>.</td></tr>
       </tbody>
     </table></div>
-    <p>Which thinking levels a cloud model offers comes from two independent properties: the reasoning ladder
-      the provider accepts, and whether the model can drive workflow orchestration
-      (<code>ultracode</code>). As shipped:</p>
+    <p>Two separate properties of a model control these rows. The reasoning ladder that the provider
+      accepts gives the thinking levels. The property <code>supports_ultracode</code> tells the app
+      if the model can orchestrate workflows. For a model that cannot orchestrate, the Ultracode row
+      is disabled, and its caption is "This model cannot run workflows." The catalog of the app has
+      these values:</p>
     <div class="table-wrap"><table>
-      <thead><tr><th>Models</th><th>Levels offered</th></tr></thead>
+      <thead><tr><th>Models</th><th>Levels offered</th><th>Ultracode switch</th></tr></thead>
       <tbody>
-        <tr><td>Opus 5.5, Sonnet 5.5, Fable 5.2</td><td>low, medium, high, extra, max, ultracode</td></tr>
-        <tr><td>GPT-6.2 Astra / Sol, GPT-6.1 Terra, GPT-6 Luna</td><td>low, medium, high, max, ultracode</td></tr>
-        <tr><td>Haiku 5.5</td><td>low, medium, high, extra, max</td></tr>
-        <tr><td>On-device models that can think</td><td>Off to Max, default Medium (their own level, kept apart from the cloud one)</td></tr>
+        <tr><td>Opus 5.5, Sonnet 5.5, Fable 5.2</td><td>low, medium, high, extra, max</td><td>Available</td></tr>
+        <tr><td>GPT-6.2 Astra / Sol, GPT-6.1 Terra, GPT-6 Luna</td><td>low, medium, high, max</td><td>Available</td></tr>
+        <tr><td>Haiku 5.5</td><td>low, medium, high, extra, max</td><td>Disabled</td></tr>
+        <tr><td>On-device models that can think</td><td>Off to Max, default Medium (their own level, kept apart from the cloud one)</td><td>Disabled</td></tr>
       </tbody>
     </table></div>
+    <p>The app keeps the stored value of the switch when you select a model that cannot
+      orchestrate. The switch is on again when you select a model that can orchestrate.</p>
 
     <h3 id="reply-style">Reply length and format</h3>
     <p>The app has no control for the length of a reply. By default, a cloud model does these things:</p>

@@ -37,7 +37,25 @@ _SCRIPT_TIMEOUT_S = 180
 async def do_run_tool_script(payload: dict) -> tuple[bool, str]:
     """Run a previously-approved tool script and return (ok, output). The
     script's `return` value becomes the output; anything it printed via log()
-    is folded in as context lines."""
+    is folded in as context lines.
+
+    A script that read outside content returns outside content, in its result
+    and in its error text. The script runs here, after the approval gate, so
+    the reads are counted around this run and the label goes on what it
+    returns (server/security/outside_content.py). Only the reads of this run
+    count: the collector follows the run's tasks and threads, not the chat's
+    other work."""
+    from server.security import outside_content
+    from server.tool_surface import mention
+
+    session_id = payload.get("session_id") or ""
+    with outside_content.collect_sources() as sources:
+        ok, text = await _run(payload)
+    label = mention("ToolScript")
+    return ok, outside_content.frame_collected(text, label, session_id, sources)
+
+
+async def _run(payload: dict) -> tuple[bool, str]:
     source = (payload.get("code") or "").strip()
     if not source:
         return False, "code is required"
@@ -67,6 +85,7 @@ async def do_run_tool_script(payload: dict) -> tuple[bool, str]:
         session_id=(payload.get("session_id") or ""),
         workspace_path=get_workspace_path(),
         agent_runner=_no_agent,
+        raw_tool_data=True,
     )
     try:
         outcome = await asyncio.wait_for(run.run(), timeout=_SCRIPT_TIMEOUT_S)

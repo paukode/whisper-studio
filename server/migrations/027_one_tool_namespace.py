@@ -62,7 +62,7 @@ RENAMED = {
     "team_delete": "Team.delete",
     "send_message": "SendMessage.agent",
     "send_session_message": "SendMessage.session",
-    "list_agents": "ListAgents",
+    "list_agents": "Job.list",
     "list_sessions": "ListSessions",
     "promote_agent_type": "PromoteAgentType",
     "task_create": "Tasks.create",

@@ -14,6 +14,10 @@
 //     where the callback is a method of window.__whisperNativeAudio or
 //     window.__whisperNativeMic (onSources, onStarted, onAudio, onWarning,
 //     onError, onStopped).
+//   * The first line of stdout is {"channel":"helper","event":"ready","args":[]}:
+//     this program started on this Mac. The page offers native capture only
+//     after it (src/services/captureHelperBridge.ts), because a helper file
+//     that cannot start (an older macOS than it is built for) says nothing.
 //
 // macOS asks for the microphone and System Audio Recording permissions on
 // the first start, for the terminal app that started setup.sh. The helper
@@ -121,6 +125,7 @@ final class Helper {
 }
 
 let helper = Helper()
+send("helper", "ready", [])
 DispatchQueue.global(qos: .userInitiated).async {
     while let line = readLine() {
         DispatchQueue.main.async { helper.handle(line) }

@@ -15,10 +15,11 @@
 <body>
   <main class="doc" data-page="arch-ultracode">
     <h1>The ultracode workflow runtime</h1>
-    <p class="subtitle">Ultracode is the mode where the assistant stops improvising a chain of tool
-      calls and instead <em>writes a program</em> - a deterministic JavaScript orchestration script - that a
-      locked-down Node&nbsp;vm harness runs detached from the turn. The script fans out many subagents with
-      real concurrency, budgets, and a resumable journal, and it runs the same way on Claude and on
+    <p class="subtitle">Ultracode is a switch in the composer, separate from the thinking level.
+      While the switch is on, the assistant can <em>write a program</em> for large work: a
+      deterministic JavaScript orchestration script. A Node&nbsp;vm harness with strict limits runs
+      the script, and the run continues after the turn ends. The script starts many subagents with
+      concurrency, budgets, and a journal that a run can resume. The script runs the same on Claude and on
       GPT-on-Bedrock.</p>
 
     <p>The runtime lives in <code class="path">server/workflows/</code>. The model authors a script; a single
@@ -47,12 +48,81 @@
 
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg></span>
-      <div class="callout__body"><p>Ultracode is a tier, not a separate model. It is offered at the top of the
-        effort dial and turns on the workflow tools plus the script-authoring directive
-        (<code class="path">server/prompts/ultracode.py</code>). Simple questions are still answered
-        directly - the directive tells the model to reach for a workflow only when the work is genuinely
-        parallel, comprehensive, or adversarially verified.</p></div>
+      <div class="callout__body"><p>Ultracode is a switch. It is not a thinking level, and it is not a
+        separate model. While the switch is on, the app adds the workflow tools and the directive for
+        scripts (<code class="path">server/prompts/ultracode.py</code>) at each thinking level. The
+        model continues to answer a simple question directly. The directive tells the model to write a
+        workflow only for three types of work. These are work in parallel, work that must include each
+        item, and work that a second agent must examine.</p></div>
     </div>
+
+    <h2 id="the-switch">The Ultracode switch</h2>
+    <p>The <b>Ultracode</b> row is in the <b>How it thinks</b> panel of the composer, directly below
+      the <b>Thinking</b> row. The row is one switch. Its caption is "Splits the work across parallel
+      agents. Uses many more tokens." The switch operates at each thinking level: the thinking level
+      sets the reasoning effort, and the switch sets the orchestration. The command
+      <code>/ultracode on|off|status</code> and an entry of the command palette set the same switch.
+      While the switch is on, the closed control shows "Ultracode" next to the level, and the status
+      strip shows an "Ultracode" segment.</p>
+    <p>When you change the switch, the composer saves the value in the configuration key
+      <code>ultracode</code> (a boolean, default <code>false</code>). The session latch holds this
+      key, as it holds <code>effort_level</code>. A project file
+      (<code class="path">.whisper/settings.json</code>) cannot set the key. A workspace is untrusted
+      input, and the switch starts runs that have a high cost.</p>
+    <p>The body of each <code>POST /api/chat</code> contains the boolean field
+      <code>ultracode</code>. When the body contains the field, its value applies, also when the
+      value is <code>false</code>. When the body does not contain the field, the latched
+      configuration value applies. An approval card and a question card record the value of their
+      turn, and the continuation sends that value again. Thus one turn cannot change its Ultracode
+      state before it ends.</p>
+    <p>A model can orchestrate only when these three conditions apply:</p>
+    <ul>
+      <li>In the entry of the model in <code>chat_models</code>, the value of
+        <code>supports_ultracode</code> is <code>true</code>. If the entry does not contain the key,
+        the app calculates the value from the ladder of the model.</li>
+      <li>The model is a cloud model.</li>
+      <li>The model has thinking levels.</li>
+    </ul>
+    <p>The function <code>can_orchestrate()</code> in
+      <code class="path">server/infrastructure/effort.py</code> makes this decision. In the catalog
+      of the app, Haiku 5.5 cannot orchestrate. An on-device model cannot orchestrate. For such a
+      model, the <b>Ultracode</b> row stays in the panel, but it is disabled. Its caption is "This
+      model cannot run workflows." The command palette shows its Ultracode entry only for a model
+      that can orchestrate.</p>
+    <p>The composer sends <code>true</code> only when the stored switch is on and the selected model
+      can orchestrate. The app keeps your stored selection, and uses it again when you select a model
+      that can orchestrate.</p>
+    <p>The server makes the decision for the model that the turn uses, after the budget fallback (see
+      <a href="arch-backends.html#model-fallback">Model fallback</a>). If a turn asks for Ultracode
+      and its model cannot orchestrate, the turn runs with no orchestration. Then the
+      <code>turn_downgrade</code> frame contains <code>ultracode_dropped: true</code>, and the app
+      shows a toast.</p>
+    <p>These rules stay the same while the switch is on:</p>
+    <ul>
+      <li>A scheduled job, a headless run, and a wake turn do not orchestrate.</li>
+      <li>A turn that uses an on-device model does not orchestrate.</li>
+      <li>An agent cannot start a workflow.</li>
+    </ul>
+    <p>The workflow agents and the agents of the chat use the thinking level that the composer shows.
+      A script can set the <code>effort</code> option for one agent. An agent with no
+      <code>effort</code> option uses the thinking level of the chat, adjusted to the levels of its
+      model.</p>
+    <div class="callout callout--warn">
+      <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg></span>
+      <div class="callout__body"><p>Each change of the switch changes the tools array and the system
+        prompt. Thus the next request cannot read the provider cache of the chat. That request writes
+        the full prefix to the cache again.</p></div>
+    </div>
+    <p>Migration 033 converts the stored values of older versions one time. A saved
+      <code>effort_level</code> of <code>"ultracode"</code> becomes <code>"max"</code>, and the
+      switch becomes on. See <a href="arch-persistence.html#migrations">Persistence</a>.</p>
+    <p>The migration does not change a stored workflow preview card. A card from an older version
+      can hold the effort label <code>"ultracode"</code>. When you approve such a card, the app
+      sends the label <code>"max"</code>, and the run starts at that level. The stored card keeps
+      its label, because the label is a part of the key that identifies a launched card. Thus a
+      card that launched before the update does not show Approve again. The launch route
+      (<code>POST /api/workflows/runs</code>) does not accept an effort label that it does not know.
+      The response has the status 400 and a message that gives the cause.</p>
 
     <h2 id="the-script">The script contract</h2>
     <p>A workflow script is plain JavaScript (not TypeScript) that must begin with a pure
@@ -84,7 +154,7 @@ return { confirmed: results.flat().filter(f =&gt; f.verdict?.isReal) }</code></p
     <div class="table-wrap"><table>
       <thead><tr><th>Hook</th><th>What it does</th></tr></thead>
       <tbody>
-        <tr><td><code>agent(prompt, opts?)</code></td><td>Spawn one subagent. Always resolves to an object: <code>{ text, output, usage, status, agent_id, stop_reason, stopped_early, model_warning }</code>. <code>status</code> is <code>'completed'</code> when the agent finished, <code>'incomplete'</code> when a round, time, or cost limit stopped it (<code>text</code> is partial and <code>stop_reason</code> names the limit), and <code>'failed'</code> when it failed. <code>text</code> is the agent's final message; <code>model_warning</code> is set when <code>opts.model</code> was refused; <code>output</code> is the schema-validated object when <code>opts.schema</code> was given, so read <code>result.output.findings</code>, not <code>result.findings</code>. A failed agent resolves with <code>status: 'failed'</code> rather than throwing. <code>opts</code>: <code>label</code>, <code>phase</code>, <code>schema</code>, <code>model</code>, <code>effort</code>, <code>isolation:'worktree'</code>, <code>agentType</code>.</td></tr>
+        <tr><td><code>agent(prompt, opts?)</code></td><td>Spawn one subagent. Always resolves to an object: <code>{ text, notes, output, usage, status, agent_id, stop_reason, stopped_early, model_warning }</code>. <code>status</code> is <code>'completed'</code> when the agent finished, <code>'incomplete'</code> when a limit stopped it (<code>text</code> is partial and <code>stop_reason</code> names the limit), <code>'killed'</code> when a cancel stopped it, and <code>'failed'</code> when it failed. Refer to <a href="#agent-status">Agent status</a>. <code>text</code> is the report of the agent. <code>notes</code> is the text that the runtime adds for the run. Examples are the location of the worktree of an isolated agent and a message that the agent read late. The notes are not part of the report. <code>model_warning</code> is set when <code>opts.model</code> was refused; <code>output</code> is the schema-validated object when <code>opts.schema</code> was given, so read <code>result.output.findings</code>, not <code>result.findings</code>. A failed agent resolves with <code>status: 'failed'</code> rather than throwing. <code>opts</code>: <code>label</code>, <code>phase</code>, <code>schema</code>, <code>model</code>, <code>effort</code>, <code>isolation:'worktree'</code>, <code>agentType</code>. The type gives the agent its tools. The directive lists each type that a script can name, and it shows which types run commands and which types edit files (<code>agent_type_abilities</code> in <code class="path">server/agents/config.py</code>). If a brief must use a command, for example <code>git diff</code>, give the agent a type that runs commands. The <code>explore</code> and <code>plan</code> types have no shell.</td></tr>
         <tr><td><code>pipeline(items, …stages)</code></td><td>Run each item through all stages independently, <b>no barrier</b> between stages. Item A can be in stage 3 while B is still in stage 1. A stage that throws drops that item to <code>null</code> and the error is logged. <code>AgentCapError</code>, <code>BudgetExceededError</code> and a cancel are not dropped: they reject the whole call, so the script can catch them. The default for multi-stage work.</td></tr>
         <tr><td><code>parallel(thunks)</code></td><td>Run tasks concurrently and await them all - a barrier. A thrown thunk becomes <code>null</code> and the error is logged (filter before use). <code>AgentCapError</code>, <code>BudgetExceededError</code> and a cancel reject the whole call, so the script can catch them. Use only when you truly need every result together.</td></tr>
         <tr><td><code>phase(title)</code></td><td>Name the stretch of work the run is in. The card shows the current phase name; it does not nest agents under it, and a title absent from <code>meta.phases</code> logs a warning.</td></tr>
@@ -181,14 +251,39 @@ return { confirmed: results.flat().filter(f =&gt; f.verdict?.isReal) }</code></p
       <code>agent()</code> RPC into one <a href="arch-agents.html">run_agent</a> call. It maps the harness
       opts (<code>schema</code> to <code>structured_schema</code>, <code>effort</code>, <code>model</code>,
       <code>isolation</code>, <code>agentType</code>) and normalizes the result back to
-      <code>{ text, output, usage, status, agent_id, stop_reason, stopped_early, model_warning }</code>.
-      <code>run_agent</code> keeps <code>status: 'completed'</code> for an agent that a limit stopped, so
-      the adapter reads <code>stopped_early</code> and reports <code>'incomplete'</code>. The journal
-      records the <code>stop_reason</code>, <code>Workflow.status</code> lists the incomplete agents, and
+      <code>{ text, notes, output, usage, status, agent_id, stop_reason, stopped_early, model_warning }</code>.
+      The status that a script reads is not always the status of the job. For an agent that a limit
+      stopped, <code>run_agent</code> gives the status <code>killed</code> and a
+      <code>stop_reason</code>. The adapter gives the script the status <code>'incomplete'</code> for
+      that agent. Refer to <a href="#agent-status">Agent status</a>. The journal
+      records the <code>stop_reason</code>, <code>Workflow.status</code> marks the incomplete agents in its agent lines, and
       the run's result text counts them. Because it rides the
       <a href="arch-backends.html">provider-agnostic runtime</a>, a workflow launched from a GPT-on-Bedrock
       session spawns GPT subagents, and one launched from a Claude session spawns Claude subagents -
       structured output is validated on both.</p>
+
+    <h3 id="agent-status">Agent status: the job and the script</h3>
+    <p>A run sets only its <code>stop_reason</code>. The status of the job and the status that a
+      script reads come from it: <code>run_status</code> in
+      <code class="path">server/agents/outcome.py</code> and <code>agent_status</code> in
+      <code class="path">server/workflows/agent_adapter.py</code>. The job status is the status in
+      the job row, in the journal of the agent, and in <code>Job.status</code>.
+      <code class="path">tests/test_agent_status_mapping.py</code> compares this table with the
+      code.</p>
+    <div class="table-wrap"><table id="agent-status-map">
+      <thead><tr><th><code>stop_reason</code></th><th>Job status</th><th>Script status (<code>agent()</code>)</th></tr></thead>
+      <tbody>
+        <tr><td><code>completed</code></td><td><code>completed</code></td><td><code>completed</code></td></tr>
+        <tr><td><code>round_limit</code></td><td><code>killed</code></td><td><code>incomplete</code></td></tr>
+        <tr><td><code>deadline</code></td><td><code>killed</code></td><td><code>incomplete</code></td></tr>
+        <tr><td><code>cost_cap</code></td><td><code>killed</code></td><td><code>incomplete</code></td></tr>
+        <tr><td><code>refused_calls</code></td><td><code>killed</code></td><td><code>incomplete</code></td></tr>
+        <tr><td><code>cancelled</code></td><td><code>killed</code></td><td><code>killed</code></td></tr>
+        <tr><td><code>failed</code></td><td><code>failed</code></td><td><code>failed</code></td></tr>
+      </tbody>
+    </table></div>
+    <p>A resume of a workflow replays only the agents with the script status
+      <code>completed</code>. It runs each other agent again.</p>
 
     <div class="callout callout--tip">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1h6c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2Z"/></svg></span>
@@ -231,6 +326,13 @@ return { confirmed: results.flat().filter(f =&gt; f.verdict?.isReal) }</code></p
       next round reads it. The loop
       guard caps <code>Sleep</code> at 10 calls a turn, and from the third call it points at the wait
       tools.</p>
+    <p>A read of a run has a size limit (<code class="path">server/workflows/readback.py</code>).
+      <code>Workflow.status</code> and <code>Workflow.wait</code> return the state, the spend, one line
+      for each of the last 100 agents, and the return value of the script. They do not return the
+      journal or the transcript of an agent. A return value above 20,000 characters goes through the
+      result store: the app saves it one time to a file that has the run id in its name, and each
+      read gives the path and a preview. <code>Job.output</code> on the task of a run returns the
+      same return value by the same path.</p>
     <p>While a run is live, <code>Workflow.status</code> reads the counters (agents, tokens, cost) from
       the running ledger. The table row holds them only from the run's end. A tool script may call
       <code>Workflow.status</code>, <code>Workflow.list</code>, <code>Job.status</code>,
@@ -293,7 +395,7 @@ return { confirmed: results.flat().filter(f =&gt; f.verdict?.isReal) }</code></p
     <div class="spec">
       <dt><a href="arch-agents.html">Provider-agnostic agents</a></dt><dd>Every <code>agent()</code> is a <code>run_agent</code> call, so workflows inherit Claude/GPT parity, usage accounting, effort, structured output, and worktree isolation.</dd>
       <dt><a href="arch-agents.html">The task registry</a></dt><dd>A workflow run is mirrored into the unified background-task registry as a <code>workflow</code>-kind row, on top of its own <code>workflow_runs</code> row and <code>WorkflowRunCard</code>, so it shows up in the header's Background tasks list too, and its result is injected into the next turn (<code class="path">server/agents/completion_inject.py</code>).</dd>
-      <dt><a href="arch-tools.html">Tool disclosure and hooks</a></dt><dd>The workflow tools surface only in the ultracode tier; workflow subagents still pass through the same Pre/PostToolUse hooks and tool executors.</dd>
+      <dt><a href="arch-tools.html">Tool disclosure and hooks</a></dt><dd>The workflow tools are in the catalogue only while the Ultracode switch is on. The workflow subagents use the same Pre/PostToolUse hooks and tool executors as each other agent.</dd>
     </div>
 
     <h2 id="key-files">Key files</h2>
@@ -304,7 +406,7 @@ return { confirmed: results.flat().filter(f =&gt; f.verdict?.isReal) }</code></p
       <dt><code class="path">server/workflows/manager.py</code> · <code class="path">journal.py</code> · <code class="path">store.py</code></dt><dd>Lifecycle + the <code>workflow_runs</code> row; the resumable journal; saved-workflow trust.</dd>
       <dt><code class="path">server/workflows/tools.py</code> · <code class="path">routes.py</code></dt><dd><code>Workflow.run</code>, <code>Workflow.status</code>, <code>Workflow.save</code>, <code>Workflow.list</code>, <code>Workflow.delete</code>; <code>/api/workflows</code> launch (which is also where approving trusts), status, stop, and the per-run SSE stream.</dd>
       <dt><code class="path">server/workflows/launch_policy.py</code></dt><dd>The permission-mode gate for new-script launches: launch, ask, or decline.</dd>
-      <dt><code class="path">server/prompts/ultracode.py</code></dt><dd>The script-authoring directive injected in the ultracode tier.</dd>
+      <dt><code class="path">server/prompts/ultracode.py</code></dt><dd>The directive for scripts. The app adds it to the system prompt while the Ultracode switch is on.</dd>
       <dt><code class="path">src/stores/workflowStore.ts</code> · <code class="path">components/chat/WorkflowPreviewCard.tsx</code> · <code class="path">WorkflowRunCard.tsx</code></dt><dd>The approval preview, the live run card, and the run store.</dd>
     </div>
 

@@ -1,8 +1,9 @@
 /**
- * Team-report progress folding for the chat stream.
+ * Agent-row progress folding for the chat stream.
  *
- * Pure helpers: they translate the server's team_progress / team_results
- * SSE side-effects into a teamReports map. The map-level fold
+ * Pure helpers: they translate the server's team_progress SSE side-effects
+ * (one card per blocking Agent call, keyed by its card id, ``team_id`` in
+ * the frame) into a teamReports map. The map-level fold
  * (foldTeamProgressIntoMap) runs against the turn-local live report in the
  * chat store while the assistant message does not exist yet. No React here.
  */
@@ -21,103 +22,10 @@ function _agentKey(ev: TeamProgressEvent): string | null {
   return (ev.agent_name ?? ev.agent_id) || null;
 }
 
-/** The settled status a team_results agent reports; null for anything else. */
-function _resultStatus(status: string | undefined): TeamAgentReport['status'] | null {
-  const s = agentStatusOf(status);
-  return s === 'completed' || s === 'stopped' || s === 'failed' ? s : null;
-}
-
 function _phaseToStatus(phase: TeamProgressEvent['phase']): TeamAgentReport['status'] {
   return agentStatusOf(phase) ?? 'pending';
 }
 
-/** Merge the final team_results side-effect payload into the rolling
- *  teamReports map. The side-effect carries the structured shape produced
- *  by execute_team_create:
- *    { team_id, team_name, description, agents: [{name, agent_id, agent_type,
- *      task, result, status, turns_used}, ...] }
- *  We mark the team as completed and settle each agent's terminal status.
- *  The report text itself is not kept here: the agent's record (the dock's
- *  agent pane) holds it, and the model relays what matters.
- */
-export function foldTeamResultsInto(
-  prior: Record<string, TeamReportData> | undefined,
-  payload: Record<string, unknown> | unknown,
-): Record<string, TeamReportData> {
-  const out: Record<string, TeamReportData> = { ...(prior ?? {}) };
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return out;
-  const p = payload as {
-    team_id?: string;
-    team_name?: string;
-    description?: string;
-    agents?: Array<{
-      name?: string;
-      agent_id?: string;
-      agent_type?: string;
-      task?: string;
-      result?: string;
-      status?: string;
-      stop_reason?: string;
-      turns_used?: number;
-    }>;
-  };
-  const tid = p.team_id ?? '';
-  if (!tid) return out;
-
-  const prev = out[tid];
-  const agents: Record<string, TeamAgentReport> = { ...(prev?.agents ?? {}) };
-  const agentOrder: string[] = [...(prev?.agentOrder ?? [])];
-
-  for (const a of p.agents ?? []) {
-    const key = a.name ?? a.agent_id ?? '';
-    if (!key) continue;
-    const existing = agents[key];
-    const merged: TeamAgentReport = existing
-      ? {
-          ...existing,
-          agent_id: a.agent_id ?? existing.agent_id,
-          agent_type: a.agent_type ?? existing.agent_type,
-          turns_used: a.turns_used ?? existing.turns_used,
-          stop_reason: a.stop_reason ?? existing.stop_reason,
-          status: _resultStatus(a.status) ?? existing.status,
-        }
-      : {
-          name: a.name ?? a.agent_id ?? key,
-          task: a.task ?? '',
-          agent_type: a.agent_type ?? 'general',
-          role: a.agent_type === 'coordinator' ? 'orchestrator' : 'team',
-          // The final results only list agents that ended, so an unknown
-          // status of an agent with no live row reads as completed.
-          status: _resultStatus(a.status) ?? 'completed',
-          agent_id: a.agent_id,
-          turns_used: a.turns_used,
-          stop_reason: a.stop_reason,
-        };
-    agents[key] = merged;
-    if (!agentOrder.includes(key)) agentOrder.push(key);
-  }
-
-  out[tid] = {
-    team_id: tid,
-    team_name: p.team_name ?? prev?.team_name ?? '',
-    description: p.description ?? prev?.description,
-    status: 'completed',
-    // Keep the live-fold timestamps — this payload arrives after
-    // team_completed and must not wipe the elapsed display.
-    started_at: prev?.started_at,
-    completed_at: prev?.completed_at ?? (prev?.started_at ? Date.now() : undefined),
-    agents,
-    agentOrder,
-  };
-  return out;
-}
-
-/** Fold a single team_progress event into a teamReports map. Pure: returns
- *  a NEW map, or null if the event should be ignored (e.g. a non-team_started
- *  event with no team_id). This is the core reducer; it deliberately has no
- *  notion of messages so it can run against the turn-local live report in
- *  the chat store (while the assistant message doesn't exist yet) as well as
- *  against a committed message's map. */
 export function foldTeamProgressIntoMap(
   prior: Record<string, TeamReportData> | undefined,
   ev: TeamProgressEvent,
@@ -190,7 +98,7 @@ export function foldTeamProgressIntoMap(
       name: ev.agent_name ?? ev.agent_id ?? key,
       task: ev.task ?? '',
       agent_type: ev.agent_type ?? 'general',
-      role: ev.agent_type === 'coordinator' ? 'orchestrator' : 'team',
+      role: 'team',
       status: 'pending',
     };
     agents[key] = agent;
@@ -218,20 +126,18 @@ export function foldTeamProgressIntoMap(
 }
 
 /** Mirror of the backend `_spawn_label` (server/agent_tools/spawn.py): first
- *  line of the task, capped at 60 chars with an ellipsis. Used to match a
- *  Agent tool to its one-member team report while the tool is still
- *  running (before its result JSON carries the team_id). */
+ *  line of the agent's name (else its task), capped at 60 chars with an
+ *  ellipsis. Used to match an Agent tool to its card while the tool is still
+ *  running (before its result JSON carries the card_id). */
 export function spawnLabel(task: string, maxLen = 60): string {
   const first = (task ?? '').trim().split('\n')[0]?.trim() || 'agent';
   return first.length <= maxLen ? first : first.slice(0, maxLen - 1).trimEnd() + '…';
 }
 
-/** All team reports produced by an agent-tool group, in tool order. Matches
- *  Team.create AND inline Agent (each inline spawn is a one-member
- *  team): prefer the exact team_id from the tool's result JSON, fall
- *  back to a name match (team_name for Team.create; the spawn label derived
- *  from the task for Agent) while the tool is still running. Shared by
- *  ChatMessage (committed) and StreamingMessage (live). */
+/** The cards of an agent-tool group's blocking Agent calls, in tool order:
+ *  the exact card_id from the tool's result JSON, else a match on the spawn
+ *  label (the agent's name, else its task) while the tool is still running.
+ *  Shared by ChatMessage (committed) and StreamingMessage (live). */
 export function findMatchingTeamReports(
   tools: ToolUseEvent[],
   teamReports: Record<string, TeamReportData> | undefined,
@@ -246,25 +152,23 @@ export function findMatchingTeamReports(
     }
   };
   for (const t of tools) {
-    const isTeam = t.toolName === 'Team.create';
-    const isSpawn = t.toolName === 'Agent';
-    if (!isTeam && !isSpawn) continue;
-    // Detached spawns have no scaffold; they show in the header's task list.
-    if (isSpawn && (t.input?.detach as boolean | undefined)) continue;
+    if (t.toolName !== 'Agent') continue;
+    // Background agents have no card here; they show in the header's task list.
+    if (t.input?.background as boolean | undefined) continue;
     if (typeof t.result === 'string' && t.result.length > 0) {
       try {
-        const parsed = JSON.parse(t.result) as { team_id?: string };
-        if (parsed.team_id && teamReports[parsed.team_id]) {
-          add(teamReports[parsed.team_id]);
+        const parsed = JSON.parse(t.result) as { card_id?: string };
+        if (parsed.card_id && teamReports[parsed.card_id]) {
+          add(teamReports[parsed.card_id]);
           continue;
         }
       } catch {
         // not parseable yet — fall through to name match
       }
     }
-    const name = isTeam
-      ? ((t.input?.team_name as string | undefined) ?? '')
-      : spawnLabel((t.input?.task as string | undefined) ?? '');
+    const name = spawnLabel(
+      ((t.input?.name as string | undefined) || (t.input?.task as string | undefined)) ?? '',
+    );
     if (!name) continue;
     add(Object.values(teamReports).find((r) => r.team_name === name && !seen.has(r.team_id)));
   }

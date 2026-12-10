@@ -3,7 +3,7 @@
 killSessionStream (frontend) fires POST /api/workspace/shell/tasks/stop with
 its session_id; handoff.stop_turn_work must kill every RUNNING task that
 session started and leave other sessions' tasks alone. Since the unified registry,
-an ESC-killed task records the honest status 'stopped' (previously the
+an ESC-killed task records the honest status 'killed' (previously the
 in-memory registry marked it 'completed').
 """
 
@@ -42,7 +42,7 @@ def test_stop_turn_work_kills_only_that_sessions_running_tasks(tmp_path):
     assert mine["task_id"] in stopped
     assert other["task_id"] not in stopped
     # The waiter observes the kill and records the honest terminal status.
-    assert _wait_status(mine["task_id"], "stopped")
+    assert _wait_status(mine["task_id"], "killed")
     assert registry.get_task(other["task_id"])["status"] == "running"
     shell.stop_task(other["task_id"])
 
@@ -70,10 +70,10 @@ def test_clean_exit_marks_completed(tmp_path):
 def test_runtime_cap_kills_a_runaway_command_and_records_why(tmp_path, monkeypatch):
     """Nothing bounded a background command before: a model-issued find over a
     whole home directory sat 'running' for hours. Past the cap the group is
-    killed, the row records 'stopped', and the tail says why."""
+    killed, the row records 'killed', and the tail says why."""
     monkeypatch.setattr(shell, "MAX_RUNTIME_S", 1)
     info = shell.start_shell_task("sleep 30", cwd=str(tmp_path), session_id="sess-cap")
 
-    assert _wait_status(info["task_id"], "stopped", timeout=8.0)
+    assert _wait_status(info["task_id"], "killed", timeout=8.0)
     task = registry.get_task(info["task_id"])
     assert "background runtime cap" in (task["result_text"] or "")

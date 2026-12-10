@@ -13,11 +13,8 @@ export interface WorkspacePromptCardProps {
   recent: string[];
   /** Tool that paused, for a sentence that names what actually happened. */
   toolName?: string;
-  /** Real tool_use_id of the paused tool call (server/tool_executor.py
-   *  merges this into the SSE payload). Resuming MUST answer this exact id
-   *  via the answers-array continuation path: a bare answer string is
-   *  treated as a brand-new chat message, not a continuation, and never
-   *  reaches the paused turn. */
+  /** Id from the folder card. Echo it on resume; the server resolves the
+   *  provider's tool call from the pause that issued it. */
   toolUseId: string;
   /** What the card's row says once the card is closed (answered, or closed
    *  by a message the user sent instead); absent while it waits. */

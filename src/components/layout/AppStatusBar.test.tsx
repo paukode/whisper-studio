@@ -52,6 +52,7 @@ describe('AppStatusBar', () => {
       selectedModel: 'opus4.8',
       models: [{ key: 'opus4.8', name: 'Claude Opus 4.8' }],
       effortLevel: 'high',
+      ultracode: false,
     });
     useBackgroundTaskStore.setState({ tasks: {}, runningCount: 0, panelOpen: false });
   });
@@ -61,6 +62,41 @@ describe('AppStatusBar', () => {
     const { getByText } = render(<AppStatusBar />, { wrapper });
     expect(getByText('Claude Opus 4.8')).toBeTruthy();
     expect(getByText('high')).toBeTruthy();
+  });
+
+  it('shows an Ultracode segment only while it is active for the selected model', () => {
+    // One stored choice (on), three models: the segment follows what a turn
+    // on the selected model would send, never the stored switch alone.
+    useSettingsStore.setState({
+      models: [
+        { key: 'opus4.8', name: 'Claude Opus 4.8', effort_levels: ['high'], supports_ultracode: true },
+        { key: 'haiku', name: 'Haiku', supports_ultracode: false },
+        { key: 'gemma', name: 'Gemma 4', is_local: true, effort_levels: ['none', 'max'] },
+      ],
+    });
+    primeActiveSession();
+    const segment = (selectedModel: string, ultracode: boolean) => {
+      useSettingsStore.setState({ selectedModel, ultracode });
+      const { container, unmount } = render(<AppStatusBar />, { wrapper });
+      const el = container.querySelector('.asb-ultracode');
+      const text = el?.textContent ?? null;
+      unmount();
+      return text;
+    };
+    expect(segment('opus4.8', false)).toBeNull();
+    expect(segment('opus4.8', true)).toBe('Ultracode');
+    expect(segment('haiku', true)).toBeNull();
+    expect(segment('gemma', true)).toBeNull();
+  });
+
+  it('keeps the level segment a thinking level while Ultracode is on', () => {
+    useSettingsStore.setState({
+      models: [{ key: 'opus4.8', name: 'Claude Opus 4.8', effort_levels: ['high'], supports_ultracode: true }],
+      ultracode: true,
+    });
+    primeActiveSession();
+    const { container } = render(<AppStatusBar />, { wrapper });
+    expect(container.querySelector('.asb-effort')?.textContent).toBe(useSettingsStore.getState().effortLevel);
   });
 
   it('renders git branch with dirty count and ahead/behind', () => {

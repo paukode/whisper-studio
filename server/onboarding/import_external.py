@@ -33,6 +33,7 @@ from datetime import UTC, datetime
 from server import folder_skills, skills_import
 from server.mcp import mcp_manager
 from server.prompts.rules import project_profile_path
+from server.skills import is_reserved_name
 
 log = logging.getLogger("whisper-studio")
 
@@ -189,7 +190,7 @@ def _copy_one_skill(skill_dir: str, folder_name: str) -> dict:
         return {"name": folder_name, "status": "skipped", "reason": "unparseable SKILL.md"}
     skill_name = skill["name"]
 
-    if skills_import._is_reserved(skill_name):
+    if is_reserved_name(skill_name):
         return {
             "name": skill_name,
             "status": "skipped",

@@ -199,10 +199,19 @@
       argv-built <code>git merge --no-ff</code> command, the worktree branch, and the target branch.
       It also refuses an unattended run (a subagent or a scheduled
       task). A Yes after
-      the current branch changed merges nothing. The
+      the current branch changed merges nothing.
+      <code>Worktree.diff</code> and <code>Worktree.merge</code> keep no list in memory: they ask
+      git for the worktree and its branch in the repository that is connected now
+      (<code class="path">server/workspace/worktree_lookup.py</code>). The
       tool is always in the catalog. Without a connected workspace they answer "No workspace
       connected", and in a folder that is not a git repository <code>Worktree.create</code> answers
       "Workspace is not a git repository".</p>
+    <p><code>Worktree.diff</code> and <code>Worktree.merge</code> read only the worktrees that
+      <code>Worktree.create</code> made in this app session. For a different name, each of them
+      returns an error. The error lists the worktrees that are available. It also tells the model that the
+      tool is not a git command and that git runs in <code>Bash</code>. A read-only agent does not
+      get the <code>Worktree</code> tool. Refer to
+      <a href="arch-agents.html#read-only-filter">How read-only is enforced</a>.</p>
 
     <h3 id="agent-harvest">Agent harvest</h3>
     <p>Worktree-isolated <a href="arch-agents.html">subagents</a> get an automatic <b>harvest-back</b>

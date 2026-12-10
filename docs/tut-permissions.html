@@ -51,7 +51,9 @@
       mode.</p>
     <p>The <code>/plan</code> command turns plan mode on or off. The mode applies to the user only. A
       project settings file cannot change it. All the behavior on this page also applies to
-      subagents and scheduled jobs, because they use the same gate.</p>
+      subagents and scheduled jobs, because they use the same gate. A background agent that a
+      chat started asks you in that chat. Refer to <a href="#agent-cards">Cards of background
+      agents</a>.</p>
 
     <h2 id="modes">The six modes</h2>
     <p>Select the mode that agrees with your trust in the current task. Asks first is a good start:
@@ -64,7 +66,7 @@
         <tr><td><b>Auto</b> (<code>auto</code>)</td><td>Reads run. A classifier approves each write and command, or asks you. The config keys <code>auto_mode_allow</code>, <code>auto_mode_soft_deny</code>, and <code>auto_mode_environment</code> hold its lists. The assistant can change them with <code>Config.set</code>, which follows the permission mode.</td></tr>
         <tr><td><b>Plan</b> (<code>plan</code>)</td><td>Read-only. The app blocks file edits and each command that is not read-only. The assistant gives the changes as a plan.</td></tr>
         <tr><td><b>Accept edits</b> (<code>acceptEdits</code>)</td><td>File writes and new files run without a question. Deletes and commands ask. Use it for a long edit task.</td></tr>
-        <tr><td><b>Bypass</b> (<code>bypassPermissions</code>)</td><td>No questions, in the workspace and outside it. Only a tool of an MCP server that you marked for approval and a read of the content of a credential store ask.</td></tr>
+        <tr><td><b>Bypass</b> (<code>bypassPermissions</code>)</td><td>No questions, in the workspace and outside it. Only a tool of an MCP server that you marked for approval asks.</td></tr>
         <tr><td><b>"Don't ask"</b> (<code>dontAsk</code>)</td><td>The app refuses writes and does not show a card. Only read-only tools run.</td></tr>
       </tbody>
     </table></div>
@@ -125,13 +127,15 @@
       <thead><tr><th>Mode</th><th>Read of the content of a credential store</th></tr></thead>
       <tbody>
         <tr><td><b>"Don't ask"</b></td><td>Refused.</td></tr>
-        <tr><td>All other modes, <b>Bypass</b> included</td><td>You approve each read on a card. The Auto classifier does not decide it. A "Yes, all" for commands does not approve it.</td></tr>
+        <tr><td><b>Bypass</b></td><td>The read runs with no card.</td></tr>
+        <tr><td>All other modes</td><td>You decide on a card. "Yes, all secret-read" approves the reads for the rest of the session, and "Block secret-read" refuses them. The Auto classifier does not decide it. A "Yes, all" for commands does not approve it.</td></tr>
       </tbody>
     </table></div>
     <p>The rule applies to a file read of a credential store and to a command that names a
       credential path, for example <code>cat ~/.aws/credentials</code>. For a command, the card
-      summary starts with "READS THE KEYCHAIN AND CREDENTIAL STORES:". Subagents and scheduled
-      jobs cannot read the content of the stores, because no person can answer the card. The
+      summary starts with "READS THE KEYCHAIN AND CREDENTIAL STORES:". A background agent that a
+      chat started shows this card in that chat. Other subagents, scheduled jobs and headless runs
+      cannot read the content of the stores, because no person can answer the card. The
       check reads the command line only. It does not see a script that builds a credential path
       at run time.</p>
 
@@ -146,7 +150,7 @@
         <tr><td>File deletes</td><td>File deletes.</td></tr>
         <tr><td>Shell commands</td><td>Commands (also the <code>git</code> and <code>gh</code> commands that the assistant runs in <code>Bash</code>, for example a commit, a push, or a pull request), Python runs, the terminal, and the AWS CLI. The assistant also makes Word, Excel, PowerPoint, and PDF files with a Python run.</td></tr>
         <tr><td>Saving files outside the workspace</td><td>The direct save flow, for example "save this to my Documents". It has its own category. Thus a "Yes, all" for workspace writes does not approve it.</td></tr>
-        <tr><td>Folder access</td><td>A folder outside the connected workspace that the app opens as the workspace. The card follows the mode each time. The app does not keep a record of the folders that you approved. A read of a file or a folder does not ask, except for credential stores.</td></tr>
+        <tr><td>Folder access</td><td>A folder outside the connected workspace that the app opens as the workspace. The card follows the mode each time. The app does not keep a record of the folders that you approved. A read of a file or a folder does not ask, except for credential stores outside Bypass.</td></tr>
         <tr><td>Live preview</td><td>The start, control, and stop of a dev-server preview. A named config from <code class="path">.whisper/launch.json</code> with a command that you approved one time does not ask. See <a href="#preview-named-configs">below</a>.</td></tr>
         <tr><td><code>mcp</code></td><td>Calls to MCP tools that ask for approval, as set in the settings of each MCP server.</td></tr>
         <tr><td><code>mcp-elicit</code></td><td>Your answer to a request for input from an MCP server. You answer it in <b>Settings &rsaquo; MCP servers</b>. It has no chat card.</td></tr>
@@ -273,6 +277,8 @@
           <li><code>bypassPermissions</code>: all actions run, in the workspace and outside it.</li>
           <li>A trusted skill script.</li>
           <li>Your session choice ("Yes, all" or "Block").</li>
+          <li>The tools in the <code>allowed-tools</code> list of a skill that ran in this
+            turn. Refer to <a href="tut-skills.html#how-it-runs">How a skill runs</a>.</li>
           <li>A preview that starts by name from <code class="path">launch.json</code> with a
             command that you approved one time.</li>
           <li>The default of the mode.</li>
@@ -281,6 +287,25 @@
         in the workspace, for example <code>rm -rf dist</code>, is a usual command. It obeys the mode.
         Bypass runs it, and "Yes, all cli" approves it.</p></div>
     </div>
+
+    <h3 id="agent-cards">Cards of background agents</h3>
+    <p>A background agent runs while the chat does other work. When the chat started the agent,
+      the agent asks you in that chat. Its card shows in the chat, with the title "Approval
+      needed: agent" and the name of the agent. The sidebar marks the chat while the card
+      waits, also when the chat is not open. The agents that a background agent starts ask you
+      in the same way.</p>
+    <ul>
+      <li>The mode of the chat decides first, at the time of the call. In Accept edits, an edit of
+        the agent runs with no card.</li>
+      <li>The card has only <b>Yes</b> and <b>No</b>. Your "Yes, all" answers in the chat do not
+        apply to the agent.</li>
+      <li>Yes runs the action, and the agent continues with the result. No refuses the call, and the
+        agent gets the refusal. The chat does not start a turn, and you can type while the card
+        waits.</li>
+      <li>When the agent stops before you answer, the card closes, and nothing runs.</li>
+    </ul>
+    <p>A background agent that a scheduled job or a headless run starts does not ask. It is
+      read-only, unless it has its own worktree.</p>
 
     <h2 id="app-storage">Writes in the app folder do not ask</h2>
     <p>The app folder contains the files of the app. For the Mac app, this is
@@ -340,7 +365,7 @@
     <p>It also limits the number of commands in one call. The validator
       is defense in depth. It reads the text of the command and stops simple cases. It does not
       stop a determined attacker. <code>Read</code> and <code>LS</code> can read all files and
-      folders on your Mac by absolute path. <code>Read</code> asks before it reads a file in a
+      folders on your Mac by absolute path. Outside Bypass, <code>Read</code> asks before it reads a file in a
       <a href="#credential-stores">credential store</a>.</p>
     <p>Outside Bypass, two types of command always show a card:</p>
     <ul>

@@ -187,7 +187,7 @@ def test_output_reserve_mirrors_adapter_clamp(monkeypatch):
     assert output_reserve("gpt5.6-sol") == 0
 
 
-def test_compact_thresholds_95_and_98_percent(monkeypatch):
+def test_compact_thresholds_90_and_98_percent(monkeypatch):
     from server.chat.engine.windows import compact_thresholds_chars
 
     _cfg(
@@ -197,14 +197,15 @@ def test_compact_thresholds_95_and_98_percent(monkeypatch):
             "haiku": "global.anthropic.claude-haiku-4-5-20251001-v1:0",
         },
     )
-    # Opus 5: (1M - 128K reserve) * 4 chars * 0.95 / 0.98
+    # Opus 5: (1M - 128K reserve) * 4 chars * 0.90 / 0.98. The trigger is late on
+    # purpose (user decision 2026-12-06): a summary in mid-task loses detail.
     trigger, hard = compact_thresholds_chars("opus5.0")
-    assert trigger == int(872_000 * 4 * 0.95)
+    assert trigger == int(872_000 * 4 * 0.90)
     assert hard == int(872_000 * 4 * 0.98)
     assert trigger < hard
     # Haiku: (200K - 64K) * 4 * fractions — far below the old global 650K.
     trigger, hard = compact_thresholds_chars("haiku")
-    assert trigger == int(136_000 * 4 * 0.95)
+    assert trigger == int(136_000 * 4 * 0.90)
     assert hard == int(136_000 * 4 * 0.98)
 
 

@@ -26,6 +26,7 @@ import itertools
 import logging
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from server.tool_dispatch import resolved_call
 from server.tool_surface import start_name
@@ -91,6 +92,15 @@ def _send_back(messages: list, reply, feedback: str) -> None:
     messages.append({"role": "user", "content": f"[completion gate] {feedback}"})
 
 
+def _reply_text(content) -> str:
+    """The text of a reply's content blocks."""
+    if isinstance(content, str):
+        return content
+    return "".join(
+        b.get("text", "") for b in content or () if isinstance(b, dict) and b.get("type") == "text"
+    )
+
+
 @dataclass
 class _MessageWatch:
     """Set when _until_user_message stopped its round."""
@@ -104,7 +114,7 @@ class _MessageWatch:
 _ANSWER_EVENTS = (TextDelta, ToolCallStart, ToolCall, Incomplete, RoundResult, RoundError)
 
 
-async def _until_user_message(events, session_id: str, watch: _MessageWatch):
+async def _until_user_message(events, session_id: str, watch: _MessageWatch, turn=None):
     """A round's provider events, cut off when a message the user sent is
     waiting while the model has not started its answer (it is thinking, or
     still silent). The round is then answered again with the message in it,
@@ -116,7 +126,7 @@ async def _until_user_message(events, session_id: str, watch: _MessageWatch):
     answering = False
     async for ev in events:
         answering = answering or isinstance(ev, _ANSWER_EVENTS)
-        if not answering and has_user_message(session_id):
+        if not answering and has_user_message(session_id, turn):
             watch.dropped = True
             return
         yield ev
@@ -155,22 +165,21 @@ def _assemble_round_tools(ctx: TurnContext) -> tuple[list, int | None]:
     (server/tool_dispatch.py) and never joins the array."""
     from server.chat.tool_partition import partition_pool
     from server.chat.tool_pool import assemble_full_catalog
-    from server.infrastructure.effort import is_ultracode
     from server.infrastructure.feature_flags import is_enabled
 
     catalog = assemble_full_catalog(
-        # The workflow runtime lives behind this one flag (the only
-        # ultracode gate in tool_pool). THIS catalog becomes the request's
-        # tools array, so omitting the flag here kept Workflow.run off the wire
-        # on every interactive round: an ultracode turn was handed a system
-        # prompt ordering it to "write a workflow script and run it with
-        # Workflow.run" (server/prompts/ultracode.py) while the tool itself was
-        # never advertised, leaving Agent as the only orchestration it
-        # could actually call. The route builds its own ultracode-aware pool,
-        # but only for the deferred index and the SSE counts, never for this.
-        # Callers that supply their own tool_catalog (cron, agents, headless)
-        # never reach here, so nested workflows stay impossible.
-        ultracode=is_ultracode(ctx.effort_label),
+        # The workflow runtime is behind this one flag (the only Ultracode
+        # gate in tool_pool), and the turn's switch (ctx.ultracode) is its
+        # one source, whatever the thinking level. THIS catalog becomes the
+        # request's tools array: a turn whose system prompt holds the
+        # directive (server/prompts/ultracode.py) must find the Workflow
+        # tool here, or Agent is the only orchestration it can call. The
+        # route builds its own pool from the same switch, but only for the
+        # deferred index and the SSE counts, never for this. Callers that
+        # supply their own tool_catalog (cron, agents, headless) never
+        # reach here, and the on-device route leaves the switch off, so
+        # none of them gets the Workflow tools.
+        ultracode=ctx.ultracode,
     )
     if is_enabled("progressive_tools"):
         tools, _, core_count = partition_pool(catalog)
@@ -188,6 +197,14 @@ class _TurnEnd:
     # The turn stopped for an approval or a question: its continuation is
     # the same turn and still reads what was queued for it.
     paused: bool = False
+    # Set when the turn ended with its answer or at the round cap: its whole
+    # message list (the answer included), the real prompt size of its last
+    # model call, and when that call started (ISO 8601). A chat turn that
+    # ended large is summarized in the background
+    # (server/chat/turn_end_compaction.py).
+    context: list | None = None
+    prompt_tokens: int = 0
+    last_call_at: str = ""
 
 
 def _turn_end_frames(ctx: TurnContext, end: _TurnEnd) -> list[str]:
@@ -197,7 +214,37 @@ def _turn_end_frames(ctx: TurnContext, end: _TurnEnd) -> list[str]:
         return []
     from server.chat.engine import midturn_inbox as _inbox
 
-    return _inbox.close_and_announce(ctx.session_id)
+    return _inbox.close_and_announce(ctx.session_id, ctx.slot_token)
+
+
+def _compact_after_turn(ctx: TurnContext, end: _TurnEnd) -> None:
+    """A chat turn that ended with its context recorded hands it to the
+    background summary with its own source (ctx.turn_source) and what it
+    read. The summary starts when the last call was large
+    (turn_end_compaction.start decides). A turn that does not hold the
+    session's slot any more (a reset or a newer turn took it) hands nothing
+    on: the chat is not its chat now. Never fails the turn."""
+    if not ctx.midturn_inbox or end.paused or end.context is None:
+        return
+    try:
+        from server.chat import stream_slot, turn_end_compaction
+        from server.chat.engine import midturn_inbox as _inbox
+
+        if not stream_slot.owns(ctx.session_id, ctx.slot_token):
+            log.info("Turn of session %s ended after it lost the session", ctx.session_id)
+            return
+        turn_end_compaction.start(
+            ctx.session_id,
+            ctx.turn_source,
+            end.context,
+            ctx.model_key,
+            end.prompt_tokens,
+            end.last_call_at,
+            read=_inbox.rows_read(ctx.session_id),
+            tasks_read=_inbox.tasks_read(ctx.session_id),
+        )
+    except Exception:  # noqa: BLE001 - the turn has ended; its [DONE] must go out
+        log.exception("Could not start the background compaction of %s", ctx.session_id)
 
 
 async def run_turn(ctx: TurnContext):
@@ -213,7 +260,12 @@ async def run_turn(ctx: TurnContext):
     try:
         async for chunk in rounds:
             if chunk == _DONE:
-                for frame in _turn_end_frames(ctx, end):
+                # The close of the inbox and the handoff run with no yield
+                # between them: a message the closed inbox refuses starts
+                # the next turn, which takes the session's slot.
+                frames = _turn_end_frames(ctx, end)
+                _compact_after_turn(ctx, end)
+                for frame in frames:
                     yield frame
             yield chunk
     finally:
@@ -249,6 +301,12 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
     # treatment and finalize-now reminder, so a subsequent round (e.g. a
     # max_tokens continuation) doesn't re-inject the same reminder every time.
     _deadline_finalized = False
+
+    # What the chat read from outside the app and the URLs it knows, from the
+    # history, so the record holds after a restart (outside_content.py).
+    from server.security.outside_content import observe
+
+    observe(session_id, messages, person_wrote=ctx.person_wrote)
 
     # Every model call of the turn, the failed ones too (turn_usage.py).
     turn_usage = TurnUsage(ctx)
@@ -287,6 +345,10 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
         from server.chat.loop_guard import reset_for_turn as _reset_loop_guard
 
         _reset_loop_guard(_scope_id)
+        # So are the grants of the skills the last turn ran.
+        from server.skill_invoke import reset_for_turn as _reset_skill_grants
+
+        _reset_skill_grants(_scope_id)
 
     # Replay protection — skip duplicate tool_use IDs across the stream.
     _seen_tool_ids = BoundedUUIDSet(capacity=256)
@@ -300,6 +362,11 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
     # Cost cap: the first trip forces one final round with tools off (so the
     # turn ends with an answer instead of mid-sentence); the second ends it.
     _budget_finalized = False
+
+    # The last model call that returned: its real prompt size and when it
+    # started. The turn's end hands both on (_TurnEnd).
+    _last_prompt_tokens = 0
+    _last_call_at = ""
 
     for round_num in itertools.count():
         # The cap and the deadline are re-read every round so a live
@@ -337,7 +404,7 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
             from server.chat.engine.midturn_inbox import USER as _MIDTURN_USER
             from server.chat.engine.midturn_inbox import drain as _drain_midturn
 
-            for _entry in _drain_midturn(session_id):
+            for _entry in _drain_midturn(session_id, ctx.slot_token):
                 _remind(messages, _midturn_text(_entry))
                 log.info("Injected mid-turn %s (session %s)", _entry.kind, session_id)
                 if _entry.kind == _MIDTURN_USER:
@@ -346,6 +413,10 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                     # below it, so the answer to it starts a reply of its own
                     # instead of running on in the same bubble.
                     yield f"data: {ndjson_dumps({'midturn_read': {'text': _entry.text}})}\n\n"
+        # An agent's messages, read the same way (server/agents/inbox.py).
+        if ctx.agent_inbox is not None:
+            for _text in ctx.agent_inbox(round_num):
+                _remind(messages, _text)
 
         # Wind-down: tell the model when the round cap is near so it
         # consolidates instead of getting cut off mid-plan. Persisted into
@@ -366,6 +437,7 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
         # cost cap.
         if deadline_hit and not _deadline_finalized:
             _deadline_finalized = True
+            ctx.deadline_forced = True
             _deadline_reminder = (
                 "<system-reminder>Time is up for this turn (the time budget is "
                 "nearly used). Finalize your answer now with what you have; "
@@ -453,6 +525,7 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
             tools=tools,
             messages=_snap_messages,
             effort_label=ctx.effort_label,
+            ultracode=ctx.ultracode,
             is_last_round=is_last_round,
         )
         if callable(getattr(type(ctx.adapter), "wire_request", None)):
@@ -478,6 +551,7 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
         try:
             # ── One model round via the provider adapter ─────────────────────
             round_result: RoundResult | None = None
+            _call_at = datetime.now(UTC).isoformat()
             turn_usage.open_attempt()
             try:
                 adapter_round = ctx.adapter.stream_round(
@@ -485,7 +559,7 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                 )
                 watch = _MessageWatch()
                 round_events = (
-                    _until_user_message(adapter_round, session_id, watch)
+                    _until_user_message(adapter_round, session_id, watch, ctx.slot_token)
                     if ctx.midturn_inbox and not is_last_round
                     else adapter_round
                 )
@@ -684,6 +758,7 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
             _ctx_max = context_window_for(ctx.model_key)
             _usage_frame, _prompt_tokens = turn_usage.finished(usage, round_num, _ctx_max)
             note_prompt_tokens(_scope_id, _prompt_tokens, _ctx_max)
+            _last_prompt_tokens, _last_call_at = _prompt_tokens, _call_at
             yield _usage_frame
 
             # Validate round identities before replay filtering can hide a
@@ -782,7 +857,7 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                 # the drain empties the inbox, so this cannot spin.
                 from server.chat.engine import midturn_inbox as _inbox
 
-                _mid_pending = ctx.midturn_inbox and _inbox.has_pending(session_id)
+                _mid_pending = ctx.midturn_inbox and _inbox.has_pending(session_id, ctx.slot_token)
 
                 # Completion gate: Stop hooks + goal judge. A block
                 # injects the feedback and loops again, bounded by the cap. A
@@ -795,6 +870,23 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                     last_round_not_checked,
                     run_gate_with_progress,
                 )
+
+                # An agent run's SubagentStop hooks (server/agents/
+                # agent_hooks.py): a reason sends the run back, bounded like
+                # the gate below and by the run's own limits.
+                if (
+                    ctx.finish_check is not None
+                    and not _mid_pending
+                    and not is_last_round
+                    and stop_blocks_used < _goal_cap
+                ):
+                    _reason = await ctx.finish_check(
+                        _reply_text(result_content), stop_blocks_used > 0
+                    )
+                    if _reason:
+                        stop_blocks_used += 1
+                        _send_back(messages, result_content, _reason)
+                        continue
 
                 if (
                     not _mid_pending
@@ -848,7 +940,7 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                 if (
                     ctx.midturn_inbox
                     and not is_last_round
-                    and not _inbox.close_if_empty(session_id)
+                    and not _inbox.close_if_empty(session_id, ctx.slot_token)
                 ):
                     log.info(
                         "Mid-turn message arrived after the last drain; "
@@ -890,6 +982,8 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                     round_num,
                 )
 
+                end.context = [*messages, {"role": "assistant", "content": result_content}]
+                end.prompt_tokens, end.last_call_at = _last_prompt_tokens, _last_call_at
                 yield "data: [DONE]\n\n"
                 return
 
@@ -909,6 +1003,8 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                 tool_schemas=tool_schemas,
                 scope_id=_scope_id,
                 round_num=round_num,
+                tools=tools,
+                core_count=core_count,
             )
             async for _frame in _tool_round:
                 yield _frame
@@ -952,5 +1048,7 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
             if _tool_round is not None:
                 await _tool_round.aclose()
 
+    end.context = list(messages)
+    end.prompt_tokens, end.last_call_at = _last_prompt_tokens, _last_call_at
     yield f"data: {ndjson_dumps({'text': '(Reached maximum tool rounds)'})}\n\n"
     yield "data: [DONE]\n\n"

@@ -10,9 +10,9 @@ it opened), and agents approve their own [WS_APPROVAL] gates, so a read-only
 agent could write. Field case: a run offered four tools ran ToolSearch,
 then tools it found there, and saved a file it was never meant to write.
 
-ENTITLED, fixed for the run: the agent's catalog (the chat catalog outside
-ultracode, plus the agent runtime tools, delegation stripped at the depth
-limit) through its own filters (allowed_tools, read_only). The tool executor
+ENTITLED, fixed for the run: the agent's catalog (the chat catalog with the
+Ultracode switch off, so never the Workflow tools, plus the agent runtime
+tools, delegation stripped at the depth limit) through its own filters (allowed_tools, read_only). The tool executor
 refuses every other name, and ToolSearch finds nothing outside it. A call to
 an entitled tool that is not offered yet still runs, as in chat: the boundary
 is the entitlement, not the loading step.
@@ -66,13 +66,14 @@ def started_read_only() -> bool:
     return read_only_scope.get()
 
 
-# Tools that run other agents and return once they finish: Agent (inline;
-# a detached spawn returns at once), Team.create and Skill.run, and the
+# Tools that run other agents and return once they finish: Agent (blocking;
+# a background one returns at once) and Skill.run (a skill with context: fork;
+# called by its own name, server/skill_invoke.py::runs_in_agent), and the
 # blocking waits Job.wait and Workflow.wait (server/tasks/wait.py). Each agent
 # they start or wait on runs on its own round and time limits, so the time the
 # caller spends waiting on them does not use the caller's own time
 # (ToolScope.waited).
-WAITS_ON_AGENTS = frozenset({"Agent", "Team.create", "Skill.run", "Job.wait", "Workflow.wait"})
+WAITS_ON_AGENTS = frozenset({"Agent", "Skill.run", "Job.wait", "Workflow.wait"})
 
 
 @dataclass
@@ -83,7 +84,10 @@ class ToolScope:
     (AgentToolAccess.offered). ``budget`` is the run's live budget
     (server.agents.extensions): REFUSAL_STREAK_LIMIT refused calls in a row
     set its "finish" flag, which the runner reads at the next round start, and
-    the time spent waiting on child agents adds up in its "waited" total."""
+    the time spent waiting on child agents adds up in its "waited" total.
+    While such a wait runs, "waiting" counts it, so the watchdog of the hard
+    deadline (server/agents/run_clock.py) does not take the wait for the
+    run's own time."""
 
     permitted: frozenset[str]
     budget: dict | None = None
@@ -97,8 +101,14 @@ class ToolScope:
     def ran(self) -> None:
         self.refused_in_a_row = 0
 
-    def waited(self, seconds: float) -> None:
+    def begin_wait(self) -> None:
         if self.budget is not None:
+            self.budget["waiting"] = int(self.budget.get("waiting") or 0) + 1
+
+    def waited(self, seconds: float) -> None:
+        """End a wait that ``begin_wait`` started; it took ``seconds``."""
+        if self.budget is not None:
+            self.budget["waiting"] = max(0, int(self.budget.get("waiting") or 0) - 1)
             self.budget["waited"] = float(self.budget.get("waited") or 0.0) + max(0.0, seconds)
 
 
@@ -158,8 +168,8 @@ class AgentToolAccess:
         in_catalog = {t["name"] for t in catalog}
         core = core_names(chat=False)
         # A name in both lists keeps the chat's schema when it is core
-        # (Agent, with isolation and detach) and the runtime's otherwise
-        # (SendMessage.agent, ListAgents), as the agent pool always has.
+        # (Agent) and the runtime's otherwise
+        # (SendMessage.agent), as the agent pool always has.
         runtime = [
             t
             for t in get_agent_runtime_tools(agent_id, depth)
@@ -173,7 +183,7 @@ class AgentToolAccess:
             return _first_of_each_name(filter_tools_for_agent(stripped, config))
 
         self._catalog = entitled(catalog)
-        # The agent runtime tools (messaging, coordination) are offered every
+        # The agent runtime tools (messaging) are offered every
         # round, never deferred.
         self._runtime = entitled(runtime)
         self.scope.permitted = frozenset(t["name"] for t in [*self._catalog, *self._runtime])

@@ -1,9 +1,9 @@
 import React, { useMemo, useRef } from 'react';
-import { useSettingsStore } from '@/stores/settingsStore';
+import { activeUltracode, modelCanOrchestrate, useSettingsStore } from '@/stores/settingsStore';
 import { useDismiss } from '@/hooks/useDismiss';
 import { usePanelRoom } from '@/hooks/usePanelRoom';
 import { effortLabel, thinkingLabel } from '@/utils/effort';
-import { EFFORT_NOTES, THINKING_NOTES } from '@/utils/effortNotes';
+import { EFFORT_NOTES, THINKING_NOTES, ULTRACODE_NOTE, ULTRACODE_UNAVAILABLE_NOTE } from '@/utils/effortNotes';
 import { PERMISSION_MODES } from '@/utils/permissionModes';
 import { ModelDropdown } from './ModelDropdown';
 import { LocalContextWindowSlider } from './LocalContextWindowSlider';
@@ -11,8 +11,8 @@ import { TokenCounter } from './TokenCounter';
 
 /**
  * The composer's controls. Collapsed, each is a capsule: "How it thinks"
- * (model and thinking in short segments), then permissions, then the
- * workspace. A click opens the capsule's labeled panel above the composer,
+ * (model and thinking in short segments, and Ultracode when it is on), then
+ * permissions, then the workspace. A click opens the capsule's labeled panel above the composer,
  * where every setting is named and explained. The parent owns which panel is
  * open, so opening one closes the others and the More menu.
  */
@@ -66,6 +66,10 @@ export const ThinkGroup: React.FC<ThinkGroupProps> = ({
   const setCloudLevel = useSettingsStore((s) => s.setEffortLevel);
   const localLevel = useSettingsStore((s) => s.localThinkingLevel);
   const setLocalLevel = useSettingsStore((s) => s.setLocalThinkingLevel);
+  // What a turn on the selected model sends: the stored switch, gated on the
+  // model. The same selector feeds turnModelSettings and the status strip.
+  const ultracodeOn = useSettingsStore(activeUltracode);
+  const setUltracode = useSettingsStore((s) => s.setUltracode);
   const ref = useRef<HTMLDivElement>(null);
   useDismiss(ref, onClose, { enabled: open });
 
@@ -77,6 +81,7 @@ export const ThinkGroup: React.FC<ThinkGroupProps> = ({
   const labelOf = local ? thinkingLabel : effortLabel;
   const note = (local ? THINKING_NOTES : EFFORT_NOTES)[level] ?? 'Adaptive reasoning depth.';
   const modelName = model?.name ?? (selectedModel || 'No model');
+  const canOrchestrate = modelCanOrchestrate(model);
 
   return (
     <div className="cg-wrap" ref={ref}>
@@ -85,7 +90,7 @@ export const ThinkGroup: React.FC<ThinkGroupProps> = ({
         className={`cg-group${open ? ' open' : ''}`}
         id="thinkGroup"
         aria-expanded={open}
-        aria-label={`How it thinks: ${modelName}${levels.length ? `, thinking ${labelOf(level)}` : ''}`}
+        aria-label={`How it thinks: ${modelName}${levels.length ? `, thinking ${labelOf(level)}` : ''}${ultracodeOn ? ', Ultracode on' : ''}`}
         onClick={onToggle}
       >
         <span className="cg-seg cg-model" title={`Model: ${modelName}`}>{Icon.model}<span className="cg-t">{modelName}</span></span>
@@ -94,6 +99,12 @@ export const ThinkGroup: React.FC<ThinkGroupProps> = ({
             <span className="cg-dv" aria-hidden="true" />
             <span className={`cg-seg cg-think effort-${level}`} title={`Thinking: ${labelOf(level)}`}>{Icon.think}<span className="cg-t">{labelOf(level)}</span></span>
           </>
+        )}
+        {/* Ultracode starts costly runs, so the collapsed composer says when
+         *  it is on. Its text stays at every composer width (the level text
+         *  hides in a narrow one). */}
+        {ultracodeOn && (
+          <span className="cg-seg cg-ultra" title="Ultracode is on: the work is split across parallel agents" data-testid="ultracode-chip"><span className="cg-t">Ultracode</span></span>
         )}
       </button>
       {open && (
@@ -136,6 +147,31 @@ export const ThinkGroup: React.FC<ThinkGroupProps> = ({
               <span className="cg-muted">This model has no thinking levels</span>
             </div>
           )}
+          {/* The one control for workflow orchestration. It stays in the
+           *  panel on a model that cannot orchestrate, disabled and with the
+           *  reason, so the switch never seems to be lost. The stored choice
+           *  is kept and applies again on a model that can. */}
+          <div className="cg-row" data-testid="ultracode-row">
+            <div className="cg-row-label"><b id="ultracodeLabel">Ultracode</b><small>how it splits work</small></div>
+            <div className={`cg-switch${canOrchestrate ? '' : ' off'}`}>
+              <span className="cg-note" id="ultracodeNote" data-testid="ultracode-note">
+                {canOrchestrate ? ULTRACODE_NOTE : ULTRACODE_UNAVAILABLE_NOTE}
+              </span>
+              <label className="toggle-switch">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  aria-labelledby="ultracodeLabel"
+                  aria-describedby="ultracodeNote"
+                  data-testid="ultracode-switch"
+                  checked={ultracodeOn}
+                  disabled={!canOrchestrate}
+                  onChange={(e) => setUltracode(e.target.checked)}
+                />
+                <span className="toggle-slider"></span>
+              </label>
+            </div>
+          </div>
           {local && (
             <div className="cg-row">
               <div className="cg-row-label"><b>Context</b><small>memory it reads</small></div>

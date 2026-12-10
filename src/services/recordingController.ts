@@ -26,17 +26,21 @@ import {
   stopNativeCapture,
 } from '@/services/nativeAudioSource';
 import { NativeAudioMixer } from '@/services/nativeAudioMixer';
+import { audioLossToast, createDeliveryLedger, createPcmQueue } from '@/services/recordingPcmQueue';
 import { acquireNativeMic, isNativeMicAvailable, releaseNativeMic } from '@/services/nativeMicSource';
 import { isNativeTranslationAvailable, translateNative } from '@/services/nativeTranslation';
 import { countActiveSessions, getTranscriptionStore } from '@/stores/sessionRuntimes';
-import {
-  highestSpeakerNumber,
-  nextChunkId,
-  type TranscriptionState,
-} from '@/stores/transcriptionStore';
-import type { StoreApi } from 'zustand/vanilla';
+import { highestSpeakerNumber, nextChunkId } from '@/stores/transcriptionStore';
 import { MAX_ACTIVE_SESSIONS } from '@/hooks/useChatStream';
 import { createStartGuard, StartCancelled } from '@/utils/startGuard';
+import {
+  abandonOwed,
+  followNumbering,
+  onTranscriptResult,
+  owedTranslations,
+  storeChunkId,
+  type Take,
+} from '@/services/recordingTake';
 
 const SAMPLE_RATE = 16000;
 // How much audio we buffer client-side before flushing a chunk to the server.
@@ -60,8 +64,8 @@ let workletNode: AudioWorkletNode | null = null;
  *  worklet alongside the mic. Held so stop() (and the track's own "ended"
  *  event) can detach it from the graph. */
 let tabSourceNode: MediaStreamAudioSourceNode | null = null;
-let pcmBuffer: Float32Array[] = [];
-let pcmBufferLen = 0;
+/** Captured audio not sent yet; it stays queued while the socket is down. */
+const pcm = createPcmQueue();
 let chunkSamples = WHISPER_CHUNK_SAMPLES;
 let watchdogTimer: ReturnType<typeof setInterval> | null = null;
 let pingTimer: ReturnType<typeof setInterval> | null = null;
@@ -102,31 +106,6 @@ function frameDbfs(samples: Float32Array): number | 'silent' {
   return Math.round(10 * Math.log10(sum / samples.length));
 }
 
-/** One recording take, bound at start(). Every socket the take opens (a
- *  watchdog reconnect included) writes into this store, and a result that
- *  lands late (an Apple translation) still reaches it: nothing is routed by
- *  whichever session owns the mic when the frame arrives. The session is
- *  also mirrored in recordingStore.recordingSessionId for the UI. */
-interface Take {
-  sessionId: string;
-  /** Names this recording (one press of Record) for the server. Every
-   *  watchdog reconnect repeats it, so the server hands a dropped socket's
-   *  in-flight sentence to a reconnect of this take only, never to the next
-   *  take. */
-  takeId: string;
-  store: StoreApi<TranscriptionState>;
-  /** Added to every wire chunk_id. The server numbers a session's chunks on
-   *  across reconnects, but from 0 again after an explicit stop or a restart
-   *  of its process, so without it a later take's (or a restarted server's)
-   *  translations and speaker corrections would land on older segments. */
-  chunkBase: number;
-  /** One past the highest store-level chunk id this store has used. */
-  nextId: number;
-  /** Set once the take's first transcript opened its own segment. Speaker
-   *  labels restart with the server's numbering, so a new "Speaker 1" must
-   *  not grow the previous take's last "Speaker 1" segment. */
-  opened: boolean;
-}
 let take: Take | null = null;
 /** Per session, what the last finished take left: one past the highest chunk
  *  id it used, covering ids the store no longer shows (the transcript was
@@ -134,25 +113,6 @@ let take: Take | null = null;
  *  leaves it counting on, and the next take keeps that base so a speaker
  *  correction for one of the earlier chunks still finds it. */
 const finishedTakes = new Map<string, { nextId: number; chunkBase: number }>();
-
-/** The store-level id of a wire chunk id of take `t`. */
-function storeChunkId(t: Take, wireId: number): number {
-  const id = wireId + t.chunkBase;
-  if (id >= t.nextId) t.nextId = id + 1;
-  return id;
-}
-
-/** Called with the first wire chunk id a socket reports. A server that kept
- *  counting numbers it at or past what this store has used, and the base
- *  stays. A lower id means its counter restarted (an explicit stop, or the
- *  backend restarted under a watchdog reconnect): the base moves so that
- *  numbering starts on fresh store ids, and since its speaker labels
- *  restarted too, its first line opens a new segment. */
-function followNumbering(t: Take, wireId: number): void {
-  if (wireId + t.chunkBase >= t.nextId) return;
-  t.chunkBase = t.nextId - wireId;
-  t.opened = false;
-}
 
 function endTake(t: Take): void {
   const prev = finishedTakes.get(t.sessionId);
@@ -168,34 +128,11 @@ function endTake(t: Take): void {
  *  done, which is normally well under a second; the deadline only covers a
  *  server that never answers. */
 export const STOP_SETTLE_DEADLINE_MS = 10_000;
-/** Per socket, the chunk ids it announced as translating on the server whose
- *  line has not arrived. A socket that goes away owing them never delivers
- *  them (the server cancels its decodes), so their markers are dropped rather
- *  than left spinning, and the user is told the lines are missing. Apple
- *  translations run here and are not owed. */
-const owedTranslations = new WeakMap<WebSocket, Set<number>>();
-
-function abandonOwed(t: Take, sock: WebSocket): void {
-  const owed = owedTranslations.get(sock);
-  if (!owed || owed.size === 0) return;
-  const lost = owed.size;
-  t.store.getState().abandonPendingTranslations([...owed]);
-  owed.clear();
-  useUIStore.getState().addToast({
-    type: 'warning',
-    message:
-      `${lost === 1 ? 'A translation' : `${lost} translations`} did not arrive before the ` +
-      'connection to the transcription server closed, so the transcript is missing ' +
-      `${lost === 1 ? 'that line' : 'those lines'}.`,
-    duration: 8000,
-    key: 'recording-translations-lost',
-    source: 'recording',
-  });
-}
-
+/** How long a Stop with audio still queued waits for the socket to reopen. */
+export const STOP_RECONNECT_DEADLINE_MS = 5_000;
 /** A stopped take whose socket has not settled yet. It keeps the recording
  *  slot until then; a start() in the meantime waits for `stopSettled`. */
-let stopping: { sock: WebSocket; settle: () => void } | null = null;
+let stopping: { sock: WebSocket; settle: () => void; sendStop: () => void } | null = null;
 let stopSettled: Promise<void> | null = null;
 
 /** True while the pre-recording model gate downloads weights. A second
@@ -228,65 +165,27 @@ let nativeMicRunning = false;
 /** The recorder's name on the shared native mic (dictation has its own). */
 const RECORDER_MIC_OWNER = 'header-recorder';
 
-function flushPcmBuffer(): void {
-  if (pcmBufferLen === 0) return;
-  if (!ws || ws.readyState !== WebSocket.OPEN) return;
-  const combined = new Float32Array(pcmBufferLen);
-  let offset = 0;
-  for (const chunk of pcmBuffer) {
-    combined.set(chunk, offset);
-    offset += chunk.length;
-  }
-  pcmBuffer = [];
-  pcmBufferLen = 0;
+/** Send the queued audio. False when it could not go: the socket is not
+ *  open, or the send threw. The audio then stays queued. */
+function flushPcmBuffer(): boolean {
+  if (pcm.samples === 0) return true;
+  const sock = ws;
+  const owner = take;
+  if (!owner || !sock || sock.readyState !== WebSocket.OPEN) return false;
+  const pcm16 = pcm.encode();
+  // The mark goes ahead of the audio it describes.
   if (!audioSendMarked) {
     audioSendMarked = true;
-    mark('first_audio_sent', { seconds: Math.round((combined.length / SAMPLE_RATE) * 100) / 100 });
+    mark('first_audio_sent', { seconds: Math.round((pcm16.length / SAMPLE_RATE) * 100) / 100 });
   }
-  const pcm16 = new Int16Array(combined.length);
-  for (let i = 0; i < combined.length; i++) {
-    const s = Math.max(-1, Math.min(1, combined[i]));
-    pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+  try {
+    sock.send(pcm16.buffer);
+  } catch {
+    return false;
   }
-  ws.send(pcm16.buffer);
-}
-
-function onTranscriptResult(
-  t: Take,
-  text: string,
-  speaker: string,
-  chunkId?: number,
-  translating?: boolean,
-  overlap?: boolean,
-): void {
-  if (!text) return;
-  const store = t.store.getState();
-  const segs = store.segments;
-  const lastSeg = segs.length > 0 ? segs[segs.length - 1] : null;
-  const grow = t.opened && lastSeg !== null && lastSeg.speaker === speaker;
-  t.opened = true;
-  if (lastSeg && grow) {
-    // Same speaker still talking: grow the existing segment. The chunk id
-    // is recorded so diarization corrections can split this merge later.
-    store.appendSegmentText(lastSeg.id, text, chunkId, translating);
-  } else {
-    const now = Date.now();
-    store.addSegment({
-      id: crypto.randomUUID(),
-      text,
-      speaker,
-      chunks: chunkId !== undefined ? [{ id: chunkId, start: 0, at: now }] : undefined,
-      pendingTranslations: translating && chunkId !== undefined ? [chunkId] : undefined,
-      // This turn started at a handover with no clean silence, so its first
-      // words may belong to either speaker. Only meaningful on the segment
-      // that opens at the boundary, which is exactly where it is set.
-      overlap: overlap === true ? true : undefined,
-      timestamp: now,
-      edited: false,
-      receivedAt: now,
-      freshIndex: 0,
-    });
-  }
+  pcm.clear();
+  owner.delivery.sent(sock, pcm16.byteLength);
+  return true;
 }
 
 // ── Native (shell) audio source ─────────────────────────────────────────
@@ -338,9 +237,8 @@ function handleNativeAudio(samples: Float32Array, rms: number): void {
     }
     return;
   }
-  pcmBuffer.push(samples);
-  pcmBufferLen += samples.length;
-  if (pcmBufferLen >= chunkSamples) flushPcmBuffer();
+  pcm.push(samples);
+  if (pcm.samples >= chunkSamples) flushPcmBuffer();
 }
 
 /** Silent-capture advisory from the shell (tap running, nothing but zeros).
@@ -365,6 +263,7 @@ function handleNativeError(message: string): void {
   const wasMixed = nativeMixer !== null;
   nativeMixer = null;
   useRecordingStore.getState().setNativeLevel(0);
+  useRecordingStore.getState().updateTakeSources({ native: null });
   useUIStore.getState().addToast({
     type: 'error',
     message: `Native audio capture failed: ${message}`,
@@ -389,6 +288,7 @@ function handleNativeError(message: string): void {
  *  record, so the recording stops (and saves) cleanly. */
 function handleNativeMicError(message: string): void {
   nativeMicRunning = false;
+  useRecordingStore.getState().updateTakeSources({ mic: false });
   useUIStore.getState().addToast({
     type: 'error',
     message: `Microphone stopped: ${message}`,
@@ -433,9 +333,8 @@ function handleMicFrame(input: Float32Array): void {
       }
     }
   }
-  pcmBuffer.push(frame);
-  pcmBufferLen += frame.length;
-  if (pcmBufferLen >= chunkSamples) flushPcmBuffer();
+  pcm.push(frame);
+  if (pcm.samples >= chunkSamples) flushPcmBuffer();
 }
 
 function buildSourceLabel(mic: boolean, nativeName: string | null, tab: boolean): string {
@@ -515,6 +414,8 @@ function connectWS(t: Take): void {
     if (engineOf(activeBackend) !== engineOf(openedOn)) {
       newWs.send(JSON.stringify({ type: 'set_model', backend: activeBackend }));
     }
+    // A Stop that waited for this reconnect: its queued audio, then `stop`.
+    if (stopping?.sock === newWs) stopping.sendStop();
   };
   newWs.onmessage = (event: MessageEvent) => {
     try {
@@ -577,6 +478,9 @@ function connectWS(t: Take): void {
         // The server's answer to stop: every final and translation it had
         // for this take has been sent.
         if (stopping?.sock === newWs) stopping.settle();
+      } else if (msg.type === 'audio_ack') {
+        // The running total of audio bytes the server has received.
+        if (typeof msg.bytes === 'number') t.delivery.confirmed(newWs, msg.bytes);
       } else if (msg.type === 'speaker_update') {
         // Diarization re-clustered and corrected some earlier labels.
         const updates = (Array.isArray(msg.updates) ? msg.updates : []) as {
@@ -748,12 +652,12 @@ async function start(sessionId: string): Promise<void> {
     chunkBase: prev?.chunkBase ?? nextId,
     nextId,
     opened: false,
+    delivery: createDeliveryLedger(),
   };
   take = t;
   rec.setRecordingSession(sessionId);
 
-  pcmBuffer = [];
-  pcmBufferLen = 0;
+  pcm.clear();
   // Size chunks for whichever backend is active at start; a live engine
   // switch updates this via the whisper-set-model event. The gate above
   // already ensured this engine's weights are on disk, so it's the engine
@@ -763,6 +667,9 @@ async function start(sessionId: string): Promise<void> {
 
   useUIStore.getState().showTranscript();
   rec.setRecording(true);
+  // What this take captures, filled in as each source opens. The armed
+  // preferences stay as saved: they describe the next take.
+  rec.setTakeSources({ mic: false, native: null, tab: false });
   connectWS(t);
 
   try {
@@ -793,6 +700,7 @@ async function start(sessionId: string): Promise<void> {
         () => void releaseNativeMic(RECORDER_MIC_OWNER),
       );
       nativeMicRunning = true;
+      useRecordingStore.getState().updateTakeSources({ mic: true });
       mark('mic_ready', { device, source: 'native mic' });
     }
 
@@ -825,6 +733,7 @@ async function start(sessionId: string): Promise<void> {
           () => void stopNativeCapture(),
         );
         nativeCaptureRunning = true;
+        useRecordingStore.getState().updateTakeSources({ native: nativeSel });
         nativeName = nativeSel.name;
         mark('native_started', { source: nativeSel.name });
       } catch (err) {
@@ -853,6 +762,7 @@ async function start(sessionId: string): Promise<void> {
       // a Stop: stop() let go of the owner, and the store stops a stream
       // that lands with no owner.
       const { stream: micStream, context } = await attempt.hold(rec.acquireMic('header-recorder'));
+      useRecordingStore.getState().updateTakeSources({ mic: true });
       mark('mic_ready', { device: micStream.getAudioTracks()[0]?.label ?? '', source: 'webkit mic' });
 
       // Vite BASE_URL so the worklet resolves in dev ('/') and prod
@@ -885,9 +795,11 @@ async function start(sessionId: string): Promise<void> {
         tabSourceNode = context.createMediaStreamSource(tabStream);
         tabSourceNode.connect(workletNode);
         tabMixed = true;
+        useRecordingStore.getState().updateTakeSources({ tab: true });
         // "Stop sharing" ends the track — detach the dead source so it
         // doesn't linger in the graph for the rest of the recording.
         tabTrack.addEventListener('ended', () => {
+          useRecordingStore.getState().updateTakeSources({ tab: false });
           if (tabSourceNode) {
             tabSourceNode.disconnect();
             tabSourceNode = null;
@@ -969,6 +881,7 @@ function releaseSources(): void {
   const rec = useRecordingStore.getState();
   rec.setNativeLevel(0);
   rec.setActiveSourceLabel(null);
+  rec.setTakeSources(null);
   void rec.releaseMic('header-recorder');
   // The tab stream belongs to this recording only (not shared like the
   // mic), so tear it down here — the next recording re-arms it.
@@ -996,8 +909,12 @@ function stop(): void {
   const owner = take;
   useRecordingStore.getState().setRecording(false);
 
-  if (pcmBufferLen > 0) flushPcmBuffer();
+  if (pcm.samples > 0) flushPcmBuffer();
   releaseSources();
+  // Audio still queued was captured while the socket was down: reconnect
+  // (for a bounded time) so it reaches the server before `stop` does.
+  const unsent = owner !== null && pcm.samples > 0;
+  if (unsent) connectWS(owner);
 
   // Settle the transcript before closing the socket. On stop the server
   // decodes the in-flight utterance (Whisper takes hundreds of ms
@@ -1038,6 +955,12 @@ function stop(): void {
       tStore.setInterimText('');
       if (sock) abandonOwed(owner, sock);
     }
+    // Audio the reconnect could not deliver, and audio sent that the server
+    // never confirmed: say how much speech may be missing, before the save.
+    const unconfirmed = owner?.delivery.unconfirmedBytes ?? 0;
+    const loss = audioLossToast(pcm.samples / SAMPLE_RATE, unconfirmed / 2 / SAMPLE_RATE);
+    if (loss) useUIStore.getState().addToast(loss);
+    pcm.clear();
 
     freeSlot(owner, sock);
     stopping = null;
@@ -1050,7 +973,7 @@ function stop(): void {
     resolveSettled();
   };
 
-  if (owner && sock && sock.readyState === WebSocket.OPEN) {
+  if (owner && sock && (unsent || sock.readyState === WebSocket.OPEN)) {
     let done = false;
     let deadline = 0;
     const settle = () => {
@@ -1059,14 +982,21 @@ function stop(): void {
       clearTimeout(deadline);
       finishUp();
     };
-    stopping = { sock, settle };
+    const sendStop = () => {
+      clearTimeout(deadline);
+      deadline = window.setTimeout(settle, STOP_SETTLE_DEADLINE_MS);
+      // Audio that cannot go stays queued, and the take ends with a warning.
+      if (!flushPcmBuffer()) return settle();
+      try {
+        sock.send(JSON.stringify({ type: 'stop' }));
+      } catch {
+        settle();
+      }
+    };
+    stopping = { sock, settle, sendStop };
     stopSettled = new Promise<void>((resolve) => { resolveSettled = resolve; });
-    deadline = window.setTimeout(settle, STOP_SETTLE_DEADLINE_MS);
-    try {
-      sock.send(JSON.stringify({ type: 'stop' }));
-    } catch {
-      settle();
-    }
+    if (sock.readyState === WebSocket.OPEN) sendStop();
+    else deadline = window.setTimeout(settle, STOP_RECONNECT_DEADLINE_MS);
   } else {
     finishUp();
   }

@@ -129,7 +129,7 @@
         <tr><td>Approval router with a server-held pause</td><td>Real consent flow for risky commands</td><td><b>Boundary</b>: the server stashes the paused turn and re-validates the payload itself; the client can't fabricate approval</td></tr>
         <tr><td><code>validate_command</code> (regex deny-list)</td><td>Catches <code>rm -rf /</code>, <code>mkfs</code>, <code>dd of=/dev/…</code>, reads of sensitive paths</td><td><b>Defence-in-depth</b> on every command path, before the command starts; regex-based and bypassable alone</td></tr>
         <tr><td><code>sandbox-exec(5)</code>, in a read-only scope only</td><td>A macOS profile for the commands of plan mode and of read-only agents. It denies each write except <code>/dev</code> and denies reads of the credential stores. When <code>sandbox-exec</code> is not available, the command does not run. All other commands run with no OS sandbox.</td><td><b>Boundary</b> for a read-only scope: the OS refuses a write that the read-only classifier did not find</td></tr>
-        <tr><td>Approval card for the content of a credential store (<code class="path">server/security/secret_reads.py</code>)</td><td>A file read or a command that shows the content of a credential store needs a card in each permission mode, Bypass included. Don't ask mode and unattended runs refuse it.</td><td><b>Boundary</b> for the reads that the command rules find; a script that builds a credential path at run time is not seen</td></tr>
+        <tr><td>Approval card for the content of a credential store (<code class="path">server/security/secret_reads.py</code>)</td><td>A file read or a command that shows the content of a credential store needs a card in each permission mode except Bypass. Don't ask mode and unattended runs refuse it.</td><td><b>Boundary</b> for the reads that the command rules find; a script that builds a credential path at run time is not seen</td></tr>
         <tr><td><code>_AWS_READONLY_GUARD</code> in <code>executors/code.py</code></td><td>Monkey-patches <code>botocore</code> to reject non-read AWS calls</td><td><b>Defence-in-depth only</b>: user code in the same process can <code>del</code> the patch</td></tr>
         <tr><td>Plugin loader (<code>enabled</code> allow-list)</td><td>Dropping a <code>.py</code> into <code>plugins/</code> does nothing until explicitly enabled</td><td><b>Boundary</b> for the drive-by-plugin vector</td></tr>
         <tr><td>Credential environment denylist (<code class="path">server/security/sensitive_env.py</code>)</td><td>Removes the GitHub tokens from the environment of each command, and the GitHub tokens plus the cloud and API keys from every local MCP child process</td><td><b>Defence-in-depth</b>: exact variable names only</td></tr>
@@ -144,7 +144,7 @@
       <a href="arch-sandbox.html#the-sandbox">How a command runs</a>.</p>
     <p>A command can list a credential folder, and a program such as <code>git</code> or
       <code>aws</code> can use its own credentials. A file read or a command that shows the
-      content of a credential store needs an approval card in each permission mode
+      content of a credential store needs an approval card in each permission mode except Bypass
       (<code class="path">server/security/secret_reads.py</code>). Don't ask mode refuses the
       read, and an unattended run refuses it too. The list of credential stores is in
       <code class="path">server/security/sensitive_paths.py</code>. See

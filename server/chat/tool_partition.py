@@ -31,7 +31,7 @@ log = logging.getLogger("whisper-studio")
 # Curated always-advertised set: the primitives nearly every turn touches,
 # the discovery tools themselves (ToolSearch and UseTool can never be
 # deferred: they are the way to every other tool), and the orchestration
-# tools ultracode depends on seeing.
+# tools the Ultracode directive depends on seeing.
 CORE_TOOLS: frozenset[str] = frozenset(
     {
         # files, shell, search
@@ -58,8 +58,8 @@ CORE_TOOLS: frozenset[str] = frozenset(
         "Job",
         # orchestration
         "Agent",
-        # the workflow runtime: in the catalog only in ultracode mode, and
-        # core when it is there (ultracode's directive names it)
+        # the workflow runtime: in the catalog only with the Ultracode
+        # switch on, and core when it is there (the directive names it)
         "Workflow",
     }
 )

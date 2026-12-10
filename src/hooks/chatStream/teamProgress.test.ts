@@ -2,87 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   findMatchingTeamReports,
   foldTeamProgressIntoMap,
-  foldTeamResultsInto,
   spawnLabel,
 } from './teamProgress';
 import type { TeamProgressEvent, ToolUseEvent } from '@/types/chat';
-
-describe('foldTeamResultsInto', () => {
-  it('keeps a stopped agent as such, live row or not, also an older turn_limit row', () => {
-    const fresh = foldTeamResultsInto(undefined, {
-      team_id: 't9',
-      agents: [{ name: 'a', status: 'stopped' }, { name: 'b', status: 'turn_limit' }],
-    });
-    expect(fresh.t9.agents.a.status).toBe('stopped');
-    expect(fresh.t9.agents.b.status).toBe('stopped');
-    const again = foldTeamResultsInto(fresh, { team_id: 't9', agents: [{ name: 'a', status: 'stopped' }] });
-    expect(again.t9.agents.a.status).toBe('stopped');
-  });
-
-  it('builds a completed team report from a fresh payload', () => {
-    const out = foldTeamResultsInto(undefined, {
-      team_id: 't1',
-      team_name: 'Research Team',
-      agents: [
-        { name: 'a1', task: 'investigate', result: 'done', status: 'completed', turns_used: 3 },
-      ],
-    });
-    expect(out.t1.team_name).toBe('Research Team');
-    expect(out.t1.status).toBe('completed');
-    expect(out.t1.agentOrder).toEqual(['a1']);
-    expect(out.t1.agents.a1.status).toBe('completed');
-    expect(out.t1.agents.a1.turns_used).toBe(3);
-    // The report text lives in the agent's record, not on the row.
-    expect(out.t1.agents.a1).not.toHaveProperty('result');
-  });
-
-  it('maps error/failed status onto the failed terminal state', () => {
-    const out = foldTeamResultsInto(undefined, {
-      team_id: 't2',
-      agents: [{ name: 'x', status: 'error' }],
-    });
-    expect(out.t2.agents.x.status).toBe('failed');
-  });
-
-  it('returns a copy of prior unchanged for a non-object payload', () => {
-    const prior = { t9: { team_id: 't9', team_name: 'P', status: 'completed' as const, agents: {}, agentOrder: [] } };
-    const out = foldTeamResultsInto(prior, null);
-    expect(out).toEqual(prior);
-    expect(out).not.toBe(prior); // shallow copy, not the same reference
-  });
-
-  it('ignores a payload with no team_id', () => {
-    expect(foldTeamResultsInto(undefined, { agents: [{ name: 'a' }] })).toEqual({});
-  });
-
-  it('preserves live-fold timestamps when the final payload lands', () => {
-    let map = foldTeamProgressIntoMap(undefined, {
-      phase: 'team_started', team_id: 't8', team_name: 'x', agents: [],
-    } as TeamProgressEvent)!;
-    map = foldTeamProgressIntoMap(map, {
-      phase: 'team_completed', team_id: 't8',
-    } as TeamProgressEvent)!;
-    const out = foldTeamResultsInto(map, { team_id: 't8', agents: [] });
-    expect(out.t8.started_at).toBe(map.t8.started_at);
-    expect(out.t8.completed_at).toBe(map.t8.completed_at);
-  });
-
-  it('merges a second result into an existing team without losing agents', () => {
-    const first = foldTeamResultsInto(undefined, {
-      team_id: 't3',
-      team_name: 'T',
-      agents: [{ name: 'a1', result: 'r1', status: 'completed', stop_reason: 'completed' }],
-    });
-    const second = foldTeamResultsInto(first, {
-      team_id: 't3',
-      agents: [{ name: 'a2', result: 'r2', status: 'failed', stop_reason: 'error' }],
-    });
-    expect(second.t3.agentOrder).toEqual(['a1', 'a2']);
-    expect(second.t3.agents.a1.stop_reason).toBe('completed');
-    expect(second.t3.agents.a2.status).toBe('failed');
-    expect(second.t3.agents.a2.stop_reason).toBe('error');
-  });
-});
 
 describe('foldTeamProgressIntoMap', () => {
   it('builds the scaffold from team_started and tracks per-agent status', () => {
@@ -118,9 +40,9 @@ describe('foldTeamProgressIntoMap', () => {
     expect(early.t2.agents.abc123.task).toBe('full task text');
   });
 
-  it('maps the stopped phase onto the stopped status', () => {
+  it('maps the killed phase onto the stopped status', () => {
     const out = foldTeamProgressIntoMap(undefined, {
-      phase: 'stopped', team_id: 't3', agent_name: 'a',
+      phase: 'killed', team_id: 't3', agent_name: 'a',
     } as TeamProgressEvent)!;
     expect(out.t3.agents.a.status).toBe('stopped');
   });
@@ -156,7 +78,7 @@ describe('foldTeamProgressIntoMap', () => {
       } as TeamProgressEvent)!;
     }
     map = foldTeamProgressIntoMap(map, {
-      phase: 'stopped', team_id: 't6', agent_id: 'a1', turns_used: 450, stop_reason: 'deadline',
+      phase: 'killed', team_id: 't6', agent_id: 'a1', turns_used: 450, stop_reason: 'deadline',
     } as TeamProgressEvent)!;
     expect(map.t6.agents.a1).toEqual({
       name: 'a1', task: '', agent_type: 'general', role: 'team',
@@ -165,17 +87,17 @@ describe('foldTeamProgressIntoMap', () => {
   });
 });
 
-describe('findMatchingTeamReports (Agent one-member teams)', () => {
+describe('findMatchingTeamReports (one card per blocking Agent)', () => {
   const spawnReport = (id: string, name: string) => ({
     team_id: id, team_name: name, status: 'running' as const,
     agents: {}, agentOrder: [],
   });
 
-  it('matches a finished Agent by team_id in its result JSON', () => {
+  it('matches a finished Agent by the card_id in its result JSON', () => {
     const tools: ToolUseEvent[] = [{
       toolId: '1', toolName: 'Agent', status: 'complete',
       input: { task: 'audit the code' },
-      result: JSON.stringify({ team_id: 's1', status: 'completed' }),
+      result: JSON.stringify({ card_id: 's1', status: 'completed' }),
     }];
     const out = findMatchingTeamReports(tools, { s1: spawnReport('s1', 'audit the code') });
     expect(out.map((r) => r.team_id)).toEqual(['s1']);
@@ -203,19 +125,28 @@ describe('findMatchingTeamReports (Agent one-member teams)', () => {
 
   it('returns one report per spawn in a multi-spawn group, in tool order', () => {
     const tools: ToolUseEvent[] = [
-      { toolId: '1', toolName: 'Agent', status: 'complete', input: { task: 'a' }, result: JSON.stringify({ team_id: 'sa' }) },
-      { toolId: '2', toolName: 'Agent', status: 'complete', input: { task: 'b' }, result: JSON.stringify({ team_id: 'sb' }) },
+      { toolId: '1', toolName: 'Agent', status: 'complete', input: { task: 'a' }, result: JSON.stringify({ card_id: 'sa' }) },
+      { toolId: '2', toolName: 'Agent', status: 'complete', input: { task: 'b' }, result: JSON.stringify({ card_id: 'sb' }) },
     ];
     const reports = { sb: spawnReport('sb', 'b'), sa: spawnReport('sa', 'a') };
     expect(findMatchingTeamReports(tools, reports).map((r) => r.team_id)).toEqual(['sa', 'sb']);
   });
 
-  it('skips detached spawns (background-task card, no scaffold)', () => {
+  it('skips background agents (the header task list shows them, no card)', () => {
     const tools: ToolUseEvent[] = [{
       toolId: '1', toolName: 'Agent', status: 'complete',
-      input: { task: 'bg work', detach: true },
+      input: { task: 'bg work', background: true },
     }];
     expect(findMatchingTeamReports(tools, { s4: spawnReport('s4', 'bg work') })).toEqual([]);
+  });
+
+  it('matches a RUNNING Agent by its name before its task', () => {
+    const tools: ToolUseEvent[] = [{
+      toolId: '1', toolName: 'Agent', status: 'running',
+      input: { name: 'license scout', task: 'Look for a LICENSE file' },
+    }];
+    const out = findMatchingTeamReports(tools, { s5: spawnReport('s5', 'license scout') });
+    expect(out.map((r) => r.team_id)).toEqual(['s5']);
   });
 
   it('same-name reports map to distinct spawns instead of duplicating', () => {

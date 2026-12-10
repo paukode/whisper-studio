@@ -30,7 +30,7 @@ const SID = 'sess-approval';
 
 function approval(toolUseId: string): PendingApproval {
   return {
-    cardId: 'card-1',
+    cardId: `card-${toolUseId}`,
     toolUseId,
     action: 'create_branch',
     category: 'cli',
@@ -41,7 +41,7 @@ function approval(toolUseId: string): PendingApproval {
     explanation: null,
     sessionId: SID,
     alwaysAsks: false,
-    turnSettings: { model: 'm', effort_level: 'normal' },
+    turnSettings: { model: 'm', effort_level: 'normal', ultracode: false },
   };
 }
 
@@ -84,7 +84,7 @@ describe('ApprovalBanner', () => {
 
     await waitFor(() => expect(bodies).toHaveLength(1));
     const result = bodies[0].approved_tool_result;
-    expect(result.tool_use_id).toBe('tu_1');
+    expect(result.tool_use_id).toBe('card-tu_1');
     // Truthful outcome: approved, but the operation did NOT happen.
     expect(result.content).toContain('FAILED');
     expect(result.content).toContain('executor unreachable');
@@ -170,11 +170,11 @@ describe('ApprovalBanner', () => {
     // Answering it resumes that session now, not after the first one's turn.
     executeApproval.mockResolvedValueOnce({ ok: true, output: 'b done' });
     fireEvent.click(yes);
-    await waitFor(() => expect(bodies.map((b) => b.approved_tool_result.tool_use_id)).toEqual(['tu_b']));
+    await waitFor(() => expect(bodies.map((b) => b.approved_tool_result.tool_use_id)).toEqual(['card-tu_b']));
 
     finish!({ ok: true, output: 'a done' });
     await waitFor(() => expect(bodies).toHaveLength(2));
-    expect(bodies[1].approved_tool_result.tool_use_id).toBe('tu_a');
+    expect(bodies[1].approved_tool_result.tool_use_id).toBe('card-tu_a');
   });
 
   it('a card in the same session waits while that session runs its approved action', async () => {

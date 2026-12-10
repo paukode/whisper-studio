@@ -4,6 +4,11 @@ user. A model writes the whole list in one Tasks call, which replaces the
 list of the session. The list is the file tasks.json in the session's folder
 (server/infrastructure/session_paths.py) and is cached in memory; it goes
 with the folder when the session is deleted.
+
+An agent has a list of its own (server/agent_scope.py): a Tasks call in an
+agent's run writes tasks.json in the agent's record folder
+(``subagents/<agent_id>/``), so it never replaces the chat's list, and a
+resumed agent finds its own list again.
 """
 
 import json
@@ -13,24 +18,45 @@ import time
 
 from fastapi import APIRouter
 
+from server import agent_scope
 from server.infrastructure import session_paths
 
 log = logging.getLogger("whisper-studio")
 
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
 
-# In-memory cache, keyed by session_id
+# In-memory cache, keyed by agent_scope.key: the session id for the chat's
+# list, the session id and the agent id for an agent's list.
 _task_store: dict[str, list[dict]] = {}
 
 TASK_STATUSES = ("pending", "in_progress", "completed")
 MAX_ITEMS = 100
+# The words of one item: a step is a short line of the Tasks card.
+MAX_ITEM_WORDS = 7
 TASKS_FILE = "tasks.json"
 
 
-def _load(session_id: str) -> list[dict]:
+def _folder(session_id: str, scope: str | None, make: bool) -> str | None:
+    """The folder that holds the list of ``scope``: the session's folder for
+    the chat, the agent's record folder for an agent. ``make`` creates it."""
+    if scope is None:
+        return (
+            session_paths.session_dir(session_id)
+            if make
+            else session_paths.existing(session_id, "")
+        )
+    if make:
+        folder = os.path.join(session_paths.subagents_dir(session_id), scope)
+        os.makedirs(folder, exist_ok=True)
+        return folder
+    agents = session_paths.existing(session_id, session_paths.SUBAGENTS)
+    return os.path.join(agents, scope) if agents else None
+
+
+def _load(session_id: str, scope: str | None) -> list[dict]:
     """The stored list. A session with no file has none; a file that cannot
     be read raises (and nothing is cached), never an empty list."""
-    folder = session_paths.existing(session_id, "")
+    folder = _folder(session_id, scope, make=False)
     path = os.path.join(folder, TASKS_FILE) if folder else ""
     if not path or not os.path.isfile(path):
         return []
@@ -41,9 +67,9 @@ def _load(session_id: str) -> list[dict]:
     return tasks
 
 
-def _save(session_id: str, tasks: list[dict]) -> None:
+def _save(session_id: str, scope: str | None, tasks: list[dict]) -> None:
     """A write error raises, so no caller reports a list it did not save."""
-    path = os.path.join(session_paths.session_dir(session_id), TASKS_FILE)
+    path = os.path.join(_folder(session_id, scope, make=True), TASKS_FILE)
     tmp = f"{path}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(tasks, f, indent=2)
@@ -51,9 +77,12 @@ def _save(session_id: str, tasks: list[dict]) -> None:
 
 
 def get_session_tasks(session_id: str) -> list[dict]:
-    if session_id not in _task_store:
-        _task_store[session_id] = _load(session_id)
-    return list(_task_store[session_id])
+    """The list of the running code: the chat's, or the agent's in an agent."""
+    scope = agent_scope.current()
+    key = agent_scope.key_for(session_id, scope)
+    if key not in _task_store:
+        _task_store[key] = _load(session_id, scope)
+    return list(_task_store[key])
 
 
 class TaskListError(ValueError):
@@ -78,6 +107,12 @@ def _checked(items) -> list[tuple[str, str]]:
         if status not in TASK_STATUSES:
             raise TaskListError(
                 f"Item {number} has the status {status!r}. Use one of: {', '.join(TASK_STATUSES)}."
+            )
+        words = len(content.split())
+        if words > MAX_ITEM_WORDS:
+            raise TaskListError(
+                f"Item {number} has {words} words. Write each item in {MAX_ITEM_WORDS} words "
+                "or fewer (e.g. 'Read the config file'). The list was not changed."
             )
         pairs.append((content.strip(), status))
     active = [n for n, (_, status) in enumerate(pairs, start=1) if status == "in_progress"]
@@ -110,14 +145,23 @@ def set_session_tasks(session_id: str, items) -> list[dict]:
         }
         for number, (content, status) in enumerate(pairs, start=1)
     ]
-    _save(session_id, tasks)
-    _task_store[session_id] = tasks
+    scope = agent_scope.current()
+    _save(session_id, scope, tasks)
+    _task_store[agent_scope.key_for(session_id, scope)] = tasks
     return list(tasks)
 
 
 def clear_session_tasks(session_id: str):
-    """Drop the cached list of a session (its folder holds the file)."""
-    _task_store.pop(session_id, None)
+    """Drop the cached lists of a session and its agents (its folder holds
+    the files)."""
+    for key in [k for k in _task_store if agent_scope.of_session(k, session_id)]:
+        _task_store.pop(key, None)
+
+
+def forget_agent_tasks(session_id: str, scope: str) -> None:
+    """Drop the cached list of one agent when its run ends (its record folder
+    keeps the file for a resume)."""
+    _task_store.pop(agent_scope.key_for(session_id, scope), None)
 
 
 TASKS_TOOL_NAME = "Tasks"
@@ -128,9 +172,10 @@ TASK_TOOLS = [
         "name": TASKS_TOOL_NAME,
         "description": (
             "Write the task list the user sees for a multi-step request. One call "
-            "sends the WHOLE list and replaces the list of this session: to change "
+            "sends the WHOLE list and replaces your list: to change "
             "one status, send every item again with the new status. At most one item "
-            "is in_progress. Send the call in the same round as the tool call that "
+            f"is in_progress. Each item has at most {MAX_ITEM_WORDS} words. Send the call "
+            "in the same round as the tool call that "
             "does the next piece of work, never in a round of its own. The current "
             "list is shown to you in every round, so there is nothing to read back. "
             "An empty list clears it."
@@ -147,7 +192,8 @@ TASK_TOOLS = [
                             "content": {
                                 "type": "string",
                                 "description": (
-                                    "Short step in imperative form (e.g. 'Read the config file')."
+                                    f"A step in the imperative form, {MAX_ITEM_WORDS} words "
+                                    "maximum (e.g. 'Read the config file')."
                                 ),
                             },
                             "status": {

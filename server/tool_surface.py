@@ -212,8 +212,10 @@ MERGED: tuple[Actions | Routed | Steps, ...] = (
         "Skill",
         (
             "Run one of the user's skills (a saved way to do a class of task), or list "
-            "them. With `skill_name` it runs that skill on `input`; with no "
-            "`skill_name` it lists every skill with its description."
+            "them. With `skill_name` it runs that skill on `input`: the skill's "
+            "instructions come back as the tool result, and you follow them. A skill "
+            "that runs in an agent (context: fork) returns the agent's report. With no "
+            "`skill_name` it lists the skills with their descriptions."
         ),
         ("run", "list"),
         _skill_props,
@@ -222,11 +224,6 @@ MERGED: tuple[Actions | Routed | Steps, ...] = (
     ),
     # Agents and work tracking
     Actions(
-        "Team",
-        "A named team of parallel agents for a task with several independent parts.",
-        ("create", "delete"),
-    ),
-    Actions(
         "SendMessage",
         "Send a message to another agent of this session, or to another chat session.",
         ("agent", "session"),
@@ -234,11 +231,11 @@ MERGED: tuple[Actions | Routed | Steps, ...] = (
     Actions(
         "Job",
         (
-            "Background work: a shell command that kept running, a detached agent, or "
+            "Background work: a shell command that kept running, a background agent, or "
             "a workflow run (not the task list). In a chat a finished job reports back "
             "on its own, so do not poll it."
         ),
-        ("output", "status", "wait", "stop"),
+        ("output", "status", "wait", "stop", "list"),
     ),
     Actions(
         "Workflow",

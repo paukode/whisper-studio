@@ -123,7 +123,8 @@ def test_settings_for_build_skips_exactly_the_haiku_passes_in_local_mode(tmp_pat
 def test_direct_haiku_relation_call_is_refused_in_local_mode(set_mode, bedrock_calls):
     set_mode("local")
     out = relations.extract_relations("Bob works at Acme.", ["Bob", "Acme"], "haiku")
-    assert out == [] and bedrock_calls == []
+    # None, not []: the pass did not run, so the file is not recorded as mapped.
+    assert out is None and bedrock_calls == []
 
 
 def test_a_file_indexed_in_local_mode_gets_its_haiku_passes_back_in_hybrid(
@@ -148,6 +149,13 @@ def test_a_file_indexed_in_local_mode_gets_its_haiku_passes_back_in_hybrid(
     pipeline.build(ws)
     assert bedrock_calls == []
 
+    # Haiku answers here: a relation pass that fails is done again by the next
+    # build, and this test is about a pass that ran.
+    def answer(client, *, model_id, **_kw):
+        bedrock_calls.append(model_id)
+        return {"content": [{"type": "text", "text": "[]"}]}
+
+    monkeypatch.setattr("server.costs.calls.invoke_claude", answer)
     set_mode("hybrid")
     assert pipeline.build(ws)["changed_files"] == 1  # the file is redone, not skipped
     assert bedrock_calls  # its chunk header and relations went to Haiku

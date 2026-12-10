@@ -39,8 +39,8 @@ WSDiagram.mount("overview-diagram", {
 
     { id: "trouter", group: "tools", col: 4, row: 0, label: "tool_router", sub: "dispatch", desc: "Pure dispatch: maps each tool call to its executor." },
     { id: "texec", group: "tools", col: 4, row: 1, label: "tool_executor", sub: "SSE + result shaping", desc: "Runs the batch (read-safe tools in parallel, writes serialized), applies permissions, hooks and the loop guard, emits side-effect events, and shapes results." },
-    { id: "agents", group: "agents", col: 4, row: 2, label: "agent runtime", sub: "spawn · teams", desc: "Agent and Team.create run parallel sub-agents, each with its own tool loop." },
-    { id: "ebus", group: "agents", col: 4, row: 3, label: "event bus", sub: "per-session pub/sub", desc: "Fans sub-agent and team activity out to the browser over SSE." },
+    { id: "agents", group: "agents", col: 4, row: 2, label: "agent runtime", sub: "Agent · fork · inbox", desc: "The Agent tool starts sub-agents in the foreground or the background. Each agent has its own tool loop." },
+    { id: "ebus", group: "agents", col: 4, row: 3, label: "event bus", sub: "per-session pub/sub", desc: "Sends the activity of sub-agents to the browser over SSE." },
 
     { id: "ex_web", group: "tools", col: 5, row: 0, label: "web", sub: "search · fetch", desc: "Web search and fetch executors; reach Tavily when a key is configured." },
     { id: "ex_code", group: "tools", col: 5, row: 1, label: "code", sub: "Python", desc: "Runs a Python script for calculation, parsing, and Office or PDF files. The script runs with no OS sandbox outside a read-only scope." },

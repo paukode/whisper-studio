@@ -2,7 +2,7 @@
 
 Maps the harness opts (label/phase/schema/effort/isolation/agentType/model) to
 run_agent kwargs and normalizes the AgentResult back to the JS-facing shape
-``{text, output, usage, status, agent_id, stop_reason, stopped_early}``.
+``{text, notes, output, usage, status, agent_id, stop_reason, stopped_early}``.
 An agent that a limit stopped (round limit, time limit, cost cap, refused
 calls) reports ``status:"incomplete"``: its work is partial, and a script must
 treat it so, never as a finished result. Structured-output validation +
@@ -28,16 +28,14 @@ def _agent_effort(opts: dict, run_effort: str | None) -> str | None:
     onto app labels so one vocabulary reaches both providers; run_agent then
     clamps whatever comes out to the child model's own ladder.
 
-    "ultracode" is deliberately NOT accepted from a script: it is the mode that
-    launched this run, and a child agent inside a workflow does not orchestrate
-    a second one. A script asking for it gets the run's level, which already
-    carries ultracode's reasoning depth.
+    A value that is not a thinking level (absent, misspelt, or the name of a
+    mode) inherits the run's level: a script never invents one.
     """
     from server.infrastructure.effort import known_effort_label
 
     label = known_effort_label(opts.get("effort"))
-    if label is None or label == "ultracode":
-        # Absent, misspelt, or ultracode — inherit rather than invent a level.
+    if label is None:
+        # Absent or not a level: inherit, do not invent one.
         return run_effort
     return label
 
@@ -110,17 +108,21 @@ async def run_workflow_agent(
         log.warning("workflow agent error (run %s): %s", run_id, e)
         return {
             "text": f"[agent error] {e}",
+            "notes": "",
             "output": None,
             "usage": {},
             "status": "failed",
             "agent_id": "",
-            "stop_reason": "error",
+            "stop_reason": "failed",
             "stopped_early": False,
         }
 
     return {
         "model_warning": model_warning,
         "text": res.output or "",
+        # What the runtime says about the run, apart from its report: where
+        # an isolated agent's worktree went, the messages it got.
+        "notes": res.notes or "",
         "output": res.structured_output,
         "usage": res.usage or {},
         "status": agent_status(res),
@@ -134,6 +136,6 @@ def agent_status(res) -> str:
     """The status a script reads for one finished agent: the run's status
     (server.agents.outcome), with a limit stop named ``"incomplete"``, the
     script API's word for partial work a script must not take as finished.
-    A cancel stays ``"stopped"`` and a failure ``"failed"``.
+    A cancel stays ``"killed"`` and a failure ``"failed"``.
     """
     return "incomplete" if res.stopped_early else res.status

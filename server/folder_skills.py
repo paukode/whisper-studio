@@ -111,6 +111,37 @@ def _as_list(value) -> list[str]:
     return [v.strip() for v in str(value).split(",") if v.strip()]
 
 
+def _as_bool(value, default: bool) -> bool:
+    if isinstance(value, bool):
+        return value
+    text = str(value or "").strip().lower()
+    if text in ("true", "yes", "on", "1"):
+        return True
+    if text in ("false", "no", "off", "0"):
+        return False
+    return default
+
+
+def invocation_fields(fm: dict) -> dict:
+    """Who may call a skill and how it runs, from its frontmatter, with the
+    names Claude Code uses (server/skill_invoke.py applies them):
+
+    - ``disable-model-invocation: true``: only the user runs it (``/name``).
+    - ``user-invocable: false``: not in the ``/`` menu; the model can call it.
+    - ``context: fork``: it runs in an agent of the ``agent:`` type (general
+      when none), with the skill's text as the brief.
+    - ``allowed-tools``: tools that need no approval card while it runs.
+    """
+    agent = str(fm.get("agent", "") or "").strip()
+    return {
+        "model_invocable": not _as_bool(fm.get("disable-model-invocation"), False),
+        "user_invocable": _as_bool(fm.get("user-invocable"), True),
+        "fork": str(fm.get("context", "") or "").strip().lower() == "fork",
+        "agent": agent or "general",
+        "allowed_tools": _as_list(fm.get("allowed-tools") or fm.get("allowed_tools")),
+    }
+
+
 def _default_input_schema() -> dict:
     # Claude skills declare no input schema. Provide one optional free-text
     # property so Bedrock never receives an empty-object schema.
@@ -169,21 +200,34 @@ def load_folder_skill(dir_path: str) -> dict | None:
         "is_folder": True,
         "skill_dir": skill_dir,
         "has_scripts": _has_scripts(skill_dir),
-        "allowed_tools": _as_list(fm.get("allowed-tools") or fm.get("allowed_tools")),
         "license": str(fm.get("license", "") or "").strip(),
+        **invocation_fields(fm),
     }
 
 
-def discover_folder_skills(skills_dir: str) -> dict[str, dict]:
-    """Find every folder skill directly under ``skills_dir``."""
+def discover_folder_skills(
+    skills_dir: str, reserved: frozenset[str] | None = None
+) -> dict[str, dict]:
+    """Find every folder skill directly under ``skills_dir``. A skill named
+    after a built-in tool is skipped with a warning (server/skills.py,
+    is_reserved_name); ``reserved`` is a set from reserved_names()."""
+    from server.skills import RESERVED_NAME_RULE, is_reserved_name, reserved_names
+
     out: dict[str, dict] = {}
     if not os.path.isdir(skills_dir):
         return out
+    if reserved is None:
+        reserved = reserved_names()
     for entry in sorted(os.listdir(skills_dir)):
         dpath = os.path.join(skills_dir, entry)
         if not is_folder_skill(dpath):
             continue
         skill = load_folder_skill(dpath)
+        if skill and is_reserved_name(skill["name"], reserved):
+            log.warning(
+                "Skipping folder skill %s: %s (%s)", dpath, RESERVED_NAME_RULE, skill["name"]
+            )
+            continue
         if skill:
             out[skill["name"]] = skill
             log.info("Loaded folder skill: %s (scripts=%s)", skill["name"], skill["has_scripts"])

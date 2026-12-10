@@ -46,6 +46,39 @@ def valid_skill_name(name: str) -> bool:
     return bool(_SKILL_NAME_RE.match(name or ""))
 
 
+def _plain(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", (name or "").lower())
+
+
+def reserved_names() -> frozenset[str]:
+    """The names a skill may not take, in plain form (no case, no
+    separators): every built-in tool id and the tool a model calls for it
+    (``Job.stop`` is Job and jobstop). Built from the app's own tools only,
+    never from the loaded skills, so a skill does not reserve its own name."""
+    from server.chat.tool_pool import builtin_definitions
+    from server.tool_surface import name_of
+
+    ids = [t["name"] for t in builtin_definitions(ultracode=True)]
+    return frozenset(_plain(n) for tool_id in ids for n in (tool_id, name_of(tool_id)))
+
+
+RESERVED_NAME_RULE = (
+    "A skill cannot take the name of a built-in tool or start with mcp_ "
+    "(the MCP tools): the skill would hide that tool"
+)
+
+
+def is_reserved_name(name: str, reserved: frozenset[str] | None = None) -> bool:
+    """Whether ``name`` is a built-in tool's name, whatever its case and
+    separators (``ask_user`` is AskUser), or starts with the ``mcp_`` prefix
+    of the MCP tools. A skill with such a name would replace the built-in
+    tool's schema, routing and limits. ``reserved`` is a set from
+    reserved_names(), for a caller that checks many names."""
+    if skill_name_key(name).startswith("mcp_"):
+        return True
+    return _plain(name) in (reserved if reserved is not None else reserved_names())
+
+
 def skill_name_taken(name: str, ignore: str = "") -> str | None:
     """The loaded skill that already holds ``name``, or None. ``ignore`` is the
     skill being edited or renamed, which may keep its own name. Every save
@@ -99,6 +132,7 @@ def load_skills(skills_dir: str = None) -> dict:
             for sub in os.listdir(fpath):
                 if sub.endswith(".md"):
                     md_files.append((fpath, sub))
+    reserved = reserved_names()
     for parent_dir, fname in md_files:
         filepath = os.path.join(parent_dir, fname)
         try:
@@ -158,6 +192,9 @@ def load_skills(skills_dir: str = None) -> dict:
                     s.strip() for s in frontmatter["style_options"].split(",")
                 ]
             name = frontmatter.get("name", fname.replace(".md", "").replace("-", "_"))
+            if is_reserved_name(name, reserved):
+                log.warning("Skipping skill %s: %s (%s)", filepath, RESERVED_NAME_RULE, name)
+                continue
             # Per-skill model override
             skill_model = frontmatter.get("model", "").strip() or None
             skills[name] = {
@@ -174,13 +211,14 @@ def load_skills(skills_dir: str = None) -> dict:
                     "properties": schema_props,
                     "required": required_fields,
                 },
+                **folder_skills.invocation_fields(frontmatter),
             }
             log.info("Loaded skill: %s (%d triggers)", name, len(skills[name]["triggers"]))
         except Exception as e:
             log.warning("Skipping malformed skill file %s: %s", filepath, e)
             continue
     # Folder skills: a directory with SKILL.md + optional scripts/references/assets.
-    for _fname, _fdef in folder_skills.discover_folder_skills(skills_path).items():
+    for _fname, _fdef in folder_skills.discover_folder_skills(skills_path, reserved).items():
         skills[_fname] = _fdef
     return skills
 
@@ -407,7 +445,7 @@ def get_skill_model(skill_name: str) -> str | None:
     return None
 
 
-def _tool_run_skill(skill_name: str, tool_input: dict) -> str:
+def skill_prompt_text(skill_name: str, tool_input: dict) -> str:
     """Generic handler for prompt-based skills (no executor)."""
     skill = SKILLS[skill_name]
     input_lines = "\n".join(
@@ -428,30 +466,55 @@ def _tool_run_skill(skill_name: str, tool_input: dict) -> str:
     return f"USER REQUEST:\n{input_lines}\n\nSKILL INSTRUCTIONS:\n{body}"
 
 
-def produces_model_prompt(tool_name: str) -> bool:
-    """True when a tool's result is a model PROMPT — skill instructions (or a
-    content executor's style hint / question) wrapped around the user's input —
-    rather than computed data output.
+class ModelPrompt(str):
+    """A tool result that is a prompt for the model: a skill's instructions
+    (or a content executor's style hint or question) around the user's input,
+    not computed data.
 
-    Such results MUST bypass the size cap (server/chat/result_store.py):
-    the instructions sit at the payload's tail (see ``_tool_run_skill`` and the
-    content executors), so a preview of the start silently discards them and
-    leaves the model with a headless transcript it cannot act on. Ordinary data
-    outputs (command results, web/AWS calls) are still capped.
-
-    Fails safe: returns False for unknown/MCP tool names and before skills are
-    loaded (empty ``SKILLS``), so the default remains "cap it".
+    execute_tool makes it, where the result is made, so the kind never
+    depends on the name a call used. The tool gate records it on the call
+    (ToolState.model_prompt, server/tool_executor.py) and the size cap
+    (server/chat/result_store.py) never cuts such a result: the instructions
+    sit at its end, so a preview of the start leaves the model with a text it
+    cannot act on. Every other result (a command's output, the report of a
+    skill that ran in an agent) is a plain str and gets the cap of its tool.
     """
-    skill = SKILLS.get(tool_name)
-    if skill:
-        executor_name = skill.get("executor")
-        if not executor_name:
-            # Prompt / folder skill: _tool_run_skill returns instructions+input.
-            return True
-        # Executor-backed skill: defer to the executor's own declaration.
-        return emits_model_prompt(executor_name)
-    # A bare executor invoked directly as a tool (no skill wrapper).
-    return emits_model_prompt(tool_name)
+
+    __slots__ = ()
+
+
+def prepared_input(skill: dict, tool_input: dict, transcript: str) -> dict:
+    """The arguments a skill runs on, inline or in an agent.
+
+    A skill that works on a transcript expects a chunk of text as its
+    primary argument, usually called ``notes``, ``text`` or ``transcript``.
+    The user message hint already asks the model to pass the transcript.
+    When the model still arrives with an empty or short value and a
+    transcript is in scope, the transcript fills that argument.
+    """
+    if not (transcript and transcript.strip()):
+        return tool_input
+    props = (skill.get("input_schema") or {}).get("properties") or {}
+    for arg_name in ("notes", "text", "transcript"):
+        if arg_name in props:
+            current_val = str(tool_input.get(arg_name, "") or "").strip()
+            # Threshold: a value shorter than the transcript by an order of
+            # magnitude is almost certainly the user's prompt, taken by
+            # mistake in place of the transcript.
+            if len(current_val) < min(40, len(transcript) // 10):
+                return {**tool_input, arg_name: transcript}
+            break
+    return tool_input
+
+
+def _executor_result(executor_name: str, tool_input: dict, transcript: str, attachments):
+    """Run a registered executor. Its text is a ModelPrompt when the executor
+    declares emits_prompt. A request to the app (an AppRequest, a str of its
+    own kind) stays what it is."""
+    output = EXECUTORS[executor_name](tool_input, transcript, attachments)
+    if emits_model_prompt(executor_name) and type(output) is str:
+        return ModelPrompt(output)
+    return output
 
 
 def execute_tool(
@@ -461,25 +524,7 @@ def execute_tool(
         return "[MCP tools must be called via execute_mcp_tool]"
     skill = SKILLS.get(tool_name)
     if skill:
-        # Defensive: a skill that works on a transcript expects a
-        # chunk of text as its primary argument, usually called ``notes``,
-        # ``text``, or ``transcript``. The user message hint already
-        # asks Claude to pass the transcript, but if the model still
-        # arrives here with an empty/short value AND a transcript
-        # is in scope, fall back to the transcript rather than
-        # rendering a useless empty prompt.
-        if transcript and transcript.strip():
-            props = (skill.get("input_schema") or {}).get("properties") or {}
-            for arg_name in ("notes", "text", "transcript"):
-                if arg_name in props:
-                    current_val = str(tool_input.get(arg_name, "") or "").strip()
-                    # Threshold: if the model's value is shorter than
-                    # the transcript by an order of magnitude, it
-                    # almost certainly grabbed the user's prompt by
-                    # mistake instead of the transcript.
-                    if len(current_val) < min(40, len(transcript) // 10):
-                        tool_input = {**tool_input, arg_name: transcript}
-                    break
+        tool_input = prepared_input(skill, tool_input, transcript)
         executor_name = skill.get("executor")
         if executor_name:
             if executor_name not in EXECUTORS:
@@ -488,10 +533,10 @@ def execute_tool(
                     f"Error: skill '{tool_name}' names executor '{executor_name}', "
                     "which is not registered."
                 )
-            return EXECUTORS[executor_name](tool_input, transcript, current_attachments)
-        return _tool_run_skill(tool_name, tool_input)
+            return _executor_result(executor_name, tool_input, transcript, current_attachments)
+        return ModelPrompt(skill_prompt_text(tool_name, tool_input))
     if tool_name in EXECUTORS:
-        return EXECUTORS[tool_name](tool_input, transcript, current_attachments)
+        return _executor_result(tool_name, tool_input, transcript, current_attachments)
     return f"Unknown tool: {tool_name}"
 
 

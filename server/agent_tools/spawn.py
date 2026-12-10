@@ -1,5 +1,9 @@
-"""Single-agent orchestration: spawn (blocking or detached), inter-agent
-messaging, and the active-agent listing.
+"""The one way to start an agent: the Agent tool (blocking or in the
+background), plus messages to agents (Job (action list) lists them).
+
+Parallel work is several Agent calls in one reply, each with background true.
+A running blocking agent is kept in ``_live_runs`` so Stop in the task list or
+the agent pane can cancel it (``stop_live_run``).
 
 No cost is written here: the turn engine logs every agent round once, as it
 runs, under source 'agent'. A run total recorded on top would count the work
@@ -10,21 +14,22 @@ import json
 import logging
 import uuid
 
-from server.agents.journal import RELAY_NOTE, REPORT_CHARS, record_outcome
+from server.agents.journal import RELAY_NOTE, delivered_text, record_outcome, with_notes
+from server.agents.outcome import is_active
 
 log = logging.getLogger("whisper-studio")
 
-# Max concurrently-RUNNING detached agents per session: fire-and-forget
-# spawns must not starve the shared model-call throttle interactive
-# agents use, nor pile up unbounded background work.
+# Max agent jobs of a session that have not ended (pending or running,
+# server.agents.outcome.is_active) when a background agent starts:
+# fire-and-forget spawns must not starve the shared model-call throttle
+# interactive agents use, nor pile up unbounded background work behind the
+# slots of server/tasks/agents.py.
 DETACHED_PER_SESSION_CAP = 8
 
-# Max concurrently-RUNNING live (non-detached) agents per session, counting
-# every Team.create member and every blocking Agent call, nested or
-# not. Without this, one Team.create can fan out arbitrarily wide, and a
-# team member that itself calls Team.create adds its own members to the
-# same unbounded total — the exact shape of a real incident where one
-# request queued 56 agent slots and blew a $600 cost cap.
+# Max concurrently-RUNNING blocking agents per session, nested or not.
+# Without this, agents that start agents add to an unbounded total: the
+# shape of a real incident where one request queued 56 agent slots and blew
+# a $600 cost cap.
 #
 # 16, matching server.agents.providers.base.AGENT_CALL_CONCURRENCY — the ONE
 # knob every agent model call is throttled through (also equal to
@@ -44,7 +49,7 @@ def _try_reserve_agent_slot(session_id: str) -> bool:
     Synchronous and await-free by design: asyncio only switches between
     coroutines at an ``await``, so a check-then-increment with no ``await``
     in between can't race even when many siblings are scheduled together
-    (e.g. Team.create's ``asyncio.gather``). Call ``_release_agent_slot``
+    (several Agent calls of one reply). Call ``_release_agent_slot``
     exactly once for every reservation that returns True, in a ``finally``.
     """
     running = _active_agent_counts.get(session_id, 0)
@@ -61,8 +66,8 @@ def _release_agent_slot(session_id: str) -> None:
 def _concurrency_limit_message() -> str:
     return (
         f"[Concurrency limit] {MAX_CONCURRENT_AGENTS_PER_SESSION} agents are "
-        "already running in this session. Wait for some to finish (Job (action status) "
-        "/ ListAgents) before starting more, or shrink this team."
+        "already running in this session. Wait for some to finish (Job (action list) "
+        "shows them) before starting more."
     )
 
 
@@ -70,7 +75,7 @@ def _budget_exceeded_message(session_id: str) -> str | None:
     """'[Budget exceeded] ...' if this session's cost cap is ALREADY over,
     else None. Checked before dispatching a new agent — not only reactively
     inside its own round loop (server.chat.engine.runner's check_budget call,
-    which is the sole existing call site) — so agent N+1 in a team never
+    which is the sole existing call site), so agent N+1 of one reply never
     starts once agents 1..N's combined spend already cleared the cap. Without
     this, every sibling found out only after starting, each spending real
     tokens (system prompt, tool catalog) to reach its OWN first check —
@@ -89,9 +94,9 @@ def _budget_exceeded_message(session_id: str) -> str | None:
 def _persist_agent_result(
     session_id: str, task: str, agent_type: str, model_id: str | None, result
 ) -> None:
-    """Write a finished team/Agent's result into the durable task
+    """Write a finished Agent's result into the durable task
     registry (server/tasks/registry.py), keyed by its OWN agent_id — the same
-    store a detached agent already lands in (server/tasks/agents.py), so
+    store a background agent already lands in (server/tasks/agents.py), so
     Job.output/Job.status can find it later exactly the same way regardless
     of how the agent was started. Without this, a live agent's output existed
     only in the tool result the calling turn already read once: gone the
@@ -125,10 +130,21 @@ def _persist_agent_result(
             agent_id,
             status=status,
             exit_code=None,
-            result_text=(result.output or "").strip(),
+            result_text=with_notes(result.notes, result.output).strip(),
         )
     except Exception as e:
         log.debug("agent result persistence failed: %s", e)
+    finally:
+        _mark_read(agent_id)
+
+
+def _mark_read(agent_id: str) -> None:
+    """The caller reads a blocking run's report as the tool result, so the
+    next turn's background updates (server/agents/completion_inject.py) do not
+    report it a second time."""
+    from server.agents.completion_inject import mark_delivered
+
+    mark_delivered([agent_id])
 
 
 def _journal_report(agent_id: str, session_id: str) -> str:
@@ -137,7 +153,9 @@ def _journal_report(agent_id: str, session_id: str) -> str:
         from server.agents import journal as journal_mod
 
         rec = journal_mod.load(agent_id, session_id or None) or {}
-        return (rec.get("report") or "").strip()
+        report = rec.get("report") or ""
+        # A report of only whitespace says nothing: the caller's fallback shows.
+        return report if report.strip() else ""
     except Exception:  # noqa: BLE001 - best effort
         return ""
 
@@ -165,6 +183,7 @@ async def _deliver_orphaned_spawn(
         pass
     rec = journal_mod.load(agent_id, session_id or None) or {}
     meta = rec.get("meta") or {}
+    report = rec.get("report") or ""
     emit_agent_report(
         session_id,
         {
@@ -181,10 +200,9 @@ async def _deliver_orphaned_spawn(
                     "agent_id": agent_id,
                     "agent_type": agent_type,
                     "task": task,
-                    "result": (
-                        (rec.get("report") or "").strip()
-                        or "[No record was written before the stop]"
-                    )[:REPORT_CHARS],
+                    "result": delivered_text("", report)
+                    if report.strip()
+                    else "[No record was written before the stop]",
                     **record_outcome(meta),
                 }
             ],
@@ -199,32 +217,58 @@ def _spawn_label(task: str, max_len: int = 60) -> str:
     return first if len(first) <= max_len else first[: max_len - 1].rstrip() + "…"
 
 
-def _start_detached_from_tool(
+# A running blocking agent, by its row's card id: the run's task, and
+# ``stop_requested`` once Stop reached it.
+_live_runs: dict[str, dict] = {}
+
+
+def stop_live_run(card_id: str) -> bool:
+    """Cancel a running blocking Agent. The cancellation reaches run_agent,
+    which publishes the agent's "killed" event before it re-raises; the tool
+    then gives the model the agent's salvage report. False when nothing with
+    that id is running."""
+    run = _live_runs.get(card_id)
+    task = run.get("task") if run else None
+    if task is None or task.done():
+        return False
+    # Flag first, then cancel: the tool tells a user stop from an outer-turn
+    # cancellation by this flag, not by the future's state.
+    run["stop_requested"] = True
+    task.cancel()
+    return True
+
+
+def _known_types_text() -> str:
+    from server.agents.config import spawnable_agent_types
+
+    return ", ".join(t["name"] for t in spawnable_agent_types())
+
+
+def _start_background(
     task: str,
     agent_type: str,
     session_id: str,
     model_id: str | None,
     effort_label: str | None,
-    isolation: str = "none",
+    isolation: str,
+    name: str,
+    fork=None,
 ) -> str:
-    from server.tasks import registry
-    from server.tasks.agents import start_detached_agent
+    from server.tasks.agents import admission_refusal, start_detached_agent
 
-    running = registry.list_tasks(session_id=session_id, status="running", kind="agent")
-    if len(running) >= DETACHED_PER_SESSION_CAP:
-        return json.dumps(
-            {
-                "error": (
-                    f"detached-agent cap reached ({DETACHED_PER_SESSION_CAP} running). "
-                    "Wait for completions (Job (action status)) or stop one (Job (action stop))."
-                )
-            }
-        )
-    # SAFETY DEFAULT: a detached run has no human present, and agents
-    # auto-approve the [WS_APPROVAL] write gate — so detached agents run
-    # under the read-only tool filter UNLESS they write into their own
-    # isolated worktree (blast radius = the worktree, reviewable/mergeable).
-    read_only = isolation != "worktree"
+    refusal = admission_refusal(session_id)
+    if refusal:
+        return json.dumps({"error": refusal})
+    # Started from the chat a person sends: the agent asks in that chat
+    # through approval cards, by the chat's permission mode
+    # (server/approval/agent_asks.py). Started from a run nobody attends
+    # (a scheduled or headless run): it approves its own gated calls, so it
+    # runs under the read-only tool filter UNLESS it writes into its own
+    # worktree (blast radius = the worktree, reviewable before it is applied).
+    from server.approval.agent_asks import started_from_chat
+
+    asks_in_chat = started_from_chat.get()
+    read_only = isolation != "worktree" and not asks_in_chat
     task_id = start_detached_agent(
         task,
         agent_type=agent_type,
@@ -233,23 +277,30 @@ def _start_detached_from_tool(
         effort_label=effort_label,
         read_only=read_only,
         isolation=isolation,
+        agent_name=name,
+        fork=fork,
+        asks_in_chat=asks_in_chat,
     )
     return json.dumps(
         {
             "task_id": task_id,
+            "name": name,
             "status": "started",
-            "detached": True,
+            "background": True,
             "hint": (
                 (
-                    "Running in the background (isolated worktree; on completion "
-                    "its changes are applied uncommitted to the originating "
-                    "branch and the worktree is removed). "
+                    "Running in the background (isolated worktree; when it ends, its "
+                    "changes are applied uncommitted to the branch it started from and "
+                    "the worktree is removed). "
                     if isolation == "worktree"
                     else "Running in the background (read-only). "
+                    if read_only
+                    else "Running in the background. Its gated calls ask the user "
+                    "through approval cards in this chat. "
                 )
                 + "Do not poll it. End the turn or do other work: its "
                 "completion wakes you with the report. To block until it "
-                "finishes, call Job (action wait) with this task_id."
+                "ends, call Job (action wait) with this task_id."
             ),
         }
     )
@@ -265,50 +316,36 @@ async def execute_spawn_agent(
     depth: int = 0,
     team_id: str | None = None,
     event_channel: str | None = None,
+    in_fork: bool = False,
 ) -> str:
-    """Spawn a single agent with full tool loop. The agent inherits the
-    session-selected model (model_id) AND the session's clamped effort,
-    unless the call overrides the model: the top-level ``model`` param (a
-    chat_models config key) wins, else ``agent_definition.model``. An
-    override that cannot be honoured (unknown key, on-device model) falls
-    back to the session model and the warning rides the tool result — the
-    same validated-never-silent contract as a workflow agent() override
-    (server/agents/model_resolve.py).
+    """Start one agent with a full tool loop, the only way the model starts
+    agent work. The agent runs on this chat's model (``model_id``) and effort:
+    a call cannot pick another model.
 
-    ``detach: true`` runs it in the background instead: the tool returns a
-    task_id immediately, progress and completion ride the unified task
-    registry (Job.status/Job.output + a task card + next-turn injection).
+    The type comes only from files: a built-in type, then ~/.whisper/agents,
+    then the project's .whisper/agents (server/agents/config.py). A name that
+    none of them has is refused before anything starts.
 
-    ``agent_definition`` (instead of a registered ``agent_type`` name) builds
-    an EPHEMERAL AgentConfig at call time (server/agents/custom_config.py),
-    never written to disk. It is registered under a synthesized resolution
-    key and that key is used as ``agent_type`` for the rest of this function —
-    the same team scaffolding, run_agent call, and (for detach: true) the same
-    unmodified detached-agent path (server/tasks/agents.py) that a named type
-    goes through, so the ephemeral config gets the identical WRITE_TOOLS /
-    read-only-unless-worktree-isolated guardrails with no separate, laxer
-    code path. ``result.agent_type`` and any team/event display always show
-    the ephemeral definition's clean name, never the synthesized key.
+    ``background: true`` runs it in the background: the tool returns a
+    task_id at once, and progress and completion ride the task registry
+    (Job.status/Job.output, the header pill, a report in a later turn).
 
     ``parent_agent_id``/``depth``/``team_id``/``event_channel`` are set by
-    server.tool_router.route_tool when this call originates from INSIDE
-    another agent's own turn (server.agents.runtime.agent_nesting_ctx) — a
-    nested spawn must inherit the parent's recursion depth (the MAX_DEPTH
-    guard in run_agent() otherwise never trips, since every call through this
-    function defaults to depth=0) and its team_id/event_channel (so the
-    child's live progress nests under the SAME team card as its parent,
-    instead of a fresh, disconnected one). A top-level call from interactive
-    chat leaves all four at their defaults, exactly as before this parameter
-    set existed.
+    server.tool_router.route_tool when the call comes from INSIDE another
+    agent's turn (server.agents.runtime.agent_nesting_ctx): the child takes
+    the parent's depth + 1 (so run_agent's depth guard holds) and the
+    parent's card (``team_id``, the card id of the pinned agent-row frames)
+    and event channel. A top-level call from chat leaves all four unset.
+
+    ``fork: true`` starts the agent with this conversation (server/agents/
+    fork.py): the request the caller's model just answered. ``in_fork`` is
+    True when the caller is itself a fork, which cannot start one.
     """
     # Progress cards go where this turn drains them (a workflow run uses its
     # own channel so a concurrent chat turn never adopts its agents).
     progress_channel = event_channel or session_id
-    # The one text the agent reads, built from the parts of the brief
-    # (server/agents/brief.py). A brief with an empty required part starts
-    # no agent.
     from server.agents.brief import compose
-    from server.agents.model_resolve import resolve_model_override
+    from server.agents.config import UnknownAgentType, get_agent_config
     from server.agents.runtime import run_agent
     from server.tool_inputs import ToolInputError
 
@@ -316,28 +353,52 @@ async def execute_spawn_agent(
         task = compose(tool_input)
     except ToolInputError as exc:
         return f"Error: {exc}"
+    fork = None
+    if tool_input.get("fork"):
+        from server.agents.fork import fork_source
+
+        if in_fork:
+            return (
+                "Error: a fork cannot start a fork, so no agent started. Start a fresh "
+                "agent (leave fork out) with a brief that gives it what it needs."
+            )
+        if str(tool_input.get("agent_type") or "").strip():
+            return (
+                "Error: a fork runs as this conversation, so it has no agent type. "
+                "Leave agent_type out, or leave fork out to start an agent of that type."
+            )
+        fork = fork_source.get()
+        if fork is None:
+            return "Error: this call has no conversation to fork, so no agent started."
+    agent_type = str(tool_input.get("agent_type") or "").strip() or "general"
+    try:
+        get_agent_config(agent_type)
+    except UnknownAgentType:
+        return (
+            f"Error: no agent type is named {agent_type!r}, so no agent started. "
+            f"The types are: {_known_types_text()}. An agent file adds a type."
+        )
+    if fork is not None:
+        from server.agents.fork import FORK_TYPE
+
+        # The rows and the record name the run a fork.
+        agent_type = FORK_TYPE
     isolation = tool_input.get("isolation") or "none"
-
-    agent_definition = tool_input.get("agent_definition")
-    if not isinstance(agent_definition, dict):
-        agent_definition = None
-
-    requested_model = tool_input.get("model") or ((agent_definition or {}).get("model") or None)
-    model_id, model_key, model_warning = resolve_model_override(requested_model, model_id)
-    if model_warning:
-        log.warning("Agent model override: %s", model_warning)
+    background = bool(tool_input.get("background"))
+    # The row is named after the agent's name, else the task alone (not the
+    # whole brief).
+    label = _spawn_label(str(tool_input.get("name") or tool_input.get("task") or ""))
 
     if parent_agent_id is not None:
-        # Nested: this Agent call was made FROM INSIDE another agent's
-        # own turn (server.tool_router.route_tool read the ambient
-        # server.agents.runtime.agent_nesting_ctx). No fresh team wrapper —
-        # the child's live progress nests directly under the PARENT's own
-        # team card (team_id/event_channel inherited from it), and depth is
-        # the parent's own depth + 1 so run_agent's MAX_DEPTH recursion guard
-        # actually holds (every OTHER call through this function defaults to
-        # depth=0, which would let an agent-spawns-agent chain recurse
-        # forever). A nested spawn has no detach, no ephemeral
-        # agent_definition and no isolation.
+        # Nested: this Agent call was made FROM INSIDE another agent's own
+        # turn. The child's live progress nests under the PARENT's card, and
+        # it runs while the parent waits: an agent's own agents run in the
+        # foreground in the parent's checkout.
+        if background or isolation != "none":
+            return (
+                "Error: an agent's own agents run in the foreground in its checkout. "
+                "Call Agent again without background and isolation."
+            )
         _budget_msg = _budget_exceeded_message(session_id)
         if _budget_msg:
             return _budget_msg
@@ -346,111 +407,68 @@ async def execute_spawn_agent(
         try:
             result = await run_agent(
                 task,
-                agent_type=tool_input.get("agent_type", "general"),
+                agent_type=agent_type,
                 effort_label=effort_label,
                 parent_agent_id=parent_agent_id,
                 session_id=session_id,
                 depth=depth + 1,
-                # Without an explicit override the child inherits the parent's
-                # (session) model rather than its agent-type default, so the
+                agent_name=label,
+                # The child runs on the parent's (the chat's) model, so the
                 # whole tree uses one model.
                 model_id_override=model_id,
                 team_id=team_id,
                 event_channel=event_channel,
+                fork=fork,
             )
         finally:
             _release_agent_slot(session_id)
-        _persist_agent_result(
-            session_id, task, tool_input.get("agent_type", "general"), model_id, result
-        )
-        warning_line = f"[model override] {model_warning}\n" if model_warning else ""
-        stop_reason = result.stop_reason
+        _persist_agent_result(session_id, task, agent_type, model_id, result)
         return (
-            f"{warning_line}"
             f"[Agent {result.agent_id} ({result.agent_type})] "
-            f"Status: {result.status} ({stop_reason}), Turns: {result.turns_used}\n"
+            f"Status: {result.status} ({result.stop_reason}), Turns: {result.turns_used}\n"
             f"{RELAY_NOTE}\n"
-            f"Output:\n{result.output}"
+            # The run's notes come before the report: the report's last line
+            # stays the last line (server/agents/run_result.py).
+            f"Output:\n{with_notes(result.notes, result.output)}"
         )
 
-    # `agent_type` is the string threaded into run_agent/get_agent_config for
-    # LOOKUP; `display_agent_type` is what shows up in events/labels. They
-    # diverge only for an ephemeral definition (lookup = synthesized key,
-    # display = the clean name the model gave it).
-    agent_type = tool_input.get("agent_type", "general")
-    display_agent_type = agent_type
-    ephemeral_meta: dict | None = None
-
-    if agent_definition is not None and str(agent_definition.get("name") or "").strip():
-        from server.agents.custom_config import register_ephemeral_type
-
-        agent_type, _ephemeral_config, ephemeral_meta = register_ephemeral_type(
-            session_id, agent_definition
+    if background:
+        return _start_background(
+            task, agent_type, session_id, model_id, effort_label, isolation, label, fork
         )
-        display_agent_type = ephemeral_meta["name"]
 
-    if tool_input.get("detach"):
-        out = _start_detached_from_tool(
-            task, agent_type, session_id, model_id, effort_label, isolation
-        )
-        if ephemeral_meta or requested_model:
-            payload = json.loads(out)
-            if ephemeral_meta:
-                payload["ephemeral_type"] = ephemeral_meta
-            if requested_model:
-                # Empty model_key ⇒ the override fell back to the session model.
-                payload["model_key"] = model_key or None
-                if model_warning:
-                    payload["model_warning"] = model_warning
-            out = json.dumps(payload)
-        return out
-
-    # Live (non-detached) spawns share the same session-wide concurrency cap
-    # and pre-flight budget check as Team.create members: a blocking
-    # Agent call is still a new agent starting, and detached agents
-    # already have their own separate cap above, so these checks sit after
-    # that branch returns.
+    # A blocking agent shares the session-wide concurrency cap and the
+    # pre-flight budget check; background agents have their own cap above.
     _budget_msg = _budget_exceeded_message(session_id)
     if _budget_msg:
         return json.dumps({"status": "failed", "output": _budget_msg})
     if not _try_reserve_agent_slot(session_id):
         return json.dumps({"status": "failed", "output": _concurrency_limit_message()})
 
-    # Wrap the single agent in a one-member "team" so its live events fold
-    # into an agent row (the same view Team.create gets) instead of the
-    # detail-less AgentCard summary. Without a team_id the frontend fold drops
-    # every per-agent event, so a bare Agent was only ever
-    # clickable-when-done and showed no state.
-    # Registering in _teams (with the run wrapped in a named task) is what lets
-    # Stop in the task list or agent pane cancel it (cancel_task, then
-    # stop_team) exactly like a Team.create fan-out.
+    # The agent gets a card of its own so its live events fold into an agent
+    # row: the frontend folds per-agent events by the card id (``team_id`` in
+    # the pinned frames). Keeping the run in _live_runs is what lets Stop in
+    # the task list or the agent pane cancel it (cancel_task, then
+    # stop_live_run).
     import asyncio
 
-    from server.agent_tools.teams import _teams
     from server.agents.event_bus import event_bus
 
-    team_id = uuid.uuid4().hex[:8]
-    # The row is named after the task alone, not the whole brief.
-    agent_label = _spawn_label(str(tool_input.get("task") or ""))
-    _teams[team_id] = {
-        "name": agent_label,
-        "description": "",
-        "session_id": session_id,
-        "agents": [],
-    }
+    card_id = uuid.uuid4().hex[:8]
+    _live_runs[card_id] = {"session_id": session_id}
     if progress_channel:
         event_bus.publish(
             progress_channel,
             {
                 "phase": "team_started",
-                "team_id": team_id,
-                "team_name": agent_label,
+                "team_id": card_id,
+                "team_name": label,
                 "description": "",
                 "agents": [
                     {
-                        "name": agent_label,
+                        "name": label,
                         "task": task,
-                        "agent_type": display_agent_type,
+                        "agent_type": agent_type,
                         "role": "team",
                     }
                 ],
@@ -465,186 +483,255 @@ async def execute_spawn_agent(
             task,
             agent_type=agent_type,
             session_id=session_id,
-            agent_name=agent_label,
-            team_id=team_id,
+            # The chat's own agent is the first level (MAX_AGENT_DEPTH).
+            depth=depth + 1,
+            agent_name=label,
+            team_id=card_id,
             event_channel=event_channel,
             model_id_override=model_id,
             effort_label=effort_label,
             isolation=isolation,
             agent_id=spawn_agent_id,
+            fork=fork,
         )
     )
-    _teams[team_id]["task"] = run_task
+    _live_runs[card_id]["task"] = run_task
 
     stopped_by_user = False
     try:
         result = await run_task
     except asyncio.CancelledError:
-        if not _teams.get(team_id, {}).get("stop_requested"):
+        if not _live_runs.get(card_id, {}).get("stop_requested"):
             # Outer turn cancelled (ESC / stream disconnect / shutdown): nobody
             # will read this tool result, so the agent's salvage report goes
             # into the session as a row the next turn reads.
             run_task.cancel()
             await _deliver_orphaned_spawn(
-                session_id, team_id, agent_label, display_agent_type, task, spawn_agent_id, run_task
+                session_id, card_id, label, agent_type, task, spawn_agent_id, run_task
             )
             raise
-        # Stop button: the agent already published its "stopped" event; give the
+        # Stop button: the agent already published its "killed" event; give the
         # model its salvage report instead of an exception.
         stopped_by_user = True
         result = None
     finally:
         _release_agent_slot(session_id)
-        _teams.get(team_id, {}).pop("task", None)
-        # team_completed must fire on EVERY exit — skipping it on the exception
+        _live_runs.pop(card_id, None)
+        # The card's end must fire on EVERY exit: skipping it on the exception
         # paths left the card stuck at "running" forever.
         if progress_channel:
             event_bus.publish(
                 progress_channel,
                 {
                     "phase": "team_completed",
-                    "team_id": team_id,
-                    "team_name": agent_label,
+                    "team_id": card_id,
+                    "team_name": label,
                     "agents_completed": 1,
                 },
             )
 
     if stopped_by_user:
-        stopped_payload = {
-            "agent_id": spawn_agent_id,
-            "agent_type": display_agent_type,
-            "team_id": team_id,
-            "status": "stopped",
-            "stop_reason": "cancelled",
-            "output": _journal_report(spawn_agent_id, session_id) or "[Stopped by user]",
-            "relay": RELAY_NOTE,
-        }
-        if ephemeral_meta:
-            stopped_payload["ephemeral_type"] = ephemeral_meta
-        return json.dumps(stopped_payload)
+        _mark_read(spawn_agent_id)
+        return json.dumps(
+            {
+                "agent_id": spawn_agent_id,
+                "name": label,
+                "card_id": card_id,
+                "agent_type": agent_type,
+                "status": "killed",
+                "stop_reason": "cancelled",
+                "output": _journal_report(spawn_agent_id, session_id) or "[Stopped by user]",
+                "relay": RELAY_NOTE,
+            }
+        )
 
-    _persist_agent_result(session_id, task, display_agent_type, model_id, result)
+    _persist_agent_result(session_id, task, agent_type, model_id, result)
 
     # Pre-flight failures (data-retention gate, no cloud model, depth cap)
-    # return status="failed" WITHOUT emitting any per-agent event — publish a
+    # return status="failed" WITHOUT emitting any per-agent event: publish a
     # synthetic one so the card's row shows the failure instead of a
-    # forever-pending spinner under a "completed" team.
+    # forever-pending spinner.
     if progress_channel and result.status == "failed" and not result.agent_id:
         event_bus.publish(
             progress_channel,
             {
                 "phase": "failed",
-                "team_id": team_id,
-                "agent_name": agent_label,
-                "agent_type": display_agent_type,
+                "team_id": card_id,
+                "agent_name": label,
+                "agent_type": agent_type,
                 "error": (result.output or "")[:500],
             },
         )
 
     from server.tool_surface import mention
 
-    result_payload = {
+    reply = {
         "agent_id": result.agent_id,
+        # This assignment's run: a resume of the same agent is a new run.
+        "run_id": result.run_id,
+        "name": label,
+        # The agent row's id: the chat view finds the agent's card by it.
+        "card_id": card_id,
         "agent_type": result.agent_type,
-        "team_id": team_id,
         "status": result.status,
         "stop_reason": result.stop_reason,
         "turns_used": result.turns_used,
         # The parent model reads these: the names it calls the tools by.
         "tools_called": [mention(name) for name in result.tools_called],
         "usage": result.usage,
+        # The report alone: its last line is the agent's own.
         "output": result.output,
         "relay": RELAY_NOTE,
     }
-    if requested_model:
-        # The key the work ACTUALLY ran on (empty ⇒ fell back to the session
-        # model), plus the reason when the override could not be honoured.
-        result_payload["model_key"] = model_key or None
-        if model_warning:
-            result_payload["model_warning"] = model_warning
-    if ephemeral_meta:
-        result_payload["ephemeral_type"] = ephemeral_meta
-    return json.dumps(result_payload)
+    if result.notes:
+        # What the runtime says about the run (message receipts, the worktree).
+        reply["notes"] = result.notes
+    return json.dumps(reply)
+
+
+def _agent_id_for(target: str, session_id: str) -> str:
+    """The agent a SendMessage names: an agent id as it is, else the newest
+    agent of this session with that name (a running one first)."""
+    from server.agents.registry import agent_registry
+
+    if agent_registry.get(target) is not None:
+        return target
+    from server.agents import journal as _journal
+
+    if _journal.find_dir(target):
+        return target
+    try:
+        from server.tasks import registry
+
+        rows = registry.list_tasks(session_id=session_id, kind="agent", limit=200)
+    except Exception:  # noqa: BLE001 - no registry, no names
+        return target
+    wanted = target.strip().lower()
+    named = [
+        r for r in rows if str((r.get("meta") or {}).get("agent_name") or "").lower() == wanted
+    ]
+    named.sort(key=lambda r: not is_active(r.get("status")))
+    return named[0]["task_id"] if named else target
+
+
+def _scheduled_run_reply(message_id: str, to_id: str) -> dict:
+    return {
+        "message_id": message_id,
+        "to": to_id,
+        "status": "queued",
+        "note": (
+            "A run of the agent waits for a slot. It reads this message in the first "
+            "round of that run; no second run starts. The notes of its result say "
+            "when it read it."
+        ),
+    }
+
+
+def _queued_for_a_scheduled_run(from_id: str, to_id: str, content: str) -> dict:
+    """Queue a message for an agent whose run is scheduled and has not
+    started. A resume reads it as a follow-up, a first run as a message."""
+    from server.agents import journal as _journal
+    from server.agents.messaging import message_bus
+
+    is_resume = bool(_journal.find_dir(to_id))
+    msg = message_bus.send(from_id, to_id, content, follow_up=is_resume)
+    return _scheduled_run_reply(msg.message_id, to_id)
 
 
 def execute_send_message(tool_input: dict, session_id: str, from_id: str = "main") -> str:
-    """Send inter-agent message.
+    """Queue a message for an agent and reply with its id.
 
-    ``from_id`` defaults to "main" (interactive chat, i.e. no particular
-    agent is the sender). server.tool_router.route_tool passes the REAL
-    calling agent's id here when this call originates from inside an
-    agent's own turn (server.agents.runtime.agent_nesting_ctx), so a
-    receiving agent's mailbox shows the true sender instead of "main".
-    A broadcast reaches the agents of ``session_id`` (the calling turn's).
+    A running agent reads its inbox at the start of each round
+    (server/agents/inbox.py), so the message reaches it in its next round and
+    the notes of its result say when it was read. An agent whose run waits
+    for a slot (a pending job, or a resume that an earlier message scheduled)
+    reads it in the first round of that run: no second run starts. An agent
+    with no run is resumed with its stored context (server/tasks/agents.py
+    resume_agent) and reads the message in its first round; with no stored
+    record the call fails and nothing stays queued. A resume is one more job
+    of the session: at DETACHED_PER_SESSION_CAP it is refused before its
+    message is queued, and messages already in the inbox stay.
+
+    ``from_id`` is "main" for the chat; server.tool_router.route_tool passes
+    the calling agent's id for a call from inside an agent's own turn
+    (server.agents.runtime.agent_nesting_ctx). A broadcast reaches the agents
+    of ``session_id`` (the calling turn's).
     """
     from server.agents.messaging import message_bus
 
-    to_id = tool_input.get("to_agent_id", "")
-    content = tool_input.get("content", "")
-    is_broadcast = tool_input.get("broadcast", False)
-
-    if is_broadcast:
-        count = message_bus.broadcast(from_id, content, session_id)
-        return json.dumps({"sent": True, "broadcast": True, "recipients": count})
-    elif to_id:
-        from server.agents.registry import agent_registry
-
-        info = agent_registry.get(to_id)
-        if info is None or info.status != "running":
-            # A finished or interrupted agent keeps its record; a message to it
-            # resumes the run with that context and the reply lands in the
-            # session as an agent report (Claude Code's SendMessage habit).
-            from server.agents import journal as _journal
-
-            if _journal.find_dir(to_id):
-                from server.tasks.agents import resume_agent
-
-                try:
-                    resume_agent(
-                        to_id,
-                        content,
-                        session_id=session_id or getattr(info, "session_id", "") or "",
-                    )
-                except Exception as e:  # noqa: BLE001 - report, never raise into the tool
-                    return json.dumps({"error": f"could not resume agent {to_id}: {e}"})
-                return json.dumps(
-                    {
-                        "sent": True,
-                        "to": to_id,
-                        "resumed": True,
-                        "note": (
-                            "The agent was not running. It has been resumed with its stored "
-                            "context; its reply lands in this session as an agent report "
-                            f"(Job (action output) {to_id} shows progress)."
-                        ),
-                    }
-                )
-            elif info is None:
-                return json.dumps({"error": f"no agent {to_id} is running or recorded"})
-        message_bus.send(from_id, to_id, content)
-        return json.dumps({"sent": True, "to": to_id})
-    else:
+    to_id = str(tool_input.get("to_agent_id") or "").strip()
+    content = str(tool_input.get("content") or "")
+    if tool_input.get("broadcast", False):
+        sent = message_bus.broadcast(from_id, content, session_id)
+        return json.dumps(
+            {
+                "status": "queued",
+                "broadcast": True,
+                "recipients": len(sent),
+                "message_ids": [m.message_id for m in sent],
+            }
+        )
+    if not to_id:
         return json.dumps({"error": "specify to_agent_id or set broadcast=true"})
+    to_id = _agent_id_for(to_id, session_id)
 
-
-def execute_list_agents(session_id: str) -> str:
-    """List active agents."""
+    from server.agents import journal as _journal
     from server.agents.registry import agent_registry
 
-    agents = agent_registry.list_all(session_id)
+    info = agent_registry.get(to_id)
+    state = info.status if info is not None else ""
+    if state == "running":
+        msg = message_bus.send(from_id, to_id, content)
+        return json.dumps(
+            {
+                "message_id": msg.message_id,
+                "to": to_id,
+                "status": "queued",
+                "note": (
+                    "The agent reads it at the start of its next round. The notes of "
+                    "its result say when it read it, or that it ended first."
+                ),
+            }
+        )
+    if state == "pending":
+        return json.dumps(_queued_for_a_scheduled_run(from_id, to_id, content))
+    if not _journal.find_dir(to_id):
+        from server.tasks import registry
+
+        if info is None and registry.get_task(to_id) is None:
+            return json.dumps({"error": f"no agent {to_id} is running or recorded"})
+        return json.dumps(
+            {"error": f"agent {to_id} is not running and has no stored record to resume"}
+        )
+    from server.tasks.agents import admission_refusal, resume_agent
+
+    # A resume is one more job of the session: refused at the cap before the
+    # message is queued, so a refusal leaves the inbox as it was.
+    refusal = admission_refusal(session_id)
+    if refusal:
+        return json.dumps({"error": f"could not resume agent {to_id}: {refusal}"})
+    msg = message_bus.send(from_id, to_id, content, follow_up=True)
+    try:
+        # The caller's own session: the record must name it as its owner
+        # (server/agents/runtime_support.py saved_run).
+        scheduled = resume_agent(to_id, content, session_id=session_id)
+    except Exception as e:  # noqa: BLE001 - report, never raise into the tool
+        # Only this message goes: others queued for the agent stay.
+        message_bus.discard(to_id, msg.message_id)
+        return json.dumps({"error": f"could not resume agent {to_id}: {e}"})
+    if not scheduled:
+        # Another caller claimed the run first: this message is in its inbox.
+        return json.dumps(_scheduled_run_reply(msg.message_id, to_id))
     return json.dumps(
         {
-            "agents": [
-                {
-                    "agent_id": a.agent_id,
-                    "agent_type": a.agent_type,
-                    "status": a.status,
-                    "task": a.task[:200],
-                    "parent_id": a.parent_id,
-                    "model": a.model,
-                }
-                for a in agents
-            ],
-            "count": len(agents),
+            "message_id": msg.message_id,
+            "to": to_id,
+            "status": "queued",
+            "resumed": True,
+            "note": (
+                "The agent was not running. It resumes with its stored context and "
+                "reads this message in its first round; its reply lands in this session "
+                f"as an agent report (Job (action output) {to_id} shows progress)."
+            ),
         }
     )

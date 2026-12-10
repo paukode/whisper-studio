@@ -8,7 +8,8 @@ Config schema v2 (nested by event):
         "Stop": [...], ...}}
 
 Matcher: exact name, "*", pipe-list ("a|b"), or "/regex/". Events without a
-tool (Stop, SessionStart) ignore it.
+tool (Stop, SessionStart) ignore it. SubagentStart and SubagentStop match it
+against the agent type.
 """
 
 from __future__ import annotations
@@ -24,6 +25,10 @@ HOOK_EVENTS = (
     "PostToolUse",
     "PostToolUseFailure",
     "Stop",
+    # An agent run's start and end (server/agents/agent_hooks.py). Their
+    # matcher selects agent types.
+    "SubagentStart",
+    "SubagentStop",
 )
 
 STDIN_SCHEMA_VERSION = 1

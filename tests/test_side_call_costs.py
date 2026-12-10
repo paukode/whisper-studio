@@ -346,6 +346,64 @@ def _gpt_distill_adapter(monkeypatch, stream):
     return OpenAIBedrockAdapter(model_key="opus5.0", model_id="openai.gpt"), posted
 
 
+@pytest.mark.parametrize("hits_cap", [True, False], ids=["at-cap", "under-cap"])
+def test_queued_gpt_extraction_rechecks_daily_spend(monkeypatch, hits_cap):
+    from server.agents.providers import openai as gpt
+
+    monkeypatch.setattr("server.costs.budget.load_config", lambda: {"max_daily_cost_usd": 1.0})
+    delta = SimpleNamespace(type="response.output_text.delta", delta='{"ok": true}')
+    adapter, posted = _gpt_distill_adapter(monkeypatch, _GptDistillStream([delta]))
+    slots = asyncio.Semaphore(0)
+
+    def other_call_finishes():
+        tracker.record_turn(
+            "other-session", 1, "sonnet5.5", 500_000 if hits_cap else 1, 0, source="chat"
+        )
+        slots.release()
+
+    def busy_slot():
+        # The other session records its spend while this call is suspended in acquire().
+        asyncio.get_running_loop().call_soon(other_call_finishes)
+        return slots
+
+    monkeypatch.setattr(gpt, "_sem", busy_slot)
+    out, _total = _distill(adapter, "queued")
+
+    assert len(posted) == (0 if hits_cap else 1)
+    assert len(session_cost_rows("queued")) == len(posted)
+    assert out == (None if hits_cap else {"ok": True})
+
+
+@pytest.mark.parametrize("hits_cap", [True, False], ids=["at-cap", "under-cap"])
+def test_queued_claude_repair_rechecks_session_spend(monkeypatch, hits_cap):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from server.agents.providers.anthropic import AnthropicBedrockAdapter
+
+    monkeypatch.setattr("server.costs.budget.load_config", lambda: {"max_session_cost_usd": 1.0})
+    adapter = AnthropicBedrockAdapter(model_key="opus5.0", model_id="m")
+    adapter._bedrock = _DistillBedrock([({}, None, None), ({"ok": True}, None, None)])
+
+    def sibling_finishes():
+        tracker.record_turn("queued", 1, "sonnet5.5", 500_000 if hits_cap else 1, 0, source="chat")
+
+    class BusyOnRepair(ThreadPoolExecutor):
+        def submit(self, fn, /, *args, **kwargs):
+            if adapter._bedrock.bodies:
+                # A sibling task in this session finishes ahead of the repair in the queue.
+                super().submit(sibling_finishes)
+            return super().submit(fn, *args, **kwargs)
+
+    with BusyOnRepair(max_workers=1) as executor:
+        monkeypatch.setattr("server.agents.providers.anthropic._executor", executor)
+        out, _total = _distill(adapter, "queued", {"type": "object", "required": ["ok"]})
+
+    sends = len(adapter._bedrock.bodies)
+    assert sends == (1 if hits_cap else 2)
+    assert sum(row["source"] == "workflow" for row in session_cost_rows("queued")) == sends
+    assert out == (None if hits_cap else {"ok": True})
+
+
 def test_a_gpt_distillation_that_ends_without_usage_is_estimated(monkeypatch):
     answer = '{"ok": true}'
     delta = SimpleNamespace(type="response.output_text.delta", delta=answer)

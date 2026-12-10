@@ -142,7 +142,10 @@ def test_a_client_save_keeps_what_the_server_owns():
         speaker_names={},
     )
     stored = sessions.load_session("s3")
-    assert stored.title == "Renamed" and stored.chat_history == []
+    assert stored.title == "Renamed"
+    # A save of the stored revision takes no user or assistant row out: the
+    # window that sent it never held them (tests/test_session_save_windows.py).
+    assert [m["content"] for m in stored.chat_history] == [m["content"] for m in HISTORY]
     assert stored.workspace_path == "/Users/me/app" and stored.pinned and stored.archived
     assert stored.created_at == "2026-01-01"
 

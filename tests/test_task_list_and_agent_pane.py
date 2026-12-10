@@ -48,11 +48,13 @@ def _open(agent_id: str, **over) -> AgentJournal:
 
 def test_events_carry_their_line_number_as_seq():
     j = _open("a1")
-    assert j.event("tool_call", tool_name="Grep") == 2  # "started" was 1
+    # The record opens with no event: the run writes its own "started".
+    assert j.event("started", task="probe") == 1
+    assert j.event("tool_call", tool_name="Grep") == 2
     assert j.event("text", text="hi") == 3
     lines = [json.loads(line) for line in open(j.events_path)]
     assert [line["seq"] for line in lines] == [1, 2, 3]
-    assert lines[1]["phase"] == "tool_call"
+    assert [line["phase"] for line in lines] == ["started", "tool_call", "text"]
 
 
 def test_resumed_record_continues_the_numbering():
@@ -63,6 +65,8 @@ def test_resumed_record_continues_the_numbering():
     seq = again.event("text", text="second run")
     lines = [json.loads(line) for line in open(again.events_path)]
     assert seq == len(lines) == lines[-1]["seq"]
+    # The resume marks where the new run begins, and is not a second start.
+    assert [line["phase"] for line in lines] == ["text", "finished", "resumed", "text"]
 
 
 # ── the record announces its row to the header's task list ───────────────────
@@ -78,7 +82,7 @@ def test_journal_announces_its_row_live(monkeypatch):
     frames = [(sid, ev["taskEvent"]) for sid, ev in published if ev.get("type") == "task_event"]
     assert [(sid, f["event_type"], f["kind"]) for sid, f in frames] == [
         ("s7", "task_started", "agent"),
-        ("s7", "task_stopped", "agent"),
+        ("s7", "task_killed", "agent"),
     ]
     assert frames[0][1]["task_id"] == "a6"
     assert frames[1][1]["result_tail"] == "salvaged"
@@ -121,7 +125,7 @@ def test_load_feed_returns_meta_events_and_report():
     feed = journal_mod.load_feed("a3")
     assert feed["agent_id"] == "a3"
     assert feed["meta"]["status"] == "completed"
-    assert [e["phase"] for e in feed["events"]] == ["started", "tool_call", "finished"]
+    assert [e["phase"] for e in feed["events"]] == ["tool_call", "finished"]
     assert feed["report"] == "FINDINGS: x"
     assert journal_mod.load_feed("nobody") is None
 
@@ -132,14 +136,14 @@ def test_load_feed_keeps_only_the_newest_events(monkeypatch):
     for i in range(5):
         j.event("text", text=str(i))
     feed = journal_mod.load_feed("a4")
-    assert [e["seq"] for e in feed["events"]] == [4, 5, 6]
+    assert [e["seq"] for e in feed["events"]] == [3, 4, 5]
 
 
 def test_record_route_serves_the_feed_and_404s_unknown_agents(client):
     _open("a5").event("text", text="hello")
     r = client.get("/api/agents/a5/record")
     assert r.status_code == 200
-    assert [e["phase"] for e in r.json()["events"]] == ["started", "text"]
+    assert [e["phase"] for e in r.json()["events"]] == ["text"]
     assert r.json()["meta"]["task"] == "probe"
     assert r.json()["shared_brief"] is None
     assert client.get("/api/agents/missing/record").status_code == 404
@@ -196,8 +200,10 @@ def test_the_workflow_adapter_records_the_run_on_each_agent(monkeypatch):
             agent_id="a",
             status="completed",
             stop_reason="completed",
+            run_id="r1",
             stopped_early=False,
             output="x",
+            notes="",
             structured_output=None,
             usage={},
         )
@@ -236,10 +242,10 @@ def test_output_route_tails_the_task_file(tmp_path, client):
 # ── Stop reaches every kind's own runner ─────────────────────────────────────
 
 
-def test_stop_reaches_a_spawned_agent_through_its_team(client, monkeypatch):
-    from server.agent_tools import teams
+def test_stop_reaches_a_blocking_agent_through_its_card(client, monkeypatch):
+    from server.agent_tools import spawn
 
-    tid = registry.create_task("agent", session_id="s1", title="probe", meta={"team_id": "team9"})
+    tid = registry.create_task("agent", session_id="s1", title="probe", meta={"team_id": "card9"})
 
     class _Task:
         cancelled = False
@@ -251,11 +257,11 @@ def test_stop_reaches_a_spawned_agent_through_its_team(client, monkeypatch):
             self.cancelled = True
 
     task = _Task()
-    monkeypatch.setattr(teams, "_teams", {"team9": {"task": task}})
+    monkeypatch.setattr(spawn, "_live_runs", {"card9": {"task": task}})
     r = client.post(f"/api/background-tasks/{tid}/stop")
     assert r.json() == {"stopped": True, "status": "stopping"}
     assert task.cancelled is True
-    assert teams._teams["team9"]["stop_requested"] is True
+    assert spawn._live_runs["card9"]["stop_requested"] is True
 
 
 def test_stop_of_an_agent_nobody_runs_is_refused(client):

@@ -108,6 +108,28 @@ export function activeEffortLevel(s: {
   return model?.is_local ? s.localThinkingLevel : s.effortLevel;
 }
 
+/** Whether a model can run workflow orchestration: the server says so on its
+ *  row (supports_ultracode), and an on-device model never can. */
+export function modelCanOrchestrate(model: ModelEntry | undefined): boolean {
+  return !!model && !model.is_local && model.supports_ultracode === true;
+}
+
+/** Whether Ultracode is on for a run on the selected model: the stored switch
+ *  AND a model that can orchestrate. The stored switch is never changed by a
+ *  model choice, so it comes back on a capable model. The gate is here, at
+ *  read time, because loadConfig and loadModels race at startup: a value
+ *  clamped in the store could be written over by the later load. Every
+ *  surface that sends or shows the switch (a turn, the composer, the status
+ *  strip) reads it here. */
+export function activeUltracode(s: {
+  models: ModelEntry[];
+  selectedModel: string;
+  ultracode: boolean;
+}): boolean {
+  if (!s.ultracode) return false;
+  return modelCanOrchestrate(s.models.find((m) => m.key === s.selectedModel));
+}
+
 export type { ModelEntry } from '@/types/settings';
 
 /** Shape returned by GET /api/skills */
@@ -118,6 +140,10 @@ interface SkillEntry {
   isFolder?: boolean;
   hasScripts?: boolean;
   trusted?: boolean;
+  /** False: the skill's file sets `user-invocable: false` (no `/name`). */
+  userInvocable?: boolean;
+  /** False: the skill's file sets `disable-model-invocation: true`. */
+  modelInvocable?: boolean;
 }
 
 export interface SettingsState {
@@ -150,6 +176,10 @@ export interface SettingsState {
 
   /* Effort & brief */
   effortLevel: string;
+  /** The Ultracode switch as the user set it (the config key `ultracode`):
+   *  workflow orchestration at whatever thinking level is selected. This is
+   *  the stored choice; read activeUltracode for what a run uses. */
+  ultracode: boolean;
   /** Thinking level for on-device models (none | low | medium | high | max). */
   localThinkingLevel: string;
   /** The memory switch of the composer (the config key `memory`): on puts
@@ -169,6 +199,7 @@ export interface SettingsState {
   setSelectedModel: (model: string) => void;
   setLoadedLocalModel: (model: string | null) => void;
   setEffortLevel: (level: string) => void;
+  setUltracode: (on: boolean) => void;
   setLocalThinkingLevel: (level: string) => void;
   /** Switch the permission mode: the server write first, then the store, so
    *  the UI never shows a mode the server does not enforce. Rejects on
@@ -252,6 +283,8 @@ export const useSettingsStore = create<SettingsState>()((set, _get) => ({
   dataRetentionEnabled: false,
   skills: [],
   effortLevel: DEFAULT_EFFORT,
+  // Off until the config says on (matches config.example.json `ultracode`).
+  ultracode: false,
   localThinkingLevel: readLocalThinkingLevel(),
   // Memory defaults ON (matches config.example.json `memory`).
   memoryOn: true,
@@ -281,6 +314,9 @@ export const useSettingsStore = create<SettingsState>()((set, _get) => ({
       set({
         config,
         effortLevel: normalizeEffort(config.effortLevel),
+        // Read by name: this function maps keys by hand, so a key that is not
+        // read here is off after every launch whatever the config holds.
+        ultracode: d.ultracode === true,
         memoryOn: d.memory !== false,
       });
 
@@ -380,10 +416,11 @@ export const useSettingsStore = create<SettingsState>()((set, _get) => ({
 
   setSelectedModel: (model) => {
     // Reconcile the level to what the new model supports: keep it if valid,
-    // otherwise clamp to the nearest lower level (Ultracode → Max, Extra → High
-    // on a standard-tier model). An on-device model reconciles its own thinking
+    // otherwise clamp to the nearest lower level (Extra → High on a
+    // standard-tier model). An on-device model reconciles its own thinking
     // level, never the cloud effort. Effort-less models (Haiku) leave the stored
-    // levels untouched so they restore when switching back.
+    // levels untouched so they restore when switching back. The Ultracode
+    // switch is not touched here: activeUltracode gates it at read time.
     const { models, effortLevel, localThinkingLevel } = _get();
     persistSelectedModel(model); // survive page refresh / hard refresh
     set({
@@ -406,6 +443,22 @@ export const useSettingsStore = create<SettingsState>()((set, _get) => ({
     // so the pick survives a restart and an update.
     void put('/api/config', { effort_level: level }).catch((err: unknown) => {
       console.warn('Could not save the effort level:', err);
+    });
+  },
+
+  setUltracode: (on) => {
+    // Optimistic like the memory switch: flip at once, save the config key,
+    // and roll back if the write fails so the switch never shows a state
+    // that the next launch would not load.
+    const prev = useSettingsStore.getState().ultracode;
+    set({ ultracode: on });
+    void put('/api/config', { ultracode: on }).catch(() => {
+      set({ ultracode: prev });
+      useUIStore.getState().addToast({
+        type: 'error',
+        message: 'Could not update Ultracode',
+        duration: 3000,
+      });
     });
   },
 

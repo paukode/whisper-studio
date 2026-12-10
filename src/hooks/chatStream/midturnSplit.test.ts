@@ -17,6 +17,7 @@ import type { ChatMessage, TurnModelSettings } from '@/types/chat';
 const SETTINGS: TurnModelSettings = {
   model: 'test-model',
   effort_level: 'normal',
+  ultracode: false,
 };
 
 function sseResponse(frames: unknown[]): Response {

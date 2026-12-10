@@ -167,6 +167,7 @@
       <tbody>
         <tr><td><b>Model</b></td><td>The model that answers. The next message uses the new model with the full history.</td></tr>
         <tr><td><b>Thinking</b></td><td>The thinking level of the model. A model without levels shows "This model has no thinking levels".</td></tr>
+        <tr><td><b>Ultracode</b></td><td>A switch for workflows. While it is on, the model can divide large work between parallel agents. A model that cannot orchestrate shows "This model cannot run workflows."</td></tr>
         <tr><td><b>Context</b></td><td>The context window of an on-device model. Only an on-device model shows this row.</td></tr>
       </tbody>
     </table></div>
@@ -207,13 +208,13 @@
 /effort medium
 /effort high
 /effort max</code></pre></div>
-    <p>Each model has its own set of levels. The default level is <code>max</code>. This table
+    <p>Each model has its own set of levels. The default level is <code>medium</code>. This table
       shows the levels of each model:</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Models</th><th>Levels</th></tr></thead>
       <tbody>
-        <tr><td>Opus 5.5, Sonnet 5.5, Fable 5.2</td><td>Low, Medium, High, Extra, Max, Ultracode</td></tr>
-        <tr><td>GPT-6.2 Astra, GPT-6.2 Sol, GPT-6.1 Terra, GPT-6 Luna</td><td>Low, Medium, High, Max, Ultracode</td></tr>
+        <tr><td>Opus 5.5, Sonnet 5.5, Fable 5.2</td><td>Low, Medium, High, Extra, Max</td></tr>
+        <tr><td>GPT-6.2 Astra, GPT-6.2 Sol, GPT-6.1 Terra, GPT-6 Luna</td><td>Low, Medium, High, Max</td></tr>
         <tr><td>Haiku 5.5</td><td>Low, Medium, High, Extra, Max</td></tr>
         <tr><td>On-device model that can think</td><td>Off, Low, Medium, High, Max (see <a href="tut-model-modes.html#thinking">Thinking levels</a>)</td></tr>
       </tbody>
@@ -223,9 +224,22 @@
       have, the app sets the nearest lower level. Then the app shows the level that it set. The
       composer also accepts <code>/effort xhigh</code> as an alias for <em>Extra</em>. To see the
       levels of the current model, type <code>/effort</code> with no argument.</p>
-    <p><code>ultracode</code> is more than a thinking level. It is a session mode. It uses the
-      highest level of the model and also enables workflow orchestration. See
-      <a href="arch-ultracode.html">Ultracode workflows</a>.</p>
+
+    <h2 id="ultracode">Set Ultracode to on or off</h2>
+    <p>Ultracode is not a thinking level. It is a switch in the same panel, directly below the
+      <b>Thinking</b> row. While the switch is on, the model can write a workflow script that
+      divides large work between parallel agents. The switch operates with each thinking level, and
+      the agents use the level that you set. A workflow uses many more tokens than one usual
+      turn.</p>
+    <p>Click the <b>Ultracode</b> row to change the switch, or type a command:</p>
+    <div class="code-block"><pre><code>/ultracode on
+/ultracode off
+/ultracode status</code></pre></div>
+    <p>While the switch is on, the "How it thinks" control and the status strip show "Ultracode".
+      The app saves the switch, thus it stays after a restart. Some models cannot orchestrate, for
+      example Haiku 5.5 and each on-device model. For such a model, the row is disabled and shows
+      "This model cannot run workflows." The app keeps your selection for the next model that can
+      orchestrate. See <a href="arch-ultracode.html">Ultracode workflows</a>.</p>
     <h2 id="slash-commands">Slash commands</h2>
     <p>Type <code>/</code> at the start of the composer to open the command list. Type more letters
       to filter the list. Use <kbd>&uarr;</kbd> and <kbd>&darr;</kbd> to move in the list. Press
@@ -241,6 +255,7 @@
         <tr><td><code>/export</code></td><td>Downloads the conversation as a text file.</td></tr>
         <tr><td><code>/clear</code></td><td>Removes all the messages of this session from the screen and from the saved session. It also stops a reply that runs and closes the cards that wait. The session stays in the sidebar.</td></tr>
         <tr><td><code>/compact [note]</code></td><td>Replaces the earlier messages with one summary (a handover note) in what the model reads. The note tells the summary what to keep.</td></tr>
+        <tr><td><code>/init [note]</code></td><td>Studies the connected project and writes its <code>WHISPER.md</code>: the commands, the layout, and the conventions. See <a href="ref-slash-commands.html#init">/init</a>.</td></tr>
         <tr><td><code>/rename &lt;title&gt;</code></td><td>Gives the current session a new title in the sidebar.</td></tr>
         <tr><td><code>/doctor</code></td><td>Runs the diagnostic checks and shows the results. Use it when chat does not answer. <code>/doctor context</code> makes the system prompt smaller.</td></tr>
         <tr><td><code>/help</code></td><td>Opens a dialog with all the commands in categories.</td></tr>
@@ -271,7 +286,7 @@
       <thead><tr><th>Mention</th><th>What it adds</th></tr></thead>
       <tbody>
         <tr><td>A file or a folder</td><td>A file or a folder from the connected workspace. Type part of the name to search. The app adds a chip with the path, and uploads the file when you send the message. A folder chip adds the list of the entries in the folder.</td></tr>
-        <tr><td><code>@agent-&lt;type&gt;</code></td><td>Gives the task to an agent of that type, for example <code>@agent-explore</code>. The model writes the task of the agent from your message. See <a href="tut-subagents.html">Sub-agents &amp; teams</a>.</td></tr>
+        <tr><td><code>@agent-&lt;type&gt;</code></td><td>Gives the task to an agent of that type, for example <code>@agent-explore</code>. The model writes the task of the agent from your message. See <a href="tut-subagents.html">Sub-agents</a>.</td></tr>
         <tr><td><code>@server:uri</code></td><td>Adds a resource of a connected MCP server to the message, for example <code>@github:issue://12</code>.</td></tr>
         <tr><td><code>@index</code></td><td>Finds text in your indexed folders for this message. The answer uses the results.</td></tr>
         <tr><td><code>@docs</code></td><td>Answers only from this documentation, and gives the pages that it used.</td></tr>

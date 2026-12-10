@@ -1,5 +1,7 @@
 import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
-import { useActiveChatStore, getActiveChatStore } from '@/stores/sessionRuntimes';
+import { DRAFT_SESSION, useActiveChatStore, getChatStore } from '@/stores/sessionRuntimes';
+import { useComposerDraftStore } from '@/stores/composerDraftStore';
+import { useComposerAttachmentsStore } from '@/stores/composerAttachmentsStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { connectedPrompts, connectedResources, useMcpStore } from '@/stores/mcpStore';
 import { chatModelBlockReason, useSettingsStore } from '@/stores/settingsStore';
@@ -10,7 +12,7 @@ import { useChatAutocomplete } from '@/hooks/useChatAutocomplete';
 import { useSlashCommands } from '@/hooks/useSlashCommands';
 import { useComposerDragDrop } from '@/hooks/useComposerDragDrop';
 import { useDictationInput } from '@/hooks/useDictationInput';
-import { useComposerAttachments } from '@/hooks/useComposerAttachments';
+import { getAttachments, useComposerAttachments, waitForUploads, type ComposerAttachment } from '@/hooks/useComposerAttachments';
 import { useComposerDraft } from '@/hooks/useComposerDraft';
 import { requestModelChange } from './dataRetentionConsent';
 import { post } from '@/api/client';
@@ -32,6 +34,7 @@ import { ComposerEditor, type ComposerHandle, type ComposerKeyContext } from './
 import { fetchAgentTypes, type AgentTypeInfo } from '@/api/agents';
 import { runMcpPrompt } from '@/api/mcp';
 import { sendWithWorkspaceRefs } from '@/hooks/chatStream/workspaceFileTurn';
+import { awaitRecovery } from '@/stores/reconnectRecovery';
 import { MoreMenu, type MoreSection } from './MoreMenu';
 import { reportConnectWarnings, settleWorkspaceOps } from '@/services/workspaceConnection';
 
@@ -48,12 +51,9 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
   const [text, setText] = useComposerDraft(sessionId);
   const {
     attachments,
-    setAttachments,
-    attachmentsRef,
     uploadFilesAsChips,
     attachWorkspacePath,
     removeAttachment,
-    waitForUploads,
   } = useComposerAttachments(sessionId);
   // The composer's panels ("How it thinks", permissions, workspace), the
   // model list inside the first, and the More popover: one open at a time.
@@ -68,7 +68,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
   const composerRef = useRef<ComposerHandle>(null);
   const acRef = useRef<HTMLDivElement>(null);
 
-  const chatStream = useChatStream();
+  // Commands as well as ordinary sends can wait before they reach the stream.
+  const chatStream = useChatStream(sessionId);
   const { mic, handleMicClick, inputTextRef, submitRef, stopMic } = useDictationInput({
     text,
     setText,
@@ -401,68 +402,18 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
     slashCommands: SLASH_COMMANDS,
   });
 
-  // Core send logic, parameterized by the raw message text. Both the form
-  // (Enter / Send button, which pass the current input) and the dictation path
-  // (which passes the accumulated dictation directly) funnel through here, so
-  // every submit path shares the same guards and skill-prefix handling.
-  const submitMessage = useCallback(
-    async (raw: string) => {
+  const clearSubmittedText = useCallback((owner: string | null, edit: symbol | undefined) => {
+    const key = owner ?? DRAFT_SESSION;
+    const drafts = useComposerDraftStore.getState();
+    if (drafts.edits[key] !== edit) return false;
+    drafts.update(key, '');
+    if (useSessionStore.getState().currentSessionId === owner) inputTextRef.current = '';
+    return true;
+  }, [inputTextRef]);
+
+  const sendSubmitted = useCallback(
+    async (owner: string, raw: string, submittedChips: ComposerAttachment[], submittedEdit: symbol | undefined) => {
       const trimmed = raw.trim();
-      // Attached files send with no text: the files are the message.
-      if (!trimmed && attachmentsRef.current.length === 0) return;
-
-      // Close autocomplete on submit
-      closeAc();
-
-      // Check for slash commands first — these work even during streaming
-      if (trimmed.startsWith('/')) {
-        const handled = handleSlashCommand(trimmed);
-        if (handled) {
-          inputTextRef.current = '';
-          setText('');
-          return;
-        }
-      }
-
-      // "plan approved" (and close variants) → implement the session's latest
-      // plan instead of sending the literal text to the model.
-      if (/^(plan approved|approve (the )?plan)\.?$/i.test(trimmed)) {
-        inputTextRef.current = '';
-        setText('');
-        void approvePlan();
-        return;
-      }
-
-      // A message sent while the model is already working gets folded into
-      // the SAME running turn instead of being blocked — mirrors how a
-      // message sent mid-turn gets taken into account rather than refused
-      // or starting a second, separate turn. Attachments and the on-device
-      // load / upload waits below are for STARTING a fresh turn and don't
-      // apply to steering one already in flight. Strictly binary: only
-      // clear the composer once delivery is CONFIRMED — on failure the
-      // text stays put (nothing was sent) so it's obvious and easy to retry.
-      if (getActiveChatStore().getState().isStreaming) {
-        // Files alone cannot join a running turn: they stay in the composer.
-        if (!trimmed) return;
-        const delivered = await chatStream.sendMidTurn(trimmed);
-        if (delivered) {
-          inputTextRef.current = '';
-          setText('');
-          setAttachments([]);
-        }
-        return;
-      }
-
-      // No usable chat model (Local mode before an on-device model is installed):
-      // refuse with the reason, keeping the typed text, instead of sending.
-      {
-        const blocked = chatModelBlockReason(useSettingsStore.getState());
-        if (blocked) {
-          useUIStore.getState().addToast({ type: 'error', message: blocked, duration: 6000 });
-          return;
-        }
-      }
-
       // Lazy on-device load: in local/hybrid mode a selected model isn't loaded
       // until the session starts. If the chosen model is on-device and not yet
       // resident, load it (behind the banner) before sending so the first turn
@@ -492,8 +443,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
       // file". Since uploads now start at attach time (paperclip, drag-drop),
       // wait for them to settle instead of dropping the send — the
       // conversation starts the moment the upload finishes.
-      if (attachments.some(a => a.id.startsWith('_uploading_'))) {
-        const cleared = await waitForUploads();
+      if (submittedChips.some(a => a.id.startsWith('_uploading_'))) {
+        const cleared = await waitForUploads(owner, submittedChips);
         if (!cleared) {
           useUIStore.getState().addToast({
             type: 'info',
@@ -519,25 +470,26 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
         }
       }
 
-      // Read the freshest attachments (uploads may have resolved during the
-      // wait above) and drop any that still failed to settle. A workspace
-      // file or folder chip holds only its path: it uploads with the message.
-      const settled = attachmentsRef.current.filter(a => !a.id.startsWith('_uploading_'));
+      // Recovery can outlast an edit to the chips. Take only the submitted
+      // files still present when this send can actually leave the composer.
+      if (!(await awaitRecovery(owner))) return;
+      // Resolving a submitted upload changes its id. Files added since Enter,
+      // even in this chat, are for the next message.
+      const settled = getAttachments(owner).filter(a => !a.id.startsWith('_uploading_') && (
+        submittedChips.includes(a) || submittedChips.some(p => p.id === a.placeholderId)
+      ));
       const uploaded = [...settled.filter(a => !a.workspacePath), ...(promptAttachment ? [promptAttachment] : [])];
       const refs = settled.flatMap(a => (a.workspacePath ? [{ path: a.workspacePath, folder: a.folder }] : []));
       const currentAttachmentIds = uploaded.map(a => a.id);
       const currentAttachmentNames = uploaded.map(a => a.filename);
       // No text and every upload failed to settle: there is nothing to send.
       if (!trimmed && uploaded.length === 0 && refs.length === 0) return;
-      inputTextRef.current = '';
-      setText('');
-      setAttachments([]);
-
-      stopMic();
-      // Stop the dictation mic if it's running — covers every submit
-      // path uniformly: voice command, Enter key, click on the Send button.
-      // Slash commands and the early-return guards (empty/streaming/uploading)
-      // skip this on purpose so the mic stays on through ephemeral states.
+      const clearedText = clearSubmittedText(owner, submittedEdit);
+      const clearedEdit = useComposerDraftStore.getState().edits[owner];
+      const remainingChips = getAttachments(owner).filter(a => !settled.includes(a));
+      useComposerAttachmentsStore.getState().update(owner, remainingChips);
+      // A late submit must not stop dictation into a different draft.
+      if (clearedText && useSessionStore.getState().currentSessionId === owner) stopMic();
 
       // A `/skill-name` message goes as force_skill: the server activates
       // that skill's tool and asks the model plainly to call it (no provider
@@ -552,14 +504,72 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
         displayText: skill ? trimmed : undefined,
       };
       if (refs.length > 0) {
-        sendWithWorkspaceRefs(sessionId, messageToSend, { refs, ...send });
-      } else {
-        await chatStream.send(messageToSend, send);
+        sendWithWorkspaceRefs(owner, messageToSend, { refs, ...send });
+        return;
       }
+      const accepted = await chatStream.send(messageToSend, { ...send, sessionId: owner });
+      if (accepted !== false) return;
+      // Put the refused files back in front of any added since, unless the
+      // chip list changed after the send took them. Restore the text only if
+      // it was cleared and has not been edited since.
+      const chips = useComposerAttachmentsStore.getState();
+      if (chips.bySession[owner] === remainingChips) chips.update(owner, [...settled, ...remainingChips]);
+      const drafts = useComposerDraftStore.getState();
+      if (!clearedText || drafts.edits[owner] !== clearedEdit) return;
+      if (useSessionStore.getState().currentSessionId === owner) inputTextRef.current = raw;
+      drafts.update(owner, raw);
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- inputTextRef/stopMic are stable (refs/callback from useDictationInput)
-    [handleSlashCommand, closeAc, attachments, chatStream, waitForUploads, attachmentsRef, setAttachments, approvePlan, skills, mcpPrompts, sessionId, setText],
+    [chatStream, clearSubmittedText, skills, mcpPrompts, inputTextRef, stopMic],
   );
+
+  // A pending upload or recovery leaves the submitted draft editable. A
+  // second Enter on that exact draft is not another send, even on welcome.
+  const pendingSubmits = useRef(new Map<string, symbol | undefined>());
+  const submitMessage = useCallback(async (raw: string) => {
+    const trimmed = raw.trim();
+    const origin = sessionId ?? DRAFT_SESSION;
+    const chips = getAttachments(origin);
+    if (!trimmed && !chips.length) return;
+    const edit = useComposerDraftStore.getState().edits[origin];
+    closeAc();
+
+    if (trimmed.startsWith('/') && handleSlashCommand(trimmed)) {
+      clearSubmittedText(sessionId, edit);
+      return;
+    }
+    if (/^(plan approved|approve (the )?plan)\.?$/i.test(trimmed)) {
+      clearSubmittedText(sessionId, edit);
+      void approvePlan();
+      return;
+    }
+    const midTurn = sessionId !== null && getChatStore(sessionId).getState().isStreaming;
+    if (!midTurn) {
+      const blocked = chatModelBlockReason(useSettingsStore.getState());
+      if (blocked) {
+        useUIStore.getState().addToast({ type: 'error', message: blocked, duration: 6000 });
+        return;
+      }
+    }
+
+    // Claim the welcome draft before the first await. createSession moves its
+    // text, edit token and chips together, so a New conversation clicked
+    // while this send waits starts empty.
+    const owner = sessionId ?? useSessionStore.getState().createSession();
+    const key = JSON.stringify([owner, raw, chips.map(a => a.placeholderId ?? a.id)]);
+    const pending = pendingSubmits.current;
+    if (pending.has(key) && pending.get(key) === edit) return;
+    pending.set(key, edit);
+    try {
+      if (midTurn) {
+        // Only text can join a running turn. Keep every chip for a later send.
+        if (trimmed && await chatStream.sendMidTurn(trimmed)) clearSubmittedText(owner, edit);
+      } else {
+        await sendSubmitted(owner, raw, chips, edit);
+      }
+    } finally {
+      if (pending.get(key) === edit) pending.delete(key);
+    }
+  }, [sessionId, closeAc, handleSlashCommand, clearSubmittedText, approvePlan, chatStream, sendSubmitted]);
 
   const handleSubmit = useCallback(
     async (e: React.FormEvent) => {

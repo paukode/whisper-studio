@@ -157,7 +157,31 @@
         (whose next fire is strictly future, so there is no double-fire). It is gated on a
         <code>catch_up</code> flag, so creating or editing a job never fires retroactively, and a job
         that has never run gets no catch-up.</li>
+      <li><b>One-shot jobs do not run late.</b> An <code>at</code> job whose time passed during
+        downtime is not armed. It stays enabled, so the user can run it with "Run now" or
+        delete it.</li>
     </ul>
+    <p>No missed fire is silent. Before it arms the jobs, <code>init_scheduler()</code> calls
+      <code>report_missed_runs()</code> (<code class="path">server/cron_missed.py</code>). It
+      records one bell notice, "Missed scheduled runs", that names each job and what the boot
+      does with it: an interval job runs once after boot, a wall-clock job runs once or waits
+      (by the grace window), a one-shot waits for the user. <code>missed_fire()</code> in
+      <code class="path">server/cron_schedule.py</code> finds the last fire after
+      <code>last_run</code>, however old it is: a weekly job that missed its day three days
+      ago is in the notice. The search halves the time span at each step, so it does not go
+      through each fire, and it calculates in UTC, so a job in the hour that a clock change
+      repeats does not stop it. A one-shot gets <code>missed_noticed_at</code>, so the next boot
+      does not list it again. A recurring job gets <code>missed_noticed_fire</code> (the fire
+      that the notice gave), so a later boot lists the job again only for a newer missed fire. </p>
+    <p>The boot checks each stored entry before it uses the list. An entry that is not a job
+      (it is not an object, or its id or name is not text) is not in the job list.
+      <code>load_cron_jobs()</code> writes it to the log, and each write of the file puts it
+      back in its place. A job that cannot be read (for example, a job with an unknown time
+      zone, or a field of the wrong type) stays in the Settings list.
+      <code>init_scheduler()</code> writes it to the log, and does not arm it or put it in a
+      notice. The app does not change or delete these entries. They do not stop the notices,
+      the other jobs or the boot. A job in the old format (no schedule) gets its own notice
+      as before.</p>
 
     <h2 id="unified-engine">One engine for chat, cron, agents, and headless</h2>
     <p><code class="path">server/cron_runner.py</code> runs the job on the shared turn engine (<code>server.chat.engine.runner.run_turn</code>) that interactive

@@ -193,6 +193,32 @@ def _claude_text_round(text, cache_read=0):
     return [msg_start(input_tokens=40, cache_read=cache_read), *text_block(text), *msg_end()]
 
 
+class _Clock:
+    """A simulated clock: a tool call of 7 minutes adds them to it, so two
+    calls cross 90 percent of a 15-minute limit and the report round ends
+    before the hard end (server/agents/run_clock.py)."""
+
+    now = 5_000.0
+
+    @staticmethod
+    def monotonic() -> float:
+        return _Clock.now
+
+    def __getattr__(self, name):
+        import time
+
+        return getattr(time, name)
+
+
+def _simulated_clock(monkeypatch) -> None:
+    import server.agents.runtime as runtime_mod
+    import server.chat.engine.runner as runner_mod
+
+    _Clock.now = 5_000.0
+    for module in (runner_mod, runtime_mod):
+        monkeypatch.setattr(module, "time", _Clock())
+
+
 def _install(monkeypatch, *, claude_rounds=(), distill=(), gpt_rounds=(), route_tool=None):
     """Fake both providers' transports, at the bindings production reads."""
     import server.openai_bedrock.runtime as oai
@@ -248,21 +274,28 @@ def _breakpoints(body: dict) -> int:
     return json.dumps(body).count('"cache_control"')
 
 
-def _claude_efforts(meta: dict, key: str) -> set[str]:
-    from server.infrastructure.effort import api_effort_for, effort_levels_for
+def _check_claude_effort(body: dict, meta: dict, key: str, requested: str) -> None:
+    """The request carries the level the agent was given, clamped to this
+    model's own ladder: the exact wire value of that rung, not merely some
+    value the model accepts (a label the app coerced to its default would
+    pass a membership check and prove nothing)."""
+    from server.infrastructure.effort import (
+        EFFORT_ORDER,
+        api_effort_for,
+        effort_levels_for,
+        resolve_effort,
+    )
 
-    return {api_effort_for(level, meta, key) for level in effort_levels_for(meta, key)}
-
-
-def _check_claude_effort(body: dict, meta: dict, key: str) -> None:
-    from server.infrastructure.effort import effort_levels_for
-
-    if not effort_levels_for(meta, key):
+    assert requested in EFFORT_ORDER, f"{requested!r} is not a thinking level"
+    ladder = effort_levels_for(meta, key)
+    if not ladder:
         # No effort support (Haiku): neither thinking nor output_config.
         assert "thinking" not in body and "output_config" not in body, key
         return
+    rung = resolve_effort(meta, key, requested)
+    assert rung in ladder, key
     assert body["thinking"]["type"] == "adaptive", key
-    assert body["output_config"]["effort"] in _claude_efforts(meta, key), key
+    assert body["output_config"]["effort"] == api_effort_for(rung), (key, requested)
 
 
 def _check_claude_cached_rounds(first: dict, second: dict, key: str) -> None:
@@ -304,7 +337,7 @@ def test_every_claude_model_runs_an_agent_with_a_cached_prefix(monkeypatch):
                 agent_type="general",
                 session_id=session,
                 model_id_override=model_id,
-                effort_label="ultracode",
+                effort_label="max",
                 structured_schema=_SCHEMA,
             )
         )
@@ -315,7 +348,7 @@ def test_every_claude_model_runs_an_agent_with_a_cached_prefix(monkeypatch):
         first, second = stream.requests
         assert {t["name"] for t in first["tools"]} >= {"Grep"}, key
         for body in (first, second):
-            _check_claude_effort(body, meta, key)
+            _check_claude_effort(body, meta, key, "max")
         _check_claude_cached_rounds(first, second, key)
         # The structured call: one emit_result tool, offered (never forced),
         # its schema the object schema the caller gave, and no cache write
@@ -334,10 +367,11 @@ def test_every_claude_model_runs_an_agent_with_a_cached_prefix(monkeypatch):
 
 def test_every_claude_model_reports_when_the_deadline_stops_it(monkeypatch):
     async def _slow(tool_name, tool_input, **kw):
-        await asyncio.sleep(0.25)
+        _Clock.now += 7 * 60
         return "ok", []
 
-    cfg = dataclasses.replace(get_agent_config("general"), max_turns=10, deadline_seconds=0.4)
+    _simulated_clock(monkeypatch)
+    cfg = dataclasses.replace(get_agent_config("general"), max_turns=10, deadline_seconds=900.0)
     for key, model_id, _, _ in _claude_models():
         stream, _, _, _ = _install(
             monkeypatch,
@@ -361,7 +395,14 @@ def test_every_claude_model_reports_when_the_deadline_stops_it(monkeypatch):
 # ── GPT: every model ────────────────────────────────────────────────────────
 
 
-def _check_gpt_request(req: dict, key: str) -> None:
+def _check_gpt_request(req: dict, key: str, requested: str) -> None:
+    """The request carries the wire value of the level the agent was given
+    (a GPT child keeps the parent's label, "extra" included), not merely some
+    value the model accepts."""
+    from server.openai_bedrock.runtime import _EFFORT_MAP
+
+    assert requested in _EFFORT_MAP, f"{requested!r} is not a thinking level"
+    assert req["reasoning"]["effort"] == _EFFORT_MAP[requested], (key, requested)
     assert req["reasoning"]["effort"] in _GPT_EFFORTS, key
     assert req["prompt_cache_key"].startswith("ws-"), key
     names = {t["name"] for t in req.get("tools") or []}
@@ -401,7 +442,7 @@ def test_every_gpt_model_runs_an_agent_and_keeps_its_cache_key(monkeypatch):
                 agent_type="general",
                 session_id=session,
                 model_id_override=model_id,
-                effort_label="ultracode",
+                effort_label="max",
                 structured_schema=_SCHEMA,
             )
         )
@@ -409,8 +450,8 @@ def test_every_gpt_model_runs_an_agent_and_keeps_its_cache_key(monkeypatch):
         assert calls and calls[0]["name"] == "Grep", key
         assert result.structured_output == {"answer": 4}, key
         first, second, distill = responses.captured
-        _check_gpt_request(first, key)
-        _check_gpt_request(second, key)
+        _check_gpt_request(first, key, "max")
+        _check_gpt_request(second, key, "max")
         # One session, one cache key: round 2 is routed to round 1's cache.
         assert second["prompt_cache_key"] == first["prompt_cache_key"], key
         # The system prompt is the first input item, where the endpoint caches
@@ -428,10 +469,11 @@ def test_every_gpt_model_runs_an_agent_and_keeps_its_cache_key(monkeypatch):
 
 def test_every_gpt_model_reports_when_the_deadline_stops_it(monkeypatch):
     async def _slow(tool_name, tool_input, **kw):
-        await asyncio.sleep(0.25)
+        _Clock.now += 7 * 60
         return "ok", []
 
-    cfg = dataclasses.replace(get_agent_config("general"), max_turns=10, deadline_seconds=0.4)
+    _simulated_clock(monkeypatch)
+    cfg = dataclasses.replace(get_agent_config("general"), max_turns=10, deadline_seconds=900.0)
     for key, model_id, _, _ in _gpt_models():
         _, _, responses, _ = _install(
             monkeypatch,
@@ -463,7 +505,7 @@ def _child_id(child_key: str, parent_id: str) -> str:
     return child_id
 
 
-@pytest.mark.parametrize("parent_effort", ["ultracode", "max", "extra", "low"])
+@pytest.mark.parametrize("parent_effort", ["max", "extra", "high", "low"])
 def test_a_gpt_parent_with_a_claude_child_override(monkeypatch, parent_effort):
     parent_key, parent_id, _, _ = _gpt_models()[0]
     for key, _, _, meta in _claude_models():
@@ -485,11 +527,11 @@ def test_a_gpt_parent_with_a_claude_child_override(monkeypatch, parent_effort):
         # Every call went to Claude; none to the parent's GPT endpoint.
         assert len(stream.requests) == 2 and not responses.captured, key
         for body in stream.requests:
-            _check_claude_effort(body, meta, key)
+            _check_claude_effort(body, meta, key, parent_effort)
         _check_claude_cached_rounds(stream.requests[0], stream.requests[1], key)
 
 
-@pytest.mark.parametrize("parent_effort", ["ultracode", "max", "extra", "low"])
+@pytest.mark.parametrize("parent_effort", ["max", "extra", "high", "low"])
 def test_a_claude_parent_with_a_gpt_child_override(monkeypatch, parent_effort):
     parent_key, parent_id, _, _ = _claude_models()[0]
     for key, _, _, _ in _gpt_models():
@@ -510,7 +552,7 @@ def test_a_claude_parent_with_a_gpt_child_override(monkeypatch, parent_effort):
         assert calls[0]["name"] == "Grep", key
         assert len(responses.captured) == 2 and not stream.requests, key
         for req in responses.captured:
-            _check_gpt_request(req, key)
+            _check_gpt_request(req, key, parent_effort)
 
 
 # ── the provider adapters on their own (structured call, tool parsing) ──────

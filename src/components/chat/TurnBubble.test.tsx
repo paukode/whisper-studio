@@ -212,7 +212,7 @@ describe('TurnBubble', () => {
       content: 'Which database should the planner use?',
       timestamp: at(2),
       userQuestions: [{ question: 'Which DB?', options: ['sqlite', 'pg'], toolUseId: 'tu_db' }],
-      turnSettings: { model: 'test-model', effort_level: 'normal' },
+      turnSettings: { model: 'test-model', effort_level: 'normal', ultracode: false },
     };
     getActiveChatStore().getState().setMessages([question, opening, asked]);
     sendChatTurn.mockClear();
@@ -312,7 +312,7 @@ describe('TurnBubble', () => {
         toolId: 'tu_ws', toolName: 'ws_workspace_prompt', status: 'complete',
         input: { suggested: '/Users/me/Projects/site', recent: [], tool_name: 'Edit' },
       }],
-      turnSettings: { model: 'test-model', effort_level: 'normal' },
+      turnSettings: { model: 'test-model', effort_level: 'normal', ultracode: false },
     };
     getActiveChatStore().getState().setMessages([question, opening, paused]);
     sendChatTurn.mockClear();

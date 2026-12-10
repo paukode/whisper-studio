@@ -8,6 +8,7 @@ tool access, turn limits, and isolation behavior.
 import logging
 from dataclasses import dataclass, replace
 
+from server.agents import type_prompts
 from server.executors import EXECUTOR_META
 
 log = logging.getLogger("whisper-studio")
@@ -53,10 +54,6 @@ WRITE_TOOLS = frozenset(
         "Cron.delete",
         "NotebookEdit",
         "Remember",
-        # Writes a persistent .whisper/agents/<name>.md custom agent-type file
-        # (server/agent_tools/promote.py) — dispatched directly in
-        # server/tool_router.py like Config.set, so the registry never sees it.
-        "PromoteAgentType",
         "Notify",
         # Writes skill folders under ~/.whisper/skills (server/agent_tools/
         # skill_manager.py); dispatched directly in tool_router.py.
@@ -78,14 +75,12 @@ WRITE_TOOLS = frozenset(
         # executors.py::execute_open_folder): a read_only agent must not
         # be able to redirect the workspace out from under later tools.
         "OpenFolder",
-        # Delegation. Each starts another agent, and Agent, Team.create
-        # and Skill.run can start a general one with the full write set,
-        # auto-approved, so a read-only agent that delegates is not read-only.
+        # Delegation. Agent, and Skill.run for a skill with context: fork
+        # (server/skill_invoke.py), can start a general agent with the full
+        # write set, so a read-only agent that delegates is not read-only.
         # Claude Code keeps its agent tool away from Explore and Plan for the
         # same reason.
         "Agent",
-        "Team.create",
-        "Team.delete",
         "Skill.run",
         # A workflow run starts agents with their own tools; save and delete
         # change a workflow script on disk.
@@ -104,30 +99,24 @@ WRITE_TOOLS = frozenset(
     }
 )
 
-# Tools available to coordinators only
-COORDINATOR_TOOLS = frozenset(
-    {
-        "Agent",
-        "SendMessage.agent",
-        "ListAgents",
-        "complete_coordination",
-    }
-)
+# The tools that run code, kept by a type that cannot edit (can_edit False):
+# verify runs the build, the tests and the changed program with them, and
+# review runs git diff and small probes. They can still write a file, so such
+# a type is not read-only, and its commands run with no sandbox profile (a
+# test run writes caches); its prompt names that limit. AwsRead stays for a check of AWS state: it makes only read calls.
+RUN_TOOLS = frozenset({"Bash", "Python", "Terminal.run", "AwsRead"})
 
+# Read tools that a read-only agent does not get. Worktree.diff shows only a
+# worktree that Worktree.create made in this app session. A read-only agent
+# can make none and has no shell, and models took the tool for git: the review
+# agents of a field run called it 26 times with branch names. It does not
+# write, so it is not in WRITE_TOOLS (which also says whether a turn changed
+# something). A type that runs commands (review, verify) keeps it.
+NOT_FOR_READ_ONLY = frozenset({"Worktree.diff"})
 
-# Shared working method appended to every user-facing agent type's system
-# prompt. Two goals: structured step-by-step work, and an explicit
-# self-assessment BEFORE the final answer (the self-check surfaces in the
-# team card's live log as a text event, so the user sees it happen).
-AGENT_METHOD = (
-    "\n\nMethod: first restate the task in one line and list the steps you "
-    "will take. Then work step by step, using tools to gather evidence for "
-    "every claim. Before returning, run a brief self-check: does the output "
-    "fully answer the task, is each claim backed by evidence (file paths, "
-    "line numbers, command output), and what gaps or uncertainty remain. "
-    "State the self-check result in one or two lines, then give your final "
-    "answer."
-)
+# Agents nest at most this many levels under the chat: the chat's agent is
+# level 1, its agent level 2, and an agent at this level starts none.
+MAX_AGENT_DEPTH = 3
 
 
 @dataclass(frozen=True)
@@ -135,7 +124,8 @@ class AgentConfig:
     """Configuration for an agent type.
 
     Attributes:
-        agent_type: Type identifier (general, explore, plan, verify, coordinator).
+        agent_type: Type identifier (general, explore, plan, verify, review, or a
+            custom type's file name).
         max_turns: Model rounds before the run is stopped. None takes the round
             limit from Settings (server/infrastructure/run_limits.py), which is
             what every type does.
@@ -145,9 +135,24 @@ class AgentConfig:
             WAITS_ON_AGENTS): each of those has its own limits.
         max_tokens: Max tokens per Bedrock response.
         read_only: If True, write tools are excluded from the tool pool.
+        can_edit: If False, every write tool except RUN_TOOLS is excluded:
+            the type runs commands and code but cannot edit a file through a
+            file tool, start an agent, or change app state. It is not
+            read-only: read_only_scope stays off, so no sandbox profile.
+        report_rule: The fixed lines the report must end with, a key of
+            server/agents/report_checks.py RULES: "verdict" (verify) or
+            "issues" (review). A report that breaks it is sent back once.
+            Only built-in types set it, so an agent file named verify or
+            review is not held to it.
+        max_effort: If set, the run thinks at most at this level (an
+            EFFORT_ORDER label), whatever the chat's level, and at this level
+            when the chat gives none. The model's own ladder still applies.
+            Only the built-in explore sets it (medium): a search does not
+            need the chat's level, and a lower level costs less.
         allowed_tools: If set, ONLY these tools are available (whitelist).
-        system_prompt: Override system prompt. None = default subagent prompt.
-        model: Informational only (custom/ephemeral types — see
+        system_prompt: The system prompt. None (a custom type whose file has no
+            body) takes the general prompt.
+        model: Informational only (a custom type's file may name one, see
             server/agents/custom_config.py). Every built-in AGENT_TYPES entry
             leaves this None. NOT consulted by model resolution: the model is
             always the session-selected one (run_agent's model_id_override or
@@ -155,6 +160,9 @@ class AgentConfig:
         description: One line on what the type is for, shown in the
             composer's @ menu (@agent-<type>). A custom type takes it from
             the ``description`` of its file's frontmatter.
+        skills: Skills whose text loads into the run's first message, from
+            the ``skills`` of a custom type's file (server/skill_invoke.py
+            preload_text).
 
     isolation is a run_agent parameter, not per-type state.
     """
@@ -164,77 +172,56 @@ class AgentConfig:
     deadline_seconds: float | None = None
     max_tokens: int = 16384
     read_only: bool = False
+    can_edit: bool = True
+    report_rule: str | None = None
+    max_effort: str | None = None
     allowed_tools: frozenset[str] | None = None
     system_prompt: str | None = None
     model: str | None = None
     description: str = ""
+    skills: tuple[str, ...] = ()
 
 
 AGENT_TYPES: dict[str, AgentConfig] = {
     # Every type takes its round and time limits from Settings (see
-    # get_agent_config): no preset sets one.
+    # get_agent_config): no preset sets one. The prompts and their shared
+    # parts are in server/agents/type_prompts.py.
     "general": AgentConfig(
         agent_type="general",
         max_tokens=16384,
-        description="Full tool access, for implementation tasks",
+        description="All tools, for a change or task of several steps",
+        system_prompt=type_prompts.GENERAL,
     ),
     "explore": AgentConfig(
         agent_type="explore",
         max_tokens=8192,
         read_only=True,
-        description="Read-only, for code search and analysis",
-        system_prompt=(
-            "You are a fast exploration agent. Your job is to quickly search and read "
-            "code to answer questions. Use Read, Grep, Glob and LS "
-            "to find information. Be concise and direct in your findings. "
-            "Do not use em dashes or en dashes; prefer commas, parentheses, a colon, or a short spaced hyphen."
-        )
-        + AGENT_METHOD,
+        max_effort="medium",
+        description="Read-only research: finds code, docs and web pages, and explains them",
+        system_prompt=type_prompts.EXPLORE,
     ),
     "plan": AgentConfig(
         agent_type="plan",
         max_tokens=16384,
         read_only=True,
-        description="Read-only, writes a step-by-step implementation plan",
-        system_prompt=(
-            "You are a planning agent. Analyze the codebase, understand the architecture, "
-            "and produce a step-by-step implementation plan. Read files to understand the "
-            "current state, identify dependencies, and outline changes needed. "
-            "Return a structured plan with files to modify and specific changes. "
-            "Do not use em dashes or en dashes; prefer commas, parentheses, a colon, or a short spaced hyphen."
-        )
-        + AGENT_METHOD,
+        description="Read-only, writes an implementation plan with ordered steps",
+        system_prompt=type_prompts.PLAN,
     ),
     "verify": AgentConfig(
         agent_type="verify",
         max_tokens=8192,
-        description="Runs tests and checks, and gives a PASS, FAIL or PARTIAL verdict",
-        system_prompt=(
-            "You are a verification agent. Check that the implementation is correct by "
-            "reading code, running tests, and validating behavior. "
-            "Do not use em dashes or en dashes; prefer commas, parentheses, a colon, or a short spaced hyphen. "
-            "End your response with exactly one of:\n"
-            "VERDICT: PASS, everything looks correct\n"
-            "VERDICT: FAIL, issues found (list them)\n"
-            "VERDICT: PARTIAL, some issues (list what passed and what failed)"
-        )
-        + AGENT_METHOD,
+        can_edit=False,
+        report_rule="verdict",
+        description="Runs the checks and the changed code, cannot edit, ends with a verdict",
+        system_prompt=type_prompts.VERIFY,
     ),
-    "coordinator": AgentConfig(
-        agent_type="coordinator",
-        max_tokens=16384,
-        allowed_tools=COORDINATOR_TOOLS,
-        description="Starts other agents for each part of a task and combines their results",
-        system_prompt=(
-            "You are a coordinator agent. You orchestrate other agents to complete "
-            "complex tasks. You do NOT touch files directly, instead spawn specialized "
-            "agents for each piece of work, monitor their progress via messages, and "
-            "synthesize results. Available tools: Agent, SendMessage (action agent), ListAgents, "
-            "complete_coordination. Use Agent to create workers, SendMessage (action agent) to "
-            "communicate, and complete_coordination when all work is done. "
-            "Do not use em dashes or en dashes; prefer commas, parentheses, a colon, or a short spaced hyphen."
-        )
-        + AGENT_METHOD,
+    "review": AgentConfig(
+        agent_type="review",
+        max_tokens=8192,
+        can_edit=False,
+        report_rule="issues",
+        description="Reads a change against its task, reports defects with file:line, cannot edit",
+        system_prompt=type_prompts.REVIEW,
     ),
 }
 
@@ -242,21 +229,18 @@ AGENT_TYPES: dict[str, AgentConfig] = {
 def _resolve_base_config(agent_type: str) -> AgentConfig:
     """Resolve the preset for a type name, before its limits are filled in.
 
-    Checks, in order: an ephemeral type registered this process
-    (server/agents/custom_config.py:register_ephemeral_type), a persistent
-    custom type file under .whisper/agents/, then the built-in AGENT_TYPES
-    table. A name none of them knows raises UnknownAgentType: the run fails
-    instead of starting as another type with other tools.
+    Types come only from files: a custom type file (~/.whisper/agents, then
+    the project's .whisper/agents, server/agents/custom_config.py), then the
+    built-in AGENT_TYPES table. A name none of them knows raises
+    UnknownAgentType: the run fails instead of starting as another type with
+    other tools.
 
     Lazily imports custom_config (rather than importing it at module level)
     to avoid a circular import: custom_config.py imports AgentConfig and
     _is_write_tool from this module at its own top level.
     """
-    from server.agents.custom_config import get_ephemeral_type, load_custom_agent_types
+    from server.agents.custom_config import load_custom_agent_types
 
-    ephemeral = get_ephemeral_type(agent_type)
-    if ephemeral is not None:
-        return ephemeral
     custom = load_custom_agent_types()
     if agent_type in custom:
         return custom[agent_type]
@@ -270,23 +254,50 @@ def spawnable_agent_types(workspace_path: str | None = None) -> list[dict]:
     presets, then the custom types under
     .whisper/agents/. A custom type with a preset's name replaces it, as
     _resolve_base_config resolves the name."""
+    return [
+        {"name": name, "description": cfg.description}
+        for name, cfg in _spawnable(workspace_path).items()
+    ]
+
+
+def _spawnable(workspace_path: str | None = None) -> dict[str, AgentConfig]:
     from server.agents.custom_config import load_custom_agent_types
 
     types = dict(AGENT_TYPES)
     types.update(load_custom_agent_types(workspace_path))
-    return [{"name": name, "description": cfg.description} for name, cfg in types.items()]
+    return types
+
+
+def agent_type_abilities(workspace_path: str | None = None) -> list[dict]:
+    """What an agent of each spawnable type can do, for the text that tells a
+    model which type to start: ``runs_commands`` (it has Bash) and
+    ``edits_files`` (it has Edit). Read from filter_tools_for_agent, the
+    filter that decides the tools of a run, so the text cannot say something
+    else than the run gets."""
+    probes = [{"name": "Bash"}, {"name": "Edit"}]
+    abilities = []
+    for name, cfg in _spawnable(workspace_path).items():
+        kept = {t["name"] for t in filter_tools_for_agent(probes, cfg)}
+        abilities.append(
+            {
+                "name": name,
+                "description": cfg.description,
+                "runs_commands": "Bash" in kept,
+                "edits_files": "Edit" in kept,
+            }
+        )
+    return abilities
 
 
 class UnknownAgentType(ValueError):
-    """No ephemeral, custom or built-in agent type has this name."""
+    """No custom or built-in agent type has this name."""
 
 
 def get_agent_config(agent_type: str) -> AgentConfig:
     """Resolve an agent type's config with its round and time limits.
 
-    Custom types (.whisper/agents/*.md) and ephemeral inline Agent
-    definitions are checked BEFORE the built-in AGENT_TYPES table (see
-    _resolve_base_config), so a custom file or an inline definition can use
+    Custom types (.whisper/agents/*.md) are checked BEFORE the built-in
+    AGENT_TYPES table (see _resolve_base_config), so a custom file can use
     any type name, including one that shadows a built-in preset name.
     """
     return with_run_limits(_resolve_base_config(agent_type))
@@ -297,7 +308,7 @@ def with_run_limits(config: AgentConfig) -> AgentConfig:
 
     Every type runs on the one round limit and time limit in Settings > Costs
     > Budget (server/infrastructure/run_limits.py). The time limit covers the run's own work: waiting on
-    agents it starts does not count, so a coordinator needs no larger one. An
+    agents it starts does not count, so an agent that delegates needs no larger one. An
     explicit value on a config built in code (a test, a caller's own
     AgentConfig) is kept.
     """
@@ -349,18 +360,19 @@ def filter_tools_for_agent(all_tools: list[dict], config: AgentConfig) -> list[d
     1. allowed_tools whitelist (if set, only these tools pass). A name is a
        tool id (``Read``, ``Cron.list``) or a merged tool (``Cron``), which
        stands for every job of that tool.
-    2. read_only filter (removes any write/execute-capable tool — see
-       _is_write_tool for the denylist + registry-backstop logic)
+    2. read_only filter (removes any write/execute-capable tool: see
+       _is_write_tool for the denylist + registry-backstop logic, and the
+       read tools in NOT_FOR_READ_ONLY)
+    3. can_edit filter (False: the same removal, except RUN_TOOLS)
 
     The read_only filter is applied EVEN WHEN allowed_tools is set (not just
     in the "no whitelist" branch below): otherwise a read_only=True config
     whose own allowed_tools whitelist names a write tool could use the
     whitelist path to bypass its own read_only flag. No built-in AGENT_TYPES
     entry currently combines read_only=True with a non-empty allowed_tools,
-    so this changes no existing behavior — but a custom or ephemeral type
-    (server/agents/custom_config.py) is file- or LLM-authored input, not a
-    trusted hardcoded preset, and must not get a laxer check than a
-    dynamically-typo'd built-in would.
+    so this changes no existing behavior, but a custom type
+    (server/agents/custom_config.py) is file-authored input, not a trusted
+    hardcoded preset, and must not get a laxer check than a built-in would.
     """
     tools = list(all_tools)
 
@@ -372,11 +384,12 @@ def filter_tools_for_agent(all_tools: list[dict], config: AgentConfig) -> list[d
             for t in tools
             if t["name"] in config.allowed_tools or name_of(t["name"]) in config.allowed_tools
         ]
-        if config.read_only:
-            tools = [t for t in tools if not _is_write_tool(t["name"])]
-        return tools
 
     if config.read_only:
-        tools = [t for t in tools if not _is_write_tool(t["name"])]
+        tools = [
+            t for t in tools if not _is_write_tool(t["name"]) and t["name"] not in NOT_FOR_READ_ONLY
+        ]
+    elif not config.can_edit:
+        tools = [t for t in tools if t["name"] in RUN_TOOLS or not _is_write_tool(t["name"])]
 
     return tools

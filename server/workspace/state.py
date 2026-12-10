@@ -487,7 +487,8 @@ def clear_workspace_scoped_state() -> None:
     """Drop state scoped to a workspace that is going away.
 
     Without this, per-session shell cwds keep running read-only commands in
-    the old folder and the worktree registry resolves stale branch names.
+    the old folder. (Task worktrees need no reset: git holds them, per
+    repository, see worktree_lookup.find_worktree.)
     Called both on an actual workspace switch (connect_workspace) and on
     disconnect, disconnecting represents "no workspace connected" regardless
     of what gets connected next, so it must not defer this to whatever
@@ -501,10 +502,8 @@ def clear_workspace_scoped_state() -> None:
     the old workspace's cwd back and leak it into the next workspace.
     """
     from server import cwd_tracker
-    from server.workspace.executors import _WORKTREES
 
     cwd_tracker.clear_all()
-    _WORKTREES.clear()
 
 
 def _point_git_watcher_at(path: str | None) -> None:
@@ -605,9 +604,8 @@ def connect_workspace(
     save_recent_workspace(real)
     # On an ACTUAL workspace change, drop state scoped to the old workspace so
     # it can't bleed into the new one. Without this, per-session shell cwds keep
-    # running read-only commands in the old folder, and the worktree registry
-    # resolves stale branch names. Skip on the initial connect / reconnect to
-    # the same path so we don't needlessly wipe live session state.
+    # running read-only commands in the old folder. Skip on the initial connect
+    # / reconnect to the same path so we don't needlessly wipe live session state.
     if switched:
         clear_workspace_scoped_state()
     _point_git_watcher_at(real)

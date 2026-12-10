@@ -1,7 +1,7 @@
 """Resolve a model-override KEY (a chat_models config key, e.g. 'sonnet') to a
-model id, shared by every agent spawn surface: a workflow script's
-``agent(..., {model})`` opt (server/workflows/agent_adapter.py) and the
-Agent tool's ``model`` parameter (server/agent_tools/spawn.py).
+model id, for a workflow script's ``agent(..., {model})`` opt
+(server/workflows/agent_adapter.py). The Agent tool has no model argument:
+its agents run on the chat's model.
 
 Returns ``(model_id, effective_key, warning)``. These override failure modes
 are reported instead of swallowed (see tests/test_model_resolution.py):

@@ -20,7 +20,7 @@ vi.mock('@/stores/uiStore', async (importOriginal) => ({
 }));
 
 import * as sessionsApi from '@/api/sessions';
-import { dropRuntime, getChatStore, useRuntimeIndex } from '@/stores/sessionRuntimes';
+import { dropRuntime, getChatStore, getTranscriptionStore, useRuntimeIndex } from '@/stores/sessionRuntimes';
 import { useSessionStore } from '@/stores/sessionStore';
 import { dialogConfirm, useUIStore } from '@/stores/uiStore';
 import type { ChatMessage } from '@/types/chat';
@@ -85,6 +85,28 @@ describe('a versions operation', () => {
     expect(chat().historyRev).toBe(7);
     expect(useSessionStore.getState().isSaved(SID)).toBe(true);
     expect(chat().versionsBusy).toBe(false);
+  });
+
+  it.each(['title', 'transcript', 'speaker'])('saves a %s edit made after the pre-switch save', async (field) => {
+    let respond!: (value: VersionsOpResult) => void;
+    vi.mocked(sessionsApi.runVersionsOp).mockReturnValueOnce(new Promise((resolve) => { respond = resolve; }));
+    const switching = switchVersion(SID, 'u2', 'u3');
+    await vi.waitFor(() => expect(sessionsApi.runVersionsOp).toHaveBeenCalled());
+    const segment = { id: 's1', speaker: 'Speaker 1', timestamp: 1, text: 'Meeting notes', edited: false };
+    const transcript = getTranscriptionStore(SID).getState();
+    if (field === 'title') useSessionStore.getState().updateSessionTitle(SID, 'Renamed', true);
+    if (field === 'transcript') transcript.addSegment(segment);
+    if (field === 'speaker') transcript.renameSpeaker('Speaker 1', 'Kim');
+    respond(result());
+    expect(await switching).toBe(true);
+
+    expect(useSessionStore.getState().isSaved(SID)).toBe(false);
+    await useSessionStore.getState().saveSession(SID);
+    expect(sessionsApi.updateSession).toHaveBeenNthCalledWith(2, SID, expect.objectContaining({
+      chatHistory: result().chat_history, historyRev: 7, title: field === 'title' ? 'Renamed' : 'T',
+      segments: field === 'transcript' ? [segment] : [], speakerNames: field === 'speaker' ? { 'Speaker 1': 'Kim' } : {},
+    }));
+    expect(useSessionStore.getState().isSaved(SID)).toBe(true);
   });
 
   it('asks nothing when every change can be undone', async () => {

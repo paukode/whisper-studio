@@ -83,13 +83,13 @@ def test_handed_off_task_stoppable_via_esc_path(tmp_path):
     assert result.background is True
     stopped = handoff.stop_turn_work("s3", 0)["stopped"]
     assert result.task_id in stopped
-    assert _wait_status(result.task_id, "stopped")
+    assert _wait_status(result.task_id, "killed")
 
 
 def test_adopted_task_stoppable_via_registry_pid_fallback(tmp_path):
     """A task re-adopted after a server restart has no Popen handle; stop_task
     must fall back to the registry row's process-group-leader pid, kill the
-    group, and close the row as 'stopped' first-wins."""
+    group, and close the row as 'killed' first-wins."""
     import os
     import subprocess
 
@@ -105,7 +105,7 @@ def test_adopted_task_stoppable_via_registry_pid_fallback(tmp_path):
     assert shell.stop_task(tid) is True
     proc.wait()
     task = registry.get_task(tid)
-    assert task["status"] == "stopped"
+    assert task["status"] == "killed"
     assert "some output" in task["result_text"]
 
 
@@ -119,4 +119,4 @@ def test_stop_session_covers_adopted_tasks(tmp_path):
     stopped = handoff.stop_turn_work("s-esc2", 0)["stopped"]
     proc.wait()
     assert tid in stopped
-    assert registry.get_task(tid)["status"] == "stopped"
+    assert registry.get_task(tid)["status"] == "killed"

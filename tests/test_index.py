@@ -1113,8 +1113,9 @@ def test_relations_routes_to_local_gemma_engine(monkeypatch):
 
 
 def test_relations_local_engine_skips_when_model_missing(monkeypatch):
-    """If the local model isn't downloaded, the local engine returns [] (never
-    silently falls back to the cloud, and never blocks indexing)."""
+    """If the local model isn't downloaded, the local engine returns None: the
+    pass did not run (never silently falls back to the cloud, and never
+    blocks indexing)."""
     import server.local.registry as reg
     import server.local.runtime as rt
     from server.index import relations
@@ -1126,7 +1127,7 @@ def test_relations_local_engine_skips_when_model_missing(monkeypatch):
         raise AssertionError("complete() must not be called when the model is missing")
 
     monkeypatch.setattr(rt, "complete", boom)
-    assert relations.extract_relations("Bob works at Acme", ["Bob", "Acme"], "local") == []
+    assert relations.extract_relations("Bob works at Acme", ["Bob", "Acme"], "local") is None
 
 
 def test_relations_routes_to_any_local_model_key(monkeypatch):

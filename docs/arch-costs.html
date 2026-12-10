@@ -256,10 +256,18 @@
       <code>note_prompt_tokens()</code>, against the model's usable input budget from
       <code>context_window_for()</code> (the engine's window accounting in
       <code class="path">server/chat/engine/windows.py</code>, which subtracts the tokens reserved for
-      the answer). When the real prompt crosses <code>COMPACT_NUDGE_FRACTION</code> (0.95) of the
+      the answer). When the real prompt crosses <code>COMPACT_NUDGE_FRACTION</code> (0.90, the
+      same value as <code>COMPACT_TRIGGER_FRACTION</code>) of the
       window, <code>should_nudge_compaction()</code> returns true one time. After the prompt goes
       back below that line, the next crossing starts compaction again. Thus proactive compaction
       follows the true token count, not only the character estimate.</p>
+    <p>The real prompt size of the last call of a chat turn also controls the summary after the
+      turn. If it is more than 250,000 tokens, one summary of the turn runs in the background
+      (<code class="path">server/chat/turn_end_compaction.py</code>). The session costs record
+      that summary call with the source <code>compaction</code>.</p>
+    <p>An on-device model can send more than one request in a round. The cost record of the round
+      holds the sum of the requests. The prompt size for the context meter and for the summary
+      after the turn is the prompt of the last request (<code>Usage.context_tokens</code>).</p>
 
     <h2 id="budgets">Budgets: stopping before you overspend</h2>
     <p>Budgets are a hard gate, checked <b>before each round</b> in the turn engine.
@@ -276,6 +284,9 @@
     <p>Both price the log at read time, so they agree with the Costs tab. There is no manual reset:
       the rows are the history, and the daily window moves on its own. If the cost log cannot be
       read, a configured cap counts as reached: the run stops and the message gives the reason.</p>
+    <p>The summary after a long turn is one more model call. Immediately before a summary from a
+      cloud model, the server calls <code>check_budget</code>. If the cost is at a cap, the summary
+      does not start. A summary from an on-device model starts with no cap check.</p>
     <p>The same Budgets card also sets the <b>Round limit</b> (<code>round_limit</code>, default 120)
       that every run gets (chat, agents, cron and headless) and the <b>Time limit</b>
       (<code>time_limit_minutes</code>, default 15) for runs nobody watches (agents, cron and

@@ -146,8 +146,8 @@ describe('disconnectWorkspace', () => {
   it('closes clean editor tabs and keeps unsaved ones', async () => {
     useWorkspaceStore.setState({
       editorTabs: [
-        { path: 'a.ts', language: 'ts', content: 'a', originalContent: 'a', isDirty: false, root: '/repo' },
-        { path: 'b.ts', language: 'ts', content: 'b2', originalContent: 'b', isDirty: true, root: '/repo' },
+        { path: 'a.ts', instanceId: 1, language: 'ts', content: 'a', originalContent: 'a', isDirty: false, root: '/repo' },
+        { path: 'b.ts', instanceId: 2, language: 'ts', content: 'b2', originalContent: 'b', isDirty: true, root: '/repo' },
       ],
       activeTabPath: 'a.ts',
     });
@@ -162,7 +162,7 @@ describe('an unsaved tab kept across a disconnect', () => {
   it('refuses to save into a different workspace', async () => {
     useWorkspaceStore.setState({
       editorTabs: [
-        { path: 'b.ts', language: 'ts', content: 'b2', originalContent: 'b', isDirty: true, root: '/repo' },
+        { path: 'b.ts', instanceId: 3, language: 'ts', content: 'b2', originalContent: 'b', isDirty: true, root: '/repo' },
       ],
       activeTabPath: 'b.ts',
     });

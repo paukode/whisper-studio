@@ -44,7 +44,7 @@ const team = () =>
     agents: [
       agent({ name: 'Probe', agent_id: 'p1', task: 'probe the org', result: 'Probe found two orgs.' }),
       agent({ name: 'Scan', agent_id: 's1', task: 'scan the repo', result: 'Scan is clean.' }),
-      agent({ name: 'Lint', agent_id: 'l1', task: 'lint the code', result: 'Lint failed.', status: 'failed', stop_reason: 'error' }),
+      agent({ name: 'Lint', agent_id: 'l1', task: 'lint the code', result: 'Lint failed.', status: 'failed', stop_reason: 'failed' }),
     ],
   });
 
@@ -165,7 +165,7 @@ describe('AgentReportCard, one agent', () => {
   });
 
   it('gives a failed agent the error tone and a limit the neutral one', () => {
-    const failed = render(<AgentReportCard report={report({ agents: [agent({ status: 'failed', stop_reason: 'error', turns_used: 1 })] })} />);
+    const failed = render(<AgentReportCard report={report({ agents: [agent({ status: 'failed', stop_reason: 'failed', turns_used: 1 })] })} />);
     const line = lines(failed.container)[0];
     expect(line.classList.contains('failed')).toBe(true);
     expect(line.querySelector('.activity-chip.err')?.textContent).toBe('failed · 1 round');

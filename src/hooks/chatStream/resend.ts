@@ -12,6 +12,12 @@
  * it: the user is told instead, before anything changes, because the model
  * would answer about some other file.
  *
+ * A row that ran `/init` shows only what the user typed. Its request is
+ * built again from the command the row recorded (../initCommand), for the
+ * project that is connected now, so the model gets the whole instruction
+ * and the row stays short. An edit that is no longer `/init` is a plain
+ * message.
+ *
  * Resolves to whether the cut ran: false when the message was not sent
  * again (the upload refusal, a Cancel in the dialog, another operation of
  * the session still running, a failed step), so an edit box keeps its text.
@@ -20,7 +26,8 @@ import { newRowId } from '@/stores/chatStore';
 import { getChatStore } from '@/stores/sessionRuntimes';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useUIStore } from '@/stores/uiStore';
-import { sendChatTurn } from '../useChatStream';
+import { initNote, initRequest } from '../initCommand';
+import { sendChatTurn, type SendOptions } from '../useChatStream';
 import { runVersionsCut } from './versions';
 import { sendWithWorkspaceRefs } from './workspaceFileTurn';
 
@@ -42,8 +49,47 @@ export async function resendUserMessage(index: number, content?: string): Promis
     return false;
   }
 
+  const note = message.command?.name === 'init' ? initNote(text) : null;
+  const initPath = note !== null ? message.command?.path : undefined;
+  // A check before the cut: a project that cannot be read, or another
+  // project, refuses before anything changes.
+  if (note !== null && !(await initRequest(note, useUIStore.getState().addToast, initPath))) return false;
+
   const rowId = newRowId();
   if (!(await runVersionsCut(sessionId, 'edit', { row_id: message.id, new_head_id: rowId }))) return false;
+
+  /** The new version's row with no reply, for a send that did not run: the
+   *  server already made rowId the selected version, and without its row
+   *  the earlier version has no switcher on screen. */
+  const keepRow = (command: SendOptions['command']) => {
+    const chat = getChatStore(sessionId).getState();
+    if (chat.messages.some((m) => m.id === rowId)) return;
+    chat.addMessage({
+      id: rowId,
+      role: 'user',
+      content: text,
+      timestamp: new Date().toISOString(),
+      ...(names.length ? { attachmentNames: names } : {}),
+      ...(ids.length ? { attachmentIds: ids } : {}),
+      ...(command ? { command } : {}),
+    });
+  };
+
+  let question = text;
+  let shown: Pick<SendOptions, 'displayText' | 'command'> = {};
+  if (note !== null) {
+    // The instruction is built from the project as the cut left it: the cut
+    // undoes the removed turn's writes, so a WHISPER.md that turn created is
+    // gone again. The cut can also wait on a dialog, during which another
+    // project can be connected: then nothing is sent.
+    const request = await initRequest(note, useUIStore.getState().addToast, initPath);
+    if (!request) {
+      keepRow(message.command);
+      return true;
+    }
+    question = request.prompt;
+    shown = { displayText: text, command: request.command };
+  }
 
   if (uploadAgain && message.workspaceRefs) {
     // The workspace files come last on the message: the names before them
@@ -57,26 +103,15 @@ export async function resendUserMessage(index: number, content?: string): Promis
     return true;
   }
 
-  const sent = await sendChatTurn(text, {
+  const sent = await sendChatTurn(question, {
     attachmentIds: message.attachmentIds,
     attachmentNames: message.attachmentNames,
     sessionId,
     rowId,
+    ...shown,
   });
   // A send refused before it added the row (consent declined, too many
-  // active sessions) still leaves the new version: the server already made
-  // rowId the selected version, and without its row the earlier version
-  // has no switcher on screen. The row stays with no reply.
-  const chat = getChatStore(sessionId).getState();
-  if (!sent && !chat.messages.some((m) => m.id === rowId)) {
-    chat.addMessage({
-      id: rowId,
-      role: 'user',
-      content: text,
-      timestamp: new Date().toISOString(),
-      ...(names.length ? { attachmentNames: names } : {}),
-      ...(ids.length ? { attachmentIds: ids } : {}),
-    });
-  }
+  // active sessions) still leaves the new version. The row stays with no reply.
+  if (!sent) keepRow(shown.command);
   return true;
 }

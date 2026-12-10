@@ -2,11 +2,11 @@
 
 One requirement, checked in the places it used to break: a turn's effort is the
 same effort its subagents, its nested agents, its workflows and every agent
-inside those workflows run at — clamped per model where a model cannot honour
-it, never silently dropped. Plus the capability half: ultracode is orchestration
-support, decoupled from the raw reasoning ladder, which is what lets a model on
-the standard ladder offer it without pretending to accept Opus's ``xhigh``
-rung.
+inside those workflows run at, clamped per model where a model cannot honour
+it, never silently dropped. Plus the capability half: the ladder holds real
+rungs only, and whether a model can orchestrate (the Ultracode switch) is a
+separate answer, ``can_orchestrate``, that never adds a rung and never changes
+a wire value.
 """
 
 from __future__ import annotations
@@ -38,84 +38,136 @@ _OPUS5 = {"id": "global.anthropic.claude-opus-5", "label": "Opus 5", "effort_tie
 _HAIKU = {"id": "global.anthropic.claude-haiku-4-5", "label": "Haiku", "effort_tier": "none"}
 
 
-# ── capability: ultracode is orchestration, not a wire value ─────────────────
+# ── capability: orchestration is a switch, never a rung or a wire value ──────
 
 
-def test_sonnet5_offers_ultracode_on_a_standard_ladder():
-    from server.infrastructure.effort import api_effort_for, effort_levels_for, effort_tier_for
-
-    levels = effort_levels_for(_SONNET5, "sonnet5")
-    assert "ultracode" in levels
-    # It gains the MODE without gaining a reasoning rung it does not have.
-    assert effort_tier_for(_SONNET5, "sonnet5") == "standard"
-    assert "extra" not in levels
-    # ...so the wire value is its own top rung, not Opus's xhigh.
-    assert api_effort_for("ultracode", _SONNET5, "sonnet5") == "max"
-
-
-def test_opus_and_fable_ultracode_wire_value_is_unchanged():
-    from server.infrastructure.effort import api_effort_for
-
-    assert api_effort_for("ultracode", _OPUS5, "opus5.0") == "xhigh"
-    assert api_effort_for("ultracode", {"effort_tier": "full"}, "fable5.0") == "xhigh"
-
-
-def test_pre_5_models_and_haiku_still_have_no_ultracode():
-    from server.infrastructure.effort import effort_levels_for
-
-    sonnet45 = {"id": "global.anthropic.claude-sonnet-4-5"}
-    assert "ultracode" not in effort_levels_for(sonnet45, "sonnet")
-    assert "ultracode" not in effort_levels_for(
-        {"id": "global.anthropic.claude-opus-4-7"}, "opus4.7"
+def test_no_ladder_and_no_wire_map_knows_ultracode_as_a_level():
+    from server.infrastructure.effort import (
+        _LABEL_TO_API,
+        EFFORT_ORDER,
+        EFFORT_TIERS,
+        known_effort_label,
+        normalize_effort,
     )
+    from server.openai_bedrock.runtime import _EFFORT_MAP
+
+    assert "ultracode" not in EFFORT_ORDER
+    assert all("ultracode" not in ladder for ladder in EFFORT_TIERS.values())
+    assert "ultracode" not in _LABEL_TO_API and "ultracode" not in _EFFORT_MAP
+    # No alias either: it is an unknown name like any other.
+    assert known_effort_label("ultracode") is None
+    assert normalize_effort("ultracode") == normalize_effort("banana")
+
+
+def test_orchestration_support_never_changes_the_ladder():
+    """A model's ladder is the same list with the capability on or off, and
+    holds real rungs only: each one has a wire value."""
+    from server.infrastructure.effort import (
+        _LABEL_TO_API,
+        can_orchestrate,
+        effort_levels_for,
+        effort_tier_for,
+    )
+
+    on = {**_SONNET5, "supports_ultracode": True}
+    off = {**_SONNET5, "supports_ultracode": False}
+    assert effort_levels_for(on, "sonnet5") == effort_levels_for(off, "sonnet5")
+    assert set(effort_levels_for(on, "sonnet5")) <= set(_LABEL_TO_API)
+    # The capability is its own answer, and a standard-ladder model can have it
+    # without gaining a rung it does not have.
+    assert can_orchestrate(on, "sonnet5") and not can_orchestrate(off, "sonnet5")
+    assert effort_tier_for(on, "sonnet5") == "standard"
+    assert "extra" not in effort_levels_for(on, "sonnet5")
+
+
+def test_pre_5_models_and_haiku_cannot_orchestrate():
+    from server.infrastructure.effort import can_orchestrate, effort_levels_for
+
+    assert not can_orchestrate({"id": "global.anthropic.claude-sonnet-4-5"}, "sonnet")
+    assert not can_orchestrate({"id": "global.anthropic.claude-opus-4-7"}, "opus4.7")
     assert effort_levels_for(_HAIKU, "haiku") == []
+    assert not can_orchestrate(_HAIKU, "haiku")
+    # The models that can: the full ladder and the GPT ladder, by inference.
+    assert can_orchestrate(_OPUS5, "opus5.0")
+    assert can_orchestrate({"effort_tier": "openai6"}, "gpt6.2-astra")
 
 
 def test_explicit_config_flag_wins_both_ways():
-    from server.infrastructure.effort import effort_levels_for
+    from server.infrastructure.effort import can_orchestrate, supports_ultracode
 
-    off = effort_levels_for({**_SONNET5, "supports_ultracode": False}, "sonnet5")
-    assert "ultracode" not in off
-    on = effort_levels_for({"id": "x", "supports_ultracode": True}, "sonnet")
-    assert "ultracode" in on
+    assert not supports_ultracode({**_OPUS5, "supports_ultracode": False}, "opus5.0")
+    assert not can_orchestrate({**_OPUS5, "supports_ultracode": False}, "opus5.0")
+    assert supports_ultracode({"id": "x", "supports_ultracode": True}, "sonnet")
+    assert can_orchestrate({"id": "x", "supports_ultracode": True}, "sonnet")
+
+
+def test_no_ladder_and_on_device_entries_cannot_orchestrate_even_when_flagged(monkeypatch):
+    """The three conditions of can_orchestrate. An explicit supports_ultracode
+    on a model with no ladder, or on an on-device model, changes nothing: the
+    entry's own statement stays true while the switch has no effect."""
+    from server.infrastructure.effort import can_orchestrate, supports_ultracode
+
+    no_ladder = {**_HAIKU, "supports_ultracode": True}
+    assert supports_ultracode(no_ladder, "haiku") is True
+    assert can_orchestrate(no_ladder, "haiku") is False
+
+    # An on-device model that thinks (a non-empty ladder of its own).
+    monkeypatch.setattr(
+        "server.local.thinking.levels_for", lambda key: ["none", "low", "medium", "high", "max"]
+    )
+    local = {"id": "local/x.gguf", "is_local": True, "supports_ultracode": True}
+    assert supports_ultracode(local, "local_x") is True
+    assert can_orchestrate(local, "local_x") is False
+    # The same entry as a cloud model would orchestrate: is_local alone decides.
+    assert can_orchestrate({**local, "is_local": False, "effort_tier": "full"}, "local_x") is True
 
 
 def test_resolve_effort_clamps_per_model_and_keeps_none_for_effortless():
     from server.infrastructure.effort import DEFAULT_EFFORT, resolve_effort
 
-    assert resolve_effort(_SONNET5, "sonnet5", "ultracode") == "ultracode"
-    # A model without the mode drops to the nearest rung it does have.
-    assert resolve_effort({"supports_ultracode": False}, "sonnet", "ultracode") == "max"
+    assert resolve_effort(_SONNET5, "sonnet5", "max") == "max"
+    # A rung the model's ladder lacks drops to the nearest one it does have.
+    assert resolve_effort(_SONNET5, "sonnet5", "extra") == "high"
     assert resolve_effort({"effort_tier": "full"}, "opus5.0", "extra") == "extra"
-    # Haiku has no effort at all — the ONLY legitimate None.
-    assert resolve_effort(_HAIKU, "haiku", "ultracode") is None
+    # Haiku has no effort at all: the ONLY legitimate None.
+    assert resolve_effort(_HAIKU, "haiku", "max") is None
     # An omitted level is not a decision: fall back to the default, not to None.
     assert resolve_effort(_SONNET5, "sonnet5", None) == DEFAULT_EFFORT
+    # A name that is not a level is not a decision either.
+    assert resolve_effort(_SONNET5, "sonnet5", "ultracode") == DEFAULT_EFFORT
 
 
-def test_anthropic_body_sends_sonnet5s_own_top_rung_for_ultracode(monkeypatch):
-    """End of the wire: an ultracode turn on Sonnet 5 must not ask Bedrock for
-    a rung that model's ladder does not have."""
+def test_anthropic_body_sends_each_rung_of_the_ladder_as_its_own_wire_value(monkeypatch):
+    """End of the wire: every label of a model's ladder goes out as that
+    label's own value. No label is replaced by the model's top rung."""
     from server.chat.engine import anthropic as A
+    from server.infrastructure.effort import _LABEL_TO_API, effort_levels_for
 
     monkeypatch.setattr(A, "_get_bedrock_client", lambda: object())
     monkeypatch.setattr(
         "server.infrastructure.config.load_config",
-        lambda *a, **k: {"chat_model_meta": {"sonnet5": _SONNET5}},
+        lambda *a, **k: {"chat_model_meta": {"sonnet5": _SONNET5, "opus5.0": _OPUS5}},
     )
-    adapter = A.AnthropicAdapter(
-        model_key="sonnet5",
-        model_id=_SONNET5["id"],
-        system_prompt="s",
-        system_static="",
-        system_dynamic="",
-        caching_on=False,
-        cache_ttl="5m",
-        effort_label="ultracode",
-    )
-    body = adapter._build_body([{"role": "user", "content": "hi"}], None, 0, 1, True)
-    assert body["thinking"] == {"type": "adaptive", "display": "summarized"}
-    assert body["output_config"] == {"effort": "max"}
+    sent = {}
+    for key, meta in (("sonnet5", _SONNET5), ("opus5.0", _OPUS5)):
+        for level in effort_levels_for(meta, key):
+            adapter = A.AnthropicAdapter(
+                model_key=key,
+                model_id=meta["id"],
+                system_prompt="s",
+                system_static="",
+                system_dynamic="",
+                caching_on=False,
+                cache_ttl="5m",
+                effort_label=level,
+            )
+            body = adapter._build_body([{"role": "user", "content": "hi"}], None, 0, 1, True)
+            assert body["thinking"] == {"type": "adaptive", "display": "summarized"}
+            assert body["output_config"] == {"effort": _LABEL_TO_API[level]}
+            sent[(key, level)] = body["output_config"]["effort"]
+    # Different rungs stay different on the wire.
+    assert sent[("opus5.0", "extra")] != sent[("opus5.0", "max")]
+    assert sent[("sonnet5", "low")] != sent[("sonnet5", "max")]
 
 
 def test_thinking_asks_for_a_visible_summary(monkeypatch):
@@ -170,9 +222,13 @@ def test_preview_card_carries_the_turns_effort():
         name=None,
         args=None,
         model_id="m",
-        effort_label="ultracode",
+        effort_label="low",
     )
-    assert side[0]["workflow_preview"]["effort_label"] == "ultracode"
+    preview = side[0]["workflow_preview"]
+    assert preview["effort_label"] == "low"
+    # The card carries a thinking level only. The launch route starts a run
+    # at that level whatever the Ultracode switch says, so no switch rides it.
+    assert "ultracode" not in preview
 
 
 @pytest.mark.skipif(not HARNESS_OK, reason="node/harness missing")
@@ -228,15 +284,55 @@ class TestWorkflowLaunchEffort:
                 "script": _NOOP,
                 "session_id": "s1",
                 "model_key": "sonnet5",
-                "effort_label": "ultracode",
+                "effort_label": "low",
             },
         )
         assert r.status_code == 200
         from server.workflows import manager
 
         run = manager.get_run(r.json()["run_id"])
-        assert run["effort_label"] == "ultracode"
+        # The level the card carried, not the model's top rung.
+        assert run["effort_label"] == "low"
         assert run["model_key"] == "sonnet5"
+
+    @pytest.mark.parametrize("label", ["ultracode", "banana", "turbo"])
+    def test_launch_refuses_a_label_that_is_not_a_thinking_level(self, monkeypatch, label):
+        """A label the app does not know is refused with a reason. It used to
+        be coerced to the default level, so the run started at medium without
+        a word. "ultracode" is such a label now: a preview card stored before
+        it became a switch still posts it."""
+        monkeypatch.setattr("server.chat.infra._get_chat_model_meta", lambda: {"sonnet5": _SONNET5})
+        monkeypatch.setattr(
+            "server.chat.infra._get_chat_models", lambda: {"sonnet5": _SONNET5["id"]}
+        )
+        from server.workflows import manager
+
+        started = []
+        monkeypatch.setattr(manager, "start_run", lambda *a, **k: started.append(k) or "run-x")
+        c = self._client()
+        r = c.post(
+            "/api/workflows/runs",
+            json={
+                "script": _NOOP,
+                "session_id": "s1",
+                "model_key": "sonnet5",
+                "effort_label": label,
+            },
+        )
+        assert r.status_code == 400
+        assert label in r.json()["error"] and "thinking level" in r.json()["error"]
+        assert started == []
+        # A known raw alias is a level: it launches, as its app label.
+        ok = c.post(
+            "/api/workflows/runs",
+            json={
+                "script": _NOOP,
+                "session_id": "s1",
+                "model_key": "sonnet5",
+                "effort_label": "xhigh",
+            },
+        )
+        assert ok.status_code == 200 and len(started) == 1
 
     def test_launch_without_an_effort_falls_back_to_configured_not_none(self, monkeypatch):
         """An omitted effort is a gap in the caller, not a request for no
@@ -265,12 +361,13 @@ class TestWorkflowLaunchEffort:
                 "script": _NOOP,
                 "session_id": "s1",
                 "model_key": "old",
-                "effort_label": "ultracode",
+                "effort_label": "extra",
             },
         )
         from server.workflows import manager
 
-        assert manager.get_run(r.json()["run_id"])["effort_label"] == "max"
+        # Sonnet 4.5 has no extra rung: the nearest lower one it has.
+        assert manager.get_run(r.json()["run_id"])["effort_label"] == "high"
 
     def test_untrusted_saved_workflow_cannot_launch_by_name(self):
         """The REST route is what /workflow <name> calls; gating trust only in
@@ -294,8 +391,11 @@ class TestWorkflowLaunchEffort:
 def test_workflow_agent_inherits_the_runs_effort():
     from server.workflows.agent_adapter import _agent_effort
 
-    assert _agent_effort({}, "ultracode") == "ultracode"
-    assert _agent_effort({"label": "x"}, "max") == "max"
+    # Every level of the run reaches its agents as it is, the low ones too:
+    # with Ultracode on at "low", workflow agents think at "low".
+    for level in ("low", "medium", "high", "extra", "max"):
+        assert _agent_effort({}, level) == level
+        assert _agent_effort({"label": "x"}, level) == level
 
 
 def test_workflow_agent_effort_speaks_one_vocabulary():
@@ -312,22 +412,27 @@ def test_workflow_agent_effort_speaks_one_vocabulary():
 def test_workflow_agent_effort_inherits_rather_than_inventing():
     from server.workflows.agent_adapter import _agent_effort
 
-    # A typo must not become "high" — inherit the run's level instead.
-    assert _agent_effort({"effort": "banana"}, "ultracode") == "ultracode"
-    assert _agent_effort({"effort": ""}, "ultracode") == "ultracode"
-    # A child agent inside a workflow does not launch a second one.
-    assert _agent_effort({"effort": "ultracode"}, "max") == "max"
+    # A typo must not become "high": inherit the run's level instead.
+    assert _agent_effort({"effort": "banana"}, "low") == "low"
+    assert _agent_effort({"effort": ""}, "low") == "low"
+    # A saved script that asks for "ultracode" asks for no level at all: it is
+    # an unknown name like the typo above, whatever the run's level is.
+    for run_level in ("low", "max"):
+        assert _agent_effort({"effort": "ultracode"}, run_level) == run_level
 
 
 def test_run_agent_reclamps_an_inherited_effort_to_the_child_model(monkeypatch):
-    """An ultracode parent handing work to a Sonnet 4.5 child must not forward a
-    label that model does not offer."""
-    from server.infrastructure.effort import resolve_effort
+    """An Opus parent at "extra" handing work to a Sonnet 4.5 child must not
+    forward a rung that model does not offer."""
+    from server.infrastructure.effort import effort_levels_for, resolve_effort
 
     child = {"id": "global.anthropic.claude-sonnet-4-5"}
-    assert resolve_effort(child, "sonnet", "ultracode") == "max"
-    # ...and a Sonnet 5 child keeps it.
-    assert resolve_effort(_SONNET5, "sonnet5", "ultracode") == "ultracode"
+    assert resolve_effort(child, "sonnet", "extra") == "high"
+    # ...and a full-ladder child keeps it.
+    assert resolve_effort(_OPUS5, "opus5.0", "extra") == "extra"
+    # Whatever the parent's level, the child gets a rung of its own ladder.
+    for level in ("low", "medium", "high", "extra", "max"):
+        assert resolve_effort(child, "sonnet", level) in effort_levels_for(child, "sonnet")
 
 
 # ── propagation: unattended entry points ─────────────────────────────────────
@@ -351,8 +456,8 @@ def test_unattended_runs_resolve_the_configured_effort(monkeypatch):
 def test_unreversible_model_id_does_not_guess_a_key(monkeypatch):
     """A model id that is not in the global catalogue (a workspace-only entry, a
     renamed or removed one, a stale approval card) must not resolve its effort
-    against a guessed key. It used to answer "sonnet", which silently clamped an
-    ultracode run down to max."""
+    against a guessed key. It used to answer "sonnet", which resolved the run's
+    level against the wrong ladder without a word."""
     from server.workflows.tools import _default_model_key, _model_key_for
 
     monkeypatch.setattr(
@@ -365,7 +470,7 @@ def test_unreversible_model_id_does_not_guess_a_key(monkeypatch):
     assert _model_key_for("global.anthropic.claude-opus-5") == "opus5.0"
     assert _model_key_for("global.anthropic.claude-does-not-exist") == ""
     # ...and the caller's fallback is the configured default, never "" (an empty
-    # key infers the standard ladder, clamping ultracode away just as quietly).
+    # key infers the standard ladder, clamping the run's level just as quietly).
     assert _default_model_key() == "opus5.0"
 
 
@@ -385,46 +490,85 @@ def test_openai_children_keep_extra_which_their_ladder_omits():
 
 
 def test_malformed_effort_tier_cannot_put_a_bad_rung_on_the_wire():
-    """effort_tier comes from config unvalidated. A typo used to make
-    api_effort_for fall back to a model-unaware xhigh while the picker still
-    offered ultracode off the standard ladder."""
-    from server.infrastructure.effort import api_effort_for, effort_levels_for, resolve_effort
+    """effort_tier comes from config unvalidated. With a misspelt tier the
+    picker, the clamp and the wire all use the same fallback ladder, so no
+    level the model was never offered reaches the provider."""
+    from server.infrastructure.effort import (
+        _LABEL_TO_API,
+        EFFORT_TIERS,
+        api_effort_for,
+        can_orchestrate,
+        effort_levels_for,
+        resolve_effort,
+    )
 
     typo = {
         "id": "global.anthropic.claude-sonnet-5",
         "effort_tier": "standrd",
         "supports_ultracode": True,
     }
-    assert "ultracode" in effort_levels_for(typo, "sonnet5")
-    assert resolve_effort(typo, "sonnet5", "ultracode") == "ultracode"
-    # The wire value follows the SAME fallback ladder the picker was built from.
-    assert api_effort_for("ultracode", typo, "sonnet5") == "max"
+    offered = effort_levels_for(typo, "sonnet5")
+    assert offered == EFFORT_TIERS["standard"]
+    legal = {_LABEL_TO_API[level] for level in offered}
+    for requested in ("low", "medium", "high", "extra", "max", "nonsense"):
+        resolved = resolve_effort(typo, "sonnet5", requested)
+        assert resolved in offered
+        assert api_effort_for(resolved) in legal
+    # The capability answers from the same fallback ladder: it is not empty.
+    assert can_orchestrate(typo, "sonnet5") is True
 
 
-def test_adapter_uses_the_metadata_the_effort_was_resolved_from(monkeypatch):
-    """The label is resolved from the latched, workspace-aware snapshot. The wire
-    value must come from that same snapshot, or a workspace-only model gets a
-    label from one config and a rung from another."""
+def test_adapter_uses_the_metadata_the_turn_was_resolved_from(monkeypatch):
+    """The turn is resolved from the latched, workspace-aware snapshot. What
+    the adapter takes from model metadata (the output limit) must come from
+    that same snapshot, or a workspace-only model gets its settings from a
+    config entry that does not exist.
+
+    The effort label needs no metadata to reach the wire, so the regression is
+    pinned on the value that still does: max_output."""
     from server.chat.engine import anthropic as A
+    from server.chat.engine.windows import anthropic_output_ceiling
+
+    model_id = "global.anthropic.claude-opus-5"
+    ceiling = anthropic_output_ceiling(model_id)
+    workspace_cap = ceiling // 4
+    global_cap = ceiling // 2
+    assert workspace_cap != global_cap
 
     monkeypatch.setattr(A, "_get_bedrock_client", lambda: object())
-    # Global config does NOT know this key — only the passed-in meta does.
+
+    def _adapter(**kw):
+        return A.AnthropicAdapter(
+            model_key="workspace-opus",
+            model_id=model_id,
+            system_prompt="s",
+            system_static="",
+            system_dynamic="",
+            caching_on=False,
+            cache_ttl="5m",
+            effort_label="extra",
+            **kw,
+        )
+
+    # Global config does NOT know this key: only the passed-in meta does.
     monkeypatch.setattr(
         "server.infrastructure.config.load_config", lambda *a, **k: {"chat_model_meta": {}}
     )
-    adapter = A.AnthropicAdapter(
-        model_key="workspace-opus",
-        model_id="global.anthropic.claude-opus-5",
-        system_prompt="s",
-        system_static="",
-        system_dynamic="",
-        caching_on=False,
-        cache_ttl="5m",
-        effort_label="ultracode",
-        meta={"id": "global.anthropic.claude-opus-5", "effort_tier": "full"},
-    )
-    body = adapter._build_body([{"role": "user", "content": "hi"}], None, 0, 1, True)
+    passed = _adapter(meta={"id": model_id, "effort_tier": "full", "max_output": workspace_cap})
+    body = passed._build_body([{"role": "user", "content": "hi"}], None, 0, 1, True)
+    assert body["max_tokens"] == workspace_cap
     assert body["output_config"] == {"effort": "xhigh"}
+
+    # And when the global config knows the key with another value, the
+    # passed-in metadata still wins: the two snapshots never mix.
+    monkeypatch.setattr(
+        "server.infrastructure.config.load_config",
+        lambda *a, **k: {"chat_model_meta": {"workspace-opus": {"max_output": global_cap}}},
+    )
+    again = _adapter(meta={"id": model_id, "effort_tier": "full", "max_output": workspace_cap})
+    assert again.max_tokens == workspace_cap
+    # The global read is only the fallback for a caller with no metadata.
+    assert _adapter().max_tokens == global_cap
 
 
 def test_cron_and_headless_no_longer_hardcode_no_effort():

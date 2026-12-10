@@ -134,21 +134,20 @@ class AnthropicAdapter:
         # characters of content received so far.
         self._inflight = None
         self._inflight_received = 0
-        # Per-model metadata, driving the output cap (chat_model_meta.max_output)
-        # and the effort mapping ("ultracode" has no fixed wire value; it rides
-        # this model's own top reasoning rung).
+        # Per-model metadata, driving the output cap (chat_model_meta.max_output).
+        # The effort label needs none: it is a rung of this model's ladder
+        # already, and maps to its wire value by name.
         #
-        # The caller passes the metadata it resolved the effort FROM, which for a
+        # The caller passes the metadata it resolved the turn FROM, which for a
         # chat turn is the workspace-aware latched snapshot. Re-reading the global
         # config here would disagree with it for a model defined only in a
-        # workspace's .whisper/settings.json: the label would say ultracode and
-        # the wire value would come from a config entry that does not exist.
+        # workspace's .whisper/settings.json: the output cap would come from a
+        # config entry that does not exist.
         # The global read stays as the fallback for callers with no metadata.
         if meta is None:
             from server.infrastructure.config import load_config
 
             meta = (load_config().get("chat_model_meta") or {}).get(model_key) or {}
-        self._meta = meta
         # Bedrock rejects max_tokens above the model's output ceiling (Haiku
         # 64K, other current tiers 128K — see windows.anthropic_output_ceiling,
         # which the context budgeting mirrors). A configured max_output wins
@@ -201,9 +200,7 @@ class AnthropicAdapter:
         # only whether the summary comes back on the wire.
         if self.effort_label is not None:
             body["thinking"] = {"type": "adaptive", "display": "summarized"}
-            body["output_config"] = {
-                "effort": api_effort_for(self.effort_label, self._meta, self.model_key)
-            }
+            body["output_config"] = {"effort": api_effort_for(self.effort_label)}
             # Fable 5.2 refuses a replayed thinking block once earlier history
             # changed, which in-turn compaction does (thinking_binding.py).
             drop_mismatched_thinking(body, self.model_id)

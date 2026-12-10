@@ -18,8 +18,10 @@ from fastapi import File, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from server.infrastructure import sessions as _s
+from server.infrastructure.old_stop_reasons import convert_agent_reports
 from server.infrastructure.sessions import (
     CRON_INBOX_ID,
+    SaveResult,
     _delete_session_sync,
     _get_conn,
     _lock_for,
@@ -152,6 +154,13 @@ def _session_event_frame(ev: dict) -> dict | None:
         # App-wide: the assistant runs a command in a visible terminal
         # (server/executors/terminal.py), so the panel opens on it.
         return {"terminal_show": ev.get("terminalShow") or {}}
+    if kind == "agent_approval":
+        # A background agent's approval card (server/approval/agent_asks.py):
+        # the agent waits until the person in this chat answers it.
+        return {"agent_approval": ev.get("agentApproval") or {}}
+    if kind == "agent_approval_closed":
+        # The card was answered or its run ended: every window drops it.
+        return {"agent_approval_closed": ev.get("agentApprovalClosed") or {}}
     if kind == "task_event":
         # Background-task lifecycle (the unified registry), the only live
         # feed of the header's task list: a row starts, finishes or stops here
@@ -168,6 +177,18 @@ def _session_event_frame(ev: dict) -> dict | None:
         # flight, so a message sent to an idle (but open) session must land
         # here or it never appears live.
         return {"session_message": ev.get("sessionMessage") or {}}
+    if kind == "compact_summary":
+        # The summary a long turn left behind it, made in the background
+        # after the turn ended (server/chat/turn_end_compaction.py). The
+        # whole row, which the client puts at its place in the chat, and the
+        # history_rev it was stored at: a window that holds another revision
+        # of the chat does not add it.
+        return {
+            "compact_summary": {
+                "row": ev.get("row") or {},
+                "history_rev": ev.get("history_rev"),
+            }
+        }
     if kind == "mcp_changed":
         # App-wide, published with no session id: the MCP server list
         # changed (server/mcp.py::_bump), so every window refetches it.
@@ -275,12 +296,13 @@ async def get_answer_grounding(session_id: str, grounding_id: str):
     return {"id": grounding_id, "sources": sources}
 
 
-async def _save_session_body(session_id: str, body: dict) -> bool:
+async def _save_session_body(session_id: str, body: dict) -> SaveResult:
     """Write one client save, the PUT and the unload beacon alike, so both
     follow the same rules (see _upsert_session for when updated_at moves).
     A workspacePath in the body is ignored: the server records the folder
-    itself when a chat turn ends (record_session_workspace). True when the
-    save's chat history was stale and was not written."""
+    itself when a chat turn ends (record_session_workspace). The result says
+    if the stored chat history is the one the save sent, and gives the new
+    version of each stored row the save changed (_upsert_session)."""
     title = body.get("title", "Untitled Session")
     custom_title = bool(body.get("customTitle"))
     generated_title = bool(body.get("generatedTitle"))
@@ -318,10 +340,15 @@ async def _save_session_body(session_id: str, body: dict) -> bool:
 
 @router.put("/api/sessions/{session_id}")
 async def save_session(session_id: str, request: Request):
-    # ``stale``: a versions operation changed the chat history after the
-    # client's copy, so the save kept the stored one; the client loads it.
-    stale = await _save_session_body(session_id, await request.json())
-    return {"ok": True, "stale": stale}
+    # ``stale``: the stored chat history is not the one this save sent. A
+    # versions operation changed it after the client's copy, the save did
+    # not hold rows that another window wrote, or it changed a row from an
+    # old copy of it. The client loads it.
+    # ``revs``: the new version of each stored row this save changed, by row
+    # id. A later save that changes the row again sends it as the row's
+    # ``rev``.
+    result = await _save_session_body(session_id, await request.json())
+    return {"ok": True, "stale": result.stale, "revs": result.revs}
 
 
 @router.patch("/api/sessions/{session_id}/title")
@@ -612,7 +639,8 @@ def _parse_session_export(raw: str) -> tuple[str, list, list, dict]:
     chat_history: list = []
     speaker_names: dict = {}
     saw_meta = False
-    for lineno, line in enumerate(raw.splitlines(), start=1):
+    # Only a line feed ends a record: a JSON string can hold U+2028 as it is.
+    for lineno, line in enumerate(raw.split("\n"), start=1):
         line = line.strip()
         if not line:
             continue
@@ -631,12 +659,48 @@ def _parse_session_export(raw: str) -> tuple[str, list, list, dict]:
         elif kind == "segment":
             segments.append({k: v for k, v in obj.items() if k != "type"})
         elif kind == "message":
-            chat_history.append({k: v for k, v in obj.items() if k != "type"})
+            row = {k: v for k, v in obj.items() if k != "type"}
+            if row.get("turnSettings") is not None:
+                settings = _imported_turn_settings(row["turnSettings"])
+                if settings is None:
+                    # A paused turn then continues on the composer's settings.
+                    del row["turnSettings"]
+                else:
+                    row["turnSettings"] = settings
+            # An imported file never passes migrations 032 and 034: give its
+            # agent records the stop reasons of the one job vocabulary here.
+            convert_agent_reports(row)
+            chat_history.append(row)
     if not saw_meta:
         raise ValueError(
             "missing export_meta line: not a session export or a Claude Code transcript"
         )
     return title, segments, chat_history, speaker_names
+
+
+def _imported_turn_settings(settings) -> dict | None:
+    """The turn settings of an imported row as the app can send them again: a
+    thinking level the app knows and the Ultracode switch as a boolean. None
+    when the row holds neither.
+
+    An export from before the switch is converted the way migration 033
+    converts a stored row (an imported file never passes that migration): the
+    old level "ultracode" becomes "max" with the switch on, and a level with
+    no switch value gets the switch off. Each other key, the model of the
+    turn among them, keeps its value."""
+    from server.infrastructure.effort import known_effort_label
+
+    if not isinstance(settings, dict):
+        return None
+    out = dict(settings)
+    if out.get("effort_level") == "ultracode":
+        out["effort_level"] = "max"
+        out["ultracode"] = True
+    elif "ultracode" not in out:
+        out["ultracode"] = False
+    if known_effort_label(out.get("effort_level")) is None:
+        return None
+    return out if isinstance(out["ultracode"], bool) else None
 
 
 @router.post("/api/sessions/import-transcript")

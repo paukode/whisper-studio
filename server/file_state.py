@@ -20,15 +20,21 @@ match the file on disk exactly, so it cannot act on content that is stale or
 unseen. A model that read the file through a shell command (cat, grep) used
 to lose two calls to "must read file before writing" on each such edit.
 
-Keyed by (session_id, the file's resolved absolute path), so a read through
+Keyed by (session key, the file's resolved absolute path), so a read through
 a relative path and a write through the absolute one (or the reverse) are
-the same file, and the same relative path in another workspace is not. No
-dependencies on other server modules.
+the same file, and the same relative path in another workspace is not. The
+session key is the session id in the chat and the session id with the agent
+id in an agent (server/agent_scope.py): a fresh agent knows no file the chat
+read, and its reads do not count for the chat. A fork starts with a copy of
+its caller's reads (``copy_scope``). The only server module it imports is
+that leaf.
 """
 
 import os
 import re
 from contextvars import ContextVar
+
+from server import agent_scope
 
 # The (path as the call gave it, offset, limit) of each Read call
 # whose result, with file text in it, is still in the running turn's
@@ -84,7 +90,7 @@ _read_state: dict[tuple[str, str], dict] = {}
 
 
 def _key(session_id: str, abs_path: str) -> tuple[str, str]:
-    return session_id, os.path.realpath(abs_path)
+    return agent_scope.key(session_id), os.path.realpath(abs_path)
 
 
 def record_read(
@@ -199,14 +205,35 @@ def check_repeat_read(
 
 
 def clear_session(session_id: str):
-    """Remove all entries for a session."""
-    keys = [k for k in _read_state if k[0] == session_id]
+    """Remove all entries for a session, its agents' entries included."""
+    keys = [k for k in _read_state if agent_scope.of_session(k[0], session_id)]
     for k in keys:
         del _read_state[k]
 
 
+def clear_scope(session_id: str, scope: str) -> None:
+    """Remove the entries of one agent of a session, when its run ends."""
+    owner = agent_scope.key_for(session_id, scope)
+    for k in [k for k in _read_state if k[0] == owner]:
+        del _read_state[k]
+
+
+def copy_scope(session_id: str, source: str | None, target: str) -> None:
+    """Give agent ``target`` a copy of the reads of ``source`` (the chat when
+    None): a fork starts knowing what its caller read. Later reads and writes
+    of either one do not change the other."""
+    owner = agent_scope.key_for(session_id, source)
+    into = agent_scope.key_for(session_id, target)
+    for (who, path), entry in list(_read_state.items()):
+        if who == owner:
+            _read_state[(into, path)] = {**entry, "ranges": set(entry["ranges"])}
+
+
 def forget(session_id: str, abs_path: str):
-    """Forget what the session knew of one file: the app put back an older
-    copy of it (server/workspace/rewind.py), so the next whole-file write
-    asks for a read and the next read returns the content."""
-    _read_state.pop(_key(session_id, abs_path), None)
+    """Forget what the session knew of one file, in the chat and in each of
+    its agents: the app put back an older copy of it
+    (server/workspace/rewind.py), so the next whole-file write asks for a
+    read and the next read returns the content."""
+    path = os.path.realpath(abs_path)
+    for k in [k for k in _read_state if k[1] == path and agent_scope.of_session(k[0], session_id)]:
+        del _read_state[k]

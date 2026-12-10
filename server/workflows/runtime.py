@@ -144,7 +144,13 @@ class WorkflowRun:
         agent_runner=None,
         nested_runner=None,
         on_event=None,
+        raw_tool_data: bool = False,
     ):
+        # True only for a run that labels what it returns (a tool script,
+        # server/executors/tool_script.py): its program gets tool results
+        # without the frame lines of outside content. A workflow script gets
+        # the frame, which stays in the briefs and the result it builds.
+        self.raw_tool_data = raw_tool_data
         self.run_id = run_id
         self.source = source
         self.args = args
@@ -339,7 +345,7 @@ class WorkflowRun:
         from server.tool_inputs import ToolInputError, schemas_for_tools
 
         try:
-            # The ultracode catalog: it is the full one plus the workflow
+            # The catalog with Ultracode on: the full one plus the workflow
             # tools, so a script may read a workflow's status and list. A
             # script names a tool as a model does (server/tool_surface.py);
             # from here on the call has its id.
@@ -416,6 +422,17 @@ class WorkflowRun:
             self.journal.tool_call({"seq": seq, "name": name, "status": "error", "error": str(e)})
             return await self._error(mid, rpc.ERR_INTERNAL, f"tool '{name}' failed: {e}")
 
+        from server.approval.markers import APPROVAL, is_app_request
+
+        if is_app_request(result, APPROVAL):
+            # A read that needs a person (a credential store, a WebFetch held
+            # by server/security/outside_content.py) cannot wait in a script.
+            return await self._error(
+                mid,
+                rpc.ERR_INTERNAL,
+                f"tool '{name}' needs the user's approval for this call, so a tool script "
+                "cannot run it. Call it directly as a normal tool.",
+            )
         result = "" if result is None else str(result)
         # Spill the DURABLE copy; the program keeps the full value.
         if len(result) > self._TOOL_LOG_PREVIEW:
@@ -444,6 +461,15 @@ class WorkflowRun:
                 {"seq": seq, "name": name, "status": "ok", "bytes": len(result), "preview": result}
             )
         self._emit({"type": "tool", "seq": seq, "name": name, "bytes": len(result)})
+        # A tool script gets the data without the frame lines of outside
+        # content, so it can parse a result (the JSON of an MCP tool). The
+        # source is in the chat's record, and the run's own result gets its
+        # label from there (server/executors/tool_script.py). No code labels
+        # what a workflow script builds, so that script keeps the frame.
+        if self.raw_tool_data:
+            from server.security import outside_content
+
+            result = outside_content.data(result)
         await self._respond(mid, {"output": result})
 
     async def _handle_agent(self, mid, params: dict) -> None:
@@ -477,14 +503,13 @@ class WorkflowRun:
             hit_at = time.time()
             self.journal.agent_call(
                 {
+                    # A later resume may replay this hit instead of the live call.
+                    **result,
                     "seq": seq,
                     "call_hash": h,
                     "phase": phase,
                     "label": opts.get("label", ""),
                     "status": "cache_hit",
-                    "text": result.get("text", ""),
-                    "output": result.get("output"),
-                    "usage": result.get("usage"),
                     "started_at": hit_at,
                     "finished_at": hit_at,
                 }
@@ -546,24 +571,13 @@ class WorkflowRun:
             self.agents_incomplete += 1
         self.journal.agent_call(
             {
+                **result,
                 "seq": seq,
                 "call_hash": h,
                 "phase": phase,
                 "label": opts.get("label", ""),
                 "status": result.get("status", "completed"),
-                # Why the agent ended ("turn_limit", "deadline", ...): an
-                # incomplete agent is never replayed by a resume, so the
-                # journal says which limit stopped it.
-                "stop_reason": result.get("stop_reason", ""),
-                "text": result.get("text", ""),
-                "output": result.get("output"),
-                "usage": result.get("usage"),
                 "agent_id": result.get("agent_id") or agent_id,
-                # Non-empty when the script's opts.model was rejected (unknown
-                # key, or on-device with no agent adapter) and the run's own
-                # model was used instead — journaled so a script author can
-                # see why their override did nothing.
-                "model_warning": result.get("model_warning", ""),
                 # Wall-clock span of the call: the run card reads how many
                 # agents ran at the same time from these.
                 "started_at": started_at,

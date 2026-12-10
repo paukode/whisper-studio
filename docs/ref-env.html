@@ -344,11 +344,15 @@ HOST=0.0.0.0 PORT=8080 python -m server.main</code></pre></div>
         <code>effort_level</code>, <code>permission_explainer_enabled</code>,
         <code>max_session_cost_usd</code>, <code>max_daily_cost_usd</code>,
         <code>model_fallback_enabled</code> and <code>feature_flags</code>, plus project
-        <code>hooks</code>. The permission mode is not a project key; it is set for the user only.</dd>
+        <code>hooks</code>. The permission mode is not a project key; it is set for the user only. The
+        <code>ultracode</code> key is also not a project key: a project file cannot set the
+        Ultracode switch to on.</dd>
       <dt><code class="path">config.user.json</code></dt>
       <dd>User layer, in the user root: the checkout for a source install,
         <code class="path">~/.whisper</code> for the Mac app. Your own deltas on top of the shipped
-        defaults. Edited through the Settings UI or by hand; startup never writes it. A fresh install
+        defaults. Edited through the Settings UI or by hand. Startup does not write it, with one exception:
+        migration 033 converts a saved <code>effort_level</code> of <code>"ultracode"</code> one
+        time. A fresh install
         is seeded once with the first-run defaults (local model mode).</dd>
       <dt><code class="path">config.example.json</code></dt>
       <dd>SYSTEM layer, at the repo root. The app-owned shipped defaults and model catalog, read live on

@@ -171,7 +171,12 @@ def test_headless_native_stream_overflow_stops_without_distillation(monkeypatch)
         ]
 
     events = asyncio.run(go())
-    assert events[-1] == {"type": "done", "status": "failed", "session_id": sid}
+    assert events[-1] == {
+        "type": "done",
+        "status": "failed",
+        "stop_reason": "failed",
+        "session_id": sid,
+    }
     assert sum(event["type"] == "done" for event in events) == 1
     assert any(event.get("text") == "Partial headless result" for event in events)
     assert any("Context compaction failed" in event.get("message", "") for event in events)

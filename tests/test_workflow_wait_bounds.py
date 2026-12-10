@@ -226,10 +226,12 @@ def test_a_blocking_spawn_runs_on_the_chat_model(monkeypatch, session_model):
             agent_type="general",
             status="completed",
             stop_reason="completed",
+            run_id="r1",
             turns_used=1,
             tools_called=[],
             usage={},
             output="done",
+            notes="",
         )
 
     monkeypatch.setattr("server.agents.runtime.run_agent", fake_run_agent)

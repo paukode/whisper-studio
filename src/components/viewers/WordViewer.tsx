@@ -1,6 +1,7 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { rawFileUrl } from '@/api/workspace';
+import { useUIStore } from '@/stores/uiStore';
 import { toError } from '@/utils/toError';
 import { sanitizeHtml } from '@/utils/sanitizeHtml';
 import { useHtmlProp } from '@/hooks/useHtmlProp';
@@ -30,8 +31,12 @@ export const WordViewer: React.FC<WordViewerProps> = ({ filePath, onOpenInDefaul
   // queryFn — defense in depth on top of mammoth's own controlled-subset output.
   // Keyed on the effective URL, not just filePath: the same path can be fetched
   // through /file (workspace tab) or /source-file (dock citation), and the two
-  // endpoints must not share a cache entry.
-  const effectiveUrl = rawUrl ?? rawFileUrl(filePath);
+  // endpoints must not share a cache entry. The workspace URL names the root
+  // its relative path belongs to, and the server serves it only while that
+  // root is connected (409 and no bytes otherwise). So an entry under one
+  // root's URL never holds another folder's document.
+  const wsPath = useUIStore((s) => s.wsPath);
+  const effectiveUrl = rawUrl ?? rawFileUrl(filePath, wsPath);
   const { data: html = '', error, isLoading } = useQuery({
     queryKey: ['ws-word-doc', effectiveUrl],
     queryFn: async () => {

@@ -19,6 +19,7 @@ from datetime import UTC, datetime
 
 from server.infrastructure.run_lease import finish_if_running
 from server.workflows import journal as jnl
+from server.workflows import readback
 from server.workflows.runtime import WorkflowRun
 
 log = logging.getLogger("whisper-studio")
@@ -40,7 +41,7 @@ TERMINAL_STATUSES = frozenset({DONE, "failed", "stopped", "stale"})
 # Workflow status (this module's vocabulary) -> registry status + its event.
 _TASK_TERMINAL = {
     DONE: ("completed", "task_completed"),
-    "stopped": ("stopped", "task_stopped"),
+    "stopped": ("killed", "task_killed"),
 }
 
 
@@ -118,9 +119,8 @@ def _report_back(run_id: str, task: dict, *, stopped_on_request: bool) -> None:
         log.warning("workflow %s not reported back: %s", run_id, e)
 
 
-def _task_result_text(status: str, outcome: dict) -> str:
-    """What the user's task list and the model's next-turn injection read.
-    Leads with the headline numbers, then the script's own return value."""
+def result_head(status: str, outcome: dict) -> str:
+    """The headline numbers of a run that has the state ``status``."""
     head = (
         f"Workflow {status}: {outcome.get('agents_spawned', 0)} agent(s), "
         f"${outcome.get('cost_usd', 0.0):.2f}, "
@@ -133,6 +133,15 @@ def _task_result_text(status: str, outcome: dict) -> str:
             f"\n{incomplete} agent(s) stopped at a limit before they finished "
             '(status "incomplete"): their results are partial. Re-run the remainder.'
         )
+    return head
+
+
+def _task_result_text(status: str, outcome: dict) -> str:
+    """What the user's task list and the model's next-turn injection read.
+    Leads with the headline numbers, then an excerpt of the script's own
+    return value. The whole value is read with Job.output or Workflow.status
+    (server/workflows/readback.py)."""
+    head = result_head(status, outcome)
     if outcome.get("error"):
         return f"{head}\n\nError: {outcome['error']}"
     body = _render_result(outcome.get("result"))
@@ -680,6 +689,7 @@ _AGENT_CALL_FIELDS = (
     "phase",
     "label",
     "status",
+    "stop_reason",
     "agent_id",
     "started_at",
     "finished_at",
@@ -689,10 +699,19 @@ _AGENT_CALL_FIELDS = (
 def agent_call_rows(entries: list[dict]) -> list[dict]:
     """Every agent call of a run, in issue order, without its text or
     output: what the run card lists after the agents finish or the page
-    reloads. The journal tail alone drops early calls of a long run."""
+    reloads. The journal tail alone drops early calls of a long run. Each
+    row keeps the first line of the agent's text (``outcome``), which is all
+    a status read shows of it (server/workflows/readback.py)."""
     calls = [e for e in entries if e.get("type") == "agent_call"]
     calls.sort(key=lambda e: e.get("seq", 0))
-    return [{k: e[k] for k in _AGENT_CALL_FIELDS if k in e} for e in calls]
+    rows = []
+    for e in calls:
+        row = {k: e[k] for k in _AGENT_CALL_FIELDS if k in e}
+        outcome = readback.first_line(e.get("text"))
+        if outcome:
+            row["outcome"] = outcome
+        rows.append(row)
+    return rows
 
 
 def list_runs(session_id: str | None = None, *, limit: int = 50) -> list[dict]:

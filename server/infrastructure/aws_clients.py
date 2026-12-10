@@ -52,7 +52,9 @@ def _authenticated(core: botocore.session.Session) -> bool:
     return core.get_auth_token(signing_name=_BEARER_SIGNING_NAME) is not None
 
 
-def cached_client(cache: dict, lock: threading.Lock, key, service: str, **client_kwargs):
+def cached_client(
+    cache: dict, lock: threading.Lock, key, service: str, *, before_send=None, **client_kwargs
+):
     """The client cached under ``key``, building it on a miss. The build is
     cached only when credentials resolved; otherwise the uncached client is
     returned and the next call resolves again."""
@@ -61,7 +63,13 @@ def cached_client(cache: dict, lock: threading.Lock, key, service: str, **client
         if client is not None:
             return client
         core = _fresh_session()
-        client = boto3.session.Session(botocore_session=core).client(service, **client_kwargs)
+        session = boto3.session.Session(botocore_session=core)
+        if before_send is not None:
+            # The adaptive token bucket uses the root 'before-send' event.
+            # More specific events run first; register last at that same root
+            # so the check follows the bucket on *every* transport attempt.
+            session.events.register_last("before-send", before_send)
+        client = session.client(service, **client_kwargs)
         if _authenticated(core):
             cache[key] = client
         return client

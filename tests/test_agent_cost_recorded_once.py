@@ -1,7 +1,7 @@
 """An agent's spend reaches the cost log exactly once.
 
 The turn engine records every agent round under the parent session as it
-runs. Agent, team members and the /subagent stream used to add a second
+runs. Agent and the /subagent stream used to add a second
 '<key>_agent' (or '_subagent') row holding the same cumulative totals when the
 agent finished, so every agent run was counted twice.
 """
@@ -48,10 +48,12 @@ def _fake_run_agent_recording_one_round(session_rows: list):
             agent_type="general",
             status="completed",
             stop_reason="completed",
+            run_id="r1",
             turns_used=1,
             tools_called=[],
             usage=dict(_USAGE),
             output="done",
+            notes="",
         )
 
     return _run
@@ -77,17 +79,4 @@ def test_spawn_agent_adds_no_rollup_row(monkeypatch):
     )
     assert out["status"] == "completed" and ran == ["sess-once"]
     rows = session_cost_rows("sess-once")
-    assert [r["model"] for r in rows] == ["gpt5.6-sol"]
-
-
-def test_team_member_adds_no_rollup_row(monkeypatch):
-    _setup(monkeypatch)
-    asyncio.run(
-        agent_tools.execute_team_create(
-            {"team_name": "t", "agents": [{"name": "a", "report": "what you found", "task": "x"}]},
-            "model-x",
-            "sess-team",
-        )
-    )
-    rows = session_cost_rows("sess-team")
     assert [r["model"] for r in rows] == ["gpt5.6-sol"]

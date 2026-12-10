@@ -23,16 +23,18 @@ import subprocess
 import pytest
 
 from server.approval.markers import APPROVAL
+from server.tool_executor import tool_outcome
 from server.workspace import executors
 from server.workspace.executors import _exec_merge_worktree, do_merge_worktree
 
 
-@pytest.fixture(autouse=True)
-def _clear_worktrees():
-    """Keep the in-memory worktree registry from leaking across tests."""
-    executors._WORKTREES.clear()
-    yield
-    executors._WORKTREES.clear()
+def _git_reports(monkeypatch, name, branch):
+    """Git lists the worktree `name` on `branch`. A branch name can hold
+    characters that a worktree name cannot, so the merge must pass any branch
+    that git reports as one literal argument."""
+    monkeypatch.setattr(
+        executors, "find_worktree", lambda ws, asked: {"branch": branch} if asked == name else None
+    )
 
 
 class _FakeCompleted:
@@ -62,7 +64,7 @@ def _capture_subprocess(monkeypatch):
     calls = []
 
     def fake_run(args, **kwargs):
-        if list(args[1:3]) != ["rev-parse", "--abbrev-ref"]:
+        if list(args[1:3]) not in (["rev-parse", "--abbrev-ref"], ["worktree", "list"]):
             calls.append({"argv": list(args), "kwargs": kwargs})
         return _FakeCompleted(list(args))
 
@@ -80,11 +82,7 @@ def test_merge_worktree_metacharacter_name_is_single_argv_arg(tmp_path, monkeypa
 
     evil_name = "x;{touch,/tmp/pwned}"
     evil_branch = f"whisper/{evil_name}"
-    executors._WORKTREES[evil_name] = {
-        "path": str(tmp_path / ".worktrees" / "x"),
-        "branch": evil_branch,
-        "base": "HEAD",
-    }
+    _git_reports(monkeypatch, evil_name, evil_branch)
 
     out = _merge(evil_name)
     assert json.loads(out)["merged"] is True
@@ -128,11 +126,7 @@ def test_merge_worktree_single_quote_name_does_not_break(tmp_path, monkeypatch):
 
     name = "it's-a-branch"
     branch = f"whisper/{name}"
-    executors._WORKTREES[name] = {
-        "path": str(tmp_path / ".worktrees" / name),
-        "branch": branch,
-        "base": "HEAD",
-    }
+    _git_reports(monkeypatch, name, branch)
 
     _merge(name)
     argv = calls[0]["argv"]
@@ -146,7 +140,8 @@ def test_merge_worktree_unknown_name_reports_not_found(tmp_path, monkeypatch):
     monkeypatch.setattr(executors, "get_workspace_path", lambda: str(tmp_path))
     calls = _capture_subprocess(monkeypatch)
     out = _exec_merge_worktree({"name": "nope"}, [], [])
-    assert "not found" in out
+    # An error result that names what was asked for, never a call that worked.
+    assert tool_outcome("Worktree.merge", out).is_error and "'nope'" in out
     assert not calls, "git must not run for an unknown worktree"
 
 
@@ -189,12 +184,6 @@ def test_merge_worktree_normal_branch_merges(git_repo, monkeypatch):
     _git(wt_path, "add", "feature.txt")
     _git(wt_path, "commit", "-m", "add feature file")
 
-    executors._WORKTREES[name] = {
-        "path": str(wt_path),
-        "branch": branch,
-        "base": "HEAD",
-    }
-
     out = _merge(name)
     payload = json.loads(out)
     assert payload["merged"] is True
@@ -220,11 +209,7 @@ def test_merge_worktree_injection_name_does_not_execute_shell(git_repo, monkeypa
     # execution just hands git a branch it cannot resolve.
     evil_name = f"x;touch {sentinel}"
     evil_branch = f"whisper/{evil_name}"
-    executors._WORKTREES[evil_name] = {
-        "path": str(git_repo / ".worktrees" / "x"),
-        "branch": evil_branch,
-        "base": "HEAD",
-    }
+    _git_reports(monkeypatch, evil_name, evil_branch)
 
     out = _merge(evil_name)
     # Merge fails because the branch does not exist, but no shell ran.
@@ -243,7 +228,6 @@ def _feature_repo(git_repo):
     (wt_path / "feature.txt").write_text("from the worktree\n")
     _git(wt_path, "add", "feature.txt")
     _git(wt_path, "commit", "-m", "add feature file")
-    executors._WORKTREES[name] = {"branch": branch}
     return name, branch
 
 

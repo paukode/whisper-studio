@@ -78,7 +78,7 @@ def test_approved_run_in_background_starts_a_session_owned_task(ws):
     assert task["status"] == "running"
     assert task["session_id"] == "s-bg", "the approved task must belong to its session"
     assert shell.stop_task(task_id)
-    assert _wait_status(task_id, {"stopped"})["status"] == "stopped"
+    assert _wait_status(task_id, {"killed"})["status"] == "killed"
 
 
 def test_approved_long_command_is_handed_off_not_killed(ws, monkeypatch):
@@ -91,7 +91,7 @@ def test_approved_long_command_is_handed_off_not_killed(ws, monkeypatch):
     assert outcome.ok, outcome.error
     task_id = _task_id(outcome.output)
     assert registry.get_task(task_id)["session_id"] == "s-handoff"
-    task = _wait_status(task_id, {"completed", "failed", "stopped"})
+    task = _wait_status(task_id, {"completed", "failed", "killed"})
     assert task["status"] == "completed", task
     assert marker.read_text().strip() == "done"
 

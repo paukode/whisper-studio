@@ -20,9 +20,12 @@ import { create, useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 import { createChatStore, type ChatState } from './chatStore';
 import { createTranscriptionStore, type TranscriptionState } from './transcriptionStore';
-import { reloadHistory, useSessionStore } from './sessionStore';
+import { applyStoredRows, reloadHistory, useSessionStore } from './sessionStore';
+import { forgetRecovery, markChannelDown, recoverOnReconnect } from './reconnectRecovery';
 import { useRecordingStore } from './recordingStore';
 import { useCronUnreadStore } from './cronUnreadStore';
+import { agentApprovalFromWire, useAgentApprovalStore } from './agentApprovalStore';
+import type { AgentApprovalWire } from '@/api/approval';
 import type {
   ChatMessage,
   CronEventPayload,
@@ -136,7 +139,11 @@ export function useSessionActivity(sessionId: string): SessionActivity {
     (entry ?? draft).chat,
     (s) => (s.currentApproval !== null ? 'approval' : s.isStreaming ? 'streaming' : null),
   );
+  // A background agent of this chat waits on a card: shown whether or not
+  // the chat is open here.
+  const agentAsks = useAgentApprovalStore((s) => s.cards.some((c) => c.sessionId === sessionId));
   if (recording) return 'recording';
+  if (agentAsks) return 'approval';
   if (!live) return null;
   return chatActivity as SessionActivity;
 }
@@ -275,10 +282,16 @@ interface SessionEventFrame {
   agent_report?: AgentReportPayload;
   agent_answer?: AgentAnswerPayload;
   session_message?: SessionMessagePayload;
+  /** The whole compact_summary row a long turn left behind it
+   *  (server/chat/turn_end_compaction.py), and the history_rev of the chat
+   *  it was stored in. */
+  compact_summary?: { row?: ChatMessage; history_rev?: number | null };
   task_report?: TaskReportPayload;
-  task_wake?: { task_ids: string[] };
+  task_wake?: { task_ids: string[]; read_task_ids?: string[] };
   terminal_show?: { terminal_id: string; cwd: string; opened: boolean };
   team_progress?: TeamProgressEvent;
+  agent_approval?: AgentApprovalWire;
+  agent_approval_closed?: { card_id: string; agent_id: string; reason: 'answered' | 'stopped' | 'reset' };
   /** A versions operation changed the session's chat history
    *  (server/infrastructure/session_versions_routes.py). */
   versions_changed?: { history_rev: number };
@@ -298,6 +311,12 @@ export function openEventChannel(): void {
     void import('./backgroundTaskStore').then(({ useBackgroundTaskStore }) =>
       useBackgroundTaskStore.getState().hydrate(),
     );
+    void useAgentApprovalStore.getState().hydrate();
+    // Rows the server sent while the channel was down (a turn-end summary,
+    // reports, session messages): each open chat loads its history again,
+    // and a fresh send waits for that (./reconnectRecovery). A chat still
+    // loading gets them with its history.
+    recoverOnReconnect(hydratedSessionIds());
   };
   es.onmessage = (event) => {
     if (!event.data) return;
@@ -311,9 +330,11 @@ export function openEventChannel(): void {
       // The connected folder changed on disk (server/workspace/watcher.py).
       // Delivered as the event the AI-write flows and the header button
       // already dispatch, with the folders and files it names in the detail
-      // so the tree, the open tabs and the git panel narrow their work.
-      const { dirs, files } = parsed.workspace_changed;
-      window.dispatchEvent(new CustomEvent('whisper-workspace-refresh', { detail: { dirs, files } }));
+      // so the tree, the open tabs and the git panel narrow their work. The
+      // root says which folder changed: the open tabs re-read nothing for a
+      // folder that is no longer connected.
+      const { root, dirs, files } = parsed.workspace_changed;
+      window.dispatchEvent(new CustomEvent('whisper-workspace-refresh', { detail: { root, dirs, files } }));
       return;
     }
     if (parsed?.mcp_changed) {
@@ -330,6 +351,16 @@ export function openEventChannel(): void {
           useUIStore.getState().showTerminal(terminal_id, cwd ?? ''),
         );
       }
+      return;
+    }
+    if (parsed?.agent_approval) {
+      // A background agent's card (stores/agentApprovalStore). App-wide: a
+      // card for a chat that is not open shows when it opens.
+      useAgentApprovalStore.getState().add(agentApprovalFromWire(parsed.agent_approval));
+      return;
+    }
+    if (parsed?.agent_approval_closed) {
+      useAgentApprovalStore.getState().remove(parsed.agent_approval_closed.card_id);
       return;
     }
     if (parsed?.task_event) {
@@ -360,6 +391,10 @@ export function openEventChannel(): void {
     // No runtime means this session was never open (or was evicted); the
     // events are durable in chat_history and replay on the next hydrate.
     if (!entry) return;
+    // The rows below are stored by the server before it sends the frame:
+    // adding one leaves this window nothing to save (applyStoredRows).
+    const addStored = (message: ChatMessage) =>
+      applyStoredRows(sid, () => entry.chat.getState().addMessage(message));
 
     if (parsed?.versions_changed) {
       // Another window cut or switched this chat: this window's copy is
@@ -381,7 +416,7 @@ export function openEventChannel(): void {
       // The wake turn's answer to the reports above: shown as an assistant
       // bubble, kept as a backend-owned row so the next save keeps it.
       const payload = parsed.agent_answer;
-      entry.chat.getState().addMessage({
+      addStored({
         ...rowId,
         role: 'agent_answer',
         content: '',
@@ -395,7 +430,7 @@ export function openEventChannel(): void {
       // team, a background or resumed agent). A backend-owned row the
       // backend relabels for the model.
       const payload = parsed.agent_report;
-      entry.chat.getState().addMessage({
+      addStored({
         ...rowId,
         role: 'agent_report',
         content: '',
@@ -409,7 +444,7 @@ export function openEventChannel(): void {
       // (server/tasks/wake.py). A backend-owned row the backend relabels
       // for the model.
       const payload = parsed.task_report;
-      entry.chat.getState().addMessage({
+      addStored({
         ...rowId,
         role: 'task_report',
         content: '',
@@ -418,11 +453,31 @@ export function openEventChannel(): void {
       });
       return;
     }
+    if (parsed?.compact_summary) {
+      // A long turn was summarized in the background after it ended. The
+      // row is the note that it happened, and it stands in for every row
+      // above it, so it goes at its place, not at the end: the user may
+      // have sent the next message while the summary ran. A window that
+      // holds another revision of the chat (an edit, a delete, a switch or a
+      // Clear came between) does not add it: the stored chat decides, and
+      // the next load brings the row if the chat still has it.
+      const { row, history_rev: rev } = parsed.compact_summary;
+      const chat = entry.chat.getState();
+      if (row?.role === 'compact_summary' && row.timestamp && rev === chat.historyRev) {
+        applyStoredRows(sid, () => chat.placeCompactSummary(row));
+      }
+      return;
+    }
     if (parsed?.task_wake) {
       // No turn was running to read those results: start one here, now or
-      // as soon as this session is free (./backgroundWake).
+      // as soon as this session is free (./backgroundWake). A result the
+      // running turn has read since needs no turn.
       const ids = parsed.task_wake.task_ids ?? [];
-      void import('@/hooks/chatStream/backgroundWake').then((m) => m.requestWake(sid, ids));
+      const read = parsed.task_wake.read_task_ids ?? [];
+      void import('@/hooks/chatStream/backgroundWake').then((m) => {
+        if (read.length) m.dropWakes(sid, read);
+        if (ids.length) m.requestWake(sid, ids);
+      });
       return;
     }
     if (parsed?.cron_event) {
@@ -434,7 +489,7 @@ export function openEventChannel(): void {
         timestamp: payload.timestamp ?? new Date().toISOString(),
         cronEvent: payload,
       };
-      entry.chat.getState().addMessage(msg);
+      addStored(msg);
 
       // A firing in a background session raises an unread badge on its
       // sidebar row (the poll in useCronUnreadSync is the authoritative
@@ -463,14 +518,15 @@ export function openEventChannel(): void {
         timestamp: payload.timestamp ?? new Date().toISOString(),
         sessionMessage: payload,
       };
-      entry.chat.getState().addMessage(msg);
+      addStored(msg);
     }
   };
-  // The stream reconnects on transient errors, as EventSource does; missed
-  // events are durable in chat_history and replay on the next hydrate. On a
-  // hard CLOSED (the server refused it) drop our reference so the stream is
+  // The stream reconnects on transient errors, as EventSource does. Missed
+  // events are durable in chat_history: each open chat needs a recovery now,
+  // which runs on the next open (./reconnectRecovery). On a hard CLOSED (the server refused it) drop our reference so the stream is
   // recreated on the next recycle.
   es.onerror = () => {
+    if (sharedEvents === es) markChannelDown(hydratedSessionIds());
     if (es.readyState === SocketEventSource.CLOSED && sharedEvents === es) {
       sharedEvents = null;
     }
@@ -478,8 +534,14 @@ export function openEventChannel(): void {
   sharedEvents = es;
 }
 
+/** The chats open in this window whose history has loaded. */
+function hydratedSessionIds(): string[] {
+  return [...runtimes].filter(([sid, entry]) => sid !== DRAFT_SESSION && entry.hydrated).map(([sid]) => sid);
+}
+
 function closeSharedEventStream(): void {
   if (!sharedEvents) return;
+  markChannelDown(hydratedSessionIds());
   try { sharedEvents.close(); } catch { /* already closed */ }
   sharedEvents = null;
 }
@@ -514,6 +576,7 @@ export function dropRuntime(sessionId: string): void {
   entry.abort?.abort();
   for (const unsub of entry.unsubs) unsub();
   runtimes.delete(sessionId);
+  forgetRecovery(sessionId);
   syncIndex();
 }
 

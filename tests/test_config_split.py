@@ -199,6 +199,35 @@ def test_an_old_or_unknown_effort_level_runs_as_the_default_and_gets_a_notice(
     assert cfg.old_config_notices() == []
 
 
+def test_ultracode_as_an_effort_level_is_an_unknown_value_like_any_other(split_env, monkeypatch):
+    """No reader knows the old label. A file that still holds it (one that
+    migration 033 could not reach, a backup put back later) runs at the
+    default level with the generic notice, and the label never turns the
+    Ultracode switch on: only the key "ultracode" does. Reading changes
+    nothing on disk."""
+    tmp = split_env
+    text = json.dumps({"effort_level": "ultracode"})
+    (tmp / "config.user.json").write_text(text)
+    _reset(monkeypatch)
+
+    loaded = cfg.load_config()
+    assert loaded["effort_level"] == DEFAULT_EFFORT
+    assert loaded["ultracode"] is False
+    [(title, message)] = cfg.old_config_notices()
+    assert title == "Unknown setting values"
+    assert f'effort_level "ultracode" ({DEFAULT_EFFORT} effort is used)' in message
+    assert "effort_level" in cfg.RETIRED_USER_VALUES
+    assert "ultracode" not in cfg.RETIRED_USER_VALUES["effort_level"]
+    assert (tmp / "config.user.json").read_text() == text
+
+    # The converted form runs as saved, with no notice.
+    (tmp / "config.user.json").write_text(json.dumps({"effort_level": "max", "ultracode": True}))
+    _reset(monkeypatch)
+    loaded = cfg.load_config()
+    assert loaded["effort_level"] == "max" and loaded["ultracode"] is True
+    assert cfg.old_config_notices() == []
+
+
 def test_a_project_effort_level_auto_runs_as_the_default_and_gets_one_notice(
     split_env, monkeypatch
 ):
@@ -229,6 +258,15 @@ def test_a_project_effort_level_auto_runs_as_the_default_and_gets_one_notice(
     (ws / ".whisper" / "settings.json").write_text(json.dumps({"effort_level": "low"}))
     assert cfg.load_config(str(ws))["effort_level"] == "low"
     assert len(seen) == 1
+
+    # A project value that is no thinking level runs as the default and says
+    # so, with the user's own level out of force in that workspace.
+    (ws / ".whisper" / "settings.json").write_text(json.dumps({"effort_level": "ultracode"}))
+    assert cfg.load_config(str(ws))["effort_level"] == DEFAULT_EFFORT
+    assert cfg.load_config(str(ws))["ultracode"] is False
+    assert len(seen) == 2
+    assert seen[1][0] == 'effort_level "ultracode" is not a thinking level'
+    assert str(ws / ".whisper" / "settings.json") in seen[1][1]
 
 
 def test_unknown_values_of_fixed_list_settings_get_a_notice(split_env, monkeypatch):
@@ -261,7 +299,10 @@ def test_unknown_values_of_fixed_list_settings_get_a_notice(split_env, monkeypat
 
 def test_startup_reports_old_settings_and_never_writes_the_user_config(monkeypatch):
     """Startup names every old setting it ignores and leaves both config.json
-    and config.user.json byte for byte as they were."""
+    and config.user.json byte for byte as they were. This is the report's
+    contract (_report_old_config). The one startup step that does write
+    config.user.json for an old value is a numbered migration that converts a
+    retired value once: tests/test_ultracode_switch_migration.py covers it."""
     monkeypatch.delenv("WHISPER_HOME", raising=False)
     import server.main as main_mod
     import server.notifications as notifications

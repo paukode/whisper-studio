@@ -134,11 +134,10 @@ const TurnSegmentView: React.FC<TurnSegmentProps> = ({ rows }) => {
         <div className="skill-traces">
           {groupForActivity(groupAgentTools(toolUse), { minRun: ACTIVITY_MIN_RUN }).map((entry, idx) => {
             if (Array.isArray(entry)) {
-              // A group can anchor SEVERAL reports (Team.create plus each
-              // inline Agent's one-member team): render the agent
-              // rows of them all, and the generic AgentCard only when none
-              // matched. Rendering both for the same group double-carded
-              // every inline spawn.
+              // A group can anchor SEVERAL cards (one per blocking Agent
+              // call): render the agent rows of them all, and the generic
+              // AgentCard only when none matched. Rendering both for the
+              // same group double-carded every spawn.
               const matchedReports = findMatchingTeamReports(entry, teamReports);
               if (matchedReports.length > 0) {
                 return matchedReports.map((r) => (
@@ -199,16 +198,14 @@ const TurnSegmentView: React.FC<TurnSegmentProps> = ({ rows }) => {
         </div>
       )}
 
-      {/* Standalone agent rows: any report NOT anchored to a Team.create or
-       *  Agent tool-use row above renders directly here. That covers
-       *  question-round commits where the team trace landed on an earlier
-       *  message, and stopped turns that carry only the partial report. */}
+      {/* Standalone agent rows: any card NOT anchored to an Agent tool-use
+       *  row above renders directly here. That covers question-round
+       *  commits where the Agent trace landed on an earlier message, and
+       *  stopped turns that carry only the partial report. */}
       {teamReports &&
         Object.values(teamReports)
           .filter((r) => findMatchingTeamReports(
-            toolUse.filter(
-              (t) => t.toolName === 'Team.create' || t.toolName === 'Agent',
-            ),
+            toolUse.filter((t) => t.toolName === 'Agent'),
             { [r.team_id]: r },
           ).length === 0)
           .map((r) => (

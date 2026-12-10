@@ -17,10 +17,85 @@ function basePreview(overrides: Partial<Parameters<typeof WorkflowPreviewCard>[0
     phases: ['a'],
     budget_tokens: 600000,
     model_id: 'global.anthropic.claude-opus-5',
-    effort_label: 'ultracode',
+    effort_label: 'max',
     ...overrides,
   };
 }
+
+describe('WorkflowPreviewCard launch refusal', () => {
+  beforeEach(() => {
+    launchRunMock.mockClear();
+    useSessionStore.setState({ currentSessionId: 'sess-1' });
+    localStorage.clear();
+  });
+
+  it('shows the reason the server gave when it refuses the launch', async () => {
+    const reason = '"ultracode" is not a thinking level';
+    launchRunMock.mockRejectedValueOnce(new Error(reason));
+    render(<WorkflowPreviewCard preview={basePreview()} />);
+    await act(async () => {
+      fireEvent.click(screen.getByText('Approve & run'));
+      await Promise.resolve();
+    });
+    expect(screen.getByText((text) => text.includes(reason))).toBeTruthy();
+  });
+});
+
+describe('WorkflowPreviewCard stored before Ultracode became a switch', () => {
+  // Such a card holds the thinking level "ultracode", which the launch route
+  // refuses. The stored card is never rewritten: the level is part of the
+  // key that marks the card as launched.
+  const approve = async () => {
+    await act(async () => {
+      fireEvent.click(screen.getByText('Approve & run'));
+      await Promise.resolve();
+    });
+  };
+
+  beforeEach(() => {
+    launchRunMock.mockClear();
+    useSessionStore.setState({ currentSessionId: 'sess-1' });
+    localStorage.clear();
+  });
+
+  it('launches at the level max', async () => {
+    const stored = basePreview({ effort_label: 'ultracode' });
+    render(<WorkflowPreviewCard preview={stored} />);
+    await approve();
+    expect(launchRunMock).toHaveBeenCalledTimes(1);
+    expect(launchRunMock.mock.calls[0][0].effort_label).toBe('max');
+    // Only the submission carries the new level.
+    expect(stored.effort_label).toBe('ultracode');
+  });
+
+  it('sends each other level as the card holds it', async () => {
+    render(<WorkflowPreviewCard preview={basePreview({ effort_label: 'high' })} />);
+    await approve();
+    expect(launchRunMock.mock.calls[0][0].effort_label).toBe('high');
+  });
+
+  it('stays launched after a reload, so it never launches twice', async () => {
+    const { unmount } = render(<WorkflowPreviewCard preview={basePreview({ effort_label: 'ultracode' })} />);
+    await approve();
+    unmount();
+
+    render(<WorkflowPreviewCard preview={basePreview({ effort_label: 'ultracode' })} />);
+    expect(screen.queryByText('Approve & run')).toBeNull();
+    expect(launchRunMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the stored level in the launched key: a launched max card is another card', async () => {
+    // The key of an old card is the one the app wrote when the card launched
+    // before the upgrade. A key made from the new level would not find that
+    // record, and the card would offer Approve again.
+    const { unmount } = render(<WorkflowPreviewCard preview={basePreview({ effort_label: 'max' })} />);
+    await approve();
+    unmount();
+
+    render(<WorkflowPreviewCard preview={basePreview({ effort_label: 'ultracode' })} />);
+    expect(screen.getByText('Approve & run')).toBeTruthy();
+  });
+});
 
 describe('WorkflowPreviewCard workspace_path wiring', () => {
   beforeEach(() => {
@@ -98,5 +173,33 @@ describe('WorkflowPreviewCard workspace_path wiring', () => {
     });
     const call = launchRunMock.mock.calls[0][0];
     expect(call.workspace_path).toBeUndefined();
+  });
+});
+
+describe('WorkflowPreviewCard that resumes a run', () => {
+  beforeEach(() => {
+    launchRunMock.mockClear();
+    useSessionStore.setState({ currentSessionId: 'sess-1' });
+    localStorage.clear();
+  });
+
+  it('names the run and sends its id with the launch', async () => {
+    render(<WorkflowPreviewCard preview={basePreview({ resume_from_run_id: 'wf_old' })} />);
+    expect(screen.getByText('wf_old')).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Approve & run'));
+      await Promise.resolve();
+    });
+    expect(launchRunMock.mock.calls[0][0].resume_from_run_id).toBe('wf_old');
+  });
+
+  it('is not marked as launched by a card for a new run of the same script', async () => {
+    render(<WorkflowPreviewCard preview={basePreview()} />);
+    await act(async () => {
+      fireEvent.click(screen.getByText('Approve & run'));
+      await Promise.resolve();
+    });
+    render(<WorkflowPreviewCard preview={basePreview({ resume_from_run_id: 'wf_old' })} />);
+    expect(screen.getByText('Approve & run')).toBeTruthy();
   });
 });

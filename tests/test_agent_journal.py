@@ -68,8 +68,13 @@ def test_run_leaves_a_complete_record_and_returns_its_report(monkeypatch):
     assert rec["meta"]["stop_reason"] == "completed"
     assert rec["report"].startswith("FINDINGS:")
     assert isinstance(rec["messages"], list) and rec["messages"][0]["role"] == "user"
-    phases = [json.loads(line)["phase"] for line in open(os.path.join(rec["dir"], "events.jsonl"))]
+    events = [json.loads(line) for line in open(os.path.join(rec["dir"], "events.jsonl"))]
+    phases = [e["phase"] for e in events]
     assert phases[0] == "started" and "tool_call" in phases and phases[-1] == "finished"
+    # One start event per run, with the run's limits, and no gap in the numbers.
+    assert phases.count("started") == 1
+    assert events[0]["max_turns"] == rec["meta"]["max_turns"]
+    assert [e["seq"] for e in events] == list(range(1, len(events) + 1))
 
     row = registry.get_task(result.agent_id)
     assert row is not None and row["status"] == "completed"
@@ -99,15 +104,15 @@ def test_a_workflow_agent_keeps_its_whole_task_and_its_run(monkeypatch):
     assert task.startswith(title) and len(title) <= 200
 
 
-def test_turn_limit_is_named_and_the_final_round_asks_for_a_report(monkeypatch):
+def test_round_limit_is_named_and_the_final_round_asks_for_a_report(monkeypatch):
     _patch_engine(monkeypatch, _tool_then_text("FINDINGS: partial, two files checked."))
     cfg = dataclasses.replace(get_agent_config("general"), max_turns=2, deadline_seconds=None)
     result = asyncio.run(run_agent("search", config=cfg, session_id="s1", model_id_override="m"))
-    assert result.stop_reason == "turn_limit"
-    assert result.output.startswith("[Agent stopped - reached turn limit (2)]")
+    assert result.stop_reason == "round_limit"
+    assert result.output.startswith("[Agent stopped - reached the round limit (2)]")
     assert "FINDINGS: partial" in result.output
     rec = _record(result.agent_id)
-    assert rec["meta"]["stop_reason"] == "turn_limit"
+    assert rec["meta"]["stop_reason"] == "round_limit"
     # The final-round reminder carried the report template into the transcript.
     assert "Write your final report now" in json.dumps(rec["messages"])
 
@@ -167,12 +172,12 @@ def test_cancelled_run_leaves_a_salvage_report(monkeypatch):
 
     asyncio.run(_run())
     rec = _record("salvage-me")
-    assert rec["meta"]["status"] == "stopped" and rec["meta"]["stop_reason"] == "cancelled"
+    assert rec["meta"]["status"] == "killed" and rec["meta"]["stop_reason"] == "cancelled"
     assert "cancelled before it could report" in rec["report"]
     assert mention("Grep") in rec["report"]
     assert f"{mention('Job.output')} salvage-me" in rec["report"]
     row = registry.get_task("salvage-me")
-    assert row is not None and row["status"] == "stopped"
+    assert row is not None and row["status"] == "killed"
     assert "cancelled before it could report" in row["result_text"]
 
 
@@ -234,23 +239,23 @@ def test_finished_agent_resumes_with_its_context(monkeypatch):
 
 def test_resume_without_a_record_fails_plainly():
     result = asyncio.run(run_agent("hello", session_id="s1", resume_agent_id="ghost-agent"))
-    assert result.status == "failed" and result.stop_reason == "error"
+    assert result.status == "failed" and result.stop_reason == "failed"
     assert "nothing to resume" in result.output
 
 
 # ── the parent reads the report, not the last paragraph ─────────────────────
 
 
-def _team_fixture(monkeypatch):
+def _slots(monkeypatch):
     from server.agent_tools import spawn as spawn_mod
 
     monkeypatch.setattr(spawn_mod, "_active_agent_counts", {})
 
 
-def test_team_summary_carries_the_whole_report_and_the_relay_rule(monkeypatch):
-    from server.agent_tools import teams
+def test_the_agent_result_carries_the_whole_report_and_the_relay_rule(monkeypatch):
+    from server.agent_tools import spawn
 
-    _team_fixture(monkeypatch)
+    _slots(monkeypatch)
     long_report = (
         "FINDINGS: the leadership role is at a payments company.\n\n"
         "EVIDENCE: three job posts and a press release.\n\n"
@@ -262,38 +267,34 @@ def test_team_summary_carries_the_whole_report_and_the_relay_rule(monkeypatch):
             agent_id=kwargs["agent_id"],
             agent_type="general",
             output=long_report,
-            stop_reason="turn_limit",
+            stop_reason="round_limit",
             turns_used=7,
         )
 
     monkeypatch.setattr("server.agents.runtime.run_agent", _fake_run_agent)
-    out, payload = asyncio.run(
-        teams.execute_team_create(
-            {
-                "team_name": "research",
-                "agents": [{"name": "a", "report": "what you found", "task": "find it"}],
-            },
-            "model-x",
-            "sess1",
+    out = json.loads(
+        asyncio.run(
+            spawn.execute_spawn_agent(
+                {"name": "research", "report": "what you found", "task": "find it"},
+                "sess1",
+                "model-x",
+            )
         )
     )
-    summary = json.loads(out)["summary"]
-    assert "FINDINGS: the leadership role" in summary  # the head, not the tail
-    assert "CONFIDENCE: medium." in summary
-    assert journal_mod.RELAY_NOTE in summary
-    assert "stopped at the turn limit, 7 rounds" in summary
-    assert payload["agents"][0]["stop_reason"] == "turn_limit"
-    assert f"{mention('Job.output')} " + payload["agents"][0]["agent_id"] in summary
+    assert out["output"] == long_report  # the head and the tail
+    assert out["relay"] == journal_mod.RELAY_NOTE
+    assert out["stop_reason"] == "round_limit" and out["turns_used"] == 7
+    assert out["name"] == "research"
 
 
-def test_cancelled_team_delivers_its_reports_to_the_session(monkeypatch):
-    from server.agent_tools import teams
+def test_a_cancelled_agent_call_delivers_its_report_to_the_session(monkeypatch):
+    from server.agent_tools import spawn
 
-    _team_fixture(monkeypatch)
-    monkeypatch.setattr(teams, "SALVAGE_WAIT_S", 0.2)
+    _slots(monkeypatch)
     delivered: list = []
     monkeypatch.setattr(
-        teams, "emit_agent_report", lambda sid, payload, **kw: delivered.append((sid, payload))
+        "server.tasks.events.emit_agent_report",
+        lambda sid, payload, **kw: delivered.append((sid, payload, kw)),
     )
 
     async def _hanging_run_agent(task, **kwargs):
@@ -303,16 +304,10 @@ def test_cancelled_team_delivers_its_reports_to_the_session(monkeypatch):
 
     async def _run():
         task = asyncio.create_task(
-            teams.execute_team_create(
-                {
-                    "team_name": "research",
-                    "agents": [
-                        {"name": "a", "report": "what you found", "task": "find it"},
-                        {"name": "b", "report": "what you found", "task": "check"},
-                    ],
-                },
-                "model-x",
+            spawn.execute_spawn_agent(
+                {"name": "research", "report": "what you found", "task": "find it"},
                 "sess1",
+                "model-x",
             )
         )
         await asyncio.sleep(0.1)
@@ -322,11 +317,13 @@ def test_cancelled_team_delivers_its_reports_to_the_session(monkeypatch):
 
     asyncio.run(_run())
     assert len(delivered) == 1
-    sid, payload = delivered[0]
+    sid, payload, kw = delivered[0]
     assert sid == "sess1" and payload["team_name"] == "research"
-    assert [a["name"] for a in payload["agents"]] == ["a", "b"]
-    assert all(a["stop_reason"] == "cancelled" for a in payload["agents"])
-    assert "ended before it could read the results" in payload["reason"]
+    assert [a["name"] for a in payload["agents"]] == ["research"]
+    assert payload["agents"][0]["stop_reason"] == "cancelled"
+    assert "ended before it could read the result" in payload["reason"]
+    # The user stopped that turn: the report does not wake the chat.
+    assert kw == {"wake": False}
 
 
 # ── the next turn sees delivered reports ────────────────────────────────────
@@ -348,7 +345,7 @@ def test_agent_report_rows_reach_the_model_as_a_user_turn():
                     "agent_id": "abc",
                     "agent_type": "general",
                     "result": "FINDINGS: it is a payments company.",
-                    "status": "stopped",
+                    "status": "killed",
                     "stop_reason": "cancelled",
                     "turns_used": 12,
                 }

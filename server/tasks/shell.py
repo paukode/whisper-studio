@@ -15,6 +15,7 @@ import subprocess
 import threading
 import time
 
+from server.agents.outcome import TASK_EVENTS
 from server.infrastructure.paths import data_root
 from server.tasks import registry
 from server.tasks.events import emit_task_event
@@ -37,11 +38,7 @@ _profiles: dict[str, str | None] = {}
 _stopped: set[str] = set()
 _lock = threading.Lock()
 
-_STATUS_EVENT = {
-    "completed": "task_completed",
-    "failed": "task_failed",
-    "stopped": "task_stopped",
-}
+_STATUS_EVENT = TASK_EVENTS
 
 
 def output_path_for(task_id: str) -> str:
@@ -200,14 +197,14 @@ def _waiter(task_id: str, proc: subprocess.Popen, output_path: str, session_id: 
         except OSError:
             pass
     if was_stopped or timed_out:
-        status = "stopped"
+        status = "killed"
     else:
         status = "completed" if exit_code == 0 else "failed"
     result_text = _tail_of_file(output_path)
     if timed_out:
         result_text = (
             f"{result_text}\n" if result_text else ""
-        ) + f"[stopped: exceeded the {MAX_RUNTIME_S // 60}-minute background runtime cap]"
+        ) + f"[killed: exceeded the {MAX_RUNTIME_S // 60}-minute background runtime cap]"
     finished = registry.finish_task(
         task_id,
         status=status,
@@ -235,7 +232,7 @@ def stop_task(task_id: str) -> bool:
     """Kill a running background task's process group.
 
     Returns True if a kill signal was sent. In-process tasks are killed via
-    their live Popen handle and the waiter records status 'stopped'.
+    their live Popen handle and the waiter records status 'killed'.
     Re-adopted tasks (surviving a server restart) have no Popen — those fall
     back to the registry row's process-group-leader pid: kill the group,
     close the row first-wins (the adoption watcher's later 'completed'
@@ -269,10 +266,10 @@ def stop_task(task_id: str) -> bool:
         return False
     finished = registry.finish_task(
         task_id,
-        status="stopped",
+        status="killed",
         exit_code=None,
         result_text=_tail_of_file(task.get("output_path")),
     )
     if finished:
-        emit_task_event(finished.get("session_id") or "", "task_stopped", finished)
+        emit_task_event(finished.get("session_id") or "", "task_killed", finished)
     return True

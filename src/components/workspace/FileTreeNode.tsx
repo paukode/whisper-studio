@@ -1,6 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import type { FileTreeEntry } from '@/types/workspace';
 import { getFileIcon } from '@/utils/fileIcons';
+import { workspaceFilePath } from '@/services/workspaceFiles';
 import { InlineInput } from './InlineInput';
 
 export interface FileTreeNodeProps {
@@ -48,7 +49,7 @@ export const FileTreeNode: React.FC<FileTreeNodeProps> = ({
   const [loading, setLoading] = useState(false);
 
   const isDirectory = entry.type === 'directory';
-  const isSelected = entry.path === selectedPath;
+  const isSelected = workspaceFilePath(entry.path) === selectedPath;
   const isRenaming = entry.path === renamingPath;
 
   /** Single click: select file, expand/collapse directory. */

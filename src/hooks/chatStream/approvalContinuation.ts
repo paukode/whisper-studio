@@ -119,12 +119,13 @@ export async function sendApprovalContinuation(
   const body: Record<string, unknown> = {
     question: '',
     session_id: sessionId,
-    // Carry the model AND the per-turn effort the paused turn
-    // ran on, so the continuation resumes on the SAME backend at the SAME
-    // settings. Without the model the endpoint falls back to the default
-    // cloud model, which would strand a paused local (Gemma) tool turn;
-    // without the effort the post-approval half of the turn
-    // silently dropped to the config defaults. Read off the approval, not the
+    // Carry the model, the per-turn effort AND the Ultracode switch the
+    // paused turn ran on, so the continuation resumes on the SAME backend at
+    // the SAME settings. Without the model the endpoint falls back to the
+    // default cloud model, which would strand a paused local (Gemma) tool
+    // turn; without the effort the post-approval half of the turn silently
+    // dropped to the config defaults; without the switch the second half
+    // could gain or lose the Workflow tools. Read off the approval, not the
     // picker: the picker is window-wide, so a model chosen in another session
     // while this card waited must not take over this turn.
     ...approval.turnSettings,
@@ -134,8 +135,9 @@ export async function sendApprovalContinuation(
     // the card sat on screen). Sending nothing is what made that path answer
     // from an empty conversation.
     history: buildHistoryPayload(store().messages, true),
+    history_rev: store().historyRev,
     approved_tool_result: {
-      tool_use_id: approval.toolUseId,
+      tool_use_id: approval.cardId,
       content,
       accepted,
     },

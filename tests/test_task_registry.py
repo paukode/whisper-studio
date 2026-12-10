@@ -47,7 +47,7 @@ def test_finish_records_terminal_state_and_is_idempotent():
     assert finished["exit_code"] == 0
     assert finished["finished_at"]
     # A second terminal transition (e.g. stop racing natural exit) is a no-op.
-    again = registry.finish_task(tid, status="stopped", result_text="late stop")
+    again = registry.finish_task(tid, status="killed", result_text="late stop")
     assert again is None
     assert registry.get_task(tid)["status"] == "completed"
 
@@ -85,18 +85,18 @@ def test_prune_caps_finished_backlog(monkeypatch):
     assert {t["task_id"] for t in finished_remaining} == set(finished_ids[-3:])
 
 
-def test_reconcile_marks_foreign_agent_rows_interrupted():
+def test_reconcile_marks_foreign_agent_rows_killed():
     tid = registry.create_task("agent", session_id="s1", title="agent work")
     with registry._get_conn() as conn:
         conn.execute("UPDATE agent_tasks SET owner_pid=? WHERE task_id=?", (999999, tid))
     counts = registry.reconcile_on_boot()
-    assert counts["interrupted"] == 1
+    assert counts["killed"] == 1
     task = registry.get_task(tid)
-    assert task["status"] == "interrupted"
-    assert "[interrupted]" in task["result_text"]
+    assert task["status"] == "killed"
+    assert "[killed] the app restarted mid-run" in task["result_text"]
 
 
-def test_reconcile_dead_shell_pid_interrupted_with_tail(tmp_path):
+def test_reconcile_dead_shell_pid_killed_with_tail(tmp_path):
     out = tmp_path / "out.txt"
     out.write_text("line1\nline2\n")
     tid = registry.create_task("shell", title="dead", output_path=str(out))
@@ -109,9 +109,9 @@ def test_reconcile_dead_shell_pid_interrupted_with_tail(tmp_path):
             (999999, proc.pid, tid),
         )
     counts = registry.reconcile_on_boot()
-    assert counts == {"interrupted": 1, "adopted": 0}
+    assert counts == {"killed": 1, "adopted": 0}
     task = registry.get_task(tid)
-    assert task["status"] == "interrupted"
+    assert task["status"] == "killed"
     assert "line2" in task["result_text"]
 
 
@@ -127,7 +127,7 @@ def test_reconcile_live_shell_pid_adopted_then_finished(tmp_path, monkeypatch):
             (999999, proc.pid, tid),
         )
     counts = registry.reconcile_on_boot()
-    assert counts == {"interrupted": 0, "adopted": 1}
+    assert counts == {"killed": 0, "adopted": 1}
     assert registry.get_task(tid)["status"] == "running"  # still alive: re-adopted
     proc.wait()
     deadline = time.time() + 5
@@ -143,7 +143,7 @@ def test_reconcile_live_shell_pid_adopted_then_finished(tmp_path, monkeypatch):
 def test_reconcile_ignores_own_rows():
     tid = registry.create_task("shell", title="mine")
     counts = registry.reconcile_on_boot()
-    assert counts == {"interrupted": 0, "adopted": 0}
+    assert counts == {"killed": 0, "adopted": 0}
     assert registry.get_task(tid)["status"] == "running"
 
 
@@ -172,8 +172,8 @@ def test_reconcile_no_adoption_after_system_reboot(tmp_path, monkeypatch):
     counts = registry.reconcile_on_boot()
     proc.kill()
     proc.wait()
-    assert counts == {"interrupted": 1, "adopted": 0}
-    assert registry.get_task(tid)["status"] == "interrupted"
+    assert counts == {"killed": 1, "adopted": 0}
+    assert registry.get_task(tid)["status"] == "killed"
 
 
 def test_reconcile_skips_rows_owned_by_live_server(monkeypatch):
@@ -186,7 +186,7 @@ def test_reconcile_skips_rows_owned_by_live_server(monkeypatch):
     counts = registry.reconcile_on_boot()
     owner.kill()
     owner.wait()
-    assert counts == {"interrupted": 0, "adopted": 0}
+    assert counts == {"killed": 0, "adopted": 0}
     assert registry.get_task(tid)["status"] == "running"
 
 

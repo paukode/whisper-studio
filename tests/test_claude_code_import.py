@@ -324,3 +324,25 @@ def test_bulk_import_takes_transcripts_and_names_an_empty_one():
     finally:
         for item in r.json().get("imported", []):
             client.delete(f"/api/sessions/{item['new_session_id']}")
+
+
+def test_a_line_separator_in_a_message_does_not_end_its_record():
+    """Claude Code writes a pasted U+2028, U+2029 or U+0085 as it is inside a
+    JSON string. Only a line feed ends a record, so each turn is imported."""
+    pasted = "Northwind notes line two line three\x85end"
+    t = _Transcript()
+    t.user("first question")
+    t.assistant(_text("first answer"))
+    t.user(pasted)
+    t.assistant(_text("second answer"))
+    raw = "\r\n".join(json.dumps(line, ensure_ascii=False) for line in t.lines) + "\r\n"
+
+    assert claude_code_import.is_transcript(raw)
+    _, rows = claude_code_import.parse(raw)
+
+    assert [r["content"] for r in rows] == [
+        "first question",
+        "first answer",
+        pasted,
+        "second answer",
+    ]

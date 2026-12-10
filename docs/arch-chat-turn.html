@@ -59,7 +59,7 @@
       <tbody>
         <tr><td><code>question</code></td><td>The text you typed (a continuation sends an empty string).</td></tr>
         <tr><td><code>history</code></td><td>Prior user/assistant turns, capped to the last 40 entries. UI-only rows are already filtered client-side.</td></tr>
-        <tr><td><code>model</code> / <code>effort_level</code></td><td>The selected model and its thinking level. An approval or answer continuation sends the values recorded with its card.</td></tr>
+        <tr><td><code>model</code> / <code>effort_level</code> / <code>ultracode</code></td><td>The selected model, its thinking level, and the state of the Ultracode switch (a boolean). An approval or answer continuation sends the values recorded with its card. When the body does not contain <code>ultracode</code>, the latched configuration value applies. A value of <code>false</code> in the body always applies.</td></tr>
         <tr><td><code>transcript</code></td><td>The live transcript of the session's recording, when there is one.</td></tr>
         <tr><td><code>selected_search_indexes</code></td><td>The indexed workspaces this session searches. Absent means all indexed folders; an empty list means none.</td></tr>
         <tr><td><code>local_context_window</code></td><td>The composer's context size for an on-device model. Cloud models ignore it.</td></tr>
@@ -130,9 +130,11 @@
       array and the system prompt.</p>
     <ul>
       <li><b>Latch the session config.</b> <code>latch_session()</code> freezes the region, the model
-        catalog, the default model, the default effort, and the permission mode on the first turn, so a
-        mid-conversation Settings change never disrupts an in-flight session. The model and effort you
-        pick in the composer apply to each turn.</li>
+        catalog, the default model, the default effort, the default state of the Ultracode switch, and the permission mode on the first turn, so a
+        mid-conversation Settings change never disrupts an in-flight session. The model, the effort
+        and the state of the Ultracode switch that you set in the composer apply to each turn. The
+        server uses Ultracode for a turn only when the model of the turn can orchestrate. It makes
+        this decision after the budget fallback.</li>
       <li><b>Filter the history.</b> <code>visible_chat_history()</code>
         (<code class="path">server/infrastructure/sessions.py</code>) decides which stored rows reach
         the model. <code>cron_event</code> rows are dropped: they persist on disk and render in the

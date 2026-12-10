@@ -4,8 +4,10 @@ Agents approve their own [WS_APPROVAL] gates, so a read-only agent that can
 start a writing one is not read-only (the SECURITY INVARIANT above WRITE_TOOLS
 in server/agents/config.py). Two layers hold it:
 
-- Agent, Team.create and Skill.run are write tools, so the tool
-  executor refuses them from a read-only agent at execution.
+- Agent and Skill.run are write tools, so the tool
+  executor refuses them from a read-only agent at execution. Skill.run starts
+  an agent for a skill with context: fork (server/skill_invoke.py), so these
+  tests load one, ``notes``, that runs in a general agent.
 - Whatever a read-only agent still starts or resumes runs read-only
   (server.agents.tool_access.read_only_scope, applied in run_agent), the
   app's own memory agents included. SendMessage.agent resumes any finished agent
@@ -38,30 +40,24 @@ CHILD_TASK = "make the file [child]"
 DELEGATIONS = {
     "Agent": ("Agent", {"report": "what you found", "task": CHILD_TASK, "agent_type": "general"}),
     "Skill.run": ("Skill", {"skill_name": "notes", "input": CHILD_TASK}),
-    "Team.create": (
-        "Team",
-        {
-            "action": "create",
-            "team_name": "makers",
-            "agents": [
-                {
-                    "name": "maker",
-                    "report": "what you found",
-                    "task": CHILD_TASK,
-                    "agent_type": "general",
-                }
-            ],
-        },
-    ),
 }
 CREATE = ("Write", {"path": "made.txt", "content": "x"})
 
 
 @pytest.fixture(autouse=True)
 def isolated(tmp_path, monkeypatch):
+    from server import skills
     from server.approval.bootstrap import register_defaults
 
     register_defaults()  # the unattended gate executes only registered actions
+    folder = tmp_path / "skills" / "notes"
+    folder.mkdir(parents=True)
+    (folder / "SKILL.md").write_text(
+        "---\nname: notes\ndescription: Take notes in an agent.\ncontext: fork\n"
+        "agent: general\n---\n\nDo what the request asks.\n"
+    )
+    monkeypatch.setattr(skills, "SKILLS_CONFIG_PATH", str(tmp_path / "skills_config.json"))
+    monkeypatch.setattr(skills, "SKILLS", skills.load_skills(str(tmp_path / "skills")))
     monkeypatch.setenv("WHISPER_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setattr(registry, "STORAGE_DIR", str(tmp_path))
     monkeypatch.setattr(registry, "DB_PATH", str(tmp_path / "sessions.db"))
@@ -137,9 +133,6 @@ def _delegate(monkeypatch, workspace, parent_type: str, tool: str) -> _Agents:
     session_id = f"s-{uuid.uuid4().hex[:8]}"
     name, args = DELEGATIONS[tool]
     args = dict(args)
-    if tool == "Team.create":
-        # Required model input, distinct from the executor's internal session stamp.
-        args["session_id"] = session_id
     model = _model(monkeypatch, parent=_calls((name, args)), child=_calls(CREATE))
     asyncio.run(
         _run(

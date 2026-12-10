@@ -25,7 +25,7 @@ import { createElement } from 'react';
 import { previewVersions, runVersionsOp } from '@/api/sessions';
 import { BlockedChangesList } from '@/components/chat/BlockedChangesList';
 import { getChatStore } from '@/stores/sessionRuntimes';
-import { noteServerHolds, useSessionStore } from '@/stores/sessionStore';
+import { noteServerHoldsHistory, useSessionStore } from '@/stores/sessionStore';
 import { dialogConfirm, useUIStore } from '@/stores/uiStore';
 import type { ChatMessage } from '@/types/chat';
 import type { VersionOp, VersionsOpBody, VersionsReport } from '@/types/versions';
@@ -128,7 +128,7 @@ export async function runVersionsCut(sessionId: string, op: VersionOp, body: Ver
     const result = await runVersionsOp(sessionId, op, body);
     ran = true;
     chat().setHistory(result.chat_history, result.forks, result.history_rev);
-    noteServerHolds(sessionId);
+    noteServerHoldsHistory(sessionId);
     reportFiles(result.report);
     return true;
   } catch (err) {

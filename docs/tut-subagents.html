@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Sub-agents &amp; teams - Whisper Studio Docs</title>
-  <meta name="description" content="Start a focused subagent, run a team of agents at the same time, read the agent rows and the agent pane, and get the report of a completed agent after its turn.">
+  <title>Sub-agents - Whisper Studio Docs</title>
+  <meta name="description" content="Start a focused subagent, run agents at the same time in the background, answer the approval cards of a background agent, read the agent rows and the agent pane, and get the report of a completed agent after its turn.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23c4841d'/%3E%3Cg stroke='white' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M7 16h1'/%3E%3Cpath d='M12 11v10'/%3E%3Cpath d='M16 7v18'/%3E%3Cpath d='M20 11v10'/%3E%3Cpath d='M24 16h1'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="stylesheet" href="assets/theme.css">
   <link rel="stylesheet" href="assets/site.css">
@@ -14,17 +14,19 @@
 </head>
 <body>
   <main class="doc" data-page="tut-subagents">
-    <h1>Sub-agents &amp; teams</h1>
+    <h1>Sub-agents</h1>
     <p class="subtitle">Divide a large task among focused agents that run at the same time. You
-      continue to chat. Each agent shows as a row in the chat, and its full feed opens in the agent
-      pane.</p>
+      continue to chat. Each agent shows as a row in the chat or in the task list, and its full feed
+      opens in the agent pane.</p>
 
     <p>Usually, one conversation is sufficient. But some tasks have parts that can run at the same
-      time, for example "search these five folders", "write it, and then let a second agent examine
-      it", or "audit each service". For these tasks, Whisper Studio can run <b>sub-agents</b>. A
-      sub-agent is an independent agent with its own tool loop. It uses your session and its
-      selected model: Claude, OpenAI GPT on Bedrock, or an on-device model that can call tools.</p>
-    <p>This tutorial shows how to start agents and how to read their progress. It also shows how to get the work of an agent after its turn ended.</p>
+      time. Examples are "search these five folders", "write it, and then let a second agent examine
+      it", and "audit each service". For these tasks, Whisper Studio can run <b>sub-agents</b>. A
+      sub-agent is an independent agent with its own tool loop. It uses your session and the model of
+      the chat: Claude, OpenAI GPT on Bedrock, or an on-device model that can call tools.</p>
+    <p>This tutorial shows how to start agents and how to read their progress. It also shows how to
+      answer the approval cards of a background agent. Then it shows how to get the work of an agent
+      after its turn ended.</p>
 
     <figure class="diagram-figure wide">
       <div id="subagent-flow-diagram" class="diagram"></div>
@@ -40,54 +42,82 @@
         <p>Type <code>@agent-</code> in the chat box and select a type, for example
           <code>@agent-explore</code>. Then write the task. The mention stays in your message. The
           server asks the model to call <code>Agent</code> with that type. The model writes
-          the task of the agent from your message, and the turn waits for the result of the
-          agent.</p>
+          the task of the agent from your message.</p>
       </div>
       <div class="card">
         <h3>Agents that the assistant starts</h3>
-        <p>Describe the work in usual words. The assistant can call <code>Agent</code> (one
-          agent) or <code>Team.create</code> (a team). You do not call these tools. The start of an
-          agent has no approval card. The tool calls of each agent go through your
-          <a href="tut-permissions.html">permission mode</a>.</p>
+        <p>Describe the work in usual words. The assistant calls <code>Agent</code>. It is the only
+          tool that starts an agent. For parts that can run at the same time, the assistant calls
+          <code>Agent</code> several times in one reply, each with <code>background: true</code>. You
+          do not call this tool. The start of an agent has no approval card.</p>
       </div>
+    </div>
+    <p>An <code>Agent</code> call gives these values:</p>
+    <dl class="spec">
+      <dt><code>task</code> and <code>report</code> (necessary)</dt><dd>The work, and what the agent must report back. The brief can also have <code>known</code> and <code>scope</code>.</dd>
+      <dt><code>agent_type</code></dt><dd>A built-in type or the name of an agent file. The default is <code>general</code>.</dd>
+      <dt><code>background</code></dt><dd><code>true</code> starts the agent in the background. The call returns a task ID immediately.</dd>
+      <dt><code>isolation</code></dt><dd><code>worktree</code> gives the agent its own Git worktree.</dd>
+      <dt><code>name</code></dt><dd>A short name. It is the title of the row, and a message can find the agent by it.</dd>
+      <dt><code>fork</code></dt><dd><code>true</code> starts the agent with this conversation. Refer to <a href="#fresh-or-fork">Fresh agents and forks</a>.</dd>
+    </dl>
+
+    <div class="callout">
+      <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>
+      <div class="callout__body"><p><b>Who approves the calls of an agent.</b> This depends on how
+        the agent runs:</p>
+        <ul>
+          <li>A <b>foreground</b> agent runs while the chat turn waits. It approves its own gated
+            calls, so no card shows.</li>
+          <li>A <b>background</b> agent that a chat started asks in that chat. A call that needs a
+            person gets an approval card that names the agent. The agents that this agent
+            starts ask in the same chat. Refer to
+            <a href="#background-approvals">Approval cards of a background agent</a>.</li>
+          <li>A background agent of a scheduled job or a headless run has no person to ask. It is
+            read-only, but it can write in its own worktree.</li>
+        </ul>
+        <p>Without a person, no agent reads the credential stores or runs the first script of a new
+          skill. Also, it does not change the grant and configuration files of the app.</p></div>
     </div>
 
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg></span>
-      <div class="callout__body"><p><b>Limits and cost.</b> Maximum 16 agents run at the same time
-        in one session. At this limit, the assistant gets an error and must wait or use
-        fewer agents. The app examines your session cost cap before each agent starts. When the cost
-        is more than the cap, no new agent starts. Agents can start agents, to maximum 5
-        levels.</p></div>
+      <div class="callout__body"><p><b>Limits and cost.</b> Maximum 16 foreground agents run at the
+        same time in one session. The app does not start a background agent while 8 agents of the
+        session run or wait in the <code>pending</code> state. At a limit, the assistant gets an error and must wait or use fewer agents.</p>
+        <p>Maximum 2 background agents run at the same time in the app. The others wait with the state
+        <code>pending</code>, and their rows show <code>starting</code>. A wait for a
+        <code>pending</code> agent continues until the agent ends. You can stop a
+        <code>pending</code> agent: the app then does not call its model. The app examines
+        your session cost cap before each agent starts. When the cost is more than the cap, no new
+        agent starts.</p>
+        <p>Agents can start agents, to maximum 3 levels below the chat. An agent at the third level
+          does not get the <code>Agent</code> tool. The agents of an agent run in the foreground, in
+          the folder of that agent.</p></div>
     </div>
 
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></span>
-      <div class="callout__body"><p><b>Detached agents.</b> Without <code>detach</code>,
-        <code>Agent</code> and <code>Team.create</code> report in the same turn. With
-        <code>detach: true</code>, <code>Agent</code> returns a task ID immediately, and the
-        agent runs in the background. A detached agent is <b>read-only by default</b>. With
-        <code>isolation: 'worktree'</code>, it can write in its own Git worktree. Maximum 8 detached
-        agents run at the same time in one session.</p>
-        <p>A detached agent shows in the task list of the header. The next turn after it completes receives its result.</p>
-        <p>The assistant does not poll a detached agent. It ends the turn or does other work, and the
-        agent's completion wakes the chat. To wait in the same turn, it calls <code>Job.wait</code>.
-        Use <code>Job.status</code> and <code>Job.output</code> to examine it, and
-        <code>Job.stop</code> to stop it. When a worktree agent completes, the app applies its
-        changes to the branch as uncommitted changes, and removes the worktree. Use <code>git
-        status</code> to see the changes. If the agent stopped early, or its files conflict with
-        your changes, the app keeps the worktree and tells you its location. Refer to
-        <a href="tut-worktrees.html">Branches &amp; worktrees</a>.</p></div>
+      <div class="callout__body"><p><b>Background agents.</b> Without <code>background</code>, the
+        turn waits for the report of the agent. With <code>background: true</code>, <code>Agent</code>
+        returns a task ID immediately, and the agent runs in the background. A background agent shows
+        in the task list of the header. The next turn after it completes receives its report.</p>
+        <p>The assistant does not poll a background agent. It ends the turn or does other work, and the
+        completion of the agent wakes the chat. To wait in the same turn, it calls
+        <code>Job</code> with the action <code>wait</code>. It uses the actions <code>status</code>
+        and <code>output</code> to examine the agent, and <code>stop</code> to stop it.</p>
+        <p>When a worktree agent completes, the app applies its changes to the branch as uncommitted
+        changes, and removes the worktree. Use <code>git status</code> to see the changes. If the
+        agent stopped early, or its files conflict with your changes, the app keeps the worktree and
+        tells you its location. Refer to <a href="tut-worktrees.html">Branches &amp; worktrees</a>.</p></div>
     </div>
 
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h16v3M9 20h6M12 4v16"/></svg></span>
-      <div class="callout__body"><p><b>The model of an agent.</b> By default, each agent uses the
-        model and the effort of your session. The assistant can select a different model for one
-        agent, for example a cheaper model for a simple task. If the app cannot use that model, the
-        agent uses the session model, and the tool result tells the assistant. On-device models can
-        run agents if the model can call tools. The app refuses a model that cannot call tools, and
-        gives the reason.</p>
+      <div class="callout__body"><p><b>The model of an agent.</b> Each agent uses the model and the
+        effort of the chat. An <code>Agent</code> call cannot select a different model. Thus, all the
+        agents of one chat use one model. On-device models can run agents if the model can call
+        tools. The app refuses a model that cannot call tools, and gives the reason.</p>
         <p>Refer to <a href="tut-model-modes.html">Model modes</a>.</p></div>
     </div>
 
@@ -102,19 +132,22 @@
 
     <h2 id="agent-types">Agent types</h2>
     <p>Each agent has a <b>type</b>. The type sets its tools and its instructions. The assistant
-      selects the type when it starts an agent. You can also name a type in a team request. The
-      read-only types can search and read, but they cannot write or run commands. Thus, they are
-      fast and safe to run at the same time.</p>
+      selects the type when it starts an agent. The read-only types can search and read, but they
+      cannot write or run commands. Thus, they are fast and safe to run at the same time.</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Type</th><th>Tools</th><th>Use</th></tr></thead>
       <tbody>
-        <tr><td><code>general</code></td><td>All tools</td><td>All work: read, edit, run, and commit, under the permission mode of the session.</td></tr>
-        <tr><td><code>explore</code></td><td>Read-only</td><td>A fast search to answer a question. Short findings, with no changes.</td></tr>
-        <tr><td><code>plan</code></td><td>Read-only</td><td>Examines the codebase and returns a plan with steps and the files to change.</td></tr>
-        <tr><td><code>verify</code></td><td>All tools</td><td>Examines work, reads code, and runs tests. Ends with <code>VERDICT: PASS</code>, <code>FAIL</code>, or <code>PARTIAL</code>.</td></tr>
-        <tr><td><code>coordinator</code></td><td>Control of agents only</td><td>Controls other agents. It has no file access. It can only start agents, send messages, list agents, and complete the coordination.</td></tr>
+        <tr><td><code>general</code></td><td>All tools</td><td>All work: read, edit, run, and commit.</td></tr>
+        <tr><td><code>explore</code></td><td>Read-only</td><td>Finds information in the project, in documentation, and on the web, with no changes. It gives paths and URLs. The brief gives the depth: quick, medium, or very thorough.</td></tr>
+        <tr><td><code>plan</code></td><td>Read-only</td><td>Examines the codebase and returns a plan: ordered steps, risks, checks, and the critical files.</td></tr>
+        <tr><td><code>verify</code></td><td>Runs commands, no edits</td><td>Runs the build, the tests, and the changed code. It cannot edit a file or start an agent. Ends with <code>VERDICT: PASS</code>, <code>FAIL</code>, or <code>PARTIAL</code>.</td></tr>
+        <tr><td><code>review</code></td><td>Runs commands, no edits</td><td>Reads a change against its task and reports each defect: the file and the line, the input that makes it fail, and the severity. No style comments. Ends with <code>ISSUES: &lt;n&gt;</code>. Use it for a change to two or more files, or to a risky area.</td></tr>
       </tbody>
     </table></div>
+    <p>An agent file adds a type. Refer to <a href="#custom-types">Custom agent types</a>. The app
+      refuses a type name that no file and no built-in type has, and no agent starts.</p>
+    <p>Each agent uses the thinking level of the chat. The exception is <code>explore</code>: its
+      level is medium at maximum, because a higher level is not necessary for a search.</p>
     <p>All types use the same two limits from "Settings", "Costs", "Budget":</p>
     <ul>
       <li>A round limit. The default is 120 rounds.</li>
@@ -122,14 +155,25 @@
         agent. When the agent waits for agents that it started, the clock stops.</li>
     </ul>
     <p>The first limit that the agent gets to stops the run. Your session cost cap can also stop
-      it. In each case, the agent gets one last round to write a report. To give a running agent 20
-      more rounds, click "Extend +20" in the agent pane.</p>
+      it. At the last round, or at 90% of the time, the agent gets one last round with no tools to
+      write a report. At 100% of the time, the app cancels the run, also when a tool still runs. Each
+      tool call with no result then gets the result "Interrupted". To give a running agent 20 more
+      rounds, click "Extend +20" in the agent pane.</p>
     <p>The app enforces the read-only types. It removes each write tool from the tools of an
       <code>explore</code> or <code>plan</code> agent. Examples are file writes,
-      <code>Bash</code> (thus also git commits) and <code>Config.set</code>. If the
-      model calls a removed tool, the app refuses the call. A coordinator has only four tools:
-      <code>Agent</code>, <code>SendMessage.agent</code>, <code>ListAgents</code>, and
-      <code>complete_coordination</code>. Thus, it cannot change your files.</p>
+      <code>Bash</code> (thus also git commits), <code>Config.set</code>, and
+      <code>Agent</code>, because a new agent can write. If the model calls a removed tool, the app
+      refuses the call.</p>
+    <p>The app also removes the edit tools and <code>Agent</code> from a <code>verify</code> agent
+      and a <code>review</code> agent. It keeps <code>Bash</code>, <code>Python</code>, and
+      <code>Terminal.run</code>, because these agents must run checks and commands such as
+      <code>git diff</code>. A command can still write a file, so their instructions tell them not to
+      change the project.</p>
+    <p>The app also examines the end of two reports. The report of <code>verify</code> must end with
+      a verdict line that agrees with its checks. The report of <code>review</code> must end with
+      <code>ISSUES: &lt;n&gt;</code>, and each of its n issues must give the file and the line, the
+      input that makes it fail, and the severity. If a report does not obey, the app sends it back to
+      the agent one time, with the reason.</p>
 
     <div class="callout callout--tip">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1h6c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2Z"/></svg></span>
@@ -139,79 +183,93 @@
     </div>
 
     <h2 id="custom-types">Custom agent types</h2>
-    <p>You can define your own types, and the assistant can define a type during a turn:</p>
+    <p>Agent types come only from files: the built-in types, then your user folder, then the
+      project.</p>
     <ul>
-      <li><b>Permanent custom types</b> are Markdown files. The file has YAML frontmatter, and the
-        body is the system prompt of the agent. The app reads the keys <code>name</code>,
-        <code>description</code>, <code>tools</code>, and <code>read_only</code>. The
-        <code>@</code> menu shows the <code>description</code> of each type. The app also reads
-        <code>model</code>, but the agent does not use it. The limits come from "Settings", "Costs", "Budget".</li>
-      <li>The files are in your user folder or in the project. The user folder is <code
-        class="path">~/.whisper/agents/&lt;name&gt;.md</code> for the Mac app, and <code
-        class="path">.whisper/agents/</code> in the checkout for a source install. The project
-        folder is <code class="path">&lt;workspace&gt;/.whisper/agents/&lt;name&gt;.md</code>. If
-        two files have the same name, the project file has priority. A file can replace a
+      <li>A custom type is a Markdown file. The file has YAML frontmatter, and the body is the
+        system prompt of the agent. The app reads the keys <code>name</code>,
+        <code>description</code>, <code>tools</code>, <code>read_only</code>, and
+        <code>skills</code>. The <code>@</code> menu shows the <code>description</code> of each
+        type. The app also reads <code>model</code>, but the agent does not use it. The limits come
+        from "Settings", "Costs", "Budget".</li>
+      <li><code>skills</code> names skills. The text of each skill goes into the first message of the
+        agent. Refer to <a href="tut-skills.html">Skills</a>.</li>
+      <li>The user folder is <code class="path">~/.whisper/agents/&lt;name&gt;.md</code> for the
+        Mac app, and <code class="path">.whisper/agents/</code> in the checkout for a source install.
+        The project folder is <code class="path">&lt;workspace&gt;/.whisper/agents/&lt;name&gt;.md</code>.
+        If two files have the same name, the project file has priority. A file can replace a
         built-in type of the same name.</li>
-      <li><b>Temporary types</b> are in memory only. The assistant gives an
-        <code>agent_definition</code> to <code>Agent</code> in place of a type name. The
-        definition stays only for the session.</li>
-      <li><b>Promotion</b> makes a temporary type permanent. The <code>PromoteAgentType</code>
-        tool validates the definition and writes it as an agent file. By default, the file goes into
-        the project. On request, it goes into your user folder.</li>
     </ul>
-    <p>Custom and temporary types get the same write-tool filter as the built-in types. A read-only custom type cannot write. If a type is read-only and also lists a write
-      tool, the app removes the write tool.</p>
+    <p>Custom types get the same write-tool filter as the built-in types. A read-only custom type
+      cannot write. If a type is read-only and also lists a write tool, the app removes the write
+      tool.</p>
 
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h8"/></svg></span>
-      <div class="callout__body"><p><b>Agents do not read your project instructions.</b> An agent
-        uses the system prompt of its type. The project <code>WHISPER.md</code>, the rules, and
-        <code>AGENTS.md</code> are in the prompt of the main chat turn only. Put the facts for an agent in its task text or in the custom type file. Refer to
-        <a href="tut-workspace.html">the workspace IDE</a>.</p></div>
+      <div class="callout__body"><p><b>Agents read your project instructions.</b> The prompt of each
+        agent has the prompt of its type, the project folder, and then the project
+        <code>WHISPER.md</code>, the project rules, and <code>AGENTS.md</code>. Thus, an agent has
+        the test command and the conventions of the project, as the chat has. To write the project
+        <code>WHISPER.md</code>, type <code>/init</code>. A fork starts with the prompt of the chat,
+        which has the instructions already. Refer to <a href="tut-memory.html#whisper-md">WHISPER.md
+        and rules</a>.</p></div>
     </div>
 
-    <h2 id="a-team-run">Run a team</h2>
-    <p>With <code>Team.create</code>, the assistant names the team and lists the members. Each
-      member has a name, a task, and an agent type. All the members run <b>at the same time</b> and
-      use the session model.</p>
+    <h2 id="fresh-or-fork">Fresh agents and forks</h2>
+    <p>An agent starts in one of two ways:</p>
+    <dl class="spec">
+      <dt>A fresh agent (the default)</dt>
+      <dd>The agent gets only its brief. It has its own record of the files that it read, and its
+        own task list. Its <code>Tasks</code> calls do not change the task list of the chat.</dd>
+      <dt>A fork (<code>fork: true</code>)</dt>
+      <dd>The agent starts with the system prompt, the tools, and the history of the chat. Thus, the
+        brief can be short. A fork has no agent type. A fork cannot start a fork. Two forks of one
+        reply send the same request up to their briefs, so they use the prompt cache of the
+        chat.</dd>
+    </dl>
+
+    <h2 id="parallel-run">Run agents at the same time</h2>
+    <p>To run parts at the same time, the assistant starts several agents in one reply, each in the
+      background. The app runs maximum 2 background agents at the same time. The others wait in the
+      <code>pending</code> state and start when an agent ends. The chat coordinates the work: it
+      gives the briefs, examines the reports, and writes the answer.</p>
     <ol class="steps">
       <li>
         <h4>Describe the work</h4>
-        <p>For example: "Look at the auth, billing, and notifications modules in parallel and tell
-          me which ones lack tests." The assistant makes a team with one agent for each module.</p>
+        <p>For example: "Look at the auth, billing, and notifications modules of Northwind in
+          parallel. Tell me which ones have no tests." The assistant starts one agent for each
+          module.</p>
       </li>
       <li>
-        <h4>Let the team start</h4>
-        <p>The start of a team has no approval card. The writes and commands of each agent go
-          through your <a href="tut-permissions.html">permission mode</a>. A read-only agent cannot
-          get to the write tools.</p>
+        <h4>Let the agents start</h4>
+        <p>The start of an agent has no approval card. A read-only agent cannot get to the write
+          tools. A background agent of the chat asks you with a card before a gated call.</p>
       </li>
       <li>
-        <h4>Read the agent rows</h4>
-        <p>The chat shows one line for the team, for example "Team · audit · 2/3 done". Below it,
-          there is one row for each agent. The rows change during the run.</p>
+        <h4>Follow the agents</h4>
+        <p>Each background agent has a row in the task list of the header. The rows change during
+          the run.</p>
       </li>
       <li>
         <h4>Open an agent</h4>
-        <p>Click "Open" on a row. The agent pane in the dock shows the full feed of that agent.</p>
+        <p>Click a row. The agent pane in the dock shows the full feed of that agent.</p>
       </li>
       <li>
         <h4>Read the results</h4>
-        <p>When all members complete, the assistant tells you what the reports say. The assistant
-          receives the full report of each member. It must tell you the findings, because you did
+        <p>When the agents complete, the assistant tells you what the reports say. The assistant
+          receives the full report of each agent. It must tell you the findings, because you did
           not see the reports.</p>
       </li>
     </ol>
 
     <h2 id="report-card">The agent rows and the agent pane</h2>
-    <p>The chat shows each agent as one line: "Agent", the name of the agent, its state, and an
-      "Open" button. One <code>Agent</code> call is one row. A team has one row for each member,
-      below a line with the team name and the number of members that are done.</p>
+    <p>The chat shows a foreground agent as one line: "Agent", the name of the agent, its state, and
+      an "Open" button. One <code>Agent</code> call is one row.</p>
     <p>The state of a row is one of these texts:</p>
     <ul>
-      <li><code>starting</code>, <code>running</code>, or <code>done · 5 rounds</code>.</li>
+      <li><code>starting</code>, <code>running</code>, or <code>done</code>.</li>
       <li><code>failed</code>.</li>
-      <li><code>stopped at the turn limit</code>, <code>stopped at the time limit</code>, or
+      <li><code>stopped at the round limit</code>, <code>stopped at the time limit</code>, or
         <code>stopped at the cost cap</code>.</li>
       <li><code>stopped after repeated refused calls</code>.</li>
       <li><code>stopped</code>, when a person stopped the agent.</li>
@@ -233,8 +291,8 @@
       <li><b>The report.</b> When the run is complete, the pane shows the report of the agent.</li>
     </ul>
     <p>In the tasks list of the header, click the arrow of a completed agent row to see its
-      report. The report shows as formatted text, as in the chat. Shell commands and running tasks
-      show their output as plain text.</p>
+      report. The report shows as formatted text, as in the chat. Shell commands and other tasks that
+      run show their output as plain text.</p>
     <h3 id="workflow-run-card">The workflow run card</h3>
     <p>A workflow run card shows one row for each agent of the run. A row stays on the card when
       its agent completes. The rows also stay after you reload the app. The line below the title
@@ -247,38 +305,92 @@
 
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M3 9h6"/></svg></span>
-      <div class="callout__body"><p>The feed also shows the <b>self-check</b> of each agent. The instructions of each agent type tell the agent to state the task again and work step by step. The agent then examines its result before the final answer. The feed shows this text. Thus, you can see
-        if the agent examined its own work.</p></div>
+      <div class="callout__body"><p>Each report tells you how much to trust it. The instructions
+        of each agent type tell the agent to base each claim on a tool result of its run. Before the
+        final message, the agent removes each claim that has no tool result as evidence, or puts it under
+        <b>NOT CHECKED</b>. The <b>CONFIDENCE</b> line gives high, medium, or low, with the
+        reason.</p></div>
     </div>
 
     <h2 id="how-it-streams">How the progress gets to you</h2>
     <p>Each agent sends typed events to an <b>event bus</b> for each session. Examples are
-      started, turn_start, tool_call, tool_result, completed, and the failure and limit events. The
-      chat endpoint reads the bus and sends the events to the browser as
-      <code>team_progress</code> SSE frames. The app adds them to the message and updates the rows.
-      Thus, the rows are correct during the full run.</p>
+      started, turn_start, tool_call, tool_result, completed, killed, and failed. The chat endpoint
+      reads the bus and sends the events to the browser as <code>team_progress</code> SSE frames.
+      The app adds them to the message and updates the rows. Thus, the rows are correct during the
+      full run.</p>
     <p>Agents run on the same turn engine as the chat. They use the same round limits, last
       report round, tool safety gate, and deferred tool index with <code>ToolSearch</code>. Refer
       to <a href="arch-agents.html">Sub-agents &amp; the event bus</a>.</p>
 
-    <h2 id="agents-talking">Agents that send messages to each other</h2>
-    <p>Agents in a session can work together with two tools:</p>
+    <h2 id="agents-talking">Messages to an agent</h2>
+    <p>The chat and the agents use two tools to work together:</p>
     <dl class="spec">
       <dt><code class="path">SendMessage</code> with the action <code>agent</code> (ID <code>SendMessage.agent</code>)</dt>
-      <dd>Sends a message to an agent by its ID. With <code>broadcast: true</code>, it sends the
-        message to all active agents. The agent reads the message between its turns.</dd>
-      <dt><code class="path">ListAgents</code></dt>
-      <dd>Lists the active agents of the session with their type, state, and task.</dd>
+      <dd>Sends a message to an agent by its ID or by its name. With <code>broadcast: true</code>,
+        it sends the message to all the agents of the session. Each message gets an ID, and the reply
+        says <code>queued</code>.</dd>
+      <dt><code class="path">Job</code> with the action <code>list</code></dt>
+      <dd>Lists the jobs of the session: agents, shell commands, and workflow runs. An agent row
+        shows its ID, name, type, run ID, and state.</dd>
     </dl>
-    <p>A <code>coordinator</code> agent uses this pattern. It starts workers, sends them messages,
-      and calls <code>complete_coordination</code> at the end. It does not change a file. A message
-      to an agent that is complete starts that agent again. Refer to <a href="#follow-ups">A
-      follow-up for a completed agent</a>.</p>
+    <p>A message to a running agent goes into its <b>inbox</b>. The agent reads the inbox at the
+      start of each round, as the chat reads a message that you type during a turn. The result of
+      the agent has notes that tell when it read each message. If the run ended before the agent
+      read a message, the notes name that message as not read. The notes come before the report,
+      so the last line of a report stays the last line.</p>
+    <p>A message to an agent that does not run starts that agent again. Refer to
+      <a href="#follow-ups">A follow-up for a completed agent</a>.</p>
+
+    <h2 id="background-approvals">Approval cards of a background agent</h2>
+    <p>A background agent that the chat started asks you in that chat. The permission mode of the
+      chat decides each gated call: the mode that the composer shows when the agent makes the call.
+      A call that the mode permits runs. A call that the mode refuses does not run.</p>
+    <p>The same rule applies to each agent that the background agent starts, with the
+      <code>Agent</code> tool or with a forked skill. Such an agent asks you in the same chat, and
+      its card names it. It does not approve its own gated calls.</p>
+    <p>A call that needs a person gets an approval card:</p>
+    <ol class="steps">
+      <li>
+        <h4>The card shows</h4>
+        <p>The card shows in the chat that started the agent. Its label is "Approval needed: agent"
+          and the name of the agent. The agent waits. No turn of the chat stops, and you can continue
+          to chat. If the chat is not open, the sidebar marks it.</p>
+      </li>
+      <li>
+        <h4>Answer the card</h4>
+        <p>Click "Yes" or "No". The card has no "Yes, all" and no "Block" button. "Yes" runs the
+          action, and its result goes to the agent. "No" gives the call a denial, and the file stays
+          as it was.</p>
+      </li>
+      <li>
+        <h4>The card closes</h4>
+        <p>The card closes in each window that shows it. If the agent stops before you answer, the
+          card closes and nothing runs.</p>
+      </li>
+    </ol>
+    <p>The time that a card waits counts as time of the agent. A resumed agent asks in the same way.
+      A background agent of a scheduled job or a headless run does not ask. It is read-only, but it
+      can write in its own worktree.</p>
+
+    <h2 id="agent-hooks">Hooks for the start and the end of an agent</h2>
+    <p>Two hook events apply to agent runs. The matcher of these hooks selects agent types, for
+      example <code>explore|general</code> or <code>*</code>.</p>
+    <dl class="spec">
+      <dt><code>SubagentStart</code></dt>
+      <dd>Runs before the first round of a fresh agent or a fork. Its output goes into the first
+        message of the agent, before the task. It cannot stop the run.</dd>
+      <dt><code>SubagentStop</code></dt>
+      <dd>Runs when the agent is about to end with its report. Exit code 2 sends the reason back to
+        the agent, and the run continues. The round limit, the time limit, and
+        <code>goal_max_consecutive_blocks</code> set the maximum number of times.</dd>
+    </dl>
+    <p>Refer to <a href="arch-hooks.html">Hooks</a>.</p>
 
     <h2 id="stopping">Stop a run</h2>
     <p>During the run, a "Stop" button is in the row of the agent in the tasks pill, and in the
       header of the agent pane. "Stop" cancels the run. It sends <code>POST
-      /api/background-tasks/{id}/stop</code>. The agent row and the pane then show the stopped state.</p>
+      /api/background-tasks/{id}/stop</code>. The agent row and the pane then show the stopped
+      state. If the agent waits on a card, the card closes.</p>
     <p> <kbd>Esc</kbd> and the main "Stop" button of the chat also stop the agents of the
       current turn. Refer to <a href="tut-permissions.html">Permissions &amp; approvals</a>.</p>
     <p>A stopped agent still gives a report. The app writes the record of each agent to disk
@@ -292,9 +404,10 @@
     <ul>
       <li><b>A report card.</b> The card is one closed line, as a line of tool activity. It shows
         "Report from" and the agent name, the task, and a chip with the stop reason and the number of
-        rounds. Examples of chips are <code>finished · 15 rounds</code>, <code>time limit</code>,
-        <code>cancelled</code>, and <code>failed</code>. A team report starts as one line, for
-        example "Reports from 3 agents", which opens to one line for each agent.</li>
+        rounds. Examples of chips are <code>finished</code>, <code>round limit</code>,
+        <code>time limit</code>, <code>cancelled</code>, and <code>failed</code>. Reports that arrive
+        together start as one line, for example "Reports from 3 agents", which opens to one line for
+        each agent.</li>
       <li><b>A "New" chip.</b> Until you open a report, its icon has the accent color and its line
         shows a "New" chip. An open line shows the report and an "Open in the agent pane" control.
         The reason for the card shows at the top of the open card.</li>
@@ -303,7 +416,7 @@
       <li><b>An answer.</b> If a turn runs, the app adds the reports to that turn, as a message
         that you type during a turn. If no turn runs, the assistant uses one round to read the
         reports and answer your first question. The answer has the label "Answered from the agents'
-        reports" and the team name.</li>
+        reports".</li>
     </ul>
     <p>If the cost of the session is at the cost cap, the app does not write the answer. A notification
       gives the reason. The reports stay in the chat, and your next message can use them. To stop
@@ -312,20 +425,27 @@
 
     <h3 id="follow-ups">A follow-up for a completed agent</h3>
     <p>A completed or stopped agent stays available. Ask the assistant to send the agent a
-      follow-up by its ID, for example "ask the auth agent whether it checked the refresh path". The
-      app starts the run again with its full context: the same agent ID, the same history, and your
-      question as the next message. The follow-up runs in the background, and its answer returns as a report card. A running agent gets the message in its mailbox, and reads it in its next
-      round.</p>
-    <p>To read the record of an agent, ask for <code>Job.output</code> with its ID. For a
-      running agent, it shows the last progress. For a completed agent, it returns the report, also
-      after a restart of the app.</p>
+      follow-up by its ID or name. For example: "ask the auth agent if it examined the refresh
+      path". The app starts a new run with the full context of the agent. The run has the same agent
+      ID, the same history, and your question as the next message. The new run gets a new run ID and new
+      limits.</p>
+    <p>The new run keeps the type, the read-only scope, and the worktree of the agent. An agent that
+      asked in the chat asks there again. If the last run stopped during a tool call, that call gets
+      the result "Interrupted" before your question. The follow-up runs in the background, and its
+      answer returns as a report card.</p>
+    <p>If the new run must wait for a slot, the agent is <code>pending</code>. A second follow-up
+      in that time does not start a second run. The agent reads the two messages in the first
+      round of the same run.</p>
+    <p>To read the record of an agent, ask for <code>Job</code> with the action <code>output</code>
+      and its ID. For a running agent, it shows the last progress. For a completed agent, it returns
+      the report, also after a restart of the app.</p>
 
     <div class="callout callout--warn">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg></span>
-      <div class="callout__body"><p><b>CAUTION:</b> Use small teams. Each agent is a full model
-        run with its own token cost. A team of five agents costs approximately as much as five
-        conversations. Use read-only <code>explore</code> agents when possible, and examine the
-        usage counter. Refer to <a href="arch-costs.html">Cost tracking &amp; budgets</a>.</p></div>
+      <div class="callout__body"><p><b>CAUTION:</b> Start few agents. Each agent is a full model
+        run with its own token cost. Five agents cost approximately as much as five conversations.
+        Use read-only <code>explore</code> agents when possible, and examine the usage counter.
+        Refer to <a href="arch-costs.html">Cost tracking &amp; budgets</a>.</p></div>
     </div>
 
     <h2 id="when-to-use">When to use agents</h2>

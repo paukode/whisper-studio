@@ -85,6 +85,15 @@ class TurnUsage:
 CountsHook = Callable[[dict], None]
 
 
+class SendRefused(Exception):
+    """This HTTP attempt was refused before dispatch to the provider."""
+
+
+# Called after acquiring the application slot and again at each cloud HTTP
+# attempt, including SDK retries. Raises SendRefused to stop that attempt.
+SendHook = Callable[[], None]
+
+
 @dataclass
 class ProviderTurn:
     """One model turn, provider-normalized.
@@ -117,6 +126,7 @@ class ModelAdapter(Protocol):
         effort_label: str | None = None,
         force_structured: dict | None = None,
         on_counts: CountsHook | None = None,
+        before_send: SendHook | None = None,
     ) -> ProviderTurn: ...
 
 

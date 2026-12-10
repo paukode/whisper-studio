@@ -21,6 +21,11 @@ back the way agent reports do
   (src/hooks/chatStream/backgroundWake.ts). With no window on the session,
   the row waits for the next message.
 
+A result the chat already has gets no turn: a turn that read it with a call
+of its own, from its inbox or in its history marks it delivered
+(server/tasks/delivery.py), the window drops the wake it holds for it, and
+the chat route refuses a wake request whose results are all delivered.
+
 Only a command a chat turn started reports back. An agent's or a cron job's
 command (``__agent__``) belongs to that run's own loop, a command the user ran
 from the terminal panel has no model waiting on it, and work a command left
@@ -204,11 +209,21 @@ def report_finished(task: dict | None, *, stopped_on_request: bool) -> str:
     if is_cut(session_id, [task.get("task_id")]):
         return "skipped:cut"
     payload = report_payload(task)
-    emit_session_event(session_id, role=TASK_REPORT, payload_key="taskReport", payload=payload)
+    row_id = emit_session_event(
+        session_id, role=TASK_REPORT, payload_key="taskReport", payload=payload
+    )
+    # The row of this result, for the turn that reads it from its inbox.
+    payload = {**payload, "row_ids": [row_id]}
 
     from server.chat import stream_slot
     from server.chat.engine.midturn_inbox import push
+    from server.tasks import delivery
 
+    if not delivery.undelivered(session_id, [payload["task_id"]]):
+        # The chat's turn read the result itself before this report (a wait
+        # that returned as the work ended): the row is kept, nobody is told
+        # a second time.
+        return "skipped:read"
     # A live chat turn that has taken its last look at the inbox refuses the
     # push: it is ending, so the result gets a turn of its own instead.
     if stream_slot.is_live(session_id) and push(

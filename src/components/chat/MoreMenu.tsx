@@ -149,7 +149,8 @@ export const MoreMenu: React.FC<MoreMenuProps> = ({
             {skills.length === 0 ? (
               <div className="toolbar-dropdown-empty">No skills loaded</div>
             ) : (
-              [...skills].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })).map((s) => (
+              // A skill whose file sets user-invocable: false has no /name.
+              skills.filter((s) => s.userInvocable !== false).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })).map((s) => (
                 <div key={s.name} className="toolbar-dropdown-item" onClick={() => onInsertSkill(s.name)}
                   style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' }}>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '1px', flex: 1, minWidth: 0 }}>

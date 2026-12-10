@@ -42,8 +42,9 @@ async def _collect(agen):
 
 
 def test_reasoning_effort_mapping():
-    # The GPT-6 ladder: the app's top labels send the real "max" tier, and
-    # "none" (no such rung on GPT-6) runs as "low".
+    # The GPT-6 ladder: the app's top label sends the real "max" tier, and
+    # "none" (no such rung on GPT-6) runs as "low". A name that is not a
+    # level ("ultracode" is a switch, not a level) has no entry.
     expected = {
         "none": "low",
         "low": "low",
@@ -51,12 +52,15 @@ def test_reasoning_effort_mapping():
         "high": "high",
         "extra": "xhigh",
         "max": "max",
-        "ultracode": "max",
         None: "medium",
         "bogus": "medium",
     }
     for label, effort in expected.items():
         assert oai.reasoning_effort_for("gpt6.2-astra", label) == effort, label
+    assert "ultracode" not in oai._EFFORT_MAP
+    assert oai.reasoning_effort_for("gpt6.2-astra", "ultracode") == oai.reasoning_effort_for(
+        "gpt6.2-astra", "bogus"
+    )
 
 
 def test_translate_tools_flat_function_shape():
@@ -259,7 +263,7 @@ def test_anthropic_id_stays_anthropic():
 
 def test_gpt6_defaults_to_the_ladder_without_none():
     from server.infrastructure.config import _normalize_chat_models
-    from server.infrastructure.effort import clamp_effort, effort_levels_for
+    from server.infrastructure.effort import can_orchestrate, clamp_effort, effort_levels_for
 
     _ids, meta = _normalize_chat_models(
         {"astra": {"id": "openai.gpt-6.2-astra", "label": "GPT-6.2 Astra"}}
@@ -270,6 +274,8 @@ def test_gpt6_defaults_to_the_ladder_without_none():
     levels = effort_levels_for(m, "astra")
     assert "none" not in levels
     assert levels[0] == "low"
-    assert levels[-1] == "ultracode"
+    assert levels[-1] == "max"
+    # Orchestration is the model's capability, not a rung of its ladder.
+    assert can_orchestrate(m, "astra") is True
     # A session parked on "none" clamps to the lowest rung Astra accepts.
     assert clamp_effort("none", levels) == "low"

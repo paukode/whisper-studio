@@ -211,7 +211,7 @@ def test_read_only_agent_cannot_write_or_run_by_naming_the_tool(monkeypatch, wor
         assert _result(fake, i).startswith("[Refused]") and name in _result(fake, i)
     assert list(workspace.iterdir()) == []
     assert result.status == "completed"
-    # The team card reads these: a refusal shows as a failed call.
+    # The agent row reads these: a refusal shows as a failed call.
     assert _journal_statuses(result.agent_id) == ["error", "error"]
 
 
@@ -225,7 +225,24 @@ def test_the_same_call_from_a_writing_agent_does_write(monkeypatch, workspace):
     assert (workspace / "made.txt").read_text() == "x"
 
 
-def test_whitelisted_agent_runs_its_list_and_nothing_else(monkeypatch):
+@pytest.fixture
+def triage_type(tmp_path, monkeypatch):
+    """A whitelisted agent type as a user writes one: an agent file in the
+    user's agents folder whose ``tools:`` names the tools it may use."""
+    agents = tmp_path / "user-agents"
+    agents.mkdir()
+    (agents / "triage.md").write_text(
+        "---\n"
+        "description: Sorts the open agent work\n"
+        "tools: Job.list, SendMessage.agent\n"
+        "---\n"
+        "List the agents of this session and report which are stuck.\n"
+    )
+    monkeypatch.setattr("server.agents.custom_config._user_agents_dir", lambda: str(agents))
+    return "triage"
+
+
+def test_whitelisted_agent_runs_its_list_and_nothing_else(monkeypatch, triage_type):
     """The field run replayed: a whitelisted agent's first call was
     ToolSearch, which it had only read about in an index of tools it may not
     use."""
@@ -233,11 +250,11 @@ def test_whitelisted_agent_runs_its_list_and_nothing_else(monkeypatch):
         monkeypatch,
         ("ToolSearch", {"query": "write list read"}),
         ("Write", {"path": "notes.md", "content": "x"}),
-        ("ListAgents", {}),
+        ("Job", {"action": "list"}),
     )
-    _run(agent_type="coordinator")
+    _run(agent_type=triage_type)
 
-    assert "ListAgents" in _offered(fake)
+    assert "Job" in _offered(fake)
     assert "ToolSearch" not in _offered(fake)
     assert INDEX_HEADING not in _system(fake)
     assert _result(fake, 0).startswith("[Refused]") and "ToolSearch" in _result(fake, 0)
@@ -248,8 +265,9 @@ def test_whitelisted_agent_runs_its_list_and_nothing_else(monkeypatch):
 def test_general_agent_runs_an_unloaded_tool_but_nothing_outside_its_catalog(monkeypatch):
     """As in chat and in Codex, the boundary is the entitlement, not the
     loading step: a catalog tool its round deferred still runs by name. A
-    tool outside the agent's catalog does not (Workflow.run exists only in an
-    ultracode chat's catalog, so an agent cannot start a workflow)."""
+    tool outside the agent's catalog does not (Workflow.run exists only in the
+    catalog of a chat turn with Ultracode on, so an agent cannot start a
+    workflow)."""
     assert "Config" in _deferred_names()
     fake = _script(
         monkeypatch,
@@ -396,7 +414,9 @@ def test_the_same_dispatched_call_from_a_writing_agent_does_write(monkeypatch, w
     assert (workspace / "made.txt").read_text() == "x"
 
 
-def test_whitelisted_agent_reaches_nothing_outside_its_list_through_the_dispatcher(monkeypatch):
+def test_whitelisted_agent_reaches_nothing_outside_its_list_through_the_dispatcher(
+    monkeypatch, triage_type
+):
     fake = _script(
         monkeypatch,
         (
@@ -408,7 +428,7 @@ def test_whitelisted_agent_reaches_nothing_outside_its_list_through_the_dispatch
         ),
         ("UseTool", {"name": "Workflow", "arguments": {"action": "run", "script": "x"}}),
     )
-    _run(agent_type="coordinator", depth=1)
+    _run(agent_type=triage_type, depth=1)
 
     assert "UseTool" not in _offered(fake)
     assert _result(fake, 0).startswith("[Refused]")
@@ -416,11 +436,12 @@ def test_whitelisted_agent_reaches_nothing_outside_its_list_through_the_dispatch
 
 
 def test_tool_search_in_an_agent_never_finds_the_workflow_tools():
-    """An ultracode parent's effort reaches its agents, and ToolSearch builds
-    the ultracode catalog from it; only the scope keeps Workflow.run (a
-    workflow launched from inside an agent) out of an agent's reach."""
+    """ToolSearch answers from the catalog of the turn's Ultracode switch.
+    An agent's TurnContext leaves the switch off, and even a search that is
+    handed the switch on stays inside the agent's scope: Workflow.run (a
+    workflow launched from inside an agent) is out of an agent's reach."""
 
-    async def search(scope):
+    async def search(scope, ultracode):
         output, _ = await route_tool(
             "ToolSearch",
             {"query": "select:Workflow,Cron"},
@@ -431,14 +452,18 @@ def test_tool_search_in_an_agent_never_finds_the_workflow_tools():
             session_id="",
             model_id="test-model",
             tool_use_id="t0",
-            effort_label="ultracode",
+            effort_label="max",
+            ultracode=ultracode,
             tool_scope=scope,
         )
         return [m["name"] for m in json.loads(output)["matches"]]
 
-    assert asyncio.run(search(None)) == ["Workflow", "Cron"]
+    # A chat turn (no scope): the switch decides, the thinking level does not.
+    assert asyncio.run(search(None, True)) == ["Workflow", "Cron"]
+    assert asyncio.run(search(None, False)) == ["Cron"]
     scope = ToolScope(permitted=frozenset({"Cron.list"}))
-    assert asyncio.run(search(scope)) == ["Cron"]
+    assert asyncio.run(search(scope, True)) == ["Cron"]
+    assert asyncio.run(search(scope, False)) == ["Cron"]
 
 
 def test_a_merged_tool_name_in_a_tool_list_allows_each_job_that_only_reads():

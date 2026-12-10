@@ -15,6 +15,11 @@
  * the wake starts share one turn. A session with no hydrated runtime in this
  * window does not wake; its rows wait for the next message.
  *
+ * A result the running turn reads itself (a wait or an output call of its
+ * own, or its inbox) needs no wake turn: the server names it in
+ * `read_task_ids` (server/tasks/delivery.py) and dropWakes forgets it. A
+ * wake turn for it would answer the same result a second time.
+ *
  * useChatStream loads lazily: it imports the session runtimes, which load
  * this module, so a static import would close that loop.
  */
@@ -33,8 +38,19 @@ export function requestWake(sessionId: string, taskIds: string[]): void {
   if (!sessionId || !hasHydratedRuntime(sessionId)) return;
   const ids = pending.get(sessionId) ?? [];
   for (const id of taskIds) if (id && !ids.includes(id)) ids.push(id);
+  if (!ids.length) return;
   pending.set(sessionId, ids);
   tryWake(sessionId);
+}
+
+/** The running turn of `sessionId` has read these results: no wake turn
+ *  for them. */
+export function dropWakes(sessionId: string, taskIds: string[]): void {
+  const ids = pending.get(sessionId);
+  if (!ids) return;
+  const left = ids.filter((id) => !taskIds.includes(id));
+  if (left.length) pending.set(sessionId, left);
+  else pending.delete(sessionId);
 }
 
 /** Start every waiting wake that can run now. */

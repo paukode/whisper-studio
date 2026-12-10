@@ -38,7 +38,13 @@ def build_deferred_index(
         return ""
     from server.skills import SKILLS, build_skill_listing
 
-    skills = [t for t in deferred if t["name"] in SKILLS]
+    # A skill only the user runs (disable-model-invocation) is not listed:
+    # the model is not told it exists (server/skill_invoke.py).
+    skills = [
+        t
+        for t in deferred
+        if t["name"] in SKILLS and SKILLS[t["name"]].get("model_invocable", True)
+    ]
     deferred = [t for t in deferred if t["name"] not in SKILLS]
     blocks = [
         _tool_lines(deferred, dispatcher),

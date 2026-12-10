@@ -2,11 +2,12 @@
 
 Data only, no side effects (the parts of an agent's brief come from
 server/agents/brief.py). The executors that back these live in
-sibling modules (config_tools, skill_tools, mcp_tools, search_tools, spawn,
-teams) and are dispatched by server/tool_router.py.
+sibling modules (config_tools, skill_tools, mcp_tools, search_tools, spawn)
+and are dispatched by server/tool_router.py.
 """
 
 from server.agents.brief import BRIEF_GUIDE, BRIEF_PROPERTIES, BRIEF_REQUIRED
+from server.tasks.agents import DETACHED_CONCURRENCY
 
 # ── Config tools ──────────────────────────────────────────────────────────────
 
@@ -53,8 +54,9 @@ CONFIG_SET_TOOL = {
 SKILL_INVOKE_TOOL = {
     "name": "Skill.run",
     "description": (
-        "Invoke a named Whisper skill by name. Use this to delegate to a specialized skill "
-        "mid-conversation."
+        "Run one of the user's skills by name. Its instructions come back as the tool "
+        "result: follow them. A skill whose file says context: fork runs in an agent "
+        "instead, and its report comes back."
     ),
     "input_schema": {
         "type": "object",
@@ -286,22 +288,33 @@ TOOL_SEARCH_TOOL = {
     },
 }
 
-# ── Agent tools (spawn, messaging, teams) ────────────────────────────────────
+# ── Agent tools (spawn, messaging) ───────────────────────────────────────────
 
 SPAWN_AGENT_TOOL = {
     "name": "Agent",
     "description": (
-        "Start an independent agent for a subtask. It runs its own tool loop and "
-        "returns a report. " + BRIEF_GUIDE + " Agent types:\n"
-        "- general: Full tool access, good for implementation tasks\n"
-        "- explore: Read-only, for code search and analysis\n"
-        "- plan: Read-only — produces structured implementation plans\n"
-        "- verify: Runs tests and checks, returns PASS/FAIL/PARTIAL verdict\n"
-        "- coordinator: Orchestrates other agents, no direct file access\n"
-        "Any custom type saved under .whisper/agents/<name>.md also works as "
-        "agent_type. To define a new type on the fly instead of using a "
-        "registered name, pass agent_definition and omit agent_type. A good "
-        "ephemeral type can later be saved for reuse with PromoteAgentType."
+        "Start an agent for a subtask. It runs its own tool loop on this chat's model and "
+        "returns a report. " + BRIEF_GUIDE + " Built-in agent types, with what each brief needs:\n"
+        "- general (the default): all tools, for a change or task of several steps. "
+        "Say what done looks like.\n"
+        "- explore: read-only research in the project, in documentation and on the "
+        "web, with paths and URLs. Say the depth: quick, medium or very thorough.\n"
+        "- plan: read-only, writes an implementation plan (ordered steps, risks, checks, "
+        "critical files). Give the requirements and any perspective to apply, such as "
+        "the smallest change.\n"
+        "- verify: runs the build, the tests and the changed code, and cannot edit "
+        "files or start agents. Give the original task, the changed files and how to "
+        "run them. Its report ends with VERDICT: PASS, FAIL or PARTIAL.\n"
+        "- review: reads a change against its task and reports each defect with "
+        "file:line and the input that makes it fail; it cannot edit files. Use it for "
+        "a change of several files or a risky area, not for a small edit. Give the task "
+        "and the changed files or the diff range. Its report ends with ISSUES: <n>.\n"
+        "An agent file adds a type: ~/.whisper/agents/<name>.md for every project, or "
+        ".whisper/agents/<name>.md in the project. A type name that no file and no "
+        "built-in type has is refused. For independent parts of a task, start several "
+        "agents in one reply with background true. The app runs "
+        f"{DETACHED_CONCURRENCY} background agents at a time, across all chats: the "
+        "others wait as pending and start when one ends. Each reports back when it ends."
     ),
     "input_schema": {
         "type": "object",
@@ -309,154 +322,66 @@ SPAWN_AGENT_TOOL = {
             **BRIEF_PROPERTIES,
             "agent_type": {
                 "type": "string",
-                "enum": ["general", "explore", "plan", "verify", "coordinator"],
-                "description": (
-                    "Type of agent to spawn (default: general). Ignored when "
-                    "agent_definition is given."
-                ),
+                "description": "The agent type: a built-in type or an agent file's name. Default: general.",
             },
-            "model": {
-                "type": "string",
-                "description": (
-                    "Optional model override: a chat_models config key (e.g. "
-                    "'haiku', 'sonnet', or a tool-capable local model). Set it "
-                    "only when the user asked for a specific model: by default "
-                    "the agent uses the model the user picked for this chat, "
-                    "which is the right choice. An unknown key, or "
-                    "an on-device key whose model cannot call tools, falls "
-                    "back to the session's model and the result carries a "
-                    "model_warning. Default: the session's selected model."
-                ),
-            },
-            "detach": {
+            "background": {
                 "type": "boolean",
                 "description": (
-                    "Run in the background instead of blocking this turn: "
-                    "returns a task_id immediately, a completion update is "
-                    "injected into a later turn (do not poll; Job (action wait) "
-                    "blocks until it finishes). Detached agents run READ-ONLY "
-                    "unless isolation='worktree' gives them their own copy "
-                    "to write into. Default false."
+                    "Run in the background instead of blocking this turn: the call returns "
+                    "a task_id at once, and the report comes back in a later turn on its own "
+                    "(do not poll; Job (action wait) blocks until it ends). A background "
+                    "agent this chat starts asks the user with an approval card in this "
+                    "chat when a call needs one. A background agent of a scheduled or "
+                    "headless run is read-only unless isolation is worktree. Default false."
                 ),
             },
             "isolation": {
                 "type": "string",
                 "enum": ["none", "worktree"],
                 "description": (
-                    "'worktree' gives the agent its own git worktree so "
-                    "parallel agents can write without colliding (and lets a "
-                    "DETACHED agent write safely). When the agent completes, "
-                    "its changes are applied UNCOMMITTED back to the "
-                    "originating branch's working tree (visible in git "
-                    "status) and the worktree is removed; on conflict or a "
-                    "failed run the worktree is kept and the agent's output "
-                    "says where. Default none."
+                    "'worktree' gives the agent its own git worktree, so parallel agents "
+                    "can write without collisions. "
+                    "When the agent ends, its changes are applied UNCOMMITTED to the "
+                    "working tree of the branch it started from and the worktree is "
+                    "removed; on a conflict or a failed run the worktree is kept and the "
+                    "notes of the result say where. Default none."
                 ),
             },
-            "agent_definition": {
-                "type": "object",
+            "name": {
+                "type": "string",
                 "description": (
-                    "Define a NEW agent type inline instead of a registered "
-                    "agent_type name — use when no built-in or custom type "
-                    "fits the task's tool needs. Goes through the exact same "
-                    "write-tool safety filtering as any other type: if "
-                    "neither 'tools' nor 'read_only' is given it defaults to "
-                    "a read-only tool pool (the safe default, since nobody "
-                    "reviews this definition before it runs)."
+                    "A short name for the agent: it is the title of the agent's row, and "
+                    "SendMessage (action agent) can address the agent by it."
                 ),
-                "properties": {
-                    "name": {
-                        "type": "string",
-                        "description": (
-                            "Short identifier (letters/digits/underscore/"
-                            "hyphen), e.g. 'pdf_extractor'"
-                        ),
-                    },
-                    "description": {
-                        "type": "string",
-                        "description": (
-                            "One-line purpose, echoed back in the tool result "
-                            "and usable by PromoteAgentType"
-                        ),
-                    },
-                    "system_prompt": {
-                        "type": "string",
-                        "description": "The agent's instructions / system prompt",
-                    },
-                    "tools": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                        "description": (
-                            "Exact tool names this agent may use (whitelist). "
-                            "Omit to use read_only instead."
-                        ),
-                    },
-                    "read_only": {
-                        "type": "boolean",
-                        "description": (
-                            "true = read-only tool pool. Defaults to true "
-                            "when neither tools nor read_only is given."
-                        ),
-                    },
-                    "model": {
-                        "type": "string",
-                        "description": (
-                            "Optional default model for this type: a "
-                            "chat_models config key (e.g. 'haiku'). Used when "
-                            "the top-level model parameter is absent. Set it "
-                            "only when the user asked for that model."
-                        ),
-                    },
-                },
-                "required": ["name", "description"],
+            },
+            "fork": {
+                "type": "boolean",
+                "description": (
+                    "true: the agent starts with this conversation (the same instructions, "
+                    "tools and history) instead of only the brief, so the brief can be "
+                    "short. Use it for a side task that needs what this conversation "
+                    "knows. Leave agent_type out. A fork cannot start a fork. Default false."
+                ),
             },
         },
         "required": list(BRIEF_REQUIRED),
     },
 }
 
-PROMOTE_AGENT_TYPE_TOOL = {
-    "name": "PromoteAgentType",
-    "description": (
-        "Save an ephemeral agent type (one used earlier this session via "
-        "Agent's agent_definition) as a persistent custom type at "
-        ".whisper/agents/<name>.md, so future Agent calls can use it "
-        "by name. Re-validates the definition through the same write-tool "
-        "safety filtering it went through when it ran."
-    ),
-    "input_schema": {
-        "type": "object",
-        "properties": {
-            "name": {
-                "type": "string",
-                "description": "The ephemeral type's name, as given in agent_definition.name",
-            },
-            "scope": {
-                "type": "string",
-                "enum": ["project", "user"],
-                "description": (
-                    "Where to save it: 'project' (.whisper/agents/ in the "
-                    "open workspace, default) or 'user' (applies across every "
-                    "project)"
-                ),
-            },
-        },
-        "required": ["name"],
-    },
-}
-
 SEND_MESSAGE_TOOL = {
     "name": "SendMessage.agent",
     "description": (
-        "Send a message to another agent by ID, or broadcast to all agents. "
-        "Use ListAgents to find agent IDs."
+        "Send a message to another agent by its ID or name, or broadcast to all agents. "
+        "A running agent reads it at the start of its next round; an agent that ended "
+        "resumes with its context and reads it. The reply gives the message id; the "
+        "notes of the agent's result say when it read it. Job (action list) lists the agents."
     ),
     "input_schema": {
         "type": "object",
         "properties": {
             "to_agent_id": {
                 "type": "string",
-                "description": "Target agent ID",
+                "description": "Target agent: its ID, or the name it was started with",
             },
             "content": {
                 "type": "string",
@@ -468,16 +393,6 @@ SEND_MESSAGE_TOOL = {
             },
         },
         "required": ["content"],
-    },
-}
-
-LIST_AGENTS_TOOL = {
-    "name": "ListAgents",
-    "description": "List all active agents in the current session with their IDs, types, and status.",
-    "input_schema": {
-        "type": "object",
-        "properties": {},
-        "required": [],
     },
 }
 
@@ -520,63 +435,6 @@ SEND_SESSION_MESSAGE_TOOL = {
     },
 }
 
-TEAM_CREATE_TOOL = {
-    "name": "Team.create",
-    "description": (
-        "Create a named team of parallel agents for complex multi-part tasks. "
-        "Each agent runs with full tool access based on its type. "
-        "All agents execute in parallel and results are collected. "
-        "Write each agent's task as a self-contained brief: the agent sees "
-        "NONE of this conversation, so restate everything it needs."
-    ),
-    "input_schema": {
-        "type": "object",
-        "properties": {
-            "team_name": {
-                "type": "string",
-                "description": "Short name for this team (e.g. 'website-build')",
-            },
-            "description": {
-                "type": "string",
-                "description": (
-                    "What this team is working on, restating the user's goal "
-                    "in one or two sentences"
-                ),
-            },
-            "agents": {
-                "type": "array",
-                "description": "List of agents to spawn with their individual tasks",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "name": {"type": "string", "description": "Agent name"},
-                        **BRIEF_PROPERTIES,
-                        "agent_type": {
-                            "type": "string",
-                            "enum": ["general", "explore", "plan", "verify"],
-                            "description": "Agent type (default: general)",
-                        },
-                    },
-                    "required": ["name", *BRIEF_REQUIRED],
-                },
-            },
-        },
-        "required": ["team_name", "agents"],
-    },
-}
-
-TEAM_DELETE_TOOL = {
-    "name": "Team.delete",
-    "description": "Disband a team and clean up resources.",
-    "input_schema": {
-        "type": "object",
-        "properties": {
-            "team_id": {"type": "string", "description": "Team ID to disband"},
-        },
-        "required": ["team_id"],
-    },
-}
-
 # ── All agent tools ───────────────────────────────────────────────────────────
 
 AGENT_TOOLS = [
@@ -592,10 +450,6 @@ AGENT_TOOLS = [
     TOOL_SEARCH_TOOL,
     SPAWN_AGENT_TOOL,
     SEND_MESSAGE_TOOL,
-    LIST_AGENTS_TOOL,
     LIST_SESSIONS_TOOL,
     SEND_SESSION_MESSAGE_TOOL,
-    TEAM_CREATE_TOOL,
-    TEAM_DELETE_TOOL,
-    PROMOTE_AGENT_TYPE_TOOL,
 ]

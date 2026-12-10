@@ -102,11 +102,10 @@ export function metaAfter(meta: AgentRecordMeta | null, ev: AgentProgressEvent):
         max_turns: ev.max_turns ?? meta.max_turns,
       };
     case 'completed':
-    case 'turn_limit':
     case 'failed':
-    case 'stopped': {
-      // How the run ended (utils/agentOutcome): a limit stop is stopped, its
-      // reason names the limit.
+    case 'killed': {
+      // How the run ended (utils/agentOutcome): a killed run shows stopped,
+      // its reason names the limit or the cancel.
       const stopReason = stopReasonOf(ev.phase, ev.stop_reason);
       return {
         ...meta,

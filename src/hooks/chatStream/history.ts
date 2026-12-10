@@ -7,6 +7,7 @@
  * sseStream, so that direction would cycle.
  */
 import type { ChatMessage } from '@/types/chat';
+import { questionsOf } from '@/utils/questionsOf';
 
 /** Backend-owned rows the model must read: agent reports that landed with no
  *  turn running, the wake turn's answer to them, the results of background
@@ -33,7 +34,7 @@ const isConversation = (m: ChatMessage) => m.role === 'user' || m.role === 'assi
  *  history ships them: what was asked and, once answered, the answer. */
 function questionsPayload(m: ChatMessage): { userQuestions: Array<Record<string, unknown>> } | undefined {
   if (m.role !== 'assistant') return undefined;
-  const questions = m.userQuestions?.length ? m.userQuestions : m.userQuestion ? [m.userQuestion] : [];
+  const questions = questionsOf(m);
   if (questions.length === 0) return undefined;
   return {
     userQuestions: questions.map((q) => ({
@@ -45,8 +46,14 @@ function questionsPayload(m: ChatMessage): { userQuestions: Array<Record<string,
   };
 }
 
-/** History rows shipped to /api/chat (the last 40 user and assistant rows,
- *  plus the backend rows among them). Per-message attachment ids ride along
+/** An assistant row with no text and no question card: a row of tool calls
+ *  only. The model gets no message for it (an empty assistant message says
+ *  nothing and costs a turn of the history window). */
+const isEmptyReply = (m: ChatMessage) =>
+  m.role === 'assistant' && !m.content.trim() && !questionsPayload(m);
+
+/** History rows shipped to /api/chat (the last 40 user and assistant rows
+ *  that say something, plus the backend rows among them). Per-message attachment ids ride along
  *  so the backend can re-inject each file's content at its original position
  *  (attachments are session state, not turn state). Names only feed the "no
  *  longer available" marker for unresolvable ids.
@@ -57,7 +64,16 @@ function questionsPayload(m: ChatMessage): { userQuestions: Array<Record<string,
  *
  *  A /compact summary row stands in for every row above it, so the payload
  *  starts there, and the summary always travels even when the window cap
- *  falls below it. `uncapped` sends every row (the /compact request itself). */
+ *  falls below it. So does each row the summary names as `unread` (a message
+ *  or a report the summarized turn did not read): the summary does not hold
+ *  it, so the cap must not drop it. A row below the summary that it names as
+ *  `held` (a row the summarized turn read, after an unread one) does not
+ *  travel: the summary holds it. `uncapped` sends every row (the /compact
+ *  request itself).
+ *
+ *  Each row travels with its id. The server records the ids as the rows
+ *  this turn read (server/chat/turn_end_compaction.py), so the summary of
+ *  the turn knows which stored rows the model did not get. */
 export function buildHistoryPayload(
   allMessages: ChatMessage[],
   isContinuation: boolean,
@@ -65,9 +81,12 @@ export function buildHistoryPayload(
 ): Array<Record<string, unknown>> {
   let rows = allMessages
     .slice(0, isContinuation ? allMessages.length : -1)
-    .filter(m => isConversation(m) || MODEL_ROWS.has(m.role));
+    .filter(m => (isConversation(m) || MODEL_ROWS.has(m.role)) && !isEmptyReply(m));
   const lastSummary = rows.map((m) => m.role).lastIndexOf('compact_summary');
   if (lastSummary > 0) rows = rows.slice(lastSummary);
+  const summary = lastSummary >= 0 ? rows[0] : undefined;
+  const held = new Set(summary?.compactSummary?.held ?? []);
+  if (held.size) rows = rows.filter((m) => m.id === undefined || !held.has(m.id));
   let start = 0;
   let counted = 0;
   for (let i = rows.length - 1; i >= 0 && !uncapped; i--) {
@@ -76,8 +95,13 @@ export function buildHistoryPayload(
       break;
     }
   }
-  const kept = start > 0 && lastSummary >= 0 ? [rows[0], ...rows.slice(start)] : rows.slice(start);
+  const unread = new Set(summary?.compactSummary?.unread ?? []);
+  const below = rows
+    .slice(0, start)
+    .filter((m) => m === summary || (m.id !== undefined && unread.has(m.id)));
+  const kept = [...below, ...rows.slice(start)];
   return kept.map(m => ({
+    ...(m.id ? { id: m.id } : {}),
     role: m.role,
     content: m.content,
     ...(m.attachmentIds?.length ? { attachmentIds: m.attachmentIds } : {}),

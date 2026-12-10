@@ -395,7 +395,7 @@ def test_run_agent_worktree_creation_failure_still_pins_the_plain_override(monke
 
     monkeypatch.setattr("server.agents.runtime._run_agent_loop", _fake_loop)
 
-    asyncio.run(
+    result = asyncio.run(
         run_agent(
             "task",
             agent_type="general",
@@ -408,6 +408,8 @@ def test_run_agent_worktree_creation_failure_still_pins_the_plain_override(monke
 
     assert captured["ws"] == str(pinned_non_git)
     assert "global-repo-2" not in captured["ws"]
+    # The result says why the run could not write.
+    assert "[worktree]" in result.notes and "read-only" in result.notes
 
 
 def test_run_agent_without_isolation_still_pins_the_plain_override(monkeypatch, tmp_path):

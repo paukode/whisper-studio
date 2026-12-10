@@ -1,14 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dispatchHelperMessage, installCaptureHelperBridge } from './captureHelperBridge';
+import { isNativeAudioAvailable } from './nativeAudioSource';
+import { isNativeMicAvailable } from './nativeMicSource';
 
 type Win = Record<string, unknown> & {
   webkit?: { messageHandlers?: Record<string, { postMessage: (m: unknown) => void }> };
 };
 const win = window as unknown as Win;
 
+const READY = JSON.stringify({ channel: 'helper', event: 'ready', args: [] });
+
 class FakeSocket {
   static OPEN = 1;
   static last: FakeSocket | null = null;
+  /** What the helper does once the relay is open: say it runs, stay silent, or stop. */
+  static helper: 'ready' | 'silent' | 'stops' = 'ready';
   readyState = 0;
   sent: string[] = [];
   onopen: (() => void) | null = null;
@@ -20,11 +26,21 @@ class FakeSocket {
     queueMicrotask(() => {
       this.readyState = FakeSocket.OPEN;
       this.onopen?.();
+      if (FakeSocket.helper === 'ready') this.receive(READY);
+      if (FakeSocket.helper === 'stops') this.onclose?.();
     });
   }
   send(data: string) {
     this.sent.push(data);
   }
+  receive(data: string) {
+    this.onmessage?.({ data } as MessageEvent);
+  }
+}
+
+/** Let the socket open and the bridge code that follows it run. */
+function settle(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 function mockStatus(available: boolean) {
@@ -36,6 +52,7 @@ function mockStatus(available: boolean) {
 
 beforeEach(() => {
   FakeSocket.last = null;
+  FakeSocket.helper = 'ready';
   vi.stubGlobal('WebSocket', FakeSocket);
   delete win.webkit;
   delete win.__WHISPER_NATIVE_AUDIO;
@@ -99,6 +116,45 @@ describe('installCaptureHelperBridge', () => {
 
     expect(win.__WHISPER_NATIVE_AUDIO).toEqual({ available: false });
     expect(win.__WHISPER_NATIVE_MIC).toEqual({ available: false });
+  });
+
+  it('does not offer native capture before the helper says it runs', async () => {
+    mockStatus(true);
+    FakeSocket.helper = 'silent';
+    const onStarted = vi.fn();
+    win.__whisperNativeMic = { onStarted };
+
+    void installCaptureHelperBridge();
+    await settle();
+
+    // The relay is open, and the helper has not started yet.
+    expect(FakeSocket.last?.readyState).toBe(FakeSocket.OPEN);
+    expect(isNativeMicAvailable()).toBe(false);
+    expect(isNativeAudioAvailable()).toBe(false);
+    expect(win.webkit?.messageHandlers?.nativeMic).toBeUndefined();
+
+    FakeSocket.last?.receive(READY);
+    await settle();
+
+    expect(isNativeMicAvailable()).toBe(true);
+    expect(isNativeAudioAvailable()).toBe(true);
+    // Lines after the ready line are capture callbacks, as before.
+    FakeSocket.last?.receive(
+      JSON.stringify({ channel: 'mic', event: 'onStarted', args: ['Built-in'] }),
+    );
+    expect(onStarted).toHaveBeenCalledWith('Built-in');
+  });
+
+  it('never offers native capture when the helper stops before it runs', async () => {
+    mockStatus(true);
+    FakeSocket.helper = 'stops';
+
+    // The install call still ends: the page goes on with the browser mic.
+    await installCaptureHelperBridge();
+
+    expect(isNativeMicAvailable()).toBe(false);
+    expect(isNativeAudioAvailable()).toBe(false);
+    expect(win.webkit?.messageHandlers?.nativeMic).toBeUndefined();
   });
 
   it('does nothing when the server has no helper', async () => {

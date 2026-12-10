@@ -41,7 +41,7 @@ describe('mergeEvents', () => {
 
   it('ignores notices that carry no seq', () => {
     const held = [ev({ seq: 1 })];
-    expect(mergeEvents(held, [ev({ phase: 'stopped' })])).toBe(held);
+    expect(mergeEvents(held, [ev({ phase: 'killed' })])).toBe(held);
   });
 });
 
@@ -49,16 +49,15 @@ describe('metaAfter', () => {
   it('follows rounds and the terminal phases', () => {
     let m = metaAfter(meta(), ev({ phase: 'turn_start', turn: 5, max_turns: 140 }));
     expect(m).toMatchObject({ status: 'running', rounds: 4, max_turns: 140 });
-    m = metaAfter(m, ev({ phase: 'stopped' }));
+    m = metaAfter(m, ev({ phase: 'killed' }));
     expect(m).toMatchObject({ status: 'stopped', stop_reason: 'cancelled' });
-    // A limit stop is stopped, named by its limit: live, or replayed from an
-    // older record's turn_limit phase.
-    m = metaAfter(meta(), ev({ phase: 'stopped', stop_reason: 'deadline', turns_used: 9 }));
+    // A killed run shows stopped, named by its limit.
+    m = metaAfter(meta(), ev({ phase: 'killed', stop_reason: 'deadline', turns_used: 9 }));
     expect(m).toMatchObject({ status: 'stopped', stop_reason: 'deadline', rounds: 9 });
-    m = metaAfter(meta(), ev({ phase: 'turn_limit', turns_used: 9 }));
-    expect(m).toMatchObject({ status: 'stopped', stop_reason: 'turn_limit', rounds: 9 });
-    m = metaAfter(meta(), ev({ phase: 'finished', status: 'failed', stop_reason: 'error', turns_used: 2 }));
-    expect(m).toMatchObject({ status: 'failed', stop_reason: 'error', rounds: 2 });
+    m = metaAfter(meta(), ev({ phase: 'killed', stop_reason: 'round_limit', turns_used: 120 }));
+    expect(m).toMatchObject({ status: 'stopped', stop_reason: 'round_limit', rounds: 120 });
+    m = metaAfter(meta(), ev({ phase: 'finished', status: 'failed', stop_reason: 'failed', turns_used: 2 }));
+    expect(m).toMatchObject({ status: 'failed', stop_reason: 'failed', rounds: 2 });
   });
 });
 
@@ -95,7 +94,7 @@ describe('recordReadout', () => {
     expect(recordReadout(finishing, 0).status).toBe('finishing up');
     const capped = rec({ meta: meta({ status: 'completed', stop_reason: 'cost_cap', finished_at: '2026-10-18T10:01:00Z' }) });
     expect(recordReadout(capped, 0)).toMatchObject({ status: 'stopped at the cost cap', running: false, elapsedS: 60 });
-    const failed = rec({ meta: meta({ status: 'failed', stop_reason: 'error' }) });
+    const failed = rec({ meta: meta({ status: 'failed', stop_reason: 'failed' }) });
     expect(recordReadout(failed, 0).status).toBe('failed');
   });
 });
@@ -147,7 +146,7 @@ describe('agentFeedStore', () => {
     vi.stubGlobal('fetch', vi.fn().mockReturnValue(d.promise));
     const opening = useAgentFeedStore.getState().open('a1');
     useAgentFeedStore.getState().applyLive(ev({ seq: 2, phase: 'text', text: 'late' }));
-    useAgentFeedStore.getState().applyLive(ev({ seq: 3, phase: 'stopped' }));
+    useAgentFeedStore.getState().applyLive(ev({ seq: 3, phase: 'killed' }));
     d.resolve({
       ok: true,
       status: 200,

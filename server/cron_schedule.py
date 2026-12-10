@@ -179,17 +179,79 @@ def validate_schedule(raw: dict | None) -> dict:
         if not run_at_raw:
             raise ValueError("'at' schedule needs run_at")
         tz = (raw.get("tz") or "").strip() or _default_tz_name()
+        # The zone places a timestamp with no offset, and it is the zone the
+        # time is shown in, so it is checked for a timestamp with an offset too.
+        zone = _zone(tz)
         try:
             run_at = _parse_dt(run_at_raw)
         except Exception:
             raise ValueError(f"could not parse run_at '{run_at_raw}'") from None
         if run_at.tzinfo is None:
-            run_at = run_at.replace(tzinfo=_zone(tz))
+            run_at = run_at.replace(tzinfo=zone)
         if run_at <= datetime.now(UTC):
             raise ValueError("run_at is in the past")
         return {"type": "at", "run_at": run_at.isoformat(), "tz": tz}
 
     raise ValueError(f"unknown schedule type '{stype}'")
+
+
+def entry_fault(entry) -> str | None:
+    """Why a stored entry is not a job at all, or None when it is one. Such an
+    entry stays on disk as it is, and no job list holds it. A job is an object;
+    its id and its name are text when it has them."""
+    if not isinstance(entry, dict):
+        return "it is not an object"
+    if "id" in entry and not (isinstance(entry["id"], str) and entry["id"]):
+        return "its id is not text"
+    if "name" in entry and not isinstance(entry["name"], str):
+        return "its name is not text"
+    return None
+
+
+def stored_job_fault(job: dict) -> str | None:
+    """Why a stored job cannot be scheduled, or None when it can be read. A
+    job in the old format (no schedule) is not a fault: it has its own notice.
+    A schedule whose time has passed is not a fault either."""
+    sch = job.get("schedule")
+    if sch is None:
+        return None
+    if "id" not in job:
+        return "it has no id"
+    if not isinstance(job.get("enabled", True), bool):
+        return "enabled is not true or false"
+    last_run = job.get("last_run")
+    if last_run is not None:
+        # The anchor of the next run and of the missed-run notice: a value
+        # that is not a timestamp would arm the job at a guessed time.
+        try:
+            if not isinstance(last_run, str):
+                raise ValueError(last_run)
+            _parse_dt(last_run)
+        except ValueError:
+            return "last_run is not a timestamp"
+    count = job.get("run_count", 0)
+    if isinstance(count, bool) or not isinstance(count, int):
+        return "run_count is not a number"
+    if not isinstance(sch, dict):
+        return "its schedule is not an object"
+    try:
+        stype = sch.get("type", "interval")
+        if stype == "interval":
+            seconds = sch.get("seconds")
+            if isinstance(seconds, bool) or not isinstance(seconds, (int, float)):
+                raise ValueError("interval schedule needs seconds as a number")
+        elif stype == "cron":
+            build_trigger(sch, last_run_iso=None)
+        elif stype == "at":
+            if not isinstance(sch.get("run_at"), str):
+                raise ValueError("'at' schedule needs run_at as a timestamp")
+            _zone(sch.get("tz"))
+            _parse_dt(sch["run_at"])
+        else:
+            raise ValueError(f"unknown schedule type '{stype}'")
+    except Exception as e:
+        return f"its schedule cannot be read: {e}"
+    return None
 
 
 def _fmt_hm(hour, minute) -> str:
@@ -295,21 +357,43 @@ def build_trigger(sch: dict, *, last_run_iso: str | None):
 
 
 def _most_recent_fire_before(trigger, now: datetime, floor: datetime):
-    """Walk ``trigger`` forward from ``floor`` and return the last fire time
-    strictly before ``now`` (or None if it never fires in ``[floor, now)``).
+    """The last fire time of ``trigger`` in ``[floor, now)``, or None when it
+    never fires there.
 
-    Bounded: the caller passes a ``floor`` no earlier than ``now - grace``, so
-    the loop steps at most once per scheduled fire inside the grace window.
+    A bisection, not a walk through the fires: the next fire at or after a
+    moment is before ``now`` for each moment up to the last fire, and for no
+    later one. Each step halves the span left, so a span of years costs a few
+    dozen questions to the trigger, however often the job fires.
+
+    Every moment here is in UTC, the answer too. The trigger answers in the
+    job's zone, and arithmetic on such a value is on the wall clock: in the
+    hour a clock change repeats, the middle of a span falls back into the
+    first pass of that hour, the trigger gives the same fire again, and the
+    span never gets smaller.
     """
-    prev = None
-    cursor = floor
-    while cursor < now:
-        nxt = trigger.get_next_fire_time(None, cursor)
-        if nxt is None or nxt >= now:
-            break
-        prev = nxt
-        cursor = nxt + timedelta(seconds=1)
-    return prev
+    now = now.astimezone(UTC)
+
+    def _fire_from(moment: datetime):
+        nxt = trigger.get_next_fire_time(None, moment)
+        if nxt is None:
+            return None
+        nxt = nxt.astimezone(UTC)
+        return nxt if nxt < now else None
+
+    last = _fire_from(floor.astimezone(UTC))
+    if last is None:
+        return None
+    # No fire lies in [end, now). A trigger fires on whole seconds, so the
+    # search is done when less than one second separates the two.
+    end = now
+    while end - last > timedelta(seconds=1):
+        middle = last + (end - last) / 2
+        later = _fire_from(middle)
+        if later is None:
+            end = middle
+        else:
+            last = later
+    return last
 
 
 def cron_catch_up_due(sch: dict, last_run_iso: str | None, grace_sec: int) -> bool:
@@ -344,6 +428,41 @@ def cron_catch_up_due(sch: dict, last_run_iso: str | None, grace_sec: int) -> bo
     if missed is None:
         return False
     return missed > last
+
+
+def missed_fire(sch: dict, last_run_iso: str | None, now: datetime | None = None):
+    """The most recent fire of a recurring job that fell after its last run
+    and before ``now``: a run missed while the app was closed. None when no
+    run was missed, for a one-shot, and for a job that never ran (it waits
+    for its first fire, as cron_catch_up_due and _interval_start do).
+
+    An interval job makes such a run up once, 15 seconds after startup
+    (_interval_start); a cron job makes it up only inside the catch-up
+    window (cron_catch_up_due). The startup notice says which.
+    """
+    stype = sch.get("type", "interval")
+    if stype == "at" or not last_run_iso:
+        return None
+    try:
+        last = _parse_dt(last_run_iso)
+        if last.tzinfo is None:
+            last = last.replace(tzinfo=UTC)
+    except Exception:
+        return None
+    now = now or datetime.now(UTC)
+    if stype == "interval":
+        seconds = max(10, int(sch.get("seconds", 3600)))
+        due = last + timedelta(seconds=seconds)
+        if due >= now:
+            return None
+        steps = int((now - due).total_seconds() // seconds)
+        return due + timedelta(seconds=steps * seconds)
+    # Every fire after the last run counts, however old: a weekly job whose
+    # day passed five days ago did miss its run. Fires fall on whole seconds,
+    # so the first one after a run that started at 09:00:59.5 is 09:01:00
+    # (the same "fire > last" as cron_catch_up_due).
+    floor = last.replace(microsecond=0) + timedelta(seconds=1)
+    return _most_recent_fire_before(build_trigger(sch, last_run_iso=None), now, floor)
 
 
 def compute_next_run(sch: dict | None) -> str | None:

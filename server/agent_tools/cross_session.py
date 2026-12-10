@@ -1,6 +1,6 @@
 """Cross-session messaging: ListSessions / SendMessage.session.
 
-Sibling to spawn.py's SendMessage.agent/ListAgents, which mailbox agents WITHIN
+Sibling to spawn.py's SendMessage.agent, which mailbox agents WITHIN
 one session. These two instead reach between independent chat sessions
 (separate tabs/threads), reusing the exact persist-and-publish path cron
 already uses (server/tasks/events.py:emit_session_event) so a message lands

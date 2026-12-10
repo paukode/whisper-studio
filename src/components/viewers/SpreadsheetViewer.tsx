@@ -2,6 +2,7 @@ import React, { useCallback, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { Workbook, Worksheet, Row, Cell, CellValue } from 'exceljs';
 import { rawFileUrl } from '@/api/workspace';
+import { useUIStore } from '@/stores/uiStore';
 import { toError } from '@/utils/toError';
 
 export interface SpreadsheetViewerProps {
@@ -28,8 +29,12 @@ export const SpreadsheetViewer: React.FC<SpreadsheetViewerProps> = ({ filePath, 
 
   // Keyed on the effective URL, not just filePath: the same path can be fetched
   // through /file (workspace tab) or /source-file (dock citation), and the two
-  // endpoints must not share a cache entry.
-  const effectiveUrl = rawUrl ?? rawFileUrl(filePath);
+  // endpoints must not share a cache entry. The workspace URL names the root
+  // its relative path belongs to, and the server serves it only while that
+  // root is connected (409 and no bytes otherwise). So an entry under one
+  // root's URL never holds another folder's workbook.
+  const wsPath = useUIStore((s) => s.wsPath);
+  const effectiveUrl = rawUrl ?? rawFileUrl(filePath, wsPath);
   const { data, error, isLoading } = useQuery({
     queryKey: ['ws-spreadsheet', effectiveUrl],
     // Lazy import keeps exceljs out of the main bundle — only loaded when a

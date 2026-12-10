@@ -77,7 +77,8 @@ def test_second_new_turn_queued_into_running_turn_while_streaming(monkeypatch):
         assert r.status_code == 200
         assert r.json() == {"queued_into_running_turn": True}
         assert "busy-session" in stream_slot.active_streams
-        assert [e.text for e in midturn_inbox.drain("busy-session")] == [
+        token = stream_slot.active_streams["busy-session"]
+        assert [e.text for e in midturn_inbox.drain("busy-session", token)] == [
             "actually, stop and give me what you have"
         ]
     finally:
@@ -303,7 +304,10 @@ def test_midturn_body_is_queued_while_running():
         )
         assert r.status_code == 200
         assert r.json() == {"queued_into_running_turn": True}
-        assert [e.text for e in midturn_inbox.drain("live-session")] == ["what is the status?"]
+        token = stream_slot.active_streams["live-session"]
+        assert [e.text for e in midturn_inbox.drain("live-session", token)] == [
+            "what is the status?"
+        ]
     finally:
         stream_slot.active_streams.clear()
         midturn_inbox.drain("live-session")

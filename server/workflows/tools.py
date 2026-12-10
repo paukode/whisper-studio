@@ -1,9 +1,11 @@
-"""Model-facing workflow tools (ultracode only).
+"""Model-facing workflow tools (in the catalog only with the Ultracode switch on).
 
 - Workflow.run: launch a run. A NEW inline script (or an untrusted saved one)
   returns a preview side-effect for the user to approve before it executes; a
-  TRUSTED saved workflow or a resume launches immediately.
-- Workflow.status: phase tree + journal tail + spend for a run (or the list).
+  TRUSTED saved workflow launches immediately. A resume (only of a run this
+  chat started) passes the same gate as a new script.
+- Workflow.status: the state, spend, one line per agent and the return value
+  of a run (or the list). The answer is bounded (server/workflows/readback.py).
 - Workflow.wait: block until the given runs end (any or all), bounded, then
   return their status. It replaces sleep-and-poll loops.
 - Workflow.save: persist a named workflow (untrusted until approved).
@@ -18,12 +20,11 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 
 from server.security.permissions import bypass_now
-from server.workflows import manager, store
-from server.workflows.journal import run_dir
+from server.workflows import manager, readback, store
 from server.workflows.launch_policy import is_session_granted, launch_decision
+from server.workflows.resume import ResumeRefused, needs_no_card, resume_source
 from server.workflows.runtime import (
     DEFAULT_WORKFLOW_BUDGET_TOKENS,
     MIN_WORKFLOW_BUDGET_TOKENS,
@@ -38,10 +39,12 @@ WORKFLOW_TOOLS: list[dict] = [
         "name": "Workflow.run",
         "description": (
             "Launch a deterministic multi-agent workflow you author as a JS orchestration "
-            "script (see the ultracode directive for the script contract). A new script is "
+            "script (see the Ultracode section of your instructions for the script "
+            "contract). A new script is "
             "shown to the user for approval before it runs (or auto-launches when the "
             "user's workflow permission mode allows it within budget); a trusted saved "
-            "workflow (by `name`) or a `resume_from_run_id` launches immediately. Runs "
+            "workflow (by `name`) launches immediately. A `resume_from_run_id` resumes a "
+            "run of this chat and passes the same approval as a new script. Runs "
             "detached from this turn. Do not poll: end the turn or do other work, and "
             "the run's completion wakes you; to block until it ends, call "
             "Workflow (action wait). Use for "
@@ -69,7 +72,10 @@ WORKFLOW_TOOLS: list[dict] = [
                 },
                 "resume_from_run_id": {
                     "type": "string",
-                    "description": "Resume a failed/stopped run, replaying cached agent results.",
+                    "description": (
+                        "Resume a failed or stopped run of this chat, replaying cached "
+                        "agent results."
+                    ),
                 },
                 "workspace_path": {
                     "type": "string",
@@ -87,7 +93,11 @@ WORKFLOW_TOOLS: list[dict] = [
     },
     {
         "name": "Workflow.status",
-        "description": "Get a workflow run's status, phase/agent journal tail, and spend. Omit run_id to list this session's runs.",
+        "description": (
+            "Get a workflow run's state, spend, one line per agent and its return value. "
+            "A large return value is saved to a file, and the answer gives the path and a "
+            "preview. Omit run_id to list this session's runs."
+        ),
         "input_schema": {
             "type": "object",
             "properties": {"run_id": {"type": "string"}},
@@ -158,8 +168,8 @@ def _model_key_for(model_id: str) -> str:
     key only labelled the run row, and the run still executed on the id it was
     given. It is not harmless now that the key also resolves the run's effort: a
     model that exists only in a workspace's .whisper/settings.json misses this
-    global lookup, and the run would silently drop from ultracode to Sonnet's
-    max. Callers must supply their own default (see _default_model_key).
+    global lookup, and the run's level would be clamped to Sonnet's ladder
+    without a word. Callers must supply their own default (see _default_model_key).
     """
     from server.agents.providers.base import model_key_for_id
 
@@ -169,7 +179,7 @@ def _model_key_for(model_id: str) -> str:
 def _default_model_key() -> str:
     """The configured default chat model key, the right fallback when an id
     cannot be reversed. Never "" (an empty key infers the standard ladder, which
-    would clamp ultracode away just as silently as the old "sonnet" did)."""
+    would clamp the run's level just as silently as the old "sonnet" did)."""
     from server.infrastructure.config import load_config
 
     # It names a chat_models entry whenever chat_models is not empty.
@@ -205,6 +215,7 @@ def _preview(
     model_id: str = "",
     effort_label: str | None = None,
     workspace_path: str | None = None,
+    resume_from: str = "",
 ) -> tuple[str, list]:
     phases = meta.get("phases", [])
     side = {
@@ -226,6 +237,9 @@ def _preview(
             "workspace_path": workspace_path or "",
         }
     }
+    if resume_from:
+        # The run this card continues: the launch replays its journal.
+        side["workflow_preview"]["resume_from_run_id"] = resume_from
     msg = (
         f"Workflow '{meta.get('name', name or 'workflow')}' is ready with "
         f"{len(phases)} phase(s). Shown to the user for approval — it will run once they "
@@ -285,15 +299,10 @@ async def execute_workflow_run(tool_input, session_id, model_id, effort_label) -
         )
 
     if resume_from:
-        prior = manager.get_run(resume_from)
-        if not prior:
-            return f"No workflow run '{resume_from}' to resume.", []
-        snap = os.path.join(run_dir(resume_from), "workflow.mjs")
-        try:
-            with open(snap, encoding="utf-8") as f:
-                src = f.read()
-        except OSError:
-            return f"Run '{resume_from}' has no script snapshot to resume.", []
+        source = resume_source(resume_from, session_id)
+        if isinstance(source, ResumeRefused):
+            return source.message, []
+        prior, src = source.run, source.script
         # A resume replays the SAME deterministic run — reuse the ORIGINAL run's
         # args (not this call's, which is usually omitted); the cache only hits
         # when the re-issued (prompt, opts) match, and those depend on args.
@@ -313,12 +322,30 @@ async def execute_workflow_run(tool_input, session_id, model_id, effort_label) -
         # against the folder it was originally pinned to, never re-resolved
         # from whatever happens to be connected now.
         workspace_path = prior.get("workspace_path")
-        return _launch(
+        launch = {
+            "wf_name": prior.get("name", ""),
+            "phases": prior.get("phases", []),
+            "resume": resume_from,
+            "workspace_path": workspace_path,
+        }
+        # The snapshot runs again: the same gate as a new script.
+        if needs_no_card(session_id, source):
+            return _launch(src, **launch)
+        decision = launch_decision(budget_tokens)
+        if decision == "deny":
+            return _denied()
+        if decision == "auto":
+            return _launch(src, auto=True, **launch)
+        return _preview(
             src,
-            wf_name=prior.get("name", ""),
-            phases=prior.get("phases", []),
-            resume=resume_from,
+            {"name": launch["wf_name"], "phases": launch["phases"]},
+            budget_tokens,
+            name=launch["wf_name"] or None,
+            args=args,
+            model_id=model_id,
+            effort_label=effort_label,
             workspace_path=workspace_path,
+            resume_from=resume_from,
         )
 
     # Resolve the default before preview/launch so the approval card and the
@@ -429,11 +456,24 @@ def execute_workflow_status(tool_input, session_id) -> str:
         run = manager.get_run(run_id)
         if not run:
             return f"No workflow run '{run_id}'."
-        return json.dumps(_status_view(run), indent=2)
+        _chat_read(tool_input, session_id, [run])
+        view = readback.status_view(session_id, run)
+        return json.dumps(view, indent=2, ensure_ascii=False, default=str)
     runs = manager.list_runs(session_id, limit=15)
     if not runs:
         return "No workflow runs for this session yet."
     return json.dumps({"runs": [_brief(r) for r in runs]}, indent=2)
+
+
+def _chat_read(tool_input: dict, session_id: str, runs: list[dict]) -> None:
+    """The chat's own turn read these runs: it has the result of each one
+    that ended, so no wake turn reports it again (server/tasks/delivery.py)."""
+    from server.tasks import delivery
+
+    if not delivery.by_chat_turn(tool_input):
+        return
+    ended = [r["run_id"] for r in runs if r.get("status") in manager.TERMINAL_STATUSES]
+    delivery.mark_read(session_id, delivery.workflow_task_ids(session_id, ended))
 
 
 def _brief(run: dict) -> dict:
@@ -446,49 +486,16 @@ def _brief(run: dict) -> dict:
     }
 
 
-def _incomplete_agents(journal: list[dict]) -> list[dict]:
-    """The agents a limit stopped before they finished, from the journal."""
-    return [
-        {
-            "seq": e.get("seq"),
-            "label": e.get("label", ""),
-            "stop_reason": e.get("stop_reason", ""),
-            "agent_id": e.get("agent_id", ""),
-        }
-        for e in journal
-        if e.get("type") == "agent_call" and e.get("status") == "incomplete"
-    ]
-
-
-def _status_view(run: dict) -> dict:
-    journal = run.get("journal", [])
-    view = {
-        **_brief(run),
-        "result": run.get("result"),
-        "error": run.get("error", ""),
-        "journal_tail": journal[-30:],
-    }
-    incomplete = _incomplete_agents(journal)
-    if incomplete:
-        view["incomplete_agents"] = incomplete
-        view["incomplete_note"] = (
-            "These agents stopped at a round, time or cost limit before they "
-            "finished. Treat their results as partial and re-run the remainder."
-        )
-    return view
-
-
-def _wait_view(run_id: str) -> dict:
-    run = manager.get_run(run_id, journal_tail=500)
+def _wait_view(run_id: str, session_id: str = "") -> dict:
+    run = manager.get_run(run_id)
     if not run:
         return {"run_id": run_id, "status": "not_found", "finished": True}
-    view = _status_view(run)
-    view.pop("journal_tail", None)
+    view = readback.status_view(session_id, run)
     view["finished"] = run.get("status") in manager.TERMINAL_STATUSES
     return view
 
 
-async def execute_workflow_wait(tool_input, session_id) -> str:  # noqa: ARG001
+async def execute_workflow_wait(tool_input, session_id) -> str:
     from server.tasks.wait import (
         bounded_timeout,
         user_message_waiting,
@@ -502,12 +509,13 @@ async def execute_workflow_wait(tool_input, session_id) -> str:  # noqa: ARG001
         return "Error: run_ids must list at least one workflow run id."
     result = await wait_for(
         ids,
-        _wait_view,
+        lambda run_id: _wait_view(run_id, session_id),
         mode=str(tool_input.get("mode") or "all"),
         timeout=bounded_timeout(wait_seconds(tool_input.get("timeout_seconds")), True),
         interrupted=user_message_waiting(),
     )
-    return json.dumps(result, indent=2, default=str)
+    _chat_read(tool_input, session_id, result["items"])
+    return json.dumps(result, indent=2, ensure_ascii=False, default=str)
 
 
 async def execute_workflow_save(tool_input, session_id: str = "") -> str:

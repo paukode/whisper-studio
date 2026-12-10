@@ -60,7 +60,6 @@ _EFFORT_MAP = {
     "high": "high",
     "extra": "xhigh",
     "max": "max",
-    "ultracode": "max",
 }
 
 
@@ -245,13 +244,18 @@ def build_client(region: str):
     cut raises a read timeout, which the adapter reports as a retryable
     fault."""
     import httpx
-    from openai import AsyncOpenAI
+    from openai import AsyncOpenAI, DefaultAsyncHttpx2Client
+
+    from server.infrastructure.model_dispatch import check_http_send
 
     return AsyncOpenAI(
         api_key=_get_bearer_token(region),
         base_url=_BASE_URL.format(region=region),
         timeout=httpx.Timeout(_CONNECT_TIMEOUT_S, read=STREAM_IDLE_CUT_S),
         max_retries=1,
+        # The SDK's default client with a request hook: it runs before each
+        # attempt, SDK retries included, so caps and the deadline hold there.
+        http_client=DefaultAsyncHttpx2Client(event_hooks={"request": [check_http_send]}),
     )
 
 

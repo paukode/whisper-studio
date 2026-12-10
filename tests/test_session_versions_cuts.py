@@ -408,7 +408,11 @@ def test_a_stale_save_says_so(client, ws):
     rows = _two_turn_chat(client, ws)
     _op(client, "edit", row_id="u2", new_head_id="u2b")
     body = {"title": "t", "chatHistory": rows, "historyRev": 0, "updatedAt": _ts()}
-    assert client.put(f"/api/sessions/{SID}", json=body).json() == {"ok": True, "stale": True}
+    assert client.put(f"/api/sessions/{SID}", json=body).json() == {
+        "ok": True,
+        "stale": True,
+        "revs": {},
+    }
     body["historyRev"] = 1
     body["chatHistory"] = rows[:2]
     assert client.put(f"/api/sessions/{SID}", json=body).json()["stale"] is False

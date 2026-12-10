@@ -100,7 +100,12 @@ def test_headless_turn_scripted_event_sequence(monkeypatch):
     assert final_usage["output_tokens"] == 100  # 50 + 50, msg_end defaults
 
     done = events[-1]
-    assert done == {"type": "done", "status": "completed", "session_id": "sess-headless-events"}
+    assert done == {
+        "type": "done",
+        "status": "completed",
+        "stop_reason": "completed",
+        "session_id": "sess-headless-events",
+    }
 
 
 def test_headless_tool_result_status_follows_the_gate(monkeypatch):
@@ -478,6 +483,7 @@ def test_headless_refuses_explicit_local_model(monkeypatch):
     assert events[-1] == {
         "type": "done",
         "status": "failed",
+        "stop_reason": "failed",
         "session_id": events[-1]["session_id"],
     }
 
@@ -505,3 +511,99 @@ def test_headless_refuses_every_turn_in_local_mode(monkeypatch):
         assert "Local mode" in events[0]["message"]
         assert events[-1]["status"] == "failed"
     assert resolved == []
+
+
+# ── Time limit: only a round the engine forced is a deadline stop ───────────
+
+
+def _past_the_soft_limit(monkeypatch, limit: float = 0.2):
+    """A time limit of ``limit`` seconds, and a stream event that waits until
+    the soft limit of the turn has passed."""
+    import time
+
+    monkeypatch.setattr("server.infrastructure.run_limits.time_limit_seconds", lambda: limit)
+    return lambda: time.sleep(limit)
+
+
+def test_an_answer_the_model_gave_itself_late_is_a_completed_run(monkeypatch):
+    """The model ends its turn while the clock passes the soft limit. The
+    engine forced no round, so the run completed."""
+    late = _past_the_soft_limit(monkeypatch)
+    fake_stream = FakeBedrockClient(
+        [[msg_start(), late, *text_block("The count is 4."), *msg_end(stop_reason="end_turn")]]
+    )
+    _patch_common(monkeypatch, fake_stream)
+
+    events = asyncio.run(
+        _collect(
+            run_headless_turn(
+                "count the files", model_key="sonnet", ephemeral=True, session_id="sess-late"
+            )
+        )
+    )
+
+    done = events[-1]
+    assert (done["type"], done["status"], done["stop_reason"]) == ("done", "completed", "completed")
+
+
+def test_a_last_round_the_time_limit_forced_is_a_deadline_stop(monkeypatch):
+    late = _past_the_soft_limit(monkeypatch)
+    fake_stream = FakeBedrockClient(
+        [
+            [
+                msg_start(),
+                late,
+                *tool_use_block("t1", "Grep", {"pattern": "x"}),
+                *msg_end(stop_reason="tool_use"),
+            ],
+            [msg_start(), *text_block("Out of time."), *msg_end(stop_reason="end_turn")],
+        ]
+    )
+    _patch_common(
+        monkeypatch,
+        fake_stream,
+        tools=[{"name": "Grep", "description": "d", "input_schema": {"type": "object"}}],
+    )
+
+    async def fake_route_tool(tool_name, tool_input, **kw):
+        return "matches found", []
+
+    monkeypatch.setattr("server.tool_executor.route_tool", fake_route_tool)
+
+    events = asyncio.run(
+        _collect(
+            run_headless_turn(
+                "search the repo", model_key="sonnet", ephemeral=True, session_id="sess-forced"
+            )
+        )
+    )
+
+    assert events[-1]["stop_reason"] == "deadline"
+
+
+def test_the_structured_output_call_starts_only_inside_the_runs_time(monkeypatch):
+    """The structured-output call is paid work of the run: when the run's
+    time limit is over, it is not sent and the run gives its text only."""
+    late = _past_the_soft_limit(monkeypatch)
+    fake_stream = FakeBedrockClient(
+        [[msg_start(), late, *text_block("4"), *msg_end(stop_reason="end_turn")]]
+    )
+    _patch_common(monkeypatch, fake_stream)
+    fake_old = _FakeOldBedrock([])
+    monkeypatch.setattr("server.chat.infra._get_bedrock_client", lambda: fake_old)
+
+    events = asyncio.run(
+        _collect(
+            run_headless_turn(
+                "what is 2+2",
+                model_key="sonnet",
+                ephemeral=True,
+                session_id="sess-structured-late",
+                output_schema={"type": "object", "properties": {"answer": {"type": "integer"}}},
+            )
+        )
+    )
+
+    assert fake_old.requests == []
+    assert not [e for e in events if e["type"] == "structured"]
+    assert events[-1]["type"] == "done"

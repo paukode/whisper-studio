@@ -7,8 +7,10 @@ import type { EditorTab } from '@/types/workspace';
 const TAB_W = 100;
 const BAR_W = 250;
 
+let opened = 0;
 const tab = (path: string): EditorTab => ({
   path,
+  instanceId: ++opened,
   language: 'python',
   content: '',
   originalContent: '',

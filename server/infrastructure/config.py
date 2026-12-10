@@ -8,8 +8,10 @@ Config layers (lowest to highest priority):
   3. USER: config.user.json in the user root (the user owns it; survives app
      updates; the in-settings editor writes here). Holds only the user's deltas:
      added local models, region/keys/flags, per-field overrides, and a hide-list.
-     Startup never writes it: the only write the user did not ask for is the
-     first-run seed of a home that has no config.user.json. The old
+     Startup never writes it, with two named exceptions: the first-run seed
+     of a home that has no config.user.json, and a numbered migration that
+     converts a retired value once (server/migrations/033, which made the
+     Ultracode switch out of an effort level that is gone). The old
      single-file config.json is never read or changed: while one exists,
      startup shows a notice (old_config_notices).
   4. PROJECT: .whisper/settings.json in the workspace root (per-project)
@@ -28,8 +30,8 @@ The latching system caches config snapshots per session so that mid-session
 settings changes don't disrupt an active conversation or invalidate prompt caches.
 
 Latching fields: bedrock_region, chat_models, default_chat_model, effort_level,
-permission_mode. These are frozen at session start and only refresh when a
-new session begins.
+ultracode, permission_mode. These are frozen at session start and only refresh
+when a new session begins.
 """
 
 import functools
@@ -42,12 +44,15 @@ import threading
 import time
 
 from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
 
 from server.infrastructure.effort import (
     DEFAULT_EFFORT,
     infer_effort_tier,
     infer_supports_ultracode,
+    known_effort_label,
     normalize_effort,
+    unknown_effort_message,
 )
 from server.infrastructure.paths import config_dir, repo_root
 
@@ -191,6 +196,12 @@ DEFAULTS = {
     # capabilities fall back to the cloud backend.
     "backends": {},
     "effort_level": DEFAULT_EFFORT,
+    # The Ultracode switch of the composer: on adds workflow orchestration
+    # (the Workflow tools and the directive) to a chat turn at whatever
+    # thinking level it runs at, for a model that can orchestrate
+    # (effort.can_orchestrate). A chat request that carries its own
+    # "ultracode" field wins over this value.
+    "ultracode": False,
     "auto_mode_allow": [],
     "auto_mode_soft_deny": [],
     "auto_mode_environment": [],
@@ -237,6 +248,7 @@ LATCHED_FIELDS = frozenset(
         "chat_model_meta",
         "default_chat_model",
         "effort_level",
+        "ultracode",
         "permission_mode",
     }
 )
@@ -252,6 +264,9 @@ LATCHED_FIELDS = frozenset(
 # (server/auto_mode.py reads the auto_mode_* rules from it). Those stay a
 # user-level decision only. permission_explainer_enabled only toggles an
 # advisory explanation, so it is harmless to keep.
+#
+# The Ultracode switch ("ultracode") is not here for the same reason: it
+# starts costly multi-agent runs, so a project file cannot turn it on.
 PROJECT_SETTINGS_KEYS = frozenset(
     {
         "bedrock_region",
@@ -583,6 +598,10 @@ def load_config(workspace_path: str | None = None) -> dict:
     if "effort_level" in merged:
         merged["effort_level"] = normalize_effort(merged.get("effort_level"))
 
+    # The Ultracode switch is on only for the JSON value true: a hand-edited
+    # "true" or 1 is not a yes to costly runs.
+    merged["ultracode"] = merged.get("ultracode") is True
+
     # A value the app no longer offers runs as its replacement, in memory only:
     # the user's file keeps what they saved, and old_config_notices says so.
     for key, replacements in RETIRED_USER_VALUES.items():
@@ -667,7 +686,7 @@ def _write_config_text(text: str) -> None:
 
 
 # Written into a brand-new config.user.json on first launch (packaged app, or
-# any fresh home). After the file exists it is never overwritten, so the user's
+# any fresh home). After the file exists the seed never overwrites it, so the user's
 # saved settings win from the second launch on. Defaults: LOCAL mode — nothing
 # leaves the machine until the user opts into hybrid or cloud (the first-run
 # notice in the UI explains the three modes). Transcription works out of the
@@ -802,9 +821,11 @@ def old_config_notices() -> list[tuple[str, str]]:
             continue  # named above, with its replacement
         name = None
         if isinstance(value, str):
-            # resolve_name lowercases and strips the engine name; the others
-            # compare the saved text as it is.
-            name = value.strip().lower() if key == "transcription_backend" else value
+            # resolve_name lowercases and strips the engine name, and
+            # normalize_effort does the same to a level; the others compare
+            # the saved text as it is.
+            folded = key in ("transcription_backend", "effort_level")
+            name = value.strip().lower() if folded else value
         if name not in known:
             unknown.append(f"{key} {json.dumps(value)} ({fallback})")
     if unknown:
@@ -823,7 +844,9 @@ def old_config_notices() -> list[tuple[str, str]]:
 # budgets and the scheduled-run round cap gave way to the one round limit and
 # time limit every run takes; the transcription languages gave way to each
 # engine's own detection; WHISPER.md and the rules set the reply style. A saved one
-# stays in config.user.json (startup never edits the user's file) and
+# stays in config.user.json (startup does not edit the user's file for a
+# retired key or value; the one exception is a numbered migration that
+# converts a retired value once, see the module docstring) and
 # old_config_notices names it.
 RETIRED_USER_KEYS = {
     "agent_limits": "the round limit and time limit in Settings replace it",
@@ -875,6 +898,17 @@ def _project_retired_value_notices(workspace_path: str | None, project: dict) ->
                     f"Change {key} in that file to save your own choice."
                 ),
             )
+    level = project.get("effort_level")
+    retired = RETIRED_USER_VALUES["effort_level"]
+    if isinstance(level, str) and level not in retired and known_effort_label(level) is None:
+        old_format_notice(
+            title=f'effort_level "{level}" is not a thinking level',
+            message=(
+                f'{settings_path} sets effort_level to "{level}", which is not a thinking '
+                f"level, so {DEFAULT_EFFORT} effort is used in this workspace. The app "
+                "leaves your file as it is. Change effort_level in that file."
+            ),
+        )
 
 
 def unfiltered_chat_models() -> tuple[dict, dict]:
@@ -1101,6 +1135,11 @@ def _apply_config_update(body: dict) -> None:
 @router.put("")
 async def update_config(request: Request):
     body = await request.json()
+    refusal = unknown_effort_message(body.get("effort_level"))
+    if refusal:
+        # Refused, not saved: load_config would run an unknown level as the
+        # default without a word.
+        return JSONResponse({"error": refusal}, status_code=400)
     # Use the RAW on-disk config as the base, not load_config(). load_config
     # flattens chat_models for downstream callers; if we wrote that back we'd
     # lose the rich {id, label, thinking} shape and the per-model metadata.

@@ -135,14 +135,22 @@ async def test_hook(request: Request):
     event = body.get("event", "PreToolUse")
     if event not in HOOK_EVENTS:
         return _err(f"event must be one of: {list(HOOK_EVENTS)}")
+    agent_event = event in ("SubagentStart", "SubagentStop")
     payload = build_stdin_payload(
         event,
         session_id="test-session",
         workspace=_current_workspace() or "",
-        tool_name=body.get("tool_name", "Write.replace"),
-        tool_input=body.get("tool_input", {"path": "/example.txt"}),
-        tool_output=body.get("tool_output"),
+        tool_name=None if agent_event else body.get("tool_name", "Write.replace"),
+        tool_input=None if agent_event else body.get("tool_input", {"path": "/example.txt"}),
+        tool_output=None if agent_event else body.get("tool_output"),
     )
+    if agent_event:
+        # The fields an agent run adds (server/agents/agent_hooks.py).
+        payload.update(
+            agent_id="a1b2c3d4e5f6", agent_type="general", task="Review the export notes."
+        )
+        if event == "SubagentStop":
+            payload.update(last_message="The notes are complete.", stop_hook_active=False)
     # A command that uses an old WHISPER_* variable would not run as a hook,
     # so the Test does not run it either.
     old_vars = cfg.old_hook_vars(command)

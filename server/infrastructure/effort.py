@@ -7,21 +7,20 @@ Effort is the adaptive-reasoning depth knob. On Bedrock the request carries
 ``thinking: {"type": "adaptive"}`` plus ``output_config: {"effort": <api>}``.
 Models without effort support (Haiku up to 4.5) send neither — ``thinking`` is omitted.
 
-``ultracode`` is a session MODE, not a raw effort value: it turns on
-dynamic-workflow orchestration (see ``build_system_prompt(ultracode=...)``) on
-top of the model's deepest reasoning setting. Mirrors Claude Code's own
-semantics.
+The thinking level and workflow orchestration are two separate settings.
+The ladder holds real reasoning rungs only. Ultracode is an on/off switch
+(the config key ``ultracode``, the chat body field ``ultracode``,
+``TurnContext.ultracode``): when it is on, the turn gets the Workflow tools
+and the directive (``build_system_prompt(ultracode=...)``) at whatever
+thinking level the turn runs at. It is never an effort label.
 
-Two independent properties decide what a model offers, and they are kept
-separate on purpose:
+Two independent properties decide what a model offers:
 
-* the **reasoning ladder** (``effort_tier``) — which raw ``output_config.effort``
-  values the provider will actually accept for this model;
-* **orchestration support** (``supports_ultracode``) — whether the model is
-  capable of authoring and driving a workflow script.
-
-Ultracode rides whatever the model's own top rung is, so a model can
-orchestrate without pretending to accept a reasoning value it does not have.
+* the **reasoning ladder** (``effort_tier``): which raw ``output_config.effort``
+  values the provider accepts for this model;
+* **orchestration support** (``supports_ultracode``, read through
+  :func:`can_orchestrate`): whether the model can write and drive a workflow
+  script, so whether the Ultracode switch has an effect for it.
 """
 
 from __future__ import annotations
@@ -29,11 +28,9 @@ from __future__ import annotations
 import re
 
 # Friendly labels in intensity order (low → highest).
-EFFORT_ORDER = ["none", "low", "medium", "high", "extra", "max", "ultracode"]
+EFFORT_ORDER = ["none", "low", "medium", "high", "extra", "max"]
 
-# The raw reasoning ladder each tier exposes, WITHOUT ultracode — that rung is
-# appended per model by :func:`effort_levels_for` from the orchestration
-# capability, not from the tier.
+# The raw reasoning ladder each tier exposes.
 EFFORT_TIERS = {
     "full": ["low", "medium", "high", "extra", "max"],
     "standard": ["low", "medium", "high", "max"],
@@ -51,8 +48,7 @@ EFFORT_TIERS = {
 # in its config entry.
 _ULTRACODE_TIERS = {"full", "openai6"}
 
-# Friendly label → Bedrock output_config.effort value. "ultracode" has no fixed
-# entry: it resolves per model to that model's top rung (see api_effort_for).
+# Friendly label → Bedrock output_config.effort value.
 _LABEL_TO_API = {
     "none": "none",
     "low": "low",
@@ -167,27 +163,42 @@ def infer_supports_ultracode(meta: dict | None, key: str) -> bool:
 
 
 def supports_ultracode(meta: dict | None, key: str) -> bool:
-    """Whether this model offers the ultracode level. An explicit
-    ``supports_ultracode`` in the model metadata wins; otherwise inferred."""
+    """What the model's entry says about workflow orchestration. An explicit
+    ``supports_ultracode`` in the model metadata wins; otherwise inferred.
+    This is the entry's own statement only: :func:`can_orchestrate` is the
+    answer a turn and the model list use."""
     declared = (meta or {}).get("supports_ultracode")
     if declared is not None:
         return bool(declared)
     return infer_supports_ultracode(meta, key)
 
 
+def can_orchestrate(meta: dict | None, key: str) -> bool:
+    """Whether the Ultracode switch has an effect for this model.
+
+    True only when all three hold: the entry supports orchestration
+    (:func:`supports_ultracode`), the model is not on-device, and the model
+    has a reasoning ladder. An on-device turn has no directive and no Workflow
+    tools, and a model with no ladder (Haiku up to 4.5) cannot drive a
+    script, so an explicit ``supports_ultracode: true`` on either changes
+    nothing.
+    """
+    meta = meta or {}
+    if meta.get("is_local"):
+        return False
+    return supports_ultracode(meta, key) and bool(effort_levels_for(meta, key))
+
+
 def effort_levels_for(meta: dict | None, key: str) -> list[str]:
-    """Allowed effort labels for a model: its raw ladder, plus ``ultracode``
-    when the model can orchestrate. An on-device model's ladder is its thinking
-    levels, read from its own chat template (server/local/thinking.py)."""
+    """Allowed effort labels for a model: its raw ladder, real rungs only.
+    An on-device model's ladder is its thinking levels, read from its own
+    chat template (server/local/thinking.py)."""
     if (meta or {}).get("is_local"):
         from server.local.thinking import levels_for
 
         return levels_for(key)
     tier = effort_tier_for(meta, key)
-    levels = list(EFFORT_TIERS.get(tier, EFFORT_TIERS["standard"]))
-    if levels and supports_ultracode(meta, key):
-        levels.append("ultracode")
-    return levels
+    return list(EFFORT_TIERS.get(tier, EFFORT_TIERS["standard"]))
 
 
 def clamp_effort(level: str, allowed: list[str]) -> str | None:
@@ -229,6 +240,17 @@ def resolve_effort(meta: dict | None, key: str, requested: str | None) -> str | 
     return clamp_effort(normalize_effort(requested), effort_levels_for(meta, key))
 
 
+def cap_effort(level: str | None, cap: str) -> str:
+    """``level``, or ``cap`` when ``level`` is above it or not given. An agent
+    type with a cap (explore) thinks at most at that level, whatever the
+    chat's level. The model's own ladder still applies after this
+    (resolve_effort)."""
+    if level is None:
+        return cap
+    level = normalize_effort(level)
+    return cap if EFFORT_ORDER.index(level) > EFFORT_ORDER.index(cap) else level
+
+
 def default_effort_for(meta: dict | None, key: str) -> str:
     """The default effort label for a model (DEFAULT_EFFORT, clamped to what
     the model supports). Falls back to DEFAULT_EFFORT for effort-less models.
@@ -242,49 +264,46 @@ def default_effort_for(meta: dict | None, key: str) -> str:
     return clamp_effort(DEFAULT_EFFORT, allowed) or DEFAULT_EFFORT
 
 
-def api_effort_for(level: str, meta: dict | None, key: str) -> str:
-    """Map a friendly label to this model's Bedrock ``output_config.effort``.
+def api_effort_for(level: str) -> str:
+    """Map a friendly label to the Bedrock ``output_config.effort`` value.
 
-    ``ultracode`` is an orchestration mode, not a wire value, so it rides the
-    deepest reasoning rung the model actually has: ``xhigh`` where the ladder
-    includes it, otherwise the ladder's own top. Sending ``xhigh`` to a model
-    without that rung is exactly the error this avoids.
+    The label is a rung of the model's own ladder by the time it gets here
+    (:func:`resolve_effort` clamps it), so the map needs no model metadata.
     """
-    if level != "ultracode":
-        return _LABEL_TO_API.get(level, "high")
-    # Fall back to the SAME ladder effort_levels_for uses for an unrecognised
-    # tier. Falling back to an empty ladder here instead sent the model-unaware
-    # xhigh to a model whose config offered ultracode off the standard ladder —
-    # a typo in effort_tier was enough to put a rung on the wire that the model
-    # rejects.
-    tier = EFFORT_TIERS.get(effort_tier_for(meta, key), EFFORT_TIERS["standard"])
-    ladder = [lv for lv in tier if lv != "none"]
-    top = "extra" if "extra" in ladder else ladder[-1]
-    return _LABEL_TO_API.get(top, "high")
-
-
-def is_ultracode(level: str | None) -> bool:
-    return level == "ultracode"
+    return _LABEL_TO_API.get(level, "high")
 
 
 def known_effort_label(value: str | None) -> str | None:
     """The app label for a name a caller supplied, or ``None`` if it is not a
     label or a known raw alias.
 
-    Unlike :func:`normalize_effort` this does NOT coerce garbage to the default
-    — callers that have a better fallback than "high" (an inherited level, say)
-    need to tell "the caller asked for something else" apart from "the caller
-    asked for nonsense"."""
+    Unlike :func:`normalize_effort` this does NOT coerce garbage to the
+    default: callers that have a better fallback (an inherited level, say),
+    or that refuse an unknown label (:func:`unknown_effort_message`), need to
+    tell "the caller asked for something else" apart from "the caller asked
+    for nonsense"."""
     v = str(value or "").strip().lower()
     if v in EFFORT_ORDER:
         return v
     return _LABEL_ALIASES.get(v)
 
 
+def unknown_effort_message(value) -> str | None:
+    """The refusal text for an effort label a client sent, or ``None`` when
+    the value is absent (``None`` or empty) or is a label the app knows.
+
+    A route that takes a label from a client answers 400 with this text: an
+    unknown label is refused, not run at the default level without a word."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, str) and known_effort_label(value) is not None:
+        return None
+    return f'"{value}" is not a thinking level. The levels are: {", ".join(EFFORT_ORDER)}.'
+
+
 def normalize_effort(level: str | None) -> str:
     """Map a raw wire alias (``'xhigh'``) onto its app label and any unknown
     value onto DEFAULT_EFFORT, so downstream code never sees a provider-specific
-    or unknown value."""
-    if level in EFFORT_ORDER:
-        return level
-    return _LABEL_ALIASES.get(str(level or "").lower(), DEFAULT_EFFORT)
+    or unknown value. It knows exactly the names :func:`known_effort_label`
+    knows, so a label a route accepted is never coerced here."""
+    return known_effort_label(level) or DEFAULT_EFFORT

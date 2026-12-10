@@ -63,6 +63,9 @@ export function sendWithWorkspaceRefs(sessionId: string | null, question: string
   // no longer waits for them, and the uploads stop with it.
   const stillStarting = () => chat().turnSeq === leg && chat().turnPhase === 'starting';
   const upload = new AbortController();
+  // The @ menu listed these paths in the folder connected now. The server
+  // reads them only while that folder is still connected.
+  const root = useUIStore.getState().wsPath;
   const stopUpload = getChatStore(owner).subscribe(() => {
     if (!stillStarting()) upload.abort();
   });
@@ -81,7 +84,7 @@ export function sendWithWorkspaceRefs(sessionId: string | null, question: string
     try {
       atts = await Promise.all(send.refs.map((ref) => (ref.folder
         ? attachWorkspaceFolder(ref.path, upload.signal)
-        : uploadWorkspaceFile(ref.path, upload.signal))));
+        : uploadWorkspaceFile(ref.path, root, upload.signal))));
     } catch (e) {
       // Cancelled because the turn ended: nothing failed. The message keeps
       // its paths, so a resend uploads the files again.
@@ -108,6 +111,7 @@ export function sendWithWorkspaceRefs(sessionId: string | null, question: string
       displayText: send.displayText,
       hideUserMessage: true,
       sessionId: owner,
+      leg,
     });
   })();
 }

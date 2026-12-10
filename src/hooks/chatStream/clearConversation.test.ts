@@ -3,11 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('@/api/sessions', () => ({
   resetChatSession: vi.fn().mockResolvedValue({ reset: true }),
   clearVersions: vi.fn(),
+  updateSession: vi.fn().mockResolvedValue({ ok: true }),
 }));
 vi.mock('./streamControl', () => ({ killSessionStream: vi.fn() }));
 
-import { clearVersions, resetChatSession } from '@/api/sessions';
+import { clearVersions, resetChatSession, updateSession } from '@/api/sessions';
 import { getChatStore } from '@/stores/sessionRuntimes';
+import { noteServerHolds, useSessionStore } from '@/stores/sessionStore';
 import type { PendingApproval } from '@/stores/chatStore';
 import { useUIStore } from '@/stores/uiStore';
 import { clearConversation, resetSession } from './clearConversation';
@@ -63,6 +65,23 @@ describe('clearConversation', () => {
     expect(clearVersions).toHaveBeenCalledWith(SID);
     expect(chat().forks).toEqual({});
     expect(chat().historyRev).toBe(4);
+  });
+
+  it.each([false, true])('does not acknowledge a rename or resend clean metadata (renamed: %s)', async (renamed) => {
+    vi.mocked(updateSession).mockClear();
+    useSessionStore.setState({ liveSessions: { [SID]: {
+      id: SID, title: 'Plan', customTitle: true, generatedTitle: false, createdAt: 'c', updatedAt: 'u',
+      chatHistory: chat().messages, segments: [], speakerNames: {},
+    } } });
+    noteServerHolds(SID);
+    if (renamed) useSessionStore.getState().updateSessionTitle(SID, 'Revised plan', true);
+    await clearConversation(SID);
+    await useSessionStore.getState().saveSession(SID);
+    if (renamed) expect(updateSession).toHaveBeenCalledWith(SID, expect.objectContaining({
+      title: 'Revised plan', chatHistory: [], historyRev: 4,
+    }));
+    else expect(updateSession).not.toHaveBeenCalled();
+    useSessionStore.getState().dropLiveSession(SID);
   });
 
   it('keeps the chat and says so when the server cannot clear it', async () => {

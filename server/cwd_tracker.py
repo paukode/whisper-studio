@@ -5,9 +5,10 @@ Appends a marker and `pwd` to commands to capture the final working
 directory, then stores it per session so the next command starts from there.
 """
 
-import contextvars
 import os
 import threading
+
+from server import agent_scope
 
 _lock = threading.Lock()
 # tracking key -> absolute cwd path. The key is session_id alone outside
@@ -23,23 +24,12 @@ _live_overrides: set[str] = set()
 # workspace's folder back into the table and leak it into the next one.
 _generation = 0
 
-# Per-agent cwd identity. Worktree isolation already separates agents by
-# their unique worktree path, but agents that are NOT isolated still share
-# one session_id — and, since workflow runs are pinned, one workspace path
-# too. Without a third component, sibling agents in the same run share a cwd
-# slot: one agent's `cd sub` silently relocates the next agent's commands.
-# Set per run_agent call and inherited by anything it dispatches (contextvars
-# copy into asyncio tasks and, via tool_router._submit, onto worker threads).
-_CWD_SCOPE: contextvars.ContextVar[str | None] = contextvars.ContextVar("cwd_scope", default=None)
-
-
-def set_cwd_scope(scope: str | None):
-    """Give the current task its own cwd slot. Returns a token for reset."""
-    return _CWD_SCOPE.set(scope)
-
-
-def reset_cwd_scope(token) -> None:
-    _CWD_SCOPE.reset(token)
+# Per-agent cwd identity (server/agent_scope.py). Worktree isolation already
+# separates agents by their unique worktree path, but agents that are NOT
+# isolated still share one session_id and, since workflow runs are pinned,
+# one workspace path too. Without a third component, sibling agents in the
+# same run share a cwd slot: one agent's `cd sub` silently relocates the next
+# agent's commands.
 
 
 def _active_override() -> str | None:
@@ -67,8 +57,7 @@ def _key(session_id: str, override: str | None) -> str:
     exactly as it always was: the bare session_id.
     """
     key = f"{session_id}\x00{override}" if override else session_id
-    scope = _CWD_SCOPE.get()
-    return f"{key}\x00{scope}" if scope else key
+    return agent_scope.key_for(key, agent_scope.current())
 
 
 def _is_within(path: str, root: str) -> bool:
@@ -193,7 +182,7 @@ def clear_scope(session_id: str, scope: str) -> None:
     server does not accumulate one entry per agent forever."""
     if not scope:
         return
-    suffix = "\x00" + scope
+    suffix = agent_scope.SEPARATOR + scope
     with _lock:
         for k in [k for k in _session_cwd if k.startswith(session_id) and k.endswith(suffix)]:
             _session_cwd.pop(k, None)

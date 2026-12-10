@@ -29,6 +29,8 @@ interface Preview {
    *  during the approval delay must not silently redirect an already-shown
    *  run to a different repo. */
   workspace_path?: string;
+  /** The earlier run of this chat that this card resumes. */
+  resume_from_run_id?: string;
 }
 
 function phaseTitle(p: unknown): string {
@@ -70,9 +72,21 @@ function previewKey(preview: Preview, sessionId: string | null): string {
       // args is arbitrary JSON; stringify is stable enough for identity here
       // because it comes back verbatim from the same server payload.
       JSON.stringify(preview.args ?? null),
+      // Only on a resume card, so the key of every other card stays as it was.
+      ...(preview.resume_from_run_id ? [preview.resume_from_run_id] : []),
     ]),
   );
 }
+
+/** The thinking level a card launches at. A card stored before Ultracode
+ *  became a switch holds "ultracode", the top level of that time, and the
+ *  launch route refuses that label: such a card launches at "max". Only the
+ *  submission changes. The stored card and previewKey keep the old value, so
+ *  a card that launched before the upgrade is still found as launched. */
+function launchEffort(stored: string | undefined): string | undefined {
+  return stored === 'ultracode' ? 'max' : stored || undefined;
+}
+
 function readLaunched(): Record<string, string> {
   try {
     return JSON.parse(localStorage.getItem(LAUNCHED_KEY) || '{}') as Record<string, string>;
@@ -102,6 +116,8 @@ export const WorkflowPreviewCard: React.FC<{ preview: Preview }> = ({ preview })
   );
   const [runId, setRunId] = useState<string | null>(priorRun);
   const [showScript, setShowScript] = useState(false);
+  // Why the launch was refused, in the server's words.
+  const [launchError, setLaunchError] = useState('');
   const [trustedAs, setTrustedAs] = useState<string | null>(null);
   const phases = (preview.phases ?? []).map(phaseTitle);
 
@@ -115,7 +131,7 @@ export const WorkflowPreviewCard: React.FC<{ preview: Preview }> = ({ preview })
         args: preview.args,
         budget_tokens: preview.budget_tokens ?? null,
         model_id: preview.model_id,
-        effort_label: preview.effort_label || undefined,
+        effort_label: launchEffort(preview.effort_label),
         // `??`, not `||`: an empty string here means the preview genuinely
         // had nothing to pin (shown with no "Workspace:" line) and that must
         // reach the server AS an empty string, not collapse to a dropped key:
@@ -128,6 +144,7 @@ export const WorkflowPreviewCard: React.FC<{ preview: Preview }> = ({ preview })
         // card previews (matched by name + exact bytes), so it never cards
         // again. `name` is how the server finds that saved entry.
         name: preview.name || undefined,
+        resume_from_run_id: preview.resume_from_run_id || undefined,
       });
       setTrustedAs(r.trusted_as ?? null);
       setRunId(r.run_id);
@@ -137,7 +154,8 @@ export const WorkflowPreviewCard: React.FC<{ preview: Preview }> = ({ preview })
         run_id: r.run_id, name: preview.name ?? '', status: 'running',
         agents_spawned: 0, tokens_in: 0, tokens_out: 0, cost_usd: 0, cap_reached: false, error: '',
       });
-    } catch {
+    } catch (e) {
+      setLaunchError(e instanceof Error ? e.message : '');
       setState('error');
     }
   };
@@ -150,6 +168,11 @@ export const WorkflowPreviewCard: React.FC<{ preview: Preview }> = ({ preview })
         <span className="workflow-card-badge">{phases.length} phase{phases.length === 1 ? '' : 's'}</span>
       </div>
       {preview.description && <div className="workflow-card-desc">{preview.description}</div>}
+      {preview.resume_from_run_id && (
+        <div className="workflow-card-meta">
+          Resumes run <code>{preview.resume_from_run_id}</code>
+        </div>
+      )}
       {preview.workspace_path && (
         <div className="workflow-card-meta" title={preview.workspace_path}>
           Workspace: <code>{preview.workspace_path}</code>
@@ -187,7 +210,11 @@ export const WorkflowPreviewCard: React.FC<{ preview: Preview }> = ({ preview })
         </div>
       )}
       {state === 'denied' && <div className="workflow-card-meta">Denied, not run.</div>}
-      {state === 'error' && <div className="workflow-card-meta workflow-err">Failed to launch.</div>}
+      {state === 'error' && (
+        <div className="workflow-card-meta workflow-err">
+          {launchError ? `Failed to launch: ${launchError}` : 'Failed to launch.'}
+        </div>
+      )}
       {state === 'launched' && runId && <WorkflowRunCard runId={runId} name={preview.name} />}
     </div>
   );

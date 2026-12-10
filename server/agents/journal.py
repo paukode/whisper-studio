@@ -7,7 +7,7 @@ crashed member left nothing). The journal makes the record primary:
 
     <session folder>/subagents/<agent_id>/
         meta.json       the whole task, type, model, workflow run, budgets,
-                        status, stop reason, usage
+                        status, stop reason, usage, and the run ids
         events.jsonl    every progress event as it happened
         messages.json   the API message list, rewritten at every round start
         report.md       the final report: the model's own, or a salvage one
@@ -16,6 +16,10 @@ The task registry row (server/tasks/registry.py) is created when the run
 starts and points at events.jsonl, so ``Job.output`` tails a live agent and
 returns a finished one's report regardless of how it ended. ``messages.json``
 is what lets a stopped agent be resumed with its context intact.
+
+The agent id names the conversation; each assignment (the first brief, and
+each resume) is a run with its own run id, rounds and deadline. ``run_id`` in
+meta.json is the current run, ``run_ids`` every run in order.
 """
 
 from __future__ import annotations
@@ -26,7 +30,7 @@ import os
 from collections import Counter
 from datetime import UTC, datetime
 
-from server.agents.outcome import TASK_EVENTS, known_reason, run_status
+from server.agents.outcome import END_STATES, TASK_EVENTS, known_reason, run_status
 from server.infrastructure import session_paths
 
 log = logging.getLogger("whisper-studio")
@@ -37,9 +41,11 @@ REPORT_CHARS = 6000
 
 # Appended to the final-round reminder of every agent so the last message is a
 # report the parent can act on, not the tail of a narration.
-REPORT_TEMPLATE = (
-    "<system-reminder>Write your final report now. Give first what the brief "
-    "asked you to report back, then this shape:\n"
+# The parts of every agent report after the answer to the brief. The system
+# prompt of each built-in type asks for the same parts
+# (server/agents/type_prompts.py), so a report has one shape whether the
+# agent ends on its own or a limit makes it end.
+REPORT_SHAPE = (
     "FINDINGS: what you established, most important first.\n"
     "EVIDENCE: where each finding comes from (file, URL, command output).\n"
     "NOT CHECKED: what remains open and why you stopped there.\n"
@@ -49,6 +55,13 @@ REPORT_TEMPLATE = (
     "CONFIDENCE: high, medium or low, with the reason in one line.\n"
     "TOUCHED: files written, artifacts created, branches or PRs.\n"
     "ONE LINE: the sentence the caller can quote to the user.\n"
+)
+
+REPORT_TEMPLATE = (
+    "<system-reminder>Write your final report now. Give first what the brief "
+    "asked you to report back, then this shape:\n"
+    + REPORT_SHAPE
+    + "If your instructions name a required last line, end with it. "
     "The caller has not seen anything you wrote before this message."
     "</system-reminder>"
 )
@@ -74,9 +87,55 @@ def _now() -> str:
 
 def _write_atomic(path: str, text: str) -> None:
     tmp = f"{path}.tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
+    with open(tmp, "w", encoding="utf-8", newline="") as f:
         f.write(text)
     os.replace(tmp, path)
+
+
+def with_notes(notes: str, report: str) -> str:
+    """One text of a run: the runtime's notes about it, then its report. The
+    report comes last, so the fixed last line of a review or verify report
+    (server/agents/report_checks.py) stays the last line."""
+    notes, report = (notes or "").strip(), report or ""
+    if notes and report.strip():
+        return f"{notes}\n\n{report}"
+    return notes or report
+
+
+# The longest last line a delivered report keeps, and the share of the
+# REPORT_CHARS the notes may take when the report itself is cut.
+LAST_LINE_CHARS = 1000
+CUT_NOTES_CHARS = REPORT_CHARS // 2
+_CUT_MARK = (
+    "[... {n} characters of the report cut here; Job (action output) gives the full report ...]"
+)
+
+
+def delivered_text(notes: str, report: str) -> str:
+    """``with_notes`` in the REPORT_CHARS the caller reads. The last line of
+    the report always stays last: the fixed last line of a review or verify
+    report (server/agents/report_checks.py) is what a caller reads. A report
+    that fits keeps all of its text and the notes give way. A longer report
+    keeps its last non-empty line (capped) first, then the notes, then the
+    head of its body with a mark where the cut is. report.md keeps the
+    complete report."""
+    notes, report = (notes or "").strip(), report or ""
+    if len(report) <= REPORT_CHARS:
+        room = max(0, REPORT_CHARS - len(report) - 2)
+        return with_notes(notes[:room], report)
+    lines = report.rstrip().splitlines(keepends=True)
+    last = (lines.pop() if lines else "").strip()[:LAST_LINE_CHARS]
+    body = "".join(lines).rstrip()
+    # The last line and the notes are bounded (LAST_LINE_CHARS,
+    # CUT_NOTES_CHARS), so the mark and some head always fit after them.
+    notes = notes[:CUT_NOTES_CHARS]
+    used = len(last) + (len(notes) + 2 if notes else 0)
+    room = REPORT_CHARS - used - len(_CUT_MARK.format(n=len(report))) - 2
+    head = body[: max(0, room)].rstrip()
+    # Only head and last are copied from the report; notes and the mark's
+    # surrounding newlines are added for delivery.
+    mark = _CUT_MARK.format(n=len(report) - len(head) - len(last))
+    return with_notes(notes, "\n".join(x for x in (head, mark, last) if x))
 
 
 def find_dir(agent_id: str, session_id: str | None = None) -> str | None:
@@ -177,7 +236,7 @@ def load_feed(agent_id: str) -> dict | None:
         except ValueError:
             continue
     try:
-        with open(os.path.join(d, "report.md"), encoding="utf-8") as f:
+        with open(os.path.join(d, "report.md"), encoding="utf-8", newline="") as f:
             out["report"] = f.read()
     except OSError:
         pass
@@ -202,11 +261,29 @@ def load(agent_id: str, session_id: str | None = None) -> dict | None:
     except (OSError, ValueError):
         pass
     try:
-        with open(os.path.join(d, "report.md"), encoding="utf-8") as f:
+        with open(os.path.join(d, "report.md"), encoding="utf-8", newline="") as f:
             out["report"] = f.read()
     except OSError:
         pass
     return out
+
+
+def run_report(agent_id: str, session_id: str | None, run_id: str) -> str:
+    """The complete report of the run ``run_id``, or "" when the record does
+    not hold it. report.md and meta.json belong to the last run that wrote
+    them: a resume that has not opened its record yet (it waits for a slot)
+    still finds the previous run's report there. So the report counts only
+    when the record names the same run and that run has ended."""
+    if not run_id:
+        return ""
+    try:
+        rec = load(agent_id, session_id or None) or {}
+    except Exception:  # noqa: BLE001 - best effort, the caller has a fallback
+        return ""
+    meta = rec.get("meta") or {}
+    if meta.get("run_id") != run_id or meta.get("status") not in END_STATES:
+        return ""
+    return rec.get("report") or ""
 
 
 def salvage_report(
@@ -223,10 +300,10 @@ def salvage_report(
     where the full record lives."""
     label = {
         "cancelled": "cancelled before it could report",
-        "error": "failed before it could report",
+        "failed": "failed before it could report",
         "cost_cap": "stopped at the cost cap before it could report",
         "deadline": "stopped at the time limit before it could report",
-        "turn_limit": "stopped at the turn limit before it could report",
+        "round_limit": "stopped at the round limit before it could report",
         "refused_calls": "stopped after repeated refused calls before it could report",
     }.get(reason, f"stopped ({reason}) before it could report")
     lines = [
@@ -258,6 +335,7 @@ class AgentJournal:
 
     def __init__(self, agent_id: str, dir_path: str):
         self.agent_id = agent_id
+        self.dir = dir_path
         self.events_path = os.path.join(dir_path, "events.jsonl")
         self.messages_path = os.path.join(dir_path, "messages.json")
         self.report_path = os.path.join(dir_path, "report.md")
@@ -293,6 +371,10 @@ class AgentJournal:
         agent_name: str | None = None,
         workflow_run_id: str | None = None,
         resumed: bool = False,
+        run_id: str = "",
+        read_only: bool = False,
+        isolation: str = "none",
+        asks_in_chat: bool = False,
     ) -> AgentJournal | None:
         """Create (or reopen) the record and its registry row. Returns None
         when the disk is not writable; callers treat that as "no journal".
@@ -330,9 +412,17 @@ class AgentJournal:
             "workflow_run_id": prev.get("workflow_run_id") or workflow_run_id,
             "max_turns": max_turns,
             "deadline_seconds": deadline_seconds,
+            # How the run may act, so a resume runs the same way
+            # (server/tasks/agents.py resume_agent).
+            "read_only": bool(read_only),
+            "isolation": isolation or "none",
+            # A background agent a chat started asks in it (agent_asks.py).
+            "asks_in_chat": bool(asks_in_chat),
             "status": "running",
             "stop_reason": "",
             "runs": runs,
+            "run_id": run_id,
+            "run_ids": [*(prev.get("run_ids") or []), run_id],
             "started_at": prev.get("started_at") or _now(),
             "resumed_at": _now() if resumed else None,
             "finished_at": None,
@@ -340,7 +430,11 @@ class AgentJournal:
             "usage": prev.get("usage") or {},
         }
         j._save_meta()
-        j.event("started" if not resumed else "resumed", task=(task or "")[:2000], model=model)
+        # The run writes its one "started" event itself, with its limits
+        # (server/agents/runtime.py). A resume marks where the new run begins
+        # in the record, with the message that resumed it.
+        if resumed:
+            j.event("resumed", task=(task or "")[:2000], model=model, run_id=run_id)
         # The registry row is what the header's task list shows; announcing it
         # here, and its end in finish(), is what puts every agent there live,
         # however it was started (a chat turn, detached, resumed, a workflow).
@@ -348,7 +442,7 @@ class AgentJournal:
             from server.tasks import registry
             from server.tasks.events import emit_task_event
 
-            registry.ensure_running_task(
+            registry.ensure_active_task(
                 agent_id,
                 kind="agent",
                 session_id=session_id,
@@ -363,6 +457,10 @@ class AgentJournal:
                     "journal_dir": d,
                     "team_id": team_id or "",
                     "parent_agent_id": parent_agent_id or "",
+                    "run_id": run_id,
+                    # Its result goes to the run's script, not to the chat
+                    # (server/agents/completion_inject.py).
+                    "workflow_run_id": j._meta["workflow_run_id"] or "",
                 },
             )
             row = registry.get_task(agent_id)
@@ -405,11 +503,15 @@ class AgentJournal:
         turns_used: int,
         usage: dict | None = None,
         messages: list | None = None,
+        notes: str = "",
     ) -> None:
         """Write the report and the terminal state; the status follows from
         ``stop_reason`` (server.agents.outcome). Idempotent: the first
         terminal write wins (a cancelled run's salvage must not be overwritten
-        by a later teardown)."""
+        by a later teardown). ``notes`` is what the runtime says about the run
+        (server/agents/run_result.py): report.md holds the report alone, the
+        record keeps the notes in meta.json, and the task row gets the notes
+        before the report."""
         if self._closed:
             return
         stop_reason = known_reason(stop_reason)
@@ -432,9 +534,16 @@ class AgentJournal:
             finished_at=_now(),
             rounds=max(int(self._meta.get("rounds") or 0), turns_used),
             usage=usage or self._meta.get("usage") or {},
+            notes=notes or "",
         )
         self._save_meta()
-        self.event("finished", status=status, stop_reason=stop_reason, turns_used=turns_used)
+        self.event(
+            "finished",
+            status=status,
+            stop_reason=stop_reason,
+            turns_used=turns_used,
+            run_id=self._meta.get("run_id") or "",
+        )
         try:
             from server.tasks import registry
             from server.tasks.events import emit_task_event
@@ -443,7 +552,7 @@ class AgentJournal:
                 self.agent_id,
                 status=status,
                 exit_code=None,
-                result_text=(report or "")[:REPORT_CHARS],
+                result_text=delivered_text(notes, report),
             )
             if finished:
                 emit_task_event(
@@ -484,6 +593,7 @@ def close_quietly(
     turns_used: int = 0,
     usage: dict | None = None,
     messages: list | None = None,
+    notes: str = "",
 ) -> None:
     """Terminal write to a record; idempotent, never raises into the run."""
     if journal is None or journal.closed:
@@ -495,6 +605,7 @@ def close_quietly(
             turns_used=turns_used,
             usage=usage,
             messages=messages,
+            notes=notes,
         )
     except Exception as e:  # noqa: BLE001 - the record must never take the run down
         log.warning("agent journal close failed for %s: %s", journal.agent_id, e)

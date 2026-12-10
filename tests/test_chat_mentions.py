@@ -106,5 +106,7 @@ def test_the_agent_types_route_lists_custom_types_and_hides_internal_ones(tmp_pa
     }
 
     assert types["reviewer"] == "Reviews a diff"
-    assert types["explore"] == "Read-only, for code search and analysis"
+    from server.agents.config import AGENT_TYPES
+
+    assert types["explore"] == AGENT_TYPES["explore"].description
     assert "memory_extractor" not in types and "session_summarizer" not in types

@@ -132,7 +132,7 @@ def _continue(paused, answer, monkeypatch, tmp_path):
     """The continuation's history, as server/chat/routes.py builds it."""
     monkeypatch.setenv("WHISPER_DATA_DIR", str(tmp_path))
     messages = resume_messages([], [{"tool_use_id": "card", "content": answer}], paused)
-    result_store.cap_answers(SID, messages)
+    result_store.cap_answers(SID, messages, {"card"})
     return compaction.clear_idle_tool_results(messages, time.time() - paused["paused_at"])
 
 

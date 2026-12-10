@@ -98,12 +98,14 @@ def test_a_card_answered_by_the_turn_cannot_run_later(client):
     # The user said No: the continuation carries the denial, and a Yes posted
     # afterwards (a stale tab, a retry) must not run the action.
     card_id = _card(session_id="s2", tool_use_id="tu_no")
-    cards.close_answered("s2", ["tu_no"])
+    other = _card(session_id="s2", tool_use_id="tu_no")
+    cards.close_pending("s2", [card_id])
 
     res = client.post("/api/approval/execute", json={"card_id": card_id}).json()
 
     assert res["ok"] is False
     assert ran == []
+    assert client.post("/api/approval/execute", json={"card_id": other}).json()["ok"]
 
 
 def test_a_card_the_server_never_showed_is_refused_with_a_reason(client):
@@ -118,7 +120,7 @@ def test_a_running_card_is_not_taken_twice():
     assert isinstance(cards.take(card_id), cards.Card)
     assert cards.take(card_id) == cards.TAKEN
     # The turn's answer arriving while it runs leaves the running record alone.
-    cards.close_answered("s1", ["tu_1"])
+    cards.close_pending("s1", [card_id])
     assert cards.take(card_id) == cards.TAKEN
     cards.finish(card_id)
     assert cards.take(card_id) == cards.UNKNOWN

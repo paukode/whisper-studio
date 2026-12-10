@@ -25,8 +25,12 @@ def migrate(conn: sqlite3.Connection) -> None:
     for name, path in session_paths.session_files():
         try:
             session = session_store.read_file(path, name)
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, RecursionError) as e:
             log.error("migration 031: %s is not readable and is left as it is (%s)", path, e)
             continue
-        if session_store.stamp_ids(session.chat_history):
+        if not session_store.stamp_ids(session.chat_history):
+            continue
+        try:
             session_store.write_file(session, path)
+        except (OSError, ValueError) as e:
+            log.error("migration 031: %s was not written and is left as it is (%s)", path, e)

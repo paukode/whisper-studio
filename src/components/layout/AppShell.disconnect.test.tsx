@@ -45,7 +45,6 @@ vi.mock('@/components/workspace/EditorTabs', () => ({ EditorTabs: () => null }))
 vi.mock('@/components/workspace/MonacoEditor', () => ({ MonacoEditor: () => null }));
 vi.mock('@/api/workspace', () => ({
   indexStatus: vi.fn().mockResolvedValue({ indexed: false, building: false }),
-  queryFile: vi.fn(),
 }));
 
 // The real TerminalPanel, with the xterm tab and the APIs stubbed.

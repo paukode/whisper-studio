@@ -16,9 +16,11 @@ from server.agents.providers.base import (
     AGENT_CALL_CONCURRENCY,
     CountsHook,
     ProviderTurn,
+    SendHook,
     TurnUsage,
     structured_from_text,
 )
+from server.infrastructure.model_dispatch import guarded_model_send
 
 log = logging.getLogger("whisper-studio")
 
@@ -54,6 +56,7 @@ class AnthropicBedrockAdapter:
         effort_label: str | None = None,
         force_structured: dict | None = None,
         on_counts: CountsHook | None = None,
+        before_send: SendHook | None = None,
     ) -> ProviderTurn:
         body: dict = {
             "anthropic_version": "bedrock-2023-05-31",
@@ -84,14 +87,10 @@ class AnthropicBedrockAdapter:
             if tools:
                 body["tools"] = tools
             if effort_label is not None:
-                from server.chat.infra import _get_chat_model_meta
                 from server.infrastructure.effort import api_effort_for
 
-                meta = _get_chat_model_meta().get(self.model_key, {})
                 body["thinking"] = {"type": "adaptive"}
-                body["output_config"] = {
-                    "effort": api_effort_for(effort_label, meta, self.model_key)
-                }
+                body["output_config"] = {"effort": api_effort_for(effort_label)}
                 from server.infrastructure.thinking_binding import drop_mismatched_thinking
 
                 drop_mismatched_thinking(body, self.model_id)
@@ -109,12 +108,13 @@ class AnthropicBedrockAdapter:
         def _invoke():
             from server.costs.capture import claude_invoke_counts
 
-            resp = bedrock.invoke_model(
-                modelId=self.model_id,
-                contentType="application/json",
-                accept="application/json",
-                body=request_body,
-            )
+            with guarded_model_send(before_send):
+                resp = bedrock.invoke_model(
+                    modelId=self.model_id,
+                    contentType="application/json",
+                    accept="application/json",
+                    body=request_body,
+                )
             # The call returned, so it was billed: its counts come from the
             # payload's usage, Bedrock's token-count headers, or characters /
             # 4 of what was posted and received, even when the body is

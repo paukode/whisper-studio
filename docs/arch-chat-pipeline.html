@@ -36,12 +36,15 @@
 
     <h2 id="the-request">The request</h2>
     <p>A turn is a <code>POST /api/chat</code> whose body carries the <code>question</code>, prior
-      <code>history</code>, the selected <code>model</code> and <code>effort_level</code>, the
+      <code>history</code>, the selected <code>model</code> and <code>effort_level</code>, the <code>ultracode</code> boolean, the
       <code>session_id</code>, any <code>attachment_ids</code>, and the
       <code>session_approvals</code> map (the categories you have already pre-approved this session,
       for example <code>{"write": "allow"}</code>). The response is an SSE stream, not a single JSON
       body: tokens and tool activity arrive as they happen. An approval continuation re-enters the
       same endpoint with an <code>approved_tool_result</code> instead of a fresh question.</p>
+    <p>The body also has <code>history_rev</code>, the version count of the chat history that the
+      window holds. The summary after a long turn uses this value (see
+      <a href="#compaction-persistence">Compaction &amp; persistence</a>).</p>
 
     <h2 id="busy-slot">The busy slot and mid-turn messages</h2>
     <p>A session may have only one turn in flight. The endpoint claims that slot
@@ -72,7 +75,7 @@
       <code>active_streams</code> holds the claim token; <code>heartbeats</code> holds the time of the
       last observed progress. The engine beats once per round, and <code>with_heartbeat</code> wraps
       the whole stream so it also beats on every chunk and every <b>30 seconds</b> of silence
-      (<code>KEEPALIVE_S</code>). A single tool call can outlast a round, so a team of agents working
+      (<code>KEEPALIVE_S</code>). A single tool call can outlast a round, so agents that work
       for an hour must not look abandoned. A slot whose last heartbeat is older than
       <b>900 seconds</b> (<code>STALE_AFTER_S</code>, above a single Bedrock read timeout) is
       presumed abandoned and reclaimed by the next turn. The pulse lives exactly as long as the
@@ -82,9 +85,12 @@
     <p>Before the model is ever called, the endpoint assembles everything the model will read:</p>
     <ul>
       <li><b>Latch the session config.</b> On the first turn, the region, the model catalog, the
-        default model, the default effort, and the permission mode are snapshotted, so mid-session
-        Settings changes never disrupt an in-flight conversation. The model and effort you pick in the
-        composer travel with each turn.</li>
+        default model, the default effort, the default state of the Ultracode switch, and the permission mode are snapshotted, so mid-session
+        Settings changes never disrupt an in-flight conversation. Each turn contains the model, the
+        effort and the state of the Ultracode switch that you set in the composer. While Ultracode
+        is active for a turn, the tools array contains the workflow tools and the system prompt
+        contains the directive for scripts. See
+        <a href="arch-ultracode.html#the-switch">The Ultracode switch</a>.</li>
       <li><b>Assemble the system prompt.</b> Base rules, the user's instructions and rules from <code class="path">~/.whisper</code>,
         and the <a href="arch-memory.html">memory</a> instructions are registered as
         named sections on a <code>PromptLayer</code>
@@ -298,8 +304,7 @@
       <li><b>A repeating cycle</b> of up to four distinct calls (<code>MAX_CYCLE_PERIOD</code>)
         repeated three times over (<code>CYCLE_REPEATS</code>).</li>
       <li><b>A per-turn cap</b> for a runaway-prone tool. The defaults are
-        <code>WebSearch</code> 50, <code>Agent</code> 50, <code>Team.create</code> 20 and
-        <code>Sleep</code> 10. The <code>tool_loop_caps</code> config key changes them. From the third
+        <code>WebSearch</code> 50, <code>Agent</code> 50 and <code>Sleep</code> 10. The <code>tool_loop_caps</code> config key changes them. From the third
         <code>Sleep</code> call in a turn (<code>SLEEP_NOTE_FROM</code>), each result has a note that
         points the model at <code>Job.wait</code> and <code>Workflow.wait</code>.</li>
     </ul>
@@ -322,7 +327,7 @@
         <tr><td><code>usage</code></td><td>Token counters, cost estimate, and remaining context (<code>context_used</code>/<code>context_max</code>).</td></tr>
         <tr><td><code>midturn_read</code></td><td>The server added a message that you sent during the turn to the model input. The frame gives the <code>text</code> of the message. The client closes the answer before this point and shows the message below it.</td></tr>
         <tr><td><code>round_discarded</code></td><td>The server stopped the current round before the model started its answer, and the next round adds your message. The client removes the reasoning text of the stopped round.</td></tr>
-        <tr><td><code>team_progress</code> / <code>team_results</code></td><td>Sub-agent and team events (spawn, progress, completion) and the final per-agent reports.</td></tr>
+        <tr><td><code>team_progress</code> / <code>team_results</code></td><td>Sub-agent events (spawn, progress, completion) and the final per-agent reports.</td></tr>
         <tr><td><code>grounding</code></td><td>Index-search metadata (folders searched, passages retrieved, and the id of the persisted sources behind the expandable chip).</td></tr>
         <tr><td><code>status</code></td><td>Coarse turn-setup stage. The stream opens from byte zero, so these frames replace a silent wait while condensation, grounding, and dispatch run. Every turn starts <code>preparing</code> then <code>connecting</code>.</td></tr>
         <tr><td><code>approval_request</code> / <code>user_question</code></td><td>The turn paused on an approval, or on an <code>AskUser</code>.</td></tr>
@@ -405,19 +410,20 @@
     <p>The settings that are part of the cache key do not change during a turn. The adapter reads
       the model ID, the effort, the output limit, and the system text one time, when the turn
       starts. A turn can continue after an approval card or a question card. That turn uses the
-      same adapter again, if the model, the effort, the mode, and the workspace did not change.
+      same adapter again, if the model, the effort, the Ultracode state, the mode, and the workspace
+      did not change.
       A last round that the time limit or the cost limit starts keeps the tools in the request.</p>
     <p>An error in the watch does not stop a turn. The watch writes the error to the log.</p>
 
     <h2 id="compaction-persistence">Compaction &amp; persistence</h2>
     <p>Compaction (<code class="path">server/chat/compaction.py</code>) runs before the first call
       when the history is already large, after each tool round, after an output-limit continuation, and when the provider
-      rejects a prompt as too long. Thresholds are per model: 95 percent of its usable input budget
+      rejects a prompt as too long. Thresholds are per model: 90 percent of its usable input budget
       triggers compaction, and the result must fit under 98 percent. The size is an estimate at 4
       characters for each token. A picture counts at the tokens the model bills for its pixels
       (<code class="path">server/chat/image_size.py</code>). On Claude, that is one token for each
       28 x 28 pixel patch. On GPT, that is 1.2 tokens for each 32 x 32 pixel patch. The true prompt size of
-      the last round also starts compaction when it is at 95 percent of the budget. Compaction has
+      the last round also starts compaction when it is at 90 percent of the budget. Compaction has
       one step: one summary call condenses the older messages and keeps the newest eight
       messages as they are. Compaction does not shorten a <code>tool_result</code> block of a
       turn that runs. Each changed byte of the history stops the prompt cache of the provider
@@ -454,12 +460,79 @@
       <code>[Old tool result cleared]</code> (<code>clear_idle_tool_results</code>). A new turn
       does not contain the tool results of earlier turns: the history of a new turn is the text of
       the conversation.</p>
-    <p>Automatic compaction changes only the request it runs for. The <code>/compact</code> command
+    <p>Compaction in a turn changes only the request it runs for. The <code>/compact</code> command
       (<code class="path">server/chat/compact_route.py</code>) is different: it always writes one
       summary of the whole history, with the user's optional note in the prompt, and appends it to
       the stored session as a backend-owned <code>compact_summary</code> row. On every later turn,
       <code>visible_chat_history</code> starts at the last such row and sends it as a user message,
       so the earlier rows never reach the model again.</p>
+    <p>Compaction in a turn starts at 90 percent on purpose. A summary in the middle of a task can
+      remove details that are necessary for the task. A turn that ends large gets its summary after
+      it ends, in the background (<code class="path">server/chat/turn_end_compaction.py</code>).</p>
+    <p>When a chat turn ends with its answer or at the round cap, the runner reads the true prompt
+      size of its last model call. If that size is more than <code>TURN_END_TOKENS</code> (250,000
+      tokens), one summary of the whole context of the turn starts. The context is the history at
+      the start of the turn, the tool calls and results, and the answer. The limit is the same for
+      all models. The context meter of the composer shows the same prompt size. An on-device
+      model can send more than one request in a round. The size is then the prompt of the last
+      request, not the sum.</p>
+    <p>A turn that stops for an approval card or a question card does not start a summary. The turn
+      does not wait for the summary, and the session is free for the next message. A context that
+      is too large for the summary model goes to the summary with a marker in the position of each
+      tool result.</p>
+    <p>The summary becomes a <code>compact_summary</code> row with <code>"background": true</code>,
+      the same type of row that <code>/compact</code> writes. The row has two values that give
+      its limit. <code>through</code> is the start of the last model call. <code>unread</code> is
+      the list of the ids of the rows that the turn did not read.</p>
+    <p>A message from another session, a report, or a result becomes a stored row immediately.
+      The server keeps a record of the rows that the turn read. The record has three parts:</p>
+    <ul>
+      <li>The ids of the rows in the <code>history</code> of the request.</li>
+      <li>The ids of the rows that the turn got from its mid-turn inbox.</li>
+      <li>The tasks for which the turn read the result with a tool call.</li>
+    </ul>
+    <p>The server does not use the time of a row. A row that the server stored after the
+      client made the request, and before the server received it, is not in the record.</p>
+    <p>A row that is not in the record is in <code>unread</code>. If the last stored summary
+      names a row in <code>unread</code> and the turn did not read that row, the new summary
+      names the row again. A row before the oldest row of the request stays in its position,
+      unless the last stored summary names it. The client sends the id of each row. When the
+      client decreases the history to the last 40 conversation rows, it keeps the summary and
+      the rows in <code>unread</code>
+      (<code class="path">src/hooks/chatStream/history.ts</code>).</p>
+    <p>Each turn has its own source: a turn id, the <code>history_rev</code>, and the row ids
+      of its request. The route gives the source to the turn at the start. A continuation after
+      a card uses the source of the paused turn. A Clear, a reset, or a newer turn can remove
+      the session slot from a turn. Such a turn reads nothing from the mid-turn inbox, closes
+      nothing, and starts no summary. An older turn does not stop the summary of a newer
+      turn.</p>
+    <p>The row goes before the first row that the summary does not hold. That is a row in
+      <code>unread</code>, or a row after <code>through</code> that is not an assistant row. If
+      there is no such row, the row goes at the end. Thus a message or a report that the turn did
+      not read stays after the summary, and the next prompt holds it one time. The client uses the
+      same rule (<code class="path">src/utils/compactSummaryPlace.ts</code>).</p>
+    <p>The time of the row is the time when the server stores it. The server keeps this time
+      between the times of the row before it and the row after it. Thus the times of the stored
+      rows agree with their sequence.</p>
+    <p>The server stores the row in the session and sends it on the session event channel (a
+      <code>compact_summary</code> frame). The chat shows the row as "Compacted in the background",
+      with the prompt size of the turn. The next turn starts from this row, as after
+      <code>/compact</code>. A new turn does not wait for the summary. A turn that starts before
+      the server stores the summary uses the full history.</p>
+    <p>A newer summary of the same session stops an older summary that is not complete. An edit, a
+      delete, a switch, or a Clear of the chat also stops the summary. The server does not store a
+      summary that becomes complete after one of these operations. The store compares the
+      <code>history_rev</code> of the session with the <code>history_rev</code> of the request of
+      the turn. Thus an operation while the turn runs also prevents the summary. A turn whose
+      request has no <code>history_rev</code> gets no summary. A failed
+      summary changes nothing. The backend log and the compaction record (trigger
+      <code>turn-end</code>) give the reason.</p>
+    <p>A summary from a cloud model has a cost. Immediately before the summary call, the server
+      examines the session cap and the daily cap (<code>check_budget</code>). This applies to each
+      summary: <code>/compact</code>, the summary in a turn, and the summary after a turn. If the
+      cost is at a cap, the server does not send the call and does not store a summary row. The
+      compaction record gives the message of the cap. A summary from an on-device model has no
+      cost, and the caps do not stop it.</p>
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg></span>
       <div class="callout__body"><p><b>A summary paraphrases; two things must not be paraphrased.</b>
@@ -471,7 +544,9 @@
         turns later. Synthetic user rows the loop itself wrote (reminders, gate feedback, mid-turn
         wrappers) are excluded. Alongside them goes an <b>anchor index</b>: file paths, PR and issue
         numbers, commit SHAs, URLs, and error strings extracted mechanically, exactly as they
-        appeared. A recovery pointer says the rest is not lost: the full history is still on disk and
+        appeared. A path that has a space in a name is in the index as a whole path when it is on
+        the disk. A path that starts with a placeholder (<code>...</code>) is not in the index.
+        Commit SHAs come from the messages only, not from the output of commands. A recovery pointer says the rest is not lost: the full history is still on disk and
         <code>SessionSearch</code> can pull any message back verbatim.</p></div>
     </div>
     <p>When the turn ends, the SPA saves the session with <code>PUT /api/sessions/{id}</code> after
@@ -481,7 +556,7 @@
       prompt sees of those rows. A <code>cron_event</code> row renders in the chat and is dropped
       before the prompt, so it never inflates the token bill. Four roles are
       translated rather than dropped: a <code>session_message</code> from another session becomes a
-      user turn; an <code>agent_report</code> becomes a user turn that names the team, the reason the
+      user turn; an <code>agent_report</code> becomes a user turn that names the agents, the reason the
       reports arrived with no turn running, each agent's stop reason and rounds used, and the
       <code>Job.output &lt;id&gt;</code> pointer to its full record, with an instruction to relay what
       matters and how confident each report is; an <code>agent_answer</code> becomes the assistant's
@@ -507,6 +582,7 @@
       <dt><code class="path">server/chat/loop_guard.py</code></dt><dd>Repeated-call, repeated-failure, and cycle detection, plus the per-turn tool caps.</dd>
       <dt><code class="path">server/prompts/__init__.py</code></dt><dd><code>PromptLayer</code> and the static/dynamic split that keeps the cached prefix stable.</dd>
       <dt><code class="path">server/chat/compaction.py</code></dt><dd>History compaction: it writes one summary, and it clears old tool results only after a pause of 60 minutes. It fails closed only after a rejected prompt. <code>compaction_anchors.py</code> supplies the verbatim user messages and the anchor index.</dd>
+      <dt><code class="path">server/chat/turn_end_compaction.py</code></dt><dd>The summary after a chat turn that ends above 250,000 prompt tokens. It runs in the background and stores a <code>compact_summary</code> row at its position in the session. A cut or a Clear of the chat stops it. A summary from a cloud model does not start when the cost is at a cost cap.</dd>
       <dt><code class="path">server/tool_router.py</code></dt><dd>Pure tool dispatch.</dd>
       <dt><code class="path">server/tool_executor.py</code></dt><dd>Batching, permissions, hooks, result shaping.</dd>
       <dt><code class="path">server/tool_approvals.py</code></dt><dd>The approval gate: inline runs, session rules, and the approval card.</dd>

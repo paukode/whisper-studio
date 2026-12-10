@@ -44,7 +44,6 @@ _HISTORY_LIMIT = 256
 DEFAULT_CAPS: dict[str, int] = {
     "WebSearch": 50,
     "Agent": 50,
-    "Team.create": 20,
     # Sleep-polling background work wastes a round per check; Job.wait and
     # Workflow.wait block in one call instead. The cap ends a runaway poll.
     "Sleep": 10,
@@ -69,8 +68,7 @@ REPEATABLE_TOOLS: frozenset[str] = frozenset(
         "Job.wait",
         "Workflow.wait",
         "Sleep",
-        "receive_messages",
-        "ListAgents",
+        "Job.list",
         "Workflow.status",
         "Cron.list",
         "Preview.logs",

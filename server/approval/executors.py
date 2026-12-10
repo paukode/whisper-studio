@@ -41,7 +41,66 @@ def _changeable(full: str, ws: str, payload: dict) -> bool:
     return workspace.ws_path_changeable(full, ws, payload.get("session_id"), bypass_now())
 
 
-async def _do_write(payload: dict) -> ApprovalOutcome:
+def _read_as_handlers_do(full: str) -> str | None:
+    """The file as the write handlers read it (text mode, bad bytes
+    replaced), or None when it cannot be read."""
+    try:
+        with open(full, errors="replace") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def _fresh_content(
+    payload: dict, full: str, path: str, content: str
+) -> tuple[str, dict] | ApprovalOutcome:
+    """The content to write and the payload to report from, checked against
+    the file as it is right now.
+
+    ``original`` is the text the handler built ``content`` from. When the
+    file still holds it, nothing changes. When it changed, an Edit is
+    applied again to the current text (two Edits of one file in one reply
+    both land); a write that cannot be applied again, or an edit whose old
+    text is gone, is refused as a conflict so the model reads the file
+    again. A payload with no ``original`` (a write prepared without one)
+    is written as it is."""
+    from server import workspace
+    from server.workspace.executors import EditMismatch, apply_edit
+
+    prepared = payload.get("original")
+    if not isinstance(prepared, str):
+        return content, payload
+    current = _read_as_handlers_do(full) if os.path.isfile(full) else None
+    if current == prepared:
+        return content, payload
+    conflict = (
+        f"Error: {path} changed after this write was prepared, so it was not written. "
+        "Read the file again and redo the change on its current text."
+    )
+    if current is None or not payload.get("edit") or not payload.get("old_string"):
+        return ApprovalOutcome(ok=False, error=conflict)
+    try:
+        redone, count, _ = apply_edit(
+            current,
+            path,
+            payload["old_string"],
+            payload.get("new_string", ""),
+            bool(payload.get("replace_all")),
+        )
+    except EditMismatch as e:
+        return ApprovalOutcome(ok=False, error=f"{conflict} ({str(e).removeprefix('Error: ')})")
+    return workspace._normalize_lf(redone), {**payload, "replacements": count}
+
+
+async def _do_create(payload: dict) -> ApprovalOutcome:
+    """Write.create: make the file only if nothing is at its path. The tool
+    saw the path free when it prepared the request, but the request can wait
+    (on a card, behind other calls), and a file saved there in the meantime
+    is not replaced."""
+    return await _do_write(payload, create=True)
+
+
+async def _do_write(payload: dict, *, create: bool = False) -> ApprovalOutcome:
     from server import workspace
 
     ws = workspace.get_workspace_path() or workspace.scratch_work_root(payload.get("session_id"))
@@ -69,6 +128,15 @@ async def _do_write(payload: dict) -> ApprovalOutcome:
                     "secret value."
                 ),
             )
+    # The write was prepared from the file as the handler read it. Another
+    # write in the same reply, a card answered later or an outside program
+    # may have changed it since: an edit is applied again to the file as it
+    # is now, and a whole-file write is refused, never written over the
+    # change (_fresh_content).
+    fresh = _fresh_content(payload, full, path, content)
+    if isinstance(fresh, ApprovalOutcome):
+        return fresh
+    content, payload = fresh
     # The file before the write: the undo copy (its exact bytes), and the
     # old side of the diff stats and the stored edit below. Empty for a
     # created file; None for a file that exists but could not be read, whose
@@ -78,7 +146,7 @@ async def _do_write(payload: dict) -> ApprovalOutcome:
     # shows in the diff, as git counts it.
     original: str | None = ""
     before: bytes | None = None
-    created = not os.path.isfile(full)
+    created = create or not os.path.isfile(full)
     if not created:
         try:
             with open(full, "rb") as f:
@@ -87,8 +155,24 @@ async def _do_write(payload: dict) -> ApprovalOutcome:
         except Exception:
             original = None
     try:
-        workspace._atomic_write_text(full, content)
+        if create:
+            # Create if absent, as one step: no test of the path comes first.
+            workspace._create_new_text(full, content)
+        else:
+            workspace._atomic_write_text(full, content)
     except Exception as e:
+        if create and isinstance(e, FileExistsError) and os.path.lexists(full):
+            from server.tool_surface import mention
+
+            return ApprovalOutcome(
+                ok=False,
+                error=(
+                    f"{path} was not created: a file with this path already exists (it "
+                    "appeared after this create was prepared). The file was not changed. "
+                    f"Read it, then use {mention('Write.replace')} or "
+                    f"{mention('Edit')} if you must change it."
+                ),
+            )
         return ApprovalOutcome(ok=False, error=f"Write failed: {e}")
     from server.index.citations import created_file_link
 
@@ -328,12 +412,32 @@ async def _do_save_to_path(payload: dict) -> ApprovalOutcome:
         )
 
     size = os.path.getsize(real_staged)
-    try:
-        os.makedirs(os.path.dirname(real_dest), exist_ok=True)
-        # A move to another volume copies the bytes.
-        await asyncio.to_thread(shutil.move, real_staged, real_dest)
-    except Exception as e:
-        return ApprovalOutcome(ok=False, error=f"Move failed: {e}")
+    if payload.get("create_only"):
+        # Write.create: the file is made only if nothing is at the path. The
+        # path was free when the tool ran, but the card can wait, and a file
+        # saved there in the meantime is not replaced (_create_new_file).
+        try:
+            await asyncio.to_thread(_create_new_from, real_staged, dest)
+        except FileExistsError:
+            from server.tool_surface import mention
+
+            return ApprovalOutcome(
+                ok=False,
+                error=(
+                    f"{dest} was not created: a file with this path already exists (it "
+                    "appeared after this create was prepared). The file was not changed. "
+                    f"Read it, then use {mention('Edit')} if you must change it."
+                ),
+            )
+        except Exception as e:
+            return ApprovalOutcome(ok=False, error=f"Write failed: {e}")
+    else:
+        try:
+            os.makedirs(os.path.dirname(real_dest), exist_ok=True)
+            # A move to another volume copies the bytes.
+            await asyncio.to_thread(shutil.move, real_staged, real_dest)
+        except Exception as e:
+            return ApprovalOutcome(ok=False, error=f"Move failed: {e}")
     # Best-effort cleanup of the now-empty per-file staging subdirectory.
     try:
         os.rmdir(os.path.dirname(real_staged))
@@ -363,6 +467,20 @@ async def _do_save_to_path(payload: dict) -> ApprovalOutcome:
         ws = workspace.get_workspace_path() or None
         model_note = await asyncio.to_thread(after_write.after_write, ws, real_dest) or None
     return ApprovalOutcome(ok=True, output=output, model_note=model_note)
+
+
+def _create_new_from(staged: str, dest: str) -> None:
+    """Copy the staged file to ``dest`` as a create that never replaces
+    (server/workspace/paths.py's _create_new_file), then drop the staged
+    copy: it is moved, not duplicated."""
+    from server.workspace.paths import _create_new_file
+
+    with open(staged, "rb") as src:
+        _create_new_file(dest, lambda f: shutil.copyfileobj(src, f))
+    try:
+        os.remove(staged)
+    except OSError as e:
+        log.warning("save %s: staged copy %s not removed: %s", dest, staged, e)
 
 
 async def _do_enter_worktree(payload: dict) -> ApprovalOutcome:
@@ -602,8 +720,16 @@ async def _do_mcp_tool_call(payload: dict) -> ApprovalOutcome:
     arguments = payload.get("arguments") or {}
     if not tool_key:
         return ApprovalOutcome(ok=False, error="tool_key is required")
-    output = await mcp_manager.execute_approved_tool_call(tool_key, arguments)
-    if isinstance(output, str) and output.startswith("[MCP Error]"):
+    session_id = payload.get("session_id")
+    output = await mcp_manager.execute_approved_tool_call(
+        tool_key,
+        arguments,
+        session_id=str(session_id) if session_id else None,
+        agent=bool(payload.get("__agent__")),
+    )
+    from server.security.outside_content import unframe
+
+    if isinstance(output, str) and unframe(output).startswith("[MCP Error]"):
         return ApprovalOutcome(ok=False, error=output)
     return ApprovalOutcome(ok=True, output=output)
 

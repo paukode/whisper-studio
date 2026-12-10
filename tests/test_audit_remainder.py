@@ -12,6 +12,7 @@
 
 from server.infrastructure.effort import (
     api_effort_for,
+    can_orchestrate,
     effort_levels_for,
     effort_tier_for,
     infer_effort_tier,
@@ -72,9 +73,9 @@ def test_renamed_opus_5_keeps_its_full_ladder_and_wire_value():
     assert effort_tier_for(meta, "my-opus") == "full"
     levels = effort_levels_for(meta, "my-opus")
     assert "extra" in levels  # the rung it used to lose
-    assert "ultracode" in levels
-    # And ultracode rides xhigh again rather than degrading to max.
-    assert api_effort_for("ultracode", meta, "my-opus") == "xhigh"
+    assert api_effort_for("extra") == "xhigh"
+    # And the renamed entry keeps the capability its ladder brings.
+    assert can_orchestrate(meta, "my-opus") is True
 
 
 def test_explicit_effort_tier_still_wins_over_both_key_and_id():
@@ -102,7 +103,9 @@ def test_haiku_gets_effort_from_5_5_on_and_the_id_decides():
     meta = {"id": "global.anthropic.claude-haiku-5-5", "supports_ultracode": False}
     levels = effort_levels_for(meta, "haiku")
     assert "extra" in levels
-    assert "ultracode" not in levels
+    # Haiku 5.5 has the full ladder and no orchestration.
+    assert can_orchestrate(meta, "haiku") is False
+    assert can_orchestrate({"id": meta["id"]}, "haiku") is True  # the flag decided it
 
 
 # ── #11: the downgrade event is declared on the wire contract ───────────────

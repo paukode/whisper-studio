@@ -102,8 +102,8 @@ def test_broadcast_scoped_to_sender_session():
     bus.create_mailbox("a2", session_id="sess-1")
     bus.create_mailbox("b1", session_id="sess-2")
 
-    n = bus.broadcast("a1", "hello team", "sess-1")
-    assert n == 1  # only a2, never sess-2's agent
+    sent = bus.broadcast("a1", "hello team", "sess-1")
+    assert [m.to_id for m in sent] == ["a2"]  # never sess-2's agent
     assert len(bus.receive("a2")) == 1
     assert bus.receive("b1") == []
 

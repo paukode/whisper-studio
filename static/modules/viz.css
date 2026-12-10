@@ -67,6 +67,30 @@
     background: transparent;
 }
 
+/* A click shows the visual larger (VizZoom in VizCard.tsx). */
+.viz-card-body.is-zoomable,
+.viz-frame { cursor: zoom-in; }
+
+.viz-zoom {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4vh 4vw;
+    background: color-mix(in srgb, var(--bg-primary) 88%, transparent);
+    cursor: zoom-out;
+    overflow: hidden;
+}
+
+.viz-zoom-img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    border-radius: var(--radius-sm);
+}
+
 /* ---- Resize grip (MediaResize.tsx): diagrams, charts, screenshots ---------
  * Quiet until the picture is hovered, like the export actions. The backing
  * tile keeps the mark visible on a light diagram and a dark screenshot. */

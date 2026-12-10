@@ -156,7 +156,7 @@ describe('streaming/committed grouping parity', () => {
 
   // The same frames through the real parser: the live rows a stream leaves
   // in the store, and the rows a card commits, group alike, one per round.
-  const SETTINGS: TurnModelSettings = { model: 'test-model', effort_level: 'normal' };
+  const SETTINGS: TurnModelSettings = { model: 'test-model', effort_level: 'normal', ultracode: false };
   const sseResponse = (frames: unknown[]) => {
     const enc = new TextEncoder();
     const body = [...frames.map((f) => `data: ${JSON.stringify(f)}\n\n`), 'data: [DONE]\n\n'].join('');
@@ -250,12 +250,12 @@ describe('tool icon coverage', () => {
     'Remember',
     'Browser', 'Preview.logs', 'Preview.start',
     'Cron.run', 'Cron.update',
-    'Tasks', 'Job.status', 'Job.output', 'Job.stop',
+    'Tasks', 'Job.status', 'Job.output', 'Job.stop', 'Job.list',
     'Diagnostics',
     'Skill.run', 'Skill.list', 'Workflow.run', 'Workflow.status',
     'Visual.chart', 'Plan',
     'Artifact.create', 'SaveFile', 'AnalyzeDocument', 'SummarizeTranscript',
-    'Agent', 'SendMessage.agent', 'Notify', 'ListAgents',
+    'Agent', 'SendMessage.agent', 'Notify',
     'AwsCli', 'Config.set', 'McpResources.list', 'Sleep',
     'SessionSearch', 'ListSessions', 'NotebookEdit', 'ToolScript',
     'Worktree.create', 'Worktree.diff', 'GraphQuery',

@@ -243,7 +243,7 @@ def small_models_with_tools() -> list[str]:
     Installs made before the threshold existed all carry ``supports_tools`` True,
     because that was the hardcoded default, including 1-3B models that answer a
     plain "hey" with a raw JSON tool call. New installs get the right value, and
-    startup never edits the user's file, so these are reported instead
+    startup does not edit the user's file for them, so these are reported instead
     (small_model_tool_notices) and the user decides.
     """
     raw = config_mod._load_user_config()

@@ -42,6 +42,7 @@ from server.infrastructure.config import router as config_router
 from server.infrastructure.config_raw_routes import router as config_raw_router
 from server.infrastructure.data_retention import router as data_retention_router
 from server.infrastructure.feature_flags import router as feature_flags_router
+from server.infrastructure.log_format import configure_logging
 from server.infrastructure.paths import bootstrap_home
 from server.infrastructure.sessions import router as sessions_router
 from server.lsp_proxy import router as lsp_proxy_router
@@ -71,7 +72,7 @@ from server.websocket import router as ws_router
 from server.workflows.routes import router as workflows_router
 from server.workspace import router as workspace_router
 
-logging.basicConfig(level=logging.INFO)
+configure_logging()
 log = logging.getLogger("whisper-studio")
 
 # ── Packaged-app bootstrap ───────────────────────────────────────────────────
@@ -203,7 +204,7 @@ _import_hub_once()
 # Import executor modules to trigger registration. Each module registers
 # tool executors as a side effect of being imported. A module that fails to
 # import stops the boot with its traceback (every dependency is pinned).
-import importlib  # noqa: E402 (must come after logging.basicConfig)
+import importlib  # noqa: E402 (must come after configure_logging)
 
 _EXECUTOR_MODULES = (
     "server.executors.web",
@@ -367,8 +368,10 @@ def _old_config_notice_list() -> list[tuple[str, str]]:
 def _report_old_config() -> None:
     """Say at startup that an old config file, key or value is ignored, instead
     of skipping it quietly: a log line on every start, and a bell notification
-    the first time only (record_notification_once). Startup never writes the
-    user's config.user.json; the user decides what to change."""
+    the first time only (record_notification_once). This report never writes
+    the user's config.user.json; the user decides what to change. (The one
+    startup write to that file for an old value is a numbered migration that
+    converts a retired value once: server/migrations/033.)"""
     from server.notifications import record_notification_once
 
     for title, message in _old_config_notice_list():
@@ -414,8 +417,10 @@ async def lifespan(app):
 
     reconcile_orphans()
     # Old settings (an old config.json, retired keys and values, small on-device
-    # models still set to call tools) are reported, never rewritten: startup
-    # leaves config.user.json exactly as the user saved it.
+    # models still set to call tools) are reported, never rewritten: apart
+    # from a numbered migration that converts a retired value once (033, run
+    # by run_migrations above), startup leaves config.user.json exactly as
+    # the user saved it.
     _report_old_config()
     init_skills()
     init_plugins(app)

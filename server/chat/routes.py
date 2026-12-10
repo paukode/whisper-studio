@@ -75,23 +75,28 @@ from .local_refusals import unknown_model_message  # noqa: E402
 log = logging.getLogger("whisper-studio")
 
 
-def _prepend_grounding_event(resp, meta):
+def _prepend_grounding_event(resp, meta, downgrade=None):
     """Emit one ``grounding`` SSE frame at the head of a local turn's stream so
     the UI can show "grounded in N folders / M passages". Wrapping the
     response's body iterator avoids threading the meta through the local stream
     function. ``meta`` is None on approval-resume turns (grounding isn't
-    recomputed there) and when nothing was searched, so the response passes
-    through untouched. The cloud path emits this frame from inside
-    ``guarded_stream`` instead. Either way the session's busy slot is released
-    by ``staged_stream``, which wraps both.
+    recomputed there) and when nothing was searched. ``downgrade`` is the
+    ``turn_downgrade`` frame of a local turn that asked for Ultracode (an
+    on-device model never orchestrates); None for every other local turn.
+    With neither, the response passes through untouched. The cloud path emits
+    both frames from inside ``guarded_stream`` instead. Either way the
+    session's busy slot is released by ``staged_stream``, which wraps both.
     """
-    if not meta:
+    if not meta and not downgrade:
         return resp
     inner = resp.body_iterator
 
     async def _gen():
         try:
-            yield f"data: {ndjson_dumps({'grounding': meta})}\n\n"
+            if meta:
+                yield f"data: {ndjson_dumps({'grounding': meta})}\n\n"
+            if downgrade:
+                yield f"data: {ndjson_dumps({'turn_downgrade': downgrade})}\n\n"
             async for chunk in inner:
                 yield chunk
         finally:
@@ -303,7 +308,11 @@ async def reset_chat_session(session_id: str):
 async def models_endpoint():
     from server.chat.infra import mode_chat_catalog
     from server.infrastructure.config import load_config
-    from server.infrastructure.effort import default_effort_for, effort_levels_for
+    from server.infrastructure.effort import (
+        can_orchestrate,
+        default_effort_for,
+        effort_levels_for,
+    )
     from server.model_browser import disk_sync
 
     # The picker lists local models from the config; match it to the disk
@@ -345,7 +354,9 @@ async def models_endpoint():
                 # command, and switch-time clamping from these.
                 "effort_levels": levels,
                 "default_effort": default_effort_for(m, k),
-                "supports_ultracode": "ultracode" in levels,
+                # Whether the Ultracode switch has an effect for this model
+                # (the same check the turn runs: effort.can_orchestrate).
+                "supports_ultracode": can_orchestrate(m, k),
             }
         )
     return {
@@ -844,6 +855,16 @@ async def generate_title_endpoint(request: Request):
 @router.post("/api/chat")
 async def chat_endpoint(request: Request):
     body = await request.json()
+    # An effort label the app does not know is refused here, before the turn
+    # claims the session: it would otherwise run at the default level without
+    # a word.
+    from server.infrastructure.effort import unknown_effort_message
+
+    _effort_refusal = unknown_effort_message(body.get("effort_level"))
+    if _effort_refusal:
+        return JSONResponse(
+            {"error": _effort_refusal, "error_code": "UNKNOWN_EFFORT_LEVEL"}, status_code=400
+        )
     question = body.get("question", "")
     transcript = body.get("transcript", "")
     chat_history = body.get("history", [])
@@ -868,10 +889,12 @@ async def chat_endpoint(request: Request):
     # client closed those cards and names them here, and this turn resumes
     # the paused one with them closed plus the message (server/chat/resume.py).
     skipped_cards = (
-        [str(i) for i in body.get("skipped_cards") or [] if isinstance(i, str) and i]
-        if approved_tool_result is None and not runtime_wake
-        else []
+        body.get("skipped_cards", []) if approved_tool_result is None and not runtime_wake else []
     )
+    if not isinstance(skipped_cards, list) or not all(
+        isinstance(i, str) and i for i in skipped_cards
+    ):
+        return JSONResponse({"error": "Skipped cards must name their card ids."}, status_code=400)
     if runtime_wake:
         from server.tasks.wake import WAKE_PROMPT
 
@@ -910,48 +933,109 @@ async def chat_endpoint(request: Request):
     # the user nothing was sent.
     is_new_turn = approved_tool_result is None
     midturn_only = bool(body.get("midturn"))
-    _busy_since = stream_slot.active_streams.get(session_id)
-    _now = time.monotonic()
-    _last_seen = stream_slot.heartbeats.get(session_id, _busy_since)
-    _slot_live = stream_slot.is_live(session_id, _now)
-    _turn_ending = False
-    if runtime_wake and _slot_live:
-        # A turn started meanwhile (another window, or the user): it carries
-        # the results in its history, and the wake text is no user message
-        # to fold into it.
-        return JSONResponse(
-            {"queued_into_running_turn": False, "error": "session_busy"}, status_code=409
-        )
-    if is_new_turn and _slot_live:
-        from server.chat.engine.midturn_inbox import push as _push_midturn
+    # A request sent before a Clear or another versions operation is
+    # refused before any of it is queued or starts a turn. The check and
+    # the push or the claim below run under the session's store lock with
+    # no await between them, so the operation cannot land in between
+    # (server/chat/request_rev.py).
+    from server.chat import request_rev
 
-        if _push_midturn(session_id, question):
-            return JSONResponse({"queued_into_running_turn": True})
-        # The running turn has already taken its last look at the inbox and
-        # is ending: queued, this text would never be read. It is not running
-        # any more for this message, which starts the next turn instead.
-        _turn_ending = True
-    if midturn_only:
-        return JSONResponse(
-            {"queued_into_running_turn": False, "error": "no_running_turn"}, status_code=409
-        )
-    if _turn_ending:
-        log.info("Session %s: the running turn is ending; starting the next one", session_id)
-    elif _busy_since is not None and not _slot_live:
-        log.warning(
-            "Reclaiming stale stream slot for session %s (age %.0fs)",
-            session_id,
-            _now - _last_seen,
-        )
-    stream_token: float = _now
-    stream_slot.claim(session_id, stream_token, fresh=is_new_turn)
-    superseded_pause = None
-    if is_new_turn:
-        # A new turn ends the turn a card paused. With skipped_cards it
-        # continues that turn (kept here); otherwise a later answer to the
-        # card resumes over the history the client sends, which holds this
-        # turn too, never over the paused turn's older messages.
-        superseded_pause = paused_sessions.pop(session_id, None)
+    with request_rev.held(session_id, body) as _refused:
+        if _refused is not None:
+            return _refused
+        _busy_since = stream_slot.active_streams.get(session_id)
+        _now = time.monotonic()
+        _last_seen = stream_slot.heartbeats.get(session_id, _busy_since)
+        _slot_live = stream_slot.is_live(session_id, _now)
+        _turn_ending = False
+        if runtime_wake and _slot_live:
+            # A turn started meanwhile (another window, or the user): it carries
+            # the results in its history, and the wake text is no user message
+            # to fold into it.
+            return JSONResponse(
+                {"queued_into_running_turn": False, "error": "session_busy"}, status_code=409
+            )
+        from server.tasks import delivery
+
+        if runtime_wake and not delivery.wake_has_news(session_id, body.get("runtime_wake")):
+            # The chat has every result this wake names (a turn read them with
+            # a call of its own, from its inbox or in its history): a turn for
+            # them would answer a second time. No turn, no model call, no row.
+            log.info("Session %s: wake refused, the chat has every result it names", session_id)
+            return JSONResponse(
+                {"queued_into_running_turn": False, "error": delivery.NOTHING_TO_REPORT},
+                status_code=409,
+            )
+        # Bind a resume to one pause before setup can yield. A late answer
+        # (including a skipped card) cannot take a different turn's pause,
+        # nor take a running turn's slot while it has no card to answer.
+        answers = []
+        if not is_new_turn:
+            answers = (
+                approved_tool_result
+                if isinstance(approved_tool_result, list)
+                else [approved_tool_result]
+            )
+            if not answers or not all(isinstance(a, dict) for a in answers):
+                return JSONResponse(
+                    {"error": "A card answer must name a tool call."}, status_code=400
+                )
+        paused = paused_sessions.get(session_id)
+        resuming = not is_new_turn or bool(skipped_cards)
+        if resuming:
+            card_ids = skipped_cards or [a.get("tool_use_id") for a in answers]
+            card_calls = (paused or {}).get("card_calls", {})
+            if (_slot_live and (paused is None or paused.get("slot_token") != _busy_since)) or (
+                paused is not None
+                and not all(isinstance(i, str) and i in card_calls for i in card_ids)
+            ):
+                refusal = {"error": "That card does not belong to the current turn."}
+                if skipped_cards:
+                    # A mixed batch did not resume anything. Only discard ids
+                    # absent from this pause, not genuine skips in a busy slot.
+                    refusal["rejected_skip_ids"] = [i for i in skipped_cards if i not in card_calls]
+                return JSONResponse(refusal, status_code=409)
+            if paused is not None:
+                # Never take a provider id from the request: even a real tool
+                # result in this batch need not be one that showed a card.
+                answers = [{**a, "tool_use_id": card_calls[a["tool_use_id"]]} for a in answers]
+                skipped_cards = [card_calls[i] for i in skipped_cards]
+        if is_new_turn and _slot_live and not (skipped_cards and paused):
+            from server.chat.engine.midturn_inbox import push as _push_midturn
+
+            if _push_midturn(session_id, question):
+                return JSONResponse({"queued_into_running_turn": True})
+            # The running turn has already taken its last look at the inbox and
+            # is ending: queued, this text would never be read. It is not running
+            # any more for this message, which starts the next turn instead.
+            _turn_ending = True
+        if midturn_only:
+            return JSONResponse(
+                {"queued_into_running_turn": False, "error": "no_running_turn"}, status_code=409
+            )
+        if _turn_ending:
+            log.info("Session %s: the running turn is ending; starting the next one", session_id)
+        elif _busy_since is not None and not _slot_live:
+            log.warning(
+                "Reclaiming stale stream slot for session %s (age %.0fs)",
+                session_id,
+                _now - _last_seen,
+            )
+        stream_token: float = _now
+        # A skip brings new user text but runs on the paused messages, not
+        # the posted history. Keep this turn's inbox and its record of reads.
+        fresh_history = is_new_turn and (not skipped_cards or paused is None)
+        stream_slot.claim(session_id, stream_token, fresh=fresh_history)
+        if not resuming and paused is not None:
+            approval_cards.close_pending(session_id, paused.get("card_calls", {}))
+            paused_sessions.pop(session_id)
+            paused = None
+    # Messages, latched adapter and summary source come from the same pause.
+    from server.chat import turn_end_compaction
+
+    turn_source = turn_end_compaction.bind_source(
+        body.get("history_rev"), chat_history, resumed=(paused or {}).get("turn_source")
+    )
 
     def _heartbeat() -> None:
         stream_slot.beat(session_id, stream_token)
@@ -1103,6 +1187,12 @@ async def chat_endpoint(request: Request):
                 mode=_model_mode,
             )
             _refusal_code = "LOCAL_MODE_CLOUD_MODEL" if model_key else "NO_CHAT_MODEL"
+        if _refusal is None and force_skill:
+            # A skill whose file sets user-invocable: false is not run by /name.
+            from server.skill_invoke import user_refusal
+
+            _refusal = user_refusal(force_skill)
+            _refusal_code = "SKILL_NOT_USER_INVOCABLE"
         if _refusal:
             if grounding_task is not None:
                 grounding_task.cancel()
@@ -1113,7 +1203,7 @@ async def chat_endpoint(request: Request):
         # (above) leaves the wake to answer.
         from server.agents import wake as _wake
 
-        _wake.yield_to_chat_turn(session_id, fresh=is_new_turn)
+        _wake.yield_to_chat_turn(session_id, fresh=fresh_history)
 
         # Plan mode — single source of truth is the permissions mode setting.
         plan_mode = is_plan_mode()
@@ -1123,20 +1213,20 @@ async def chat_endpoint(request: Request):
         # change applies immediately), then clamped to what this model supports
         # using Claude Code's nearest-lower fallback. Adaptive-thinking models
         # honour it via output_config.effort; effort-less models (Haiku) send
-        # neither thinking nor effort. Ultracode additionally orchestrates — see
-        # build_system_prompt(ultracode=...).
+        # neither thinking nor effort. Ultracode is a separate switch, resolved
+        # below: it adds workflow orchestration at whatever level this is.
         from server.infrastructure.effort import (
+            can_orchestrate,
             clamp_effort,
             default_effort_for,
             effort_levels_for,
-            is_ultracode,
             normalize_effort,
         )
 
         # Read the metadata from the same catalog the model resolved against
         # (_turn_catalog): LATCHED first, since chat_model_meta is a latched field
         # and a model defined only in the workspace's .whisper/settings.json
-        # carries its own effort tier and ultracode capability there. Going back to
+        # carries its own effort tier and orchestration capability there. Going back to
         # the global config would resolve that model against metadata it does not
         # have and silently downgrade it. Keys the latch does not know (a local
         # model downloaded mid-session) come from the live workspace catalog.
@@ -1148,28 +1238,47 @@ async def chat_endpoint(request: Request):
             or default_effort_for(_model_meta, model_key)
         )
         effort_label = clamp_effort(_requested_effort, _allowed_effort)  # None ⇒ no effort
-        ultracode_active = is_ultracode(effort_label)
+
+        # The Ultracode switch. A key in the body wins, an explicit false
+        # included (never "body or config": false would fall through to a true
+        # in config); with no key the latched config value applies. Only the
+        # JSON value true is on. The switch then holds only for a model that
+        # can orchestrate, checked on the model the turn really runs on (after
+        # the budget fallback above): this is the one place the turn decides,
+        # and TurnContext.ultracode carries it to the engine.
+        _ultracode_requested = (
+            body.get("ultracode") if "ultracode" in body else session_config.get("ultracode")
+        ) is True
+        ultracode_active = _ultracode_requested and can_orchestrate(_model_meta, model_key)
 
         # A budget fallback swaps the model BEFORE effort is resolved, so the
-        # clamp above can quietly drop the turn's reasoning (ultracode → max, or
-        # away entirely on a model with no effort ladder) while the composer still
-        # shows what the user picked. Surface both halves as one event so the
-        # downgrade is visible rather than inferred from a cheaper-looking bill.
+        # clamp above can quietly drop the turn's reasoning (extra → high, or
+        # away entirely on a model with no effort ladder), and the capability
+        # check can switch Ultracode off, while the composer still shows what
+        # the user picked. Surface all of it as one event so the downgrade is
+        # visible rather than inferred from a cheaper-looking bill.
         _downgrade = None
-        if _requested_model_key != model_key or _requested_effort != (effort_label or ""):
+        _model_changed = _requested_model_key != model_key
+        _effort_changed = _requested_effort != (effort_label or "")
+        _ultracode_dropped = _ultracode_requested and not ultracode_active
+        if _model_changed or _effort_changed or _ultracode_dropped:
             _downgrade = {
                 "requested_model": _requested_model_key,
                 "effective_model": model_key,
                 "requested_effort": _requested_effort,
                 "effective_effort": effort_label or "none",
-                "model_changed": _requested_model_key != model_key,
-                "effort_changed": _requested_effort != (effort_label or ""),
+                "model_changed": _model_changed,
+                "effort_changed": _effort_changed,
                 "reason": (
                     "model fallback"
-                    if _requested_model_key != model_key
+                    if _model_changed
                     else "model does not support the requested effort"
+                    if _effort_changed
+                    else "model cannot run workflows"
                 ),
             }
+            if _ultracode_dropped:
+                _downgrade["ultracode_dropped"] = True
 
         # The project's instructions and rules from ~/.whisper/rules/<slug>/.
         whisper_md_context = get_whisper_md_context(ws_path)
@@ -1320,22 +1429,22 @@ async def chat_endpoint(request: Request):
         # The adapter of the turn this request continues (tool_rounds.py).
         _latched_turn = None
 
-        if approved_tool_result:
-            # Continuation turn. `approved_tool_result` accepts two shapes:
-            #   1. A single dict {tool_use_id, content}     — approval flow,
-            #                                                 single AskUser
-            #   2. A list of those dicts                     — multi-question batch
-            #                                                 submit (tabbed card)
-            if isinstance(approved_tool_result, list):
-                answers = approved_tool_result
-            else:
-                answers = [approved_tool_result]
+        if resuming:
+            # Setup awaited mentions and attachments. A reset or a second
+            # claim meanwhile can replace both the slot and the card. Leave
+            # that turn's pause and approval records alone.
+            if (
+                not stream_slot.owns(session_id, stream_token)
+                or paused_sessions.get(session_id) is not paused
+            ):
+                return JSONResponse(
+                    {"error": "The turn waiting on that card was replaced."}, status_code=409
+                )
+            if paused is not None:
+                paused_sessions.pop(session_id)
+                approval_cards.close_pending(session_id, paused["card_calls"])
 
-            paused = paused_sessions.pop(session_id, None)
-            # The answer closes its approval cards: a denied card cannot run later.
-            approval_cards.close_answered(
-                session_id, [str(a.get("tool_use_id") or "") for a in answers]
-            )
+        if not is_new_turn:
             _latched_turn = (paused or {}).get("latched")
             if not paused:
                 log.warning(
@@ -1353,7 +1462,9 @@ async def chat_endpoint(request: Request):
                 from server.chat import result_store
                 from server.chat.compaction import clear_idle_tool_results
 
-                result_store.cap_answers(session_id, messages)
+                result_store.cap_answers(
+                    session_id, messages, {str(a.get("tool_use_id") or "") for a in answers}
+                )
                 _before_clear = messages
                 messages = clear_idle_tool_results(
                     messages, time.time() - paused.get("paused_at", time.time())
@@ -1491,14 +1602,20 @@ async def chat_endpoint(request: Request):
 
             if not is_local_model(model_key):
                 inject_turn_state(messages, _turn_state)
-            try:
-                from server.agents.completion_inject import inject_completions
+            if fresh_history:
+                # A resume reads queued reports in the runner. Only a fresh
+                # turn reads the posted report rows and next-turn updates. A
+                # skip resumes the paused messages, so finished background
+                # tasks stay undelivered for the next fresh turn or a wake.
+                delivery.read_in_history(session_id, chat_history)
+                try:
+                    from server.agents.completion_inject import inject_completions
 
-                _n_injected = inject_completions(session_id, messages)
-                if _n_injected:
-                    log.info("Injected %d background-task completion(s)", _n_injected)
-            except Exception as _e:
-                log.warning("completion injection failed: %s", _e)
+                    _n_injected = inject_completions(session_id, messages)
+                    if _n_injected:
+                        log.info("Injected %d background-task completion(s)", _n_injected)
+                except Exception as _e:
+                    log.warning("completion injection failed: %s", _e)
 
             # Safety net for the frontend's history cap: a session attachment whose
             # attach-turn message fell off the capped history gets re-injected as a
@@ -1508,9 +1625,7 @@ async def chat_endpoint(request: Request):
             # appended (and every rebuilt history row) is never duplicated.
             messages = ensure_attachments_present(messages, session_id)
             if skipped_cards:
-                # The skipped approval cards cannot run later either.
-                approval_cards.close_answered(session_id, skipped_cards)
-                messages = resume_with_message(messages, skipped_cards, superseded_pause)
+                messages = resume_with_message(messages, skipped_cards, paused)
 
         # On-device models bypass Bedrock entirely (isolated local runtime). Branch
         # BEFORE compaction — compaction itself calls Bedrock, so a local turn must
@@ -1538,6 +1653,8 @@ async def chat_endpoint(request: Request):
             session_config=session_config,
             heartbeat=_heartbeat,
             is_disconnected=request.is_disconnected,
+            slot_token=stream_token,
+            turn_source=turn_source,
         )
         if _local_resp is not None:
             _log_setup()
@@ -1547,7 +1664,12 @@ async def chat_endpoint(request: Request):
             _local_resp.body_iterator = stream_slot.with_heartbeat(
                 _local_resp.body_iterator, _heartbeat
             )
-            return _prepend_grounding_event(_local_resp, grounding_meta)
+            # An on-device turn never orchestrates. When it asked for
+            # Ultracode, say so; its other differences are not reported on
+            # this path.
+            return _prepend_grounding_event(
+                _local_resp, grounding_meta, _downgrade if _ultracode_dropped else None
+            )
 
         # OpenAI models run on the SAME engine path as Claude below: the
         # provider split happens at adapter selection, and the compaction
@@ -1566,7 +1688,7 @@ async def chat_endpoint(request: Request):
         loop = asyncio.get_event_loop()
 
         # Pre-flight proactive compaction (provider-aware summarizer), against
-        # the ACTIVE model's own input budget (95% trigger). It makes an LLM
+        # the ACTIVE model's own input budget (90% trigger). It makes an LLM
         # summarization call, so tell the UI what the wait is. A failed summary
         # does not stop the turn here: the request goes out with the cleared
         # history, and a prompt the provider then rejects goes to the overflow
@@ -1633,6 +1755,7 @@ async def chat_endpoint(request: Request):
         if _latched_turn and _latched_turn[1] == latch_key(
             model_key=model_key,
             effort_label=effort_label,
+            ultracode=ultracode_active,
             plan_mode=plan_mode,
             mode=mode,
             ws_path=ws_path,
@@ -1664,7 +1787,7 @@ async def chat_endpoint(request: Request):
                 cache_ttl=_cache_ttl,
                 effort_label=effort_label,
                 # The SAME metadata the effort was resolved from, so the label and the
-                # wire value cannot come from two different config snapshots.
+                # output limit cannot come from two different config snapshots.
                 meta=_model_meta,
             )
 
@@ -1683,6 +1806,7 @@ async def chat_endpoint(request: Request):
             ws_path=ws_path,
             ws_latch=ws_latch,
             effort_label=effort_label,
+            ultracode=ultracode_active,
             transcript=transcript,
             current_attachments=current_attachments,
             session_denials=session_denials,
@@ -1692,6 +1816,9 @@ async def chat_endpoint(request: Request):
             heartbeat=_heartbeat,
             is_disconnected=request.is_disconnected,
             midturn_inbox=True,
+            slot_token=stream_token,
+            turn_source=turn_source,
+            user_skill=force_skill or None,
         )
         # The tools array of the first round is the array of every round.
         from server.chat.engine.runner import _assemble_round_tools
@@ -1709,8 +1836,9 @@ async def chat_endpoint(request: Request):
                 if grounding_meta:
                     yield f"data: {ndjson_dumps({'grounding': grounding_meta})}\n\n"
                 # Tell the UI when this turn is NOT running what the composer
-                # shows: a budget fallback swapped the model, or the resolved
-                # model could not honour the requested effort. Emitted before the
+                # shows: a budget fallback swapped the model, the resolved model
+                # could not honour the requested effort, or it cannot run
+                # workflows while Ultracode was asked for. Emitted before the
                 # first token so the notice is visible while the turn runs.
                 if _downgrade:
                     yield f"data: {ndjson_dumps({'turn_downgrade': _downgrade})}\n\n"
@@ -1756,7 +1884,7 @@ async def chat_endpoint(request: Request):
                 }
                 yield f"data: {ndjson_dumps(_setup_error)}\n\n"
                 # No round loop ran to read what was queued during setup.
-                for note in midturn_inbox.close_and_announce(session_id):
+                for note in midturn_inbox.close_and_announce(session_id, stream_token):
                     yield note
                 yield "data: [DONE]\n\n"
                 finished = True
@@ -1777,7 +1905,7 @@ async def chat_endpoint(request: Request):
                 if payload.get("error_code"):
                     frame["error_code"] = payload["error_code"]
                 yield f"data: {ndjson_dumps(frame)}\n\n"
-                for note in midturn_inbox.close_and_announce(session_id):
+                for note in midturn_inbox.close_and_announce(session_id, stream_token):
                     yield note
                 yield "data: [DONE]\n\n"
                 finished = True

@@ -58,6 +58,10 @@ export interface SessionMessagePayload {
 export interface TurnModelSettings {
   model: string;
   effort_level: string;
+  /** Workflow orchestration for this turn. Required, so every continuation
+   *  of a paused turn replays the recorded value and one turn cannot change
+   *  mode halfway. */
+  ultracode: boolean;
 }
 
 /** A workspace file or folder picked from the composer's @ menu. It uploads
@@ -65,6 +69,16 @@ export interface TurnModelSettings {
 export interface WorkspaceRef {
   path: string;
   folder?: boolean;
+}
+
+/** The `/init` command a user row ran (hooks/initCommand.ts). The row shows
+ *  what the user typed, and the model got a longer instruction built from
+ *  these fields: the note after the command and the instructions file of the
+ *  project that was connected. */
+export interface InitCommand {
+  name: 'init';
+  note: string;
+  path: string;
 }
 
 /** The tokens of one turn (or one leg of it), summed over every model call
@@ -86,6 +100,12 @@ export interface ChatMessage {
    *  it without one (chatStore withRowIds), and the server stamps the rows it
    *  writes. Message versions key their forks by it. */
   id?: string;
+  /** The row's stored version: how many times a save changed the row in
+   *  place (none: never). The server gives it, and a save sends the version
+   *  it knows the server to hold (sessionStore saveBody): the server takes
+   *  a change of a stored row only from a save with the row's version
+   *  (server/infrastructure/sessions.py _with_stored_versions). */
+  rev?: number;
   role:
     | 'user'
     | 'assistant'
@@ -130,9 +150,10 @@ export interface ChatMessage {
   toolUse?: ToolUseEvent[];
   skills?: string[];
   traces?: SkillTrace[];
-  /** Live + final per-team progress, keyed by team_id. Populated by
-   *  team_progress SSE events; consumed by the agent rows (AgentRows.tsx)
-   *  rendered alongside the Team.create / Agent tool_use row. */
+  /** Live + final progress of each blocking Agent call's card, keyed by its
+   *  card id (team_id in the frame). Populated by team_progress SSE events;
+   *  consumed by the agent rows (AgentRows.tsx) rendered alongside the Agent
+   *  tool_use row. */
   teamReports?: Record<string, TeamReportData>;
   _thinkingMs?: number;
   _thinkingText?: string;
@@ -177,6 +198,10 @@ export interface ChatMessage {
    *  A resend whose uploads never finished uploads them again
    *  (chatStream/resend.ts). */
   workspaceRefs?: WorkspaceRef[];
+  /** The command this user row ran, when the model got more than the row
+   *  shows. Saved with the session, so a Regenerate or an edit of the row
+   *  builds the request again (chatStream/resend.ts). */
+  command?: InitCommand;
   userQuestion?: {
     question: string;
     options: string[];
@@ -257,6 +282,8 @@ export interface ToolUseEvent {
    *  or a frame a provider could not tag. Two parallel same-named calls
    *  therefore have distinct ids and each takes its own input and result. */
   toolId: string;
+  /** The card whose decision patches this row. A later call can reuse toolId. */
+  approvalCardId?: string;
   toolName: string;
   input: Record<string, unknown>;
   result?: string;
@@ -303,6 +330,8 @@ export interface ToolUseEvent {
 export interface SkillTrace {
   /** The provider's tool_use id, '' when the skill frame carried none. */
   id: string;
+  /** See ToolUseEvent.approvalCardId. */
+  approvalCardId?: string;
   name: string;
   input: Record<string, unknown>;
   output: string;
@@ -351,10 +380,10 @@ export interface TeamProgressEvent {
     | 'tool_call'
     | 'tool_result'
     | 'completed'
-    // Records written before a limit stop became 'stopped' (utils/agentOutcome).
-    | 'turn_limit'
     | 'failed'
-    | 'stopped'
+    // A limit or a cancel ended the run (server/agents/outcome.py); its
+    // stop_reason names which.
+    | 'killed'
     | 'finished';
   // payload, phase-dependent
   task?: string;
@@ -385,7 +414,7 @@ export interface TeamProgressEvent {
     name: string;
     task: string;
     agent_type: string;
-    role?: 'team' | 'orchestrator';
+    role?: 'team';
   }>;
   agents_completed?: number;
 }
@@ -399,7 +428,7 @@ export interface AgentReportRow {
   task: string;
   result: string;
   status: string;
-  /** completed | turn_limit | deadline | cost_cap | refused_calls | cancelled | error */
+  /** completed | round_limit | deadline | cost_cap | refused_calls | cancelled | failed */
   stop_reason?: string;
   turns_used?: number;
 }
@@ -412,7 +441,9 @@ export interface AgentAnswerPayload {
   timestamp?: string;
 }
 
-/** What a /compact run did (server/chat/compact_route.py). */
+/** What a /compact run (server/chat/compact_route.py) or a background
+ *  summary at the end of a long turn (server/chat/turn_end_compaction.py)
+ *  did. */
 export interface CompactSummaryPayload {
   /** What the user asked the summary to keep; '' when no note was given. */
   note: string;
@@ -420,13 +451,30 @@ export interface CompactSummaryPayload {
   messages: number;
   before_chars: number;
   after_chars: number;
+  /** True when the app made the summary on its own, after a turn that ended
+   *  above the turn-end limit. */
+  background?: boolean;
+  /** The real prompt size (tokens) of that turn's last model call. */
+  before_tokens?: number;
+  /** A background summary: when the history it holds ended (the start of
+   *  that turn's last model call, ISO 8601). The row's own timestamp is the
+   *  time of its position in the chat. */
+  through?: string;
+  /** A background summary: the ids of the rows before `through` that it does
+   *  not hold (a message or a report that came while the turn ran and that
+   *  the turn did not read). They stay below the row. */
+  unread?: string[];
+  /** A background summary: the ids of the rows below it that it holds all
+   *  the same (a row the turn read that came after an unread one). The next
+   *  request leaves them out (chatStream/history.ts). */
+  held?: string[];
 }
 
 /** A finished background command's result (server/tasks/wake.py). */
 export interface TaskReportPayload {
   task_id: string;
   command: string;
-  /** completed | failed | stopped */
+  /** completed | failed | killed */
   status: string;
   exit_code?: number | null;
   started_at?: string;
@@ -450,14 +498,14 @@ export interface TeamAgentReport {
   name: string;
   task: string;
   agent_type: string;
-  role: 'team' | 'orchestrator';
-  /** See utils/agentOutcome: a limit stop is 'stopped', its stop_reason names the limit. */
+  role: 'team';
+  /** See utils/agentOutcome: a killed run shows 'stopped', its stop_reason names why. */
   status: 'pending' | 'running' | 'completed' | 'failed' | 'stopped';
   model?: string | null;
   /** Set when this row is a Agent child of another agent. */
   parent_agent_id?: string | null;
   turns_used?: number;
-  /** Why the run ended, when the backend named it (turn_limit, deadline, cost_cap, refused_calls, cancelled). */
+  /** Why the run ended, when the backend named it (round_limit, deadline, cost_cap, refused_calls, cancelled). */
   stop_reason?: string;
 }
 
@@ -587,7 +635,7 @@ export interface SSEEventData {
   goal_eval?: { verdict?: GoalVerdict; feedback?: string; confidence?: number; attempt?: number; cap?: number };
   stop_hook_block?: { reason?: string; attempt?: number };
   goal_cap_reached?: { attempt?: number; cap?: number; source?: string };
-  workflow_preview?: { script: string; name?: string; description?: string; phases?: unknown[]; budget_tokens?: number | null; args?: unknown; model_id?: string; effort_label?: string; workspace_path?: string };
+  workflow_preview?: { script: string; name?: string; description?: string; phases?: unknown[]; budget_tokens?: number | null; args?: unknown; model_id?: string; effort_label?: string; workspace_path?: string; resume_from_run_id?: string };
   workflow_started?: { run_id: string; name?: string; resumed_from?: string };
   user_question?: Record<string, unknown>;
   program_artifact?: Record<string, unknown>;
@@ -597,7 +645,6 @@ export interface SSEEventData {
   viz_artifact?: Record<string, unknown>;
   plan_generated?: Record<string, unknown>;
   notify?: Record<string, unknown>;
-  team_results?: Record<string, unknown>;
   /** Live per-agent progress emitted by server/agents/event_bus.py.
    *  Dispatched by useChatStream into the owning message's `teamReports`
    *  map and rendered as agent rows (AgentRows.tsx). */
@@ -640,8 +687,9 @@ export interface SSEEventData {
    *  the persisted answer-sources id when passages were injected. */
   grounding?: { searched: number; passages: number; id?: string };
   /** Emitted at the head of a turn that is NOT running what the composer
-   *  shows — a budget fallback swapped the model, and/or the resolved model
-   *  could not honour the requested effort. */
+   *  shows: a budget fallback swapped the model, the resolved model could not
+   *  honour the requested effort, and/or the turn asked for Ultracode and the
+   *  model it runs on cannot orchestrate. */
   turn_downgrade?: {
     requested_model: string;
     effective_model: string;
@@ -649,6 +697,8 @@ export interface SSEEventData {
     effective_effort: string;
     model_changed: boolean;
     effort_changed: boolean;
+    /** True when the turn asked for Ultracode and runs without it. */
+    ultracode_dropped?: boolean;
     reason: string;
   };
 

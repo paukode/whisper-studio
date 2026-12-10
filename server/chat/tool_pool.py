@@ -48,7 +48,6 @@ _BUILTIN_CONCURRENT_SAFE = {
     "McpResources.list",
     "McpResources.read",
     "Config.get",
-    "ListAgents",
     "SessionSearch",
     "Artifact.read",
     # The preview tools that only read (server/preview/router.py runs them
@@ -151,9 +150,31 @@ def assemble_definitions(*, ultracode: bool = False) -> list[dict]:
     This is the PRE-PARTITION catalog: also the single source of truth for
     ToolSearch, which must see every tool regardless of deferral.
     """
-    # Collect the full catalog
-    builtin_tools = list(TOOLS)  # skill-based tools
-    builtin_tools += CORE_EXECUTOR_TOOLS
+    # Collect the full catalog: the skills first, then the app's own tools.
+    builtin_tools = list(TOOLS) + builtin_definitions(ultracode=ultracode)
+    mcp_tools = list(mcp_manager.get_bedrock_tools())
+
+    # Sort each group, concatenate, deduplicate
+    builtin_tools.sort(key=lambda t: t["name"])
+    mcp_tools.sort(key=lambda t: t["name"])
+    combined = builtin_tools + mcp_tools
+
+    # Deduplicate by name: MCP servers may contribute tools that clash with
+    # built-ins or with each other. Bedrock rejects non-unique tool names.
+    seen = set()
+    deduped = []
+    for t in combined:
+        if t["name"] not in seen:
+            seen.add(t["name"])
+            deduped.append(t)
+    return deduped
+
+
+def builtin_definitions(*, ultracode: bool = False) -> list[dict]:
+    """The definitions of the app's own tools, unsorted: no skill and no MCP
+    tool. A skill may not take one of these names (server/skills.py,
+    is_reserved_name)."""
+    builtin_tools = list(CORE_EXECUTOR_TOOLS)
     builtin_tools += PROMPT_TOOLS
     builtin_tools += get_global_workspace_tools()
     # Workspace and worktree tools are in the catalog
@@ -201,7 +222,8 @@ def assemble_definitions(*, ultracode: bool = False) -> list[dict]:
 
     builtin_tools += plugin_tools()
 
-    # The workflow runtime surfaces ONLY in ultracode mode.
+    # The workflow runtime surfaces ONLY with the Ultracode switch on
+    # (TurnContext.ultracode), at any thinking level.
     if ultracode:
         from server.workflows.tools import WORKFLOW_TOOLS
 
@@ -219,20 +241,4 @@ def assemble_definitions(*, ultracode: bool = False) -> list[dict]:
     from server.preview.tools import PREVIEW_TOOLS
 
     builtin_tools += PREVIEW_TOOLS
-
-    mcp_tools = list(mcp_manager.get_bedrock_tools())
-
-    # Sort each group, concatenate, deduplicate
-    builtin_tools.sort(key=lambda t: t["name"])
-    mcp_tools.sort(key=lambda t: t["name"])
-    combined = builtin_tools + mcp_tools
-
-    # Deduplicate by name: MCP servers may contribute tools that clash with
-    # built-ins or with each other. Bedrock rejects non-unique tool names.
-    seen = set()
-    deduped = []
-    for t in combined:
-        if t["name"] not in seen:
-            seen.add(t["name"])
-            deduped.append(t)
-    return deduped
+    return builtin_tools

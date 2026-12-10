@@ -1,5 +1,6 @@
 import React from 'react';
 import { rawFileUrl } from '@/api/workspace';
+import { useUIStore } from '@/stores/uiStore';
 
 export interface PDFViewerProps {
   filePath: string;
@@ -13,7 +14,8 @@ export interface PDFViewerProps {
  */
 export const PDFViewer: React.FC<PDFViewerProps> = ({ filePath, rawUrl }) => {
   const fileName = filePath.split('/').pop() ?? filePath;
-  const pdfUrl = rawUrl ?? rawFileUrl(filePath);
+  const wsPath = useUIStore((s) => s.wsPath);
+  const pdfUrl = rawUrl ?? rawFileUrl(filePath, wsPath);
 
   return (
     <div className="ws-pdf-viewer" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>

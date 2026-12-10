@@ -18,8 +18,8 @@ Two differences from ``_run_agent_loop``, both deliberate:
   - The tool catalog is the same core pool interactive chat gets
     via progressive tool disclosure (``assemble_partitioned_pool``, built
     ONCE here rather than reassembled per round), no ``filter_tools_for_agent``
-    narrowing and no ``get_agent_runtime_tools`` (Agent/SendMessage.agent/
-    complete_coordination): those are agent-hierarchy concepts a standalone
+    narrowing and no ``get_agent_runtime_tools`` (Agent/SendMessage.agent):
+    those are agent-hierarchy concepts a standalone
     headless run has no use for.
   - On-device (``local:...``) models are refused outright rather than wired
     up: the structured-output distillation (``distill_run_output``) goes
@@ -54,8 +54,8 @@ golden-fixture pinning; those frames can reshape independently of this one):
         Live progress from an agent this turn spawned (Agent / run_agent):
         ``event`` is the untouched TeamProgressEvent dict the agent runtime
         publishes on server.agents.event_bus (phases team_started / started /
-        turn_start / text / tool_call / tool_result / completed / turn_limit /
-        failed / stopped / team_completed, carrying agent_id, agent_name,
+        turn_start / text / tool_call / tool_result / completed / failed /
+        killed / team_completed, carrying agent_id, agent_name,
         agent_type, team_id, task, tool_name, tool_input_preview,
         output_preview, ...). The engine relays these while the spawning tool
         batch is still running, so they land between that round's "tool_call"
@@ -78,11 +78,14 @@ golden-fixture pinning; those frames can reshape independently of this one):
         result. Absent (not an error) if validation failed twice.
     {"type": "folder_opened", "path": str}
         An approval executed inline switched the connected workspace.
-    {"type": "done", "status": "completed" | "turn_limit" | "failed",
+    {"type": "done", "status": "completed" | "killed" | "failed",
+     "stop_reason": "completed" | "round_limit" | "deadline" | "failed",
      "session_id": str}
-        Always the last event. "turn_limit" means the round budget was
-        exhausted before a natural finish (mirrors AgentResult.stopped_early).
-        "failed" means a pre-flight check stopped the run before any turn ran.
+        Always the last event, in the job vocabulary of
+        server/agents/outcome.py. "killed" means a limit ended the run before
+        a natural finish: "round_limit" when no rounds remained, "deadline"
+        when its time ran out (mirrors AgentResult.stopped_early). "failed"
+        means a pre-flight check stopped the run before any turn ran.
 
 A raised exception from inside the turn itself (as opposed to a frame-level
 "error") propagates to the caller rather than being swallowed, this mirrors
@@ -99,6 +102,8 @@ import uuid
 from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+
+from server.agents.outcome import run_status
 
 log = logging.getLogger("whisper-studio")
 
@@ -216,7 +221,12 @@ async def run_headless_turn(
     if refusal:
         log.info("run_headless_turn: refused in Local mode")
         yield {"type": "error", "message": refusal}
-        yield {"type": "done", "status": "failed", "session_id": session_id}
+        yield {
+            "type": "done",
+            "status": "failed",
+            "stop_reason": "failed",
+            "session_id": session_id,
+        }
         return
 
     # ── Model resolution ──────────────────────────────────────────────────
@@ -228,7 +238,12 @@ async def run_headless_turn(
         if model_key not in chat_models:
             log.warning("run_headless_turn: unknown chat model key %r", model_key)
             yield {"type": "error", "message": f"Unknown chat model key: {model_key!r}"}
-            yield {"type": "done", "status": "failed", "session_id": session_id}
+            yield {
+                "type": "done",
+                "status": "failed",
+                "stop_reason": "failed",
+                "session_id": session_id,
+            }
             return
         resolved_model_key = model_key
         model_id = chat_models[model_key]
@@ -243,7 +258,12 @@ async def run_headless_turn(
                     "on-device (local:*), which run_headless_turn cannot use."
                 ),
             }
-            yield {"type": "done", "status": "failed", "session_id": session_id}
+            yield {
+                "type": "done",
+                "status": "failed",
+                "stop_reason": "failed",
+                "session_id": session_id,
+            }
             return
         resolved_model_key = model_key_for_id(model_id)
 
@@ -258,7 +278,12 @@ async def run_headless_turn(
                 "model_key."
             ),
         }
-        yield {"type": "done", "status": "failed", "session_id": session_id}
+        yield {
+            "type": "done",
+            "status": "failed",
+            "stop_reason": "failed",
+            "session_id": session_id,
+        }
         return
 
     # ── Workspace override (this call only; never touches the global one) ──
@@ -370,7 +395,10 @@ async def run_headless_turn(
 
         rounds = max_rounds or round_limit()
         deadline = time_limit_seconds()
-        run_started = time.monotonic()
+        # The run's time ends here for the turn and for the structured-output
+        # call after it: that call is paid work of the run, as for an agent
+        # (server/agents/run_result.py). The engine reads the same rule.
+        run_ends_at = (time.monotonic() + deadline) if deadline else None
         ctx = TurnContext(
             session_id=session_id,
             model_key=resolved_model_key,
@@ -490,17 +518,19 @@ async def run_headless_turn(
         # The engine already drained its terminal cleanup. Preserve any text
         # flushed above, but never distill or store a false successful answer.
         if compaction_failed:
-            yield {"type": "done", "status": "failed", "session_id": session_id}
+            yield {
+                "type": "done",
+                "status": "failed",
+                "stop_reason": "failed",
+                "session_id": session_id,
+            }
             return
 
-        from server.chat.engine.runner import SOFT_LIMIT_FRACTION
-
         # Ended by a limit, not by the model: the round limit, or the soft time
-        # limit at which the engine forced the last round.
-        time_up = (
-            deadline is not None
-            and time.monotonic() - run_started >= SOFT_LIMIT_FRACTION * deadline
-        )
+        # limit at which the engine forced the last round. An answer the model
+        # gave by itself is a completed run, also when the clock was late.
+        time_up = bool(ctx.deadline_forced)
+        stop_reason = "deadline" if time_up else "round_limit"
         stopped_early = rounds_used >= rounds or time_up
         collected_text = "\n\n".join(all_text_parts)
 
@@ -518,6 +548,7 @@ async def run_headless_turn(
                 usage=final_usage,
                 session_id=session_id,
                 source=cost_source,
+                deadline=run_ends_at,
             )
             yield {"type": "usage", **final_usage}
             if structured is not None:
@@ -535,9 +566,11 @@ async def run_headless_turn(
                 final_message["structured_output"] = structured
             await append_message(session_id, final_message)
 
+        reason = stop_reason if stopped_early else "completed"
         yield {
             "type": "done",
-            "status": "turn_limit" if stopped_early else "completed",
+            "status": run_status(reason),
+            "stop_reason": reason,
             "session_id": session_id,
         }
     finally:

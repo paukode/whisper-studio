@@ -287,9 +287,9 @@ def _tools_identity() -> str:
     (server/prompts/base.py KEEP_WORKING), so a local model follows the same
     tool-calling instruction as the cloud models. Imported here, not at module
     level: server.prompts pulls in the whole prompt registry."""
-    from server.prompts.base import KEEP_WORKING
+    from server.prompts.base import KEEP_WORKING, OUTSIDE_CONTENT
 
-    return f"{_LOCAL_SYSTEM_TOOLS} {KEEP_WORKING}{_SAME_REPLY}"
+    return f"{_LOCAL_SYSTEM_TOOLS} {KEEP_WORKING}{OUTSIDE_CONTENT}{_SAME_REPLY}"
 
 
 def _local_workspace_note(ws_path: str) -> str:

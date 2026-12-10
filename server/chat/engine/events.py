@@ -140,7 +140,14 @@ class Usage:
     received (output). Empty means every count was reported. ``detail``
     holds both reported sources, keyed by name, when they disagreed (Bedrock's
     invocationMetrics trailer against the Anthropic usage block); the fields
-    above carry the authoritative one."""
+    above carry the authoritative one.
+
+    ``context_tokens`` is the prompt size of the request that gave the
+    answer, set when the counts add more than one request (a local round
+    that asked again after an empty answer). The counts are what was
+    processed, for the cost rows. The context readout and the compaction
+    triggers use the size of one request. 0 means the counts are of one
+    request."""
 
     input_tokens: int = 0
     output_tokens: int = 0
@@ -148,6 +155,7 @@ class Usage:
     cache_write_tokens: int = 0
     estimated: tuple[str, ...] = ()
     detail: dict | None = None
+    context_tokens: int = 0
 
 
 @dataclass(frozen=True)

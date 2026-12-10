@@ -13,7 +13,7 @@ WSDiagram.mount("persistence-diagram", {
     { id: "sess", group: "persist", kind: "store", col: 3, row: 0, label: "sessions", sub: "index of the files", desc: "Only an index for the session list and the search: id, title and its flags, timestamps, workspace_path, pinned, archived, segment_count, chat_count. The app can build it again from the files." },
     { id: "cost", group: "persist", kind: "store", col: 3, row: 1, label: "session_costs", sub: "per-call token counts", desc: "One row per billed model call: token counts, cache reads and writes, source and count provenance, and API duration; priced at read time. Backs the Costs tab and the spend caps." },
     { id: "cron", group: "persist", kind: "store", col: 3, row: 2, label: "cron_runs", sub: "run history", desc: "Per-job scheduled-task run history with a status lease (running / ok / failed) so a fire interrupted by a restart can be reconciled." },
-    { id: "latch", group: "server", col: 4, row: 0, label: "Session latch", sub: "freeze config", desc: "On a session's first turn, model, chat_models, effort, permission mode and region are snapshotted in memory and reused for the rest of the session. A restart drops the snapshot." }
+    { id: "latch", group: "server", col: 4, row: 0, label: "Session latch", sub: "freeze config", desc: "On a session's first turn, model, chat_models, effort, the Ultracode switch, permission mode and region are snapshotted in memory and reused for the rest of the session. A restart drops the snapshot." }
   ],
   edges: [
     { from: "app", to: "mig", label: "boot" },

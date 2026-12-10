@@ -259,3 +259,14 @@ def test_no_backup_when_no_file_existed(client, cfg_path):
     assert put_text(client, '{"model_mode": "cloud"}').status_code == 200
     assert backups(cfg_path) == []
     assert json.loads(cfg_path.read_text())["model_mode"] == "cloud"
+
+
+def test_put_refuses_an_effort_level_that_is_not_a_level(client, cfg_path):
+    """The raw editor and PUT /api/config save the same file, so they refuse
+    the same value: a label the app would then run at the default level."""
+    before = cfg_path.read_text()
+    refused = put_text(client, json.dumps({"effort_level": "ultracode"}))
+    assert refused.status_code == 400
+    assert "not a thinking level" in json.dumps(refused.json())
+    assert cfg_path.read_text() == before
+    assert put_text(client, json.dumps({"effort_level": "max"})).status_code == 200

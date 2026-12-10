@@ -142,7 +142,7 @@ describe('eviction', () => {
         toolUseId: 'x', action: 'Write.replace', category: 'write', preview: 'text',
         summary: 's', payload: {}, sessionId: 'appr',
         alwaysAsks: false,
-        turnSettings: { model: 'm', effort_level: 'normal' },
+        turnSettings: { model: 'm', effort_level: 'normal', ultracode: false },
       },
     });
 

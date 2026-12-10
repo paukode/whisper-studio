@@ -283,7 +283,7 @@ def test_an_agent_that_keeps_calling_what_it_may_not_run_answers_early(monkeypat
     assert "tools" not in fake.requests[-1]
     assert list(workspace.iterdir()) == []
     # Reported as a stop, so a worktree agent's partial work is kept, not applied.
-    assert result.status == "stopped"
+    assert result.status == "killed"
     assert result.stopped_early is True
     assert result.stop_reason == "refused_calls"
 
@@ -343,30 +343,37 @@ def test_the_loop_guards_refusals_count_too(monkeypatch, workspace):
 
 
 def test_a_scheduled_run_starts_with_the_read_only_scope_off(monkeypatch):
-    """The scheduler's timer can carry the context of a plan-mode Cron.create;
-    a scheduled run must not inherit it."""
+    """The scheduler's timer can carry the context of a plan-mode Cron.create,
+    or of a background agent that asks in its chat; a scheduled run must not
+    inherit either scope."""
     import asyncio as _asyncio
 
     import server.cron_scheduler as sched
-    from server.infrastructure import async_tasks
+    from server.approval.agent_asks import asks_in_chat_scope
 
     seen = {}
 
-    def fake_spawn(coro, *, name=None, context=None):
-        seen["read_only"] = context.run(started_read_only)
-        coro.close()
-
     async def go():
+        ran = _asyncio.Event()
+
+        async def scheduled_run(job_id):
+            # What the run itself sees, in the task the scheduler started.
+            seen[job_id] = (started_read_only(), asks_in_chat_scope.get())
+            ran.set()
+
         monkeypatch.setattr(sched, "_server_loop", _asyncio.get_running_loop())
-        monkeypatch.setattr(async_tasks, "spawn", fake_spawn)
+        monkeypatch.setattr(sched, "_execute_cron_prompt", scheduled_run)
         token = read_only_scope.set(True)
+        asks_token = asks_in_chat_scope.set(True)
         try:
             sched._spawn_cron_run("job-x")
         finally:
+            asks_in_chat_scope.reset(asks_token)
             read_only_scope.reset(token)
+        await _asyncio.wait_for(ran.wait(), timeout=5)
 
     _asyncio.run(go())
-    assert seen == {"read_only": False}
+    assert seen == {"job-x": (False, False)}
 
 
 def test_a_stopped_runs_report_reaches_its_structured_result(monkeypatch):

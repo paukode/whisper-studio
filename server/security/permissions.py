@@ -551,6 +551,16 @@ def _app_config_decision(mode: str) -> str | None:
     return "ask"
 
 
+def decided_by(mode: str, session_approvals: dict | None) -> str:
+    """How a log line names what decides a gated call: the permission mode,
+    and the chat's "for all" answers only in a mode that reads them.
+    bypassPermissions allows before it reads them (resolve_static_decision),
+    so a line that printed them there named a rule that did not apply."""
+    if mode == MODE_BYPASS or not session_approvals:
+        return f"mode={mode}"
+    return f"mode={mode} session_approvals={session_approvals}"
+
+
 def resolve_static_decision(
     tool_name: str,
     tool_input: dict,
@@ -558,6 +568,7 @@ def resolve_static_decision(
     session_approvals: dict,
     mode: str,
     auto_allow_trusted: bool = False,
+    skill_allowed: bool = False,
 ) -> str | None:
     """Resolve an approval-gated tool call's decision without the async auto-mode
     classifier.
@@ -571,7 +582,9 @@ def resolve_static_decision(
     storage (a write under ~/.whisper is allowed in every mode, a delete there
     only in bypassPermissions; see targets_app_storage) → bypassPermissions
     (allows everything left, anywhere on the machine) → trusted skill script →
-    session approvals ("yes/no for all this session") → a Preview.start naming
+    session approvals ("yes/no for all this session") → a tool the
+    allowed-tools of a skill this turn ran names (``skill_allowed``,
+    server/skill_invoke.py) → a Preview.start naming
     an approved launch.json config (allow) → dontAsk → acceptEdits (write
     category only) → auto (defer) → ask.
     """
@@ -612,6 +625,10 @@ def resolve_static_decision(
         return "allow"
     if session_approvals.get(category) == "deny":
         return "deny"
+    # A skill's allowed-tools, as in Claude Code: the tools it names need no
+    # card while it runs. After the user's own "No for all", so that wins.
+    if skill_allowed:
+        return "allow"
 
     # A Preview.start naming a .whisper/launch.json config whose command a
     # person approved once starts whatever the mode says

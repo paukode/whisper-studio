@@ -1,4 +1,4 @@
-"""Stop one running background-task row, whatever its kind.
+"""Stop one background-task row that has not ended, whatever its kind.
 
 The header's Stop (server/tasks/routes.py) and the model's Job.stop tool
 (server/tasks/tools.py) share this dispatch: a shell command by its process

@@ -49,6 +49,7 @@
     <p>The shell also mounts a persistent bottom status strip,
       <code class="path">src/components/layout/AppStatusBar.tsx</code>, that reads only from
       existing stores to show the active model, its effort (or Thinking level on an on-device model),
+      an "Ultracode" segment while Ultracode is active for the selected model,
       the permission mode, the git branch with dirty and ahead/behind counts, and a
       running background-task pill. Tokens, cost, and the context meter live in the composer's
       token counter instead. The <code>Header</code> carries its own running-count pill that opens the
@@ -169,7 +170,7 @@
         <tr><td><code>sessionStore</code></td><td>singleton</td><td>The session list, <code>currentSessionId</code>, switching, titling, and saves.</td></tr>
         <tr><td><code>workspaceStore</code></td><td>singleton</td><td>File tree, editor tabs, and dirty state for the connected repo.</td></tr>
         <tr><td><code>uiStore</code>, <code>layoutStore</code>, <code>dockStore</code></td><td>singleton</td><td>Panel visibility, persisted split fractions, and the right-side dock panels.</td></tr>
-        <tr><td><code>settingsStore</code></td><td>singleton</td><td>Config, model list, selected model, effort level, data retention, and the skill catalogue (<code>loadSkills</code>).</td></tr>
+        <tr><td><code>settingsStore</code></td><td>singleton</td><td>Config, model list, selected model, effort level, the Ultracode switch (<code>ultracode</code>, <code>setUltracode</code>), data retention, and the skill catalogue (<code>loadSkills</code>).</td></tr>
         <tr><td><code>mcpStore</code></td><td>singleton</td><td>The one MCP server list, with live status, tool counts and pending elicitations. Settings &gt; Tools and automation &gt; MCP servers, the composer's <code>/</code> menu (MCP prompts) and <code>@</code> menu (MCP resources), and the import panel all read it. The backend's <code>mcp_changed</code> events fetch it again.</td></tr>
         <tr><td><code>taskStore</code>, <code>recordingStore</code>, <code>cronUnreadStore</code></td><td>singleton</td><td>The live task list, the shared mic, and cron badges.</td></tr>
         <tr><td><code>composerAttachmentsStore</code></td><td>singleton</td><td>The composer's attachment chips, kept per session.</td></tr>
@@ -200,8 +201,14 @@
         aborted first.</p></li>
       <li><h4>Build the request body</h4><p>The user message is appended, history is capped to 40
         entries, and UI-only rows (<code>role='cron_event'</code>) are filtered out before the wire. The
-        body carries the question, transcript, model, effort level, session id, attachment
-        ids, and the selected search indexes.</p></li>
+        body carries the question, transcript, model, effort level, the <code>ultracode</code>
+        boolean, session id, attachment ids, and the selected search indexes.</p>
+        <p>The model, the effort level and the <code>ultracode</code> boolean are the turn settings
+        (<code>TurnModelSettings</code>). The app calculates <code>ultracode</code> when it reads
+        the store: the stored switch must be on, and the selected model must have
+        <code>supports_ultracode</code>. Thus a request cannot send <code>true</code> for a model
+        that cannot orchestrate. A message that stops on a card records the turn settings, and
+        the continuation sends the recorded values.</p></li>
       <li><h4>POST and consume</h4><p>A <code>streamFetch('/api/chat')</code> (over a WebSocket, see
         <a href="#transport">Long requests</a>) streams the response into
         <code>readSSEStream</code>. A <code>409</code> means the server refused the turn; the hook
@@ -391,7 +398,7 @@
         <tr><td><code>hook_blocked</code> / <code>stop_hook_block</code></td><td>Surfaces a <a href="arch-hooks.html">blocking hook</a>'s veto and the completion gate's reason for continuing the turn.</td></tr>
         <tr><td><code>skill_progress</code></td><td>A tool call's arguments are still streaming; the running step shows how much has arrived (<code>7.3 KB</code>, then <code>143 KB</code>) next to its spinner.</td></tr>
         <tr><td><code>budget_warning</code></td><td>The session or daily cost cap tripped. The first one announces the reserved final round; the second ends the turn.</td></tr>
-        <tr><td><code>turn_downgrade</code></td><td>This turn is not running on what the composer shows, so the UI says so rather than letting the picker lie.</td></tr>
+        <tr><td><code>turn_downgrade</code></td><td>This turn does not use the settings that the composer shows, and the UI shows a toast that tells you. The frame gives each difference: a different model (budget fallback), a lower effort, or <code>ultracode_dropped: true</code>. The server sets <code>ultracode_dropped</code> when the turn asks for Ultracode and its model cannot orchestrate. One difference is sufficient for the frame.</td></tr>
         <tr><td><code>viz_artifact</code></td><td>A rendered chart or diagram, attached to the settled message as its own card.</td></tr>
         <tr><td><code>goal_eval</code> / <code>goal_cap_reached</code></td><td>Updates <code>goalStore</code> with the completion-gate verdict and attempt counter for the active goal.</td></tr>
         <tr><td><code>workflow_preview</code> / <code>workflow_started</code></td><td>Renders the ultracode <a href="arch-ultracode.html">workflow</a> phase-preview approval card, then its inline run card.</td></tr>
@@ -425,7 +432,8 @@
         <tr><td><code>agent_report</code></td><td>Agent work finished with no live turn to carry it (you pressed Stop, the app restarted, a detached or resumed agent ended). The reports are appended as an <code>AgentReportCard</code> row so the work is not lost twice.</td></tr>
         <tr><td><code>agent_answer</code></td><td>The answer a one-round wake turn wrote from those reports, appended as an assistant bubble labelled "Answered from the agents' reports".</td></tr>
         <tr><td><code>task_report</code></td><td>A background command of this session stopped. The result is appended as a <code>TaskReportCard</code> row.</td></tr>
-        <tr><td><code>task_wake</code></td><td>No live turn read those results. <code>backgroundWake.ts</code> starts a chat turn for the session, now or when the session is free.</td></tr>
+        <tr><td><code>compact_summary</code></td><td>A chat turn of this session ended above 250,000 prompt tokens, and its background summary is stored. The frame holds the row and the <code>history_rev</code> of the chat. A window that holds the same <code>history_rev</code> puts the row at its position (<code class="path">src/utils/compactSummaryPlace.ts</code>), as a "Compacted in the background" card.</td></tr>
+        <tr><td><code>task_wake</code></td><td>No live turn read those results. <code>backgroundWake.ts</code> starts a chat turn for the session, now or when the session is free. The <code>read_task_ids</code> field names results that the live turn read itself: the window removes the wake that it holds for them.</td></tr>
         <tr><td><code>terminal_show</code></td><td>App-wide. The assistant runs a command in a visible terminal. The terminal panel opens on the tab of that terminal. If the panel has no tab for that terminal, it adds one.</td></tr>
       </tbody>
     </table></div>
@@ -434,6 +442,16 @@
       so they survive a reload and are translated for the model's
       context on the next turn. See <a href="arch-agent-recorder.html">the agent flight
       recorder</a>.</p>
+    <p>The server stores each of these rows, and each <code>compact_summary</code> row, before it
+      sends the frame. A window that has no change of its own stays saved after it adds such a
+      row (<code>applyStoredRows</code> in <code class="path">src/stores/sessionStore.ts</code>),
+      and it sends no save. Thus an idle window does not send a chat history that does not include
+      the turn of a different window.</p>
+    <p>A frame that the server sends while the channel is closed does not arrive. Each time the
+      channel opens, each loaded chat reads <code>GET /api/sessions/{id}/summaries</code>
+      (<code>reconcileSummaries</code>). If the stored <code>history_rev</code> is higher, the
+      window loads the chat history again. If it is equal, the window adds each summary row that
+      it does not hold, by id, and sends no save.</p>
     <p>An approval is not a dead end, and there are two entry points onto the same resume channel. A full
       <a href="arch-approval.html">approval card</a>'s accept/deny buttons go through
       <code class="path">src/hooks/chatStream/approvalLeg.ts</code>, which runs the approved action and
@@ -617,7 +635,7 @@
     <h2 id="key-files">Key files</h2>
     <div class="spec">
       <dt><code class="path">src/components/layout/AppShell.tsx</code></dt><dd>Top-level layout and the startup sequence.</dd>
-      <dt><code class="path">src/components/layout/AppStatusBar.tsx</code></dt><dd>Persistent bottom status strip: model, effort or Thinking level, permission mode, git, background-task pill.</dd>
+      <dt><code class="path">src/components/layout/AppStatusBar.tsx</code></dt><dd>Persistent bottom status strip: model, effort or Thinking level, Ultracode, permission mode, git, background-task pill.</dd>
       <dt><code class="path">src/stores/sessionRuntimes.ts</code></dt><dd>The per-session runtime registry: stores, LRU eviction, and the app's one event channel, which routes <code>task_event</code> and the other out-of-band frames.</dd>
       <dt><code class="path">src/hooks/useChatStream.ts</code></dt><dd>The send path: bind the owning session, POST, commit atomically.</dd>
       <dt><code class="path">src/components/chat/composerMenus.ts</code></dt><dd>The <code>/</code> and <code>@</code> menus as pure data, and <code>parseSlashSend</code>.</dd>

@@ -20,7 +20,8 @@ import {
   getChatStore,
   getTranscriptionStore,
 } from '@/stores/sessionRuntimes';
-import { useSessionStore } from '@/stores/sessionStore';
+import { reloadHistory, useSessionStore } from '@/stores/sessionStore';
+import { awaitRecovery } from '@/stores/reconnectRecovery';
 import { newRowId } from '@/stores/chatStore';
 import { refreshSessionUsage } from '@/stores/sessionUsage';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -43,7 +44,7 @@ import {
   releaseStreamController,
   wasKillFinalized,
 } from './chatStream/streamControl';
-import { closeWaitingCards } from './chatStream/waitingCards';
+import { closeWaitingCards, sessionIdle } from './chatStream/waitingCards';
 
 export interface SendOptions {
   forceSkill?: string;
@@ -51,6 +52,9 @@ export interface SendOptions {
    *  `question` sent to the model — e.g. a bare `/skill` command whose
    *  payload carries a synthetic anchor sentence the user never typed. */
   displayText?: string;
+  /** The command `displayText` stands for, recorded on the user row so the
+   *  row can be sent again (./chatStream/resend). */
+  command?: ChatMessage['command'];
   hideUserMessage?: boolean;
   /** Either a single tool_result (single AskUser / approval) or
    *  an array (multi-question batch submit from a tabbed card). The backend
@@ -60,8 +64,8 @@ export interface SendOptions {
     | Array<{ tool_use_id: string; content: string }>;
   attachmentIds?: string[];
   attachmentNames?: string[];
-  /** The session the turn belongs to. Default: the one active at call time. */
-  sessionId?: string;
+  /** Omitted: the chat active at call time. Null: a new chat. */
+  sessionId?: string | null;
   /** The id of the user row this send adds: an edit's new version head
    *  (./chatStream/versions). Default: a new id. */
   rowId?: string;
@@ -69,6 +73,17 @@ export interface SendOptions {
    *  session started have finished (./backgroundWake): the server words the
    *  request, nothing is asked of the user, and the composer keeps focus. */
   runtimeWake?: { task_ids: string[] };
+  /** The `starting` leg this send continues (a /file upload, see
+   *  ./chatStream/workspaceFileTurn): a refused send ends that leg, and
+   *  never a leg it does not own. */
+  leg?: number;
+  /** Send only when the session is idle at the moment the send claims it:
+   *  no turn starting or streaming, and no approval, question or folder card
+   *  waiting (a typed message would close those cards). Checked after the
+   *  consent prompt, with no await between the check and the claim, so a
+   *  turn that started meanwhile is never replaced. A busy session refuses
+   *  with a toast and nothing is sent (`/init`). */
+  onlyIfIdle?: boolean;
 }
 
 export interface UseChatStreamReturn {
@@ -109,7 +124,20 @@ export const MAX_ACTIVE_SESSIONS = 8;
 interface ChatJsonReply {
   queued_into_running_turn?: boolean;
   error?: string;
+  /** Sent only when the route can identify skips that cannot resume this pause. */
+  rejected_skip_ids?: string[];
+  /** STALE_HISTORY: the request carried an older history_rev than the
+   *  stored chat (a Clear or a versions operation came first); nothing of it
+   *  was queued or run (server/chat/request_rev.py). */
+  error_code?: string;
   detail?: unknown;
+}
+
+/** A refusal of a request sent before the chat's history changed: this
+ *  window's copy is old, so it loads the stored chat again. */
+function reloadIfStale(sessionId: string, data: ChatJsonReply | null): void {
+  if (data?.error_code !== 'STALE_HISTORY') return;
+  reloadHistory(sessionId).catch((err) => console.warn('Failed to reload the chat history:', err));
 }
 
 function isJsonReply(response: Response): boolean {
@@ -167,13 +195,14 @@ function toastQueuedIntoReplacedTurn(): void {
 const midTurnInFlight = new Set<string>();
 
 
-/** A send refused before its stream opened. A leg still starting for it (a
- *  /file upload) ends with it, or the session would look busy with nothing
- *  running. */
-function refuseSend(sessionId: string | null | undefined): false {
-  if (sessionId) {
+/** A send refused before its stream opened. The leg still starting for it
+ *  (a /file upload, `opts.leg`) ends with it, or the session would look busy
+ *  with nothing running. Only that leg: a send that owns no leg leaves the
+ *  session's phase alone, so it never ends another turn's upload. */
+function refuseSend(sessionId: string | null | undefined, leg: number | undefined): false {
+  if (sessionId && leg !== undefined) {
     const chat = getChatStore(sessionId).getState();
-    if (chat.turnPhase === 'starting') chat.finishStream();
+    if (chat.turnPhase === 'starting' && chat.turnSeq === leg) chat.finishStream(undefined, leg);
   }
   return false;
 }
@@ -187,25 +216,56 @@ function refuseSend(sessionId: string | null | undefined): false {
  */
 export async function sendChatTurn(question: string, opts?: SendOptions): Promise<boolean> {
   const sessionStore = useSessionStore.getState;
+
+  // Bind before the first wait. An explicit null came from the welcome
+  // composer: it starts a session, never sends into a newly selected chat.
+  const boundSessionId = opts?.sessionId === undefined ? sessionStore().currentSessionId : opts.sessionId;
+  // A fresh send waits until its chat holds the rows the event channel
+  // missed while it was down (stores/reconnectRecovery). A continuation and
+  // a wake do not wait. On a failure the recovery says why in a toast.
+  if (!opts?.approvedToolResult && !opts?.runtimeWake && !(await awaitRecovery(boundSessionId))) {
+    return refuseSend(boundSessionId, opts?.leg);
+  }
   const settings = useSettingsStore.getState();
 
+  // Model + effort + response length. Resolved once: the body carries them,
+  // and any card this turn pauses on keeps the same values so the resumed
+  // half can never finish on different settings than it started. An answer
+  // to a question or folder prompt IS such a resumed half: it runs on the
+  // settings recorded with its card, not on what the window-wide picker
+  // shows now (another session may have changed it while the card waited).
+  const answered = opts?.approvedToolResult;
+  const settingsForTurn = (answered && boundSessionId && pausedTurnSettings(
+    getChatStore(boundSessionId).getState().messages,
+    (Array.isArray(answered) ? answered : [answered]).map((a) => a.tool_use_id),
+  )) || turnModelSettings();
+
   // Gate Mythos-class models (e.g. Fable 5) behind data-retention consent.
-  // This covers the case where such a model is the default/selected on load
-  // with no explicit picker change. If the user declines, abort the send.
-  const selModel = settings.models.find((m) => m.key === settings.selectedModel);
-  if (selModel?.requires_data_retention && !settings.dataRetentionEnabled) {
+  // The gate tests the model this turn runs on: an answered card resumes on
+  // its own saved model, which can differ from the picker's. A saved model
+  // that is no longer in the list has no flag to test, so the gate passes
+  // and the server decides. If the user declines, abort the send.
+  const turnModel = settings.models.find((m) => m.key === settingsForTurn.model);
+  if (turnModel?.requires_data_retention && !settings.dataRetentionEnabled) {
     // A wake asks nothing of the user: without consent it does not run.
     if (opts?.runtimeWake) return false;
     const ok = await ensureRetentionEnabled();
-    if (!ok) return refuseSend(opts?.sessionId ?? sessionStore().currentSessionId);
+    if (!ok) return refuseSend(boundSessionId, opts?.leg);
   }
 
-  // Resolve the owning session ONCE — every store access below goes
-  // through this binding, so a mid-stream session switch changes
-  // nothing about where this stream writes.
-  let activeSessionId = opts?.sessionId ?? sessionStore().currentSessionId;
-  if (!activeSessionId) {
-    activeSessionId = sessionStore().createSession();
+  const activeSessionId = boundSessionId ?? sessionStore().createSession();
+
+  // The idle claim: synchronous from here to the claim below (abort, close
+  // the waiting cards, start the turn), so nothing can start in between.
+  if (opts?.onlyIfIdle && !sessionIdle(activeSessionId)) {
+    useUIStore.getState().addToast({
+      type: 'info',
+      message: 'Not sent: this chat is busy or waits on a card. Wait for the reply, or answer the card, then try again.',
+      duration: 4000,
+      key: 'send-busy',
+      persist: false,
+    });
+    return false;
   }
   const chat = getChatStore(activeSessionId);
   const store = () => chat.getState();
@@ -245,6 +305,8 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
   const skippedCards = isContinuation || opts?.runtimeWake ? [] : [...store().skippedCards];
 
   // Add user message (unless hidden or continuation)
+  // The id the store gave the user row: a 409 below takes it back.
+  let userRowId: string | undefined;
   if (!opts?.hideUserMessage && !isContinuation) {
     const displayQuestion = buildDisplayQuestion(question, opts);
     const userMsg: ChatMessage = {
@@ -254,8 +316,10 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
       timestamp: new Date().toISOString(),
       ...(opts?.attachmentNames?.length ? { attachmentNames: opts.attachmentNames } : {}),
       ...(opts?.attachmentIds?.length ? { attachmentIds: opts.attachmentIds } : {}),
+      ...(opts?.command ? { command: opts.command } : {}),
     };
     store().addMessage(userMsg);
+    userRowId = store().messages[store().messages.length - 1]?.id;
   }
 
   // A genuinely new turn (not a continuation) starts with a clean auto-mode
@@ -291,21 +355,14 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
   // the last row, the result that woke it, travels as history.
   const cappedHistory = buildHistoryPayload(store().messages, isContinuation || !!opts?.runtimeWake);
 
-  // Model + effort + response length. Resolved once: the body carries them,
-  // and any card this turn pauses on keeps the same values so the resumed
-  // half can never finish on different settings than it started. An answer
-  // to a question or folder prompt IS such a resumed half: it runs on the
-  // settings recorded with its card, not on what the window-wide picker
-  // shows now (another session may have changed it while the card waited).
-  const answered = opts?.approvedToolResult;
-  const settingsForTurn = (answered && pausedTurnSettings(
-    store().messages,
-    (Array.isArray(answered) ? answered : [answered]).map((a) => a.tool_use_id),
-  )) || turnModelSettings();
   const body: Record<string, unknown> = {
     question,
     transcript,
     history: cappedHistory,
+    // The revision of the chat this history is a part of: the summary a
+    // long turn leaves is stored only in that revision
+    // (server/chat/turn_end_compaction.py).
+    history_rev: store().historyRev,
     attachment_ids: opts?.attachmentIds ?? [],
     attachment_names: opts?.attachmentNames ?? [],
     ...settingsForTurn,
@@ -353,15 +410,21 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
       // suspended/abandoned). Surface the server's actionable guidance: the
       // slot auto-reclaims after a short timeout, or the user can reset it
       // immediately from the chat ⋯ menu.
+      // The server did not take the message: its bubble goes, and the
+      // composer gets the text back (ChatInput), so it shows one time.
+      if (userRowId) {
+        store().setMessages(store().messages.filter((m) => m.id !== userRowId));
+      }
       store().finishStream(undefined, leg);
       // A wake that found a turn running has nothing to say: that turn
       // carries the results in its history.
       if (opts?.runtimeWake) return false;
       let msg = 'This session is busy. If it looks stuck, reset it from the chat ⋯ menu.';
-      try {
-        const data = await response.json() as { error?: string };
-        if (data?.error) msg = data.error;
-      } catch { /* keep the fallback message */ }
+      const data = await readJsonReply(response);
+      const rejected = data?.rejected_skip_ids;
+      if (Array.isArray(rejected)) store().clearSkippedCards(skippedCards.filter((id) => rejected.includes(id)));
+      if (data?.error) msg = data.error;
+      reloadIfStale(activeSessionId, data);
       useUIStore.getState().addToast({
         type: 'error',
         message: msg,
@@ -552,10 +615,10 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
 }
 
 /**
- * Hook providing chat stream send/abort functionality. `send` targets the
- * session that is active at CALL time; everything after that is bound.
+ * Bind the composer's operations to its session, including commands that
+ * call send after a wait. Without a binding, use the chat active at call time.
  */
-export function useChatStream(): UseChatStreamReturn {
+export function useChatStream(sessionId?: string | null): UseChatStreamReturn {
   // Re-attach the live SSE event log to ``window.__lastSSE`` on each
   // mount so HMR doesn't strand devtools subscribers on a stale array.
   useEffect(() => {
@@ -568,8 +631,8 @@ export function useChatStream(): UseChatStreamReturn {
   }, []);
 
   const send = useCallback(
-    (question: string, opts?: SendOptions) => sendChatTurn(question, opts),
-    [],
+    (question: string, opts?: SendOptions) => sendChatTurn(question, { sessionId, ...opts }),
+    [sessionId],
   );
 
   // Send a message while THIS session's turn is already streaming. Unlike
@@ -582,7 +645,7 @@ export function useChatStream(): UseChatStreamReturn {
   // but wasn't, or quietly turns into something else. Returns whether it was
   // delivered, so the composer only clears the input on confirmed success.
   const sendMidTurn = useCallback(async (question: string): Promise<boolean> => {
-    const activeSessionId = useSessionStore.getState().currentSessionId;
+    const activeSessionId = sessionId === undefined ? useSessionStore.getState().currentSessionId : sessionId;
     if (!activeSessionId) {
       // Every outcome of a send attempt tells the user what happened; a
       // silent false would look like a dead Enter key.
@@ -632,9 +695,11 @@ export function useChatStream(): UseChatStreamReturn {
     if (held) chat.queueMidTurnNote(note);
 
     let delivered = false;
+    let stale: ChatJsonReply | null = null;
     try {
-      // Deliberately a minimal body: the backend only needs `question` +
-      // `session_id` to queue it into the turn that's actually running.
+      // Deliberately a minimal body: the backend only needs `question`,
+      // `session_id` and `history_rev` to queue it into the turn that's
+      // actually running.
       // `midturn` tells it this body may ONLY be queued: if the turn took its
       // last look at the inbox before the request arrived, the backend
       // answers 409 instead of starting a fresh turn from an incomplete
@@ -644,12 +709,21 @@ export function useChatStream(): UseChatStreamReturn {
       const response = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question, session_id: activeSessionId, midturn: true }),
+        // The revision of the chat the message was typed in: one sent
+        // before a Clear is refused (server/chat/request_rev.py).
+        body: JSON.stringify({
+          question,
+          session_id: activeSessionId,
+          midturn: true,
+          history_rev: getChatStore(activeSessionId).getState().historyRev,
+        }),
       });
       // Delivered only when the server SAYS it queued the text; a 200 alone
       // (or any other JSON body) is not a confirmation.
-      if (response.ok && isJsonReply(response)) {
-        delivered = (await readJsonReply(response))?.queued_into_running_turn === true;
+      if (isJsonReply(response)) {
+        const data = await readJsonReply(response);
+        delivered = response.ok && data?.queued_into_running_turn === true;
+        if (data?.error_code === 'STALE_HISTORY') stale = data;
       } else {
         void response.body?.cancel();
       }
@@ -665,6 +739,10 @@ export function useChatStream(): UseChatStreamReturn {
       // already running, not a turn of its own. Without this, the silence
       // after sending read as a lost message.
       toastQueuedIntoRunningTurn();
+    } else if (stale) {
+      if (held) getChatStore(activeSessionId).getState().dropMidTurnNote(note);
+      useUIStore.getState().addToast({ type: 'error', message: stale.error ?? 'Not delivered.', duration: 5000 });
+      reloadIfStale(activeSessionId, stale);
     } else {
       if (held) getChatStore(activeSessionId).getState().dropMidTurnNote(note);
       useUIStore.getState().addToast({
@@ -675,13 +753,12 @@ export function useChatStream(): UseChatStreamReturn {
       });
     }
     return delivered;
-  }, []);
+  }, [sessionId]);
 
-  // Stop button: instant kill of the session the user is LOOKING AT (state
-  // finalized synchronously). Other sessions keep streaming.
+  // Stop button: other sessions keep streaming.
   const abort = useCallback(() => {
-    killSessionStream(useSessionStore.getState().currentSessionId);
-  }, []);
+    killSessionStream(sessionId === undefined ? useSessionStore.getState().currentSessionId : sessionId);
+  }, [sessionId]);
 
   return { send, sendMidTurn, abort };
 }

@@ -814,13 +814,29 @@ class MCPManager:
                     "server": server_name,
                     "tool_name": original_name,
                 }
+                # The chat the call is for: the approved call records its
+                # read there (server/security/outside_content.py).
+                if arguments.get("__session_id__"):
+                    payload["session_id"] = arguments["__session_id__"]
                 if arguments.get("__agent__"):
                     payload["__agent__"] = True
                 return approval_request(payload)
 
-        return await self.execute_approved_tool_call(tool_key, arguments)
+        return await self.execute_approved_tool_call(
+            tool_key,
+            arguments,
+            session_id=arguments.get("__session_id__"),
+            agent=bool(arguments.get("__agent__")),
+        )
 
-    async def execute_approved_tool_call(self, tool_key: str, arguments: dict) -> str:
+    async def execute_approved_tool_call(
+        self,
+        tool_key: str,
+        arguments: dict,
+        *,
+        session_id: str | None = None,
+        agent: bool = False,
+    ) -> str:
         """Run an MCP tool call that has already cleared approval — either
         `call_tool` decided the server's tier is "auto"/read-only-"writes",
         or a human approved the `mcp_tool_call` [WS_APPROVAL] action via
@@ -843,18 +859,16 @@ class MCPManager:
         if not session_info or session_info.get("status") != "connected":
             return f"MCP server '{server_name}' is not connected"
 
-        # Strip the internal dunder keys before they reach the wire — the
+        # Strip the internal dunder keys before they reach the wire: the
         # real MCP server sees only the arguments the model actually passed.
-        # __session_id__ / __agent__ (injected by tool_executor.py / the
-        # agent runtime for every tool call) are read here to attribute an
-        # in-flight elicitation (see _build_elicitation_callback), not
-        # forwarded to the tool.
+        # ``session_id`` and ``agent`` come from the caller (call_tool, or
+        # the approved card's payload). They attribute an in-flight
+        # elicitation (see _build_elicitation_callback) and record the read
+        # for the chat.
         call_arguments = {k: v for k, v in arguments.items() if not str(k).startswith("__")}
-        session_id = arguments.get("__session_id__")
-        is_agent = bool(arguments.get("__agent__"))
 
         session = session_info["session"]
-        call_entry = {"session_id": session_id, "agent": is_agent}
+        call_entry = {"session_id": session_id, "agent": agent}
         self._active_calls.setdefault(server_name, []).append(call_entry)
         timeout_s = _call_timeout_s(session_info.get("config") or {})
         stop_event = session_info.get("stop_event")
@@ -900,7 +914,12 @@ class MCPManager:
             output = "\n".join(parts)
             if result.is_error:
                 output = f"[MCP Error] {output}"
-            return output
+            # The server's text is outside content, and its source is the
+            # server that answered, whatever the text says
+            # (server/security/outside_content.py).
+            from server.security.outside_content import frame
+
+            return frame(output, f"MCP server {server_name}", session_id)
         except TimeoutError:
             log.warning(
                 "MCP tool call timed out after %.0fs (%s/%s)", timeout_s, server_name, original_name
@@ -919,7 +938,10 @@ class MCPManager:
             )
         except Exception as e:
             log.error("MCP tool call error (%s/%s): %s", server_name, original_name, e)
-            return f"[MCP Error] {e}"
+            # The error text can carry the server's own words.
+            from server.security.outside_content import frame
+
+            return frame(f"[MCP Error] {e}", f"MCP server {server_name}", session_id)
         finally:
             # Remove THIS call's entry: with overlapping calls the one that
             # finishes first is not necessarily the newest.

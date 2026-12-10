@@ -11,7 +11,7 @@ in the user's terminal. What limits a command is decided before it starts:
 - the command checks (server/security/command_validator.py): the protected
   roots, the rm floor, and the credential stores. A command may list a
   credential folder and may use a key, but a command that reads the CONTENT
-  of a credential store needs a person's yes in every mode
+  of a credential store needs a person's yes in every mode but Bypass
   (server/security/secret_reads.py).
 
 One scope keeps a profile: a read-only scope (plan mode, or a read-only

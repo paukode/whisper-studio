@@ -31,6 +31,7 @@ from server import mcp as mcp_module
 from server import mcp_routes
 from server.agents.event_bus import event_bus
 from server.mcp import MCPManager, _list_all
+from server.security.outside_content import unframe
 
 
 @pytest.fixture
@@ -353,7 +354,7 @@ def test_a_tool_list_change_is_relisted_live(tmp_path, config_path, monkeypatch)
             assert mgr.get_status()["growing"]["status"] == "connected", mgr.get_status()
             assert mgr.get_status()["growing"]["tools"] == ["mcp__growing__grow"]
             before = mgr.revision
-            assert await mgr.call_tool("mcp__growing__grow", {}) == "grown"
+            assert unframe(await mgr.call_tool("mcp__growing__grow", {})) == "grown"
             for _ in range(500):
                 if "mcp__growing__late_tool" in mgr.get_status()["growing"]["tools"]:
                     break

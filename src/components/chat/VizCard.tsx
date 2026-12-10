@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import DOMPurify from 'dompurify';
 import type { MediaSize, VizArtifact } from '@/types/chat';
 import { downloadFile } from '@/utils/downloadFile';
@@ -71,6 +72,25 @@ interface VizCardProps {
 }
 
 const noResize = () => {};
+
+/** The visual at the size of the window, after a click on the card. It fits
+ *  the window and never scrolls; a click or Escape closes it. An <img> of the
+ *  SVG markup runs no script, so a chart's markup is safe to show here. */
+const VizZoom: React.FC<{ src: string; title: string; onClose: () => void }> = ({ src, title, onClose }) => {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return createPortal(
+    <div className="viz-zoom" role="dialog" aria-label={title} onClick={onClose}>
+      <img className="viz-zoom-img" src={src} alt={title} />
+    </div>,
+    document.body,
+  );
+};
 
 /* The chart host is delivered as an iframe `srcdoc` with the Vega runtime
  * inlined into it, assembled once per app session and shared by every chart.
@@ -147,6 +167,8 @@ export const VizCard: React.FC<VizCardProps> = ({ viz, size: savedSize, onResize
   const [chartError, setChartError] = useState<string | null>(null);
   const [hostHtml, setHostHtml] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
+  const [zoomSrc, setZoomSrc] = useState<string | null>(null);
+  const openZoomRef = useRef<() => void>(() => {});
 
   const { frameRef: cardRef, size, resizing, gripProps } = useMediaResize({
     saved: savedSize,
@@ -206,6 +228,8 @@ export const VizCard: React.FC<VizCardProps> = ({ viz, size: savedSize, onResize
         frameRef.current.contentWindow?.postMessage({ type: 'render', spec, tokens, fill }, '*');
       } else if (m.type === 'height' && typeof m.height === 'number') {
         setFrameHeight(Math.max(80, m.height));
+      } else if (m.type === 'zoom') {
+        openZoomRef.current();
       } else if (m.type === 'error') {
         setChartError(m.message ?? 'unknown error');
       } else if (m.type === 'exported' && typeof m.id === 'number') {
@@ -259,6 +283,15 @@ export const VizCard: React.FC<VizCardProps> = ({ viz, size: savedSize, onResize
     return { markup: serializeSvg(standaloneSvg(node, tokens.bg)), size: svgSize(node) };
   }, [viz.kind, requestFromHost, tokens.bg]);
 
+  const openZoom = useCallback(async () => {
+    const out = await getMarkup();
+    if (out) setZoomSrc(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(out.markup)}`);
+  }, [getMarkup]);
+  useEffect(() => {
+    openZoomRef.current = () => void openZoom();
+  }, [openZoom]);
+  const closeZoom = useCallback(() => setZoomSrc(null), []);
+
   const handleSvg = useCallback(async () => {
     const out = await getMarkup();
     if (!out) return showFlash('Failed');
@@ -310,7 +343,7 @@ export const VizCard: React.FC<VizCardProps> = ({ viz, size: savedSize, onResize
       </div>
 
       {viz.kind === 'svg' ? (
-        <div className="viz-card-body">
+        <div className="viz-card-body is-zoomable" onClick={() => void openZoom()}>
           {/* Sanitised above with DOMPurify's SVG profile: no <script>, no
               on* handlers, no foreignObject escape hatch. */}
           <div ref={svgHostRef} className="viz-svg" dangerouslySetInnerHTML={cleanHtml} />
@@ -333,6 +366,7 @@ export const VizCard: React.FC<VizCardProps> = ({ viz, size: savedSize, onResize
         </div>
       )}
       {onResize && <MediaResizeGrip {...gripProps} />}
+      {zoomSrc && <VizZoom src={zoomSrc} title={viz.title} onClose={closeZoom} />}
     </div>
   );
 };

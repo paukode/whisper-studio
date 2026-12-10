@@ -74,11 +74,13 @@
     </div>
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg></span>
-      <div class="callout__body"><p>The three tools keep a list of their worktrees in memory. A
-        workspace change, a disconnect, or a server restart clears the list. The folder and the branch
-        stay on the disk. But <code>Worktree.diff</code> and <code>Worktree.merge</code> then
-        return <code>Worktree '&lt;name&gt;' not found</code>, and you must complete the work with git.
-        For work that must survive a restart, use the worktree isolation of a subagent.</p></div>
+      <div class="callout__body"><p>The tools find a worktree through git, in the repository that
+        is connected now. A workspace change, a disconnect, or a server restart does not lose a
+        worktree: connect the repository again, and <code>Worktree.diff</code> and
+        <code>Worktree.merge</code> find it. The tools do not show a worktree of a different
+        repository. If git lists no worktree with that name in
+        <code class="path">.worktrees</code>, the tools return
+        <code>Worktree '&lt;name&gt;' not found</code>.</p></div>
     </div>
 
     <h2 id="sub-agents">Subagents with worktree isolation</h2>
@@ -179,6 +181,26 @@
         examine the change before the commit.</p></div>
     </div>
 
+    <h3 id="recover-stopped-work">Recover a stopped agent's work manually</h3>
+    <p>New worktrees record their original branch point in the checkout. If you remove the
+      checkout but keep the branch, that record is gone. Older versions did not record
+      the fork. Such an agent resumes read-only and says so in its result. Without a verified
+      fork, the app refuses to resume or harvest. It leaves the branch and
+      any remaining checkout untouched. The branch name alone is not proof: someone may have
+      reused it after the agent stopped.</p>
+    <ol>
+      <li>Find the stopped commits with <code>git log --oneline --all</code> and inspect each
+        candidate with <code>git show &lt;commit&gt;</code>. Check the actual changes against the
+        agent's task. If the branch was renamed, its old name may point somewhere else.</li>
+      <li>If a checkout remains, run <code>git status --short</code> there. Review staged,
+        unstaged, and untracked files separately; they are not part of the commits.</li>
+      <li>From the parent, run <code>git worktree add -b recover-agent ../agent-recovery HEAD</code>
+        with a fresh name and path. In that new checkout, cherry-pick only the verified agent commits,
+        oldest first, and bring over any verified uncommitted changes from the stopped checkout.
+        Review the result before merging it. Keep the original branch and checkout until you have
+        accounted for all the work.</li>
+    </ol>
+
     <h2 id="terminal-worktrees">Terminal worktrees</h2>
     <p>You can also make a worktree yourself in the terminal panel. The branch menu of the terminal
       has a <b>Worktrees</b> section.</p>
@@ -196,6 +218,7 @@
     <h2 id="key-files">Where it all lives</h2>
     <div class="spec">
       <dt><code class="path">server/workspace/executors.py</code></dt><dd><code>Worktree.create</code>, <code>Worktree.diff</code>, and <code>Worktree.merge</code>: the task-branch tools.</dd>
+      <dt><code class="path">server/workspace/worktree_lookup.py</code></dt><dd>Finds a task-branch worktree, and its branch, through git.</dd>
       <dt><code class="path">server/git/worktree_session.py</code></dt><dd>Name validation, the record of agent worktrees, and its JSON file.</dd>
       <dt><code class="path">server/agents/runtime.py</code></dt><dd>Makes the worktree of an isolated agent, or runs the agent read-only if it cannot.</dd>
       <dt><code class="path">server/cwd_tracker.py</code></dt><dd>Keeps the working folder of each session and each agent. The agent runtime registers the worktree of an agent here, so the tools of the agent run in its worktree.</dd>
@@ -208,7 +231,7 @@
 
     <div class="callout callout--tip">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
-      <div class="callout__body"><p><b>Related:</b> <a href="tut-subagents.html">Sub-agents &amp; teams</a>
+      <div class="callout__body"><p><b>Related:</b> <a href="tut-subagents.html">Sub-agents</a>
         to start an isolated agent. <a href="tut-workspace.html">The workspace IDE</a> for the Git
         panel and the terminal. <a href="ref-tools.html">Agent tools</a> for the full list of
         tools.</p></div>

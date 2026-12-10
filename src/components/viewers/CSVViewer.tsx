@@ -7,15 +7,29 @@ export interface CSVViewerProps {
   onEditRaw?: () => void;
 }
 
-/** Parse a single CSV line respecting quoted fields. */
-function parseCSVLine(line: string, sep: string): string[] {
-  const fields: string[] = [];
+/**
+ * Parse CSV text into records. A quoted field can hold the separator, a
+ * doubled quote and line breaks, so a record ends at a line break outside
+ * quotes, not at each line of the file. A quote after the start of a field
+ * is text. A line with no text is not a record.
+ */
+function parseCSV(content: string, sep: string): string[][] {
+  const rows: string[][] = [];
+  let fields: string[] = [];
   let current = '';
   let inQuotes = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
+  let hasText = false;
+  const endRecord = () => {
+    fields.push(current.trim());
+    if (hasText) rows.push(fields);
+    fields = [];
+    current = '';
+    hasText = false;
+  };
+  for (let i = 0; i < content.length; i++) {
+    const ch = content[i];
     if (inQuotes) {
-      if (ch === '"' && line[i + 1] === '"') {
+      if (ch === '"' && content[i + 1] === '"') {
         current += '"';
         i++;
       } else if (ch === '"') {
@@ -23,19 +37,28 @@ function parseCSVLine(line: string, sep: string): string[] {
       } else {
         current += ch;
       }
+      continue;
+    }
+    if (ch === '\n') {
+      endRecord();
+      continue;
+    }
+    if (ch.trim() !== '') hasText = true;
+    if (ch === '"' && current.trim() === '') {
+      // A quote opens a quoted section only at the start of a field. Later
+      // in a field it is text (an inch mark, for example).
+      inQuotes = true;
+    } else if (ch === sep) {
+      fields.push(current.trim());
+      current = '';
     } else {
-      if (ch === '"') {
-        inQuotes = true;
-      } else if (ch === sep) {
-        fields.push(current.trim());
-        current = '';
-      } else {
-        current += ch;
-      }
+      current += ch;
     }
   }
-  fields.push(current.trim());
-  return fields;
+  // The last record of a file with no final line break (or one cut off
+  // inside a quoted field).
+  if (hasText) endRecord();
+  return rows;
 }
 
 /**
@@ -47,10 +70,7 @@ export const CSVViewer: React.FC<CSVViewerProps> = ({ filePath, content, onEditR
   const isTSV = fileName.toLowerCase().endsWith('.tsv');
   const sep = isTSV ? '\t' : ',';
 
-  const rows = useMemo(() => {
-    const lines = content.split('\n').filter((l) => l.trim().length > 0);
-    return lines.map((line) => parseCSVLine(line, sep));
-  }, [content, sep]);
+  const rows = useMemo(() => parseCSV(content, sep), [content, sep]);
 
   const header = rows[0] ?? [];
   const body = rows.slice(1);

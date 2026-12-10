@@ -111,7 +111,19 @@ async def launch_run(request: Request):
     # Same for the effort: the approval card and the /workflow slash command
     # both pass the session's level, so an approved run reasons exactly like an
     # auto-approved one. Omitted ⇒ start_run resolves the configured default.
-    effort_label = (body.get("effort_label") or "").strip() or None
+    # A label the app does not know is refused: start_run would run it at the
+    # default level without a word. A preview card stored before Ultracode
+    # became a switch can still hold the old label: the card sends "max" in
+    # its place (src/components/chat/WorkflowPreviewCard.tsx).
+    from server.infrastructure.effort import unknown_effort_message
+
+    raw_effort = body.get("effort_label")
+    if isinstance(raw_effort, str):
+        raw_effort = raw_effort.strip()
+    effort_refusal = unknown_effort_message(raw_effort)
+    if effort_refusal:
+        return JSONResponse({"error": effort_refusal}, status_code=400)
+    effort_label = raw_effort or None
     # And the workspace: the card echoes back the exact root it resolved and
     # showed at preview time — re-validated here (it must still exist) but
     # never swapped for a fresh snapshot, or the card would have shown the
@@ -136,6 +148,22 @@ async def launch_run(request: Request):
         workspace_path, ws_error = manager.resolve_workflow_workspace(None)
     if ws_error:
         return JSONResponse({"error": ws_error}, status_code=400)
+
+    # A card that resumes a run: checked again here (the chat may have lost
+    # the run since), and the run's own snapshot is what runs.
+    resume_from = (body.get("resume_from_run_id") or "").strip()
+    if resume_from:
+        from server.workflows.resume import ResumeRefused, resume_source
+
+        source = resume_source(resume_from, session_id)
+        if isinstance(source, ResumeRefused):
+            return JSONResponse({"error": source.message}, status_code=source.status)
+        if script and script != source.script.strip():
+            return JSONResponse(
+                {"error": f"the card's script is not the script of run '{resume_from}'"},
+                status_code=400,
+            )
+        script = source.script.strip()
 
     if not script and name:
         loaded = store.load_script(name)
@@ -206,6 +234,7 @@ async def launch_run(request: Request):
         budget_tokens=budget_tokens,
         phases=meta.get("phases", []),
         name=name or meta.get("name", ""),
+        resume_from=resume_from,
         wake_on_finish=bool(session_id),
     )
     return {"run_id": run_id, "status": "running", "trusted_as": trusted_as}

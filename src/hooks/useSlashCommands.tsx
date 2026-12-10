@@ -2,6 +2,7 @@ import React, { useCallback } from 'react';
 import { get } from '@/api/client';
 import { getChatStore } from '@/stores/sessionRuntimes';
 import { runCompact } from '@/hooks/compactCommand';
+import { runInit } from '@/hooks/initCommand';
 import { clearConversation } from '@/hooks/chatStream/clearConversation';
 import { useUIStore, type UIState } from '@/stores/uiStore';
 import { useSessionStore } from '@/stores/sessionStore';
@@ -10,12 +11,13 @@ import { launchRun } from '@/api/workflows';
 import { clearSessionGoal, setSessionGoal } from '@/api/goals';
 import { renameSession } from '@/api/sessions';
 import { toError } from '@/utils/toError';
-import { activeEffortLevel, noChatModelHint, useSettingsStore } from '@/stores/settingsStore';
+import { activeEffortLevel, activeUltracode, modelCanOrchestrate, noChatModelHint, useSettingsStore } from '@/stores/settingsStore';
 import type { SettingsState } from '@/stores/settingsStore';
 import type { UseChatStreamReturn } from '@/hooks/useChatStream';
 import { requestModelChange } from '@/components/chat/dataRetentionConsent';
 import { ContextReportPanel, type ContextReport } from '@/components/chat/ContextReportPanel';
 import { clampEffort, effortLabel, EFFORT_ORDER, thinkingLabel } from '@/utils/effort';
+import { ULTRACODE_UNAVAILABLE_NOTE } from '@/utils/effortNotes';
 import { downloadFile } from '@/utils/downloadFile';
 import { ICON } from '@/components/chat/activityIcons';
 import { useTheme } from '@/providers/ThemeProvider';
@@ -393,6 +395,33 @@ export function useSlashCommands(opts: UseSlashCommandsOptions): UseSlashCommand
         }
         return true;
       }
+      case 'ultracode': {
+        // The same switch as the Ultracode row of the "How it thinks" panel,
+        // with the same rule: it turns on only for a model that can run
+        // workflows. Off is always allowed. The store is read at call time,
+        // so the command and the panel can never disagree.
+        const settings = useSettingsStore.getState();
+        const capable = modelCanOrchestrate(settings.models.find((m) => m.key === settings.selectedModel));
+        if (arg === 'on') {
+          if (!capable) {
+            addToast({ type: 'info', message: ULTRACODE_UNAVAILABLE_NOTE, duration: 3000, persist: false });
+          } else {
+            settings.setUltracode(true);
+            addToast({ type: 'success', message: 'Ultracode on', duration: 2000, persist: false });
+          }
+        } else if (arg === 'off') {
+          settings.setUltracode(false);
+          addToast({ type: 'success', message: 'Ultracode off', duration: 2000, persist: false });
+        } else if (arg === 'status') {
+          const message = activeUltracode(settings)
+            ? 'Ultracode is on'
+            : capable ? 'Ultracode is off' : `Ultracode is off. ${ULTRACODE_UNAVAILABLE_NOTE}`;
+          addToast({ type: 'info', message, duration: 2500, persist: false });
+        } else {
+          addToast({ type: 'info', message: 'Usage: /ultracode on|off|status', duration: 3000, persist: false });
+        }
+        return true;
+      }
       case 'help': {
         const helpSections: React.ReactNode[] = [];
         for (const cat of HELP_CATEGORY_ORDER) {
@@ -426,6 +455,10 @@ export function useSlashCommands(opts: UseSlashCommandsOptions): UseSlashCommand
           const note = input.trim().slice('/compact'.length).trim();
           void runCompact(sessionId, note, selectedModel, addToast);
         }
+        return true;
+      }
+      case 'init': {
+        void runInit(sessionId, input, chatStream.send, addToast);
         return true;
       }
       case 'clear': {

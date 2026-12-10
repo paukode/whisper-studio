@@ -1,23 +1,31 @@
-"""The ultracode directive: teaches the workflow runtime (WS-D).
+"""The Ultracode directive: teaches the workflow runtime (WS-D).
 
-In ultracode mode the model authors a deterministic JS orchestration script and
-runs it with ``Workflow.run``. A locked-down Node harness executes it detached,
-proxying every ``agent()`` back through the provider adapter with 16-way
-concurrency, a 1000-agent cap, budgets, and a resumable journal.
+With the Ultracode switch on (TurnContext.ultracode) the model authors a
+deterministic JS orchestration script and runs it with ``Workflow.run``. A
+locked-down Node harness executes it detached, proxying every ``agent()`` back
+through the provider adapter with 16-way concurrency, a 1000-agent cap,
+budgets, and a resumable journal.
+
+The switch is independent of the thinking level, so this text names no depth:
+the chat and the agents of a run think at the level the user selected, unless
+a script sets ``effort`` for an agent.
 """
 
 from __future__ import annotations
 
 _BASE = """
 
-## Ultracode mode: the workflow runtime
+## Ultracode: the workflow runtime
 
-Ultracode is active: optimise for the most thorough, correct result; token cost
-is not a constraint. For substantive, multi-part, or long-horizon work, do not
+Ultracode is on: the user wants substantive work split across parallel agents
+and accepts that this uses many more tokens. It does not change the thinking
+level: you think at the level the user selected in the chat, and so does every
+agent a script starts, unless the script sets `effort` for that agent. For
+substantive, multi-part, or long-horizon work, do not
 grind sequentially in one context. Write a **workflow script** and run it with
 `Workflow (action run)`. It runs detached and you get a run_id back. Do not poll it: end
 the turn or do other work, and the run's completion wakes you. To block until
-it ends, call `Workflow (action wait)` (or `Job (action wait)` for detached agents). Never
+it ends, call `Workflow (action wait)` (or `Job (action wait)` for background agents). Never
 sleep-poll with `Sleep` and `Workflow (action status)`. For trivial or conversational
 turns, just answer directly.
 
@@ -55,14 +63,20 @@ return { fixed: results.filter(r => r && r.status === "completed").length,
 
 ### API (all injected as globals)
 
-- `agent(prompt, opts?) -> {text, output, usage, status, agent_id, stop_reason}`:
+- `agent(prompt, opts?) -> {text, notes, output, usage, status, agent_id, stop_reason}`:
   spawn a subagent. `opts`: `label`, `phase`, `schema` (JSON Schema, then
   `output` is the validated object, else null), `effort` (low|medium|high|extra|
-  max; omit to inherit the session's level, which is the right default; any
-  value is clamped to what the agent's model supports), `isolation:"worktree"`
-  (an isolated git worktree for a writer), `agentType`, `model`. `status` is
+  max; omit it and the agent thinks at the chat's thinking level, which is the
+  right default; set it only when one agent needs a different depth than the
+  chat; any value is clamped to what the agent's model supports),
+  `isolation:"worktree"`
+  (an isolated git worktree for a writer), `agentType` (the list is below),
+  `model`. `status` is
   `"completed"` (finished), `"incomplete"` (a round, time or cost limit stopped
-  it: `text` is partial and `stop_reason` names the limit) or `"failed"`. An
+  it: `text` is partial and `stop_reason` names the limit), `"killed"` (it was
+  stopped) or `"failed"`. `text` is the agent's report. `notes` is what the
+  runtime adds about the run (where the worktree of an isolated agent went, a
+  message it read late); it is not part of the report. An
   agent never throws for its own failure: the script decides what to do.
 - `pipeline(items, ...stages)`: run each item through ALL stages independently,
   with NO barrier between stages (item A can be in stage 3 while B is in stage
@@ -81,6 +95,18 @@ return { fixed: results.filter(r => r && r.status === "completed").length,
 - `workflow(name, args)`: run a SAVED workflow one level deep.
 - `tools.<name>(args)`: call one read-only tool, for example
   `tools.Workflow({action:'status', run_id})` or `tools.Job({action:'status', task_id})`.
+
+### Agent types (`agentType`)
+
+The type decides the tools of the agent. A brief cannot give an agent a tool
+that its type does not have. With no `agentType` the agent is `general`.
+
+{agent_types}
+
+An agent of a type that does not run commands cannot run a command: no git,
+no tests, no build. When a brief needs a command (`git diff`, `git show`, a
+test run), give the agent a type that runs commands. Do not tell an agent to
+use a tool that its type does not have.
 
 ### Sizing the run
 
@@ -149,15 +175,41 @@ def _limits_text() -> tuple[str, str]:
     return str(run_limits.round_limit()), shown
 
 
+def _yes_no(value: bool) -> str:
+    return "yes" if value else "no"
+
+
+def _agent_types_text() -> str:
+    """One line for each agent type a script can name: what it is for, if it
+    runs commands and if it edits files. Read from the agent type registry
+    and its tool filter (server/agents/config.py agent_type_abilities), so
+    the list follows the types that exist, a custom type too."""
+    from server.agents.config import agent_type_abilities
+    from server.tool_surface import mention
+
+    shell = mention("Bash")
+    return "\n".join(
+        f"- `{t['name']}`: {t['description'].rstrip('.') or 'A custom type'}. "
+        f"Runs commands ({shell}): {_yes_no(t['runs_commands'])}. "
+        f"Edits files: {_yes_no(t['edits_files'])}."
+        for t in agent_type_abilities()
+    )
+
+
 def build_ultracode_directive() -> str:
-    """The directive, with the live agent limits from Settings, plus a listing
+    """The directive, with the live agent limits from Settings, the agent
+    types a script can name, plus a listing
     of the user's saved workflows so the model can invoke them by name (like
     skills). It sits on the dynamic prompt layer, so a Settings change shows
     in the next request."""
     from server.workflows import store
 
     rounds, minutes = _limits_text()
-    directive = _BASE.replace("{round_limit}", rounds).replace("{time_limit}", minutes)
+    directive = (
+        _BASE.replace("{round_limit}", rounds)
+        .replace("{time_limit}", minutes)
+        .replace("{agent_types}", _agent_types_text())
+    )
     saved = store.list_scripts()
     if saved:
         lines = "\n".join(

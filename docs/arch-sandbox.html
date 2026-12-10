@@ -117,15 +117,15 @@
 
     <h3 id="secret-reads">Reads of a credential store</h3>
     <p>The policy is in <code class="path">server/security/secret_reads.py</code>. The app can
-      look at a credential folder, and a program can use its own credentials. But the model sees
+      look at a credential folder, and a program can use its own credentials. Outside Bypass, the model sees
       the content of a credential store only after a person approves the read.</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Action</th><th>Result</th></tr></thead>
       <tbody>
         <tr><td>List a credential folder (<code>LS</code>, <code>ls</code>, <code>stat</code>, <code>find</code> with no action)</td><td>Runs with no card.</td></tr>
         <tr><td>Run a program that uses its own credentials (<code>git</code>, <code>ssh</code>, <code>aws</code>, <code>snow</code>)</td><td>Runs with no card for the credentials. The usual rules of the permission mode apply to the command.</td></tr>
-        <tr><td>Read a file in a credential store with <code>Read</code></td><td>An approval card (<code>secret_read</code>, category <code>secret-read</code>) in each permission mode, Bypass included.</td></tr>
-        <tr><td>Run a command that names a credential path for a different purpose (for example <code>cat ~/.aws/credentials</code>)</td><td>An approval card in each permission mode, Bypass included.</td></tr>
+        <tr><td>Read a file in a credential store with <code>Read</code></td><td>An approval card (<code>secret_read</code>, category <code>secret-read</code>) in each permission mode except Bypass, where it runs with no card.</td></tr>
+        <tr><td>Run a command that names a credential path for a different purpose (for example <code>cat ~/.aws/credentials</code>)</td><td>An approval card in each permission mode except Bypass, where it runs with no card.</td></tr>
         <tr><td>One of these reads in Don't ask mode (<code>dontAsk</code>)</td><td>Refused.</td></tr>
         <tr><td>One of these reads in an unattended run (an agent, a cron job)</td><td>Refused, because no person can answer the card.</td></tr>
       </tbody>
@@ -134,7 +134,9 @@
       (<code>reads_secret_content</code> in the command rules) and ask for the card. The model
       can also ask with the tool input <code>secret_access: true</code>. The card summary of a
       command starts with "READS THE KEYCHAIN AND CREDENTIAL STORES:". The Auto classifier does
-      not decide this card, and a "Yes, all" answer for commands does not include it.</p>
+      not decide this card. The card has the category <code>secret-read</code>: its "Yes, all"
+      or "Block" holds for the rest of the session, and a "Yes, all" answer for commands does not
+      include it.</p>
     <p>The executor sets the mark <code>__secret_reads__</code> to false on each call that comes
       in, so a value from the model or from a hook has no effect. Only an approved card sets the
       mark. The approval gate (<code class="path">server/tool_approvals.py</code>) is the one

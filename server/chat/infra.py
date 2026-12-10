@@ -17,6 +17,7 @@ from botocore.config import Config as BotoConfig
 
 from server.infrastructure.aws_clients import cached_client
 from server.infrastructure.config import DEFAULTS, load_config
+from server.infrastructure.model_dispatch import check_model_send
 
 # Single shared bedrock client per region. boto3 clients own a
 # connection pool and are thread-safe; creating a fresh client on
@@ -40,6 +41,7 @@ def _get_bedrock_client():
         _BEDROCK_CLIENT_LOCK,
         region,
         "bedrock-runtime",
+        before_send=check_model_send,
         region_name=region,
         config=BotoConfig(
             read_timeout=600,

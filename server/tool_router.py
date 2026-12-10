@@ -46,10 +46,15 @@ async def route_tool(
     tool_use_id: str,
     origin: str = "chat",
     effort_label: str | None = None,
+    ultracode: bool = False,
     event_channel: str | None = None,
     tool_scope=None,
 ) -> tuple[str, list[dict]]:
     """Dispatch a tool call to its handler.
+
+    ``ultracode`` is the turn's Ultracode switch (TurnContext.ultracode). Only
+    ToolSearch reads it, to search the catalog the round's tools array was
+    built from.
 
     ``event_channel`` is where agent progress for this turn is published
     (None: the session id). A nested agent's own channel takes precedence.
@@ -350,38 +355,40 @@ async def route_tool(
         )
         return output, side_effects
 
-    # --- Skill invoke (agent-powered) ---
-    if tool_name == "Skill.run":
-        from server.agents.runtime import run_agent
+    # --- A skill: Skill with skill_name, or (below) a call by its own name ---
+    from server import skill_invoke
 
-        skill_name = tool_input.get("skill_name", "")
-        skill_input_text = tool_input.get("input", "")
-        result = await run_agent(
-            f"Use the {skill_name} skill to: {skill_input_text}",
-            agent_type="general",
+    async def _run_skill(name: str, given: dict) -> str:
+        return await skill_invoke.run(
+            name,
+            given,
+            submit=lambda fn: _submit(loop, executor, fn),
+            transcript=transcript,
+            attachments=attachments,
             session_id=session_id,
-            model_id_override=model_id,
-            # Same as Agent and Team.create below: the skill's agent runs
-            # at the turn's effort. Omitting it ran skills at no effort at all.
+            model_id=model_id,
             effort_label=effort_label,
+            event_channel=event_channel,
         )
-        output = f"[Skill Agent Result]\n{result.output}"
-        return output, side_effects
+
+    if tool_name == "Skill.run":
+        given = {k: v for k, v in tool_input.items() if str(k).startswith("__")}
+        given["input"] = tool_input.get("input", "")
+        return await _run_skill(str(tool_input.get("skill_name") or ""), given), side_effects
 
     # --- Tool search ---
     if tool_name == "ToolSearch":
         from server.agent_tools import execute_tool_search
         from server.chat.tool_pool import assemble_full_catalog
-        from server.infrastructure.effort import is_ultracode
 
         # The TRUE full catalog (pre-partition): every registered tool,
         # including the plan, preview, worktree and background-task tools.
         # A match comes back with its schema, to call through the dispatcher
         # (the executor resolves UseTool before this router is reached).
-        # ultracode rides along so the catalog matches the
-        # round's own: searching for "workflow" from an ultracode turn must not
-        # come back empty for tools the very same turn can call.
-        all_t = assemble_full_catalog(ultracode=is_ultracode(effort_label))
+        # The turn's Ultracode switch goes along so the catalog is the
+        # round's own: a search for "workflow" finds the Workflow tools
+        # when the turn can call them, and only then.
+        all_t = assemble_full_catalog(ultracode=ultracode)
         if tool_scope is not None:
             # An agent finds only what it may run (a read-only agent is never
             # handed a write tool's schema).
@@ -389,6 +396,11 @@ async def route_tool(
 
             offered = surface_names(tool_scope.permitted)
             all_t = [t for t in all_t if t["name"] in offered]
+        # A skill only the user runs is not found, unless the user asked for
+        # it with /name in this turn (server/skill_invoke.py).
+        from server.skill_invoke import hidden_from_model
+
+        all_t = [t for t in all_t if not hidden_from_model(t["name"])]
         output = execute_tool_search(tool_input, all_t)
         return output, side_effects
 
@@ -441,7 +453,7 @@ async def route_tool(
             return f"Notification sent to user: {message}", side_effects
         return "Notification sent to user.", side_effects
 
-    # --- Workflow tools (ultracode runtime) ---
+    # --- Workflow tools (the workflow runtime; in the catalog with Ultracode on) ---
     if tool_name == "Workflow.run":
         from server.workflows.tools import execute_workflow_run
 
@@ -475,20 +487,14 @@ async def route_tool(
         return execute_workflow_list(tool_input, session_id), side_effects
 
     # --- Agent tools ---
-    # Agent / SendMessage.agent / receive_messages / complete_coordination
+    # Agent / SendMessage.agent
     # are dispatched from an agent's OWN turn too (server.agents.runtime's
     # unattended inner loop, ported onto this shared executor). Read the
     # ambient nesting context (None outside an agent's own loop, e.g.
     # interactive chat) so a nested call threads the calling agent's real
     # id/depth/team/event-channel through instead of behaving as a fresh,
     # unrelated top-level spawn every time.
-    if tool_name in (
-        "Agent",
-        "SendMessage.agent",
-        "receive_messages",
-        "complete_coordination",
-        "Team.create",
-    ):
+    if tool_name in ("Agent", "SendMessage.agent"):
         from server.agents.runtime import agent_nesting_ctx
 
         _nesting = agent_nesting_ctx.get()
@@ -507,6 +513,7 @@ async def route_tool(
             depth=_nesting["depth"] if _nesting else 0,
             team_id=_nesting["team_id"] if _nesting else None,
             event_channel=(_nesting["event_channel"] if _nesting else None) or event_channel,
+            in_fork=bool(_nesting and _nesting.get("fork")),
         )
         return output, side_effects
 
@@ -516,34 +523,6 @@ async def route_tool(
         output = execute_send_message(
             tool_input, session_id, from_id=_nesting["agent_id"] if _nesting else "main"
         )
-        return output, side_effects
-
-    if tool_name == "receive_messages":
-        # Agent-runtime-only tool (server.agents.tools.get_agent_runtime_tools):
-        # never advertised outside an agent's own loop, so _nesting is
-        # always set here in practice; degrade gracefully if it somehow isn't.
-        if _nesting is None:
-            return (
-                "Error: receive_messages is only available inside an agent's own turn.",
-                side_effects,
-            )
-        from server.agents.messaging import message_bus
-
-        msgs = message_bus.receive(_nesting["agent_id"])
-        if not msgs:
-            return "No pending messages.", side_effects
-        return "\n".join(f"[From {m.from_id}]: {m.content}" for m in msgs), side_effects
-
-    if tool_name == "complete_coordination":
-        # Agent-runtime-only tool. It resolves as a normal tool_result
-        # carrying the summary; the coordinator's next round then ends the
-        # turn once it has nothing further to do.
-        return tool_input.get("summary", "Coordination complete."), side_effects
-
-    if tool_name == "ListAgents":
-        from server.agent_tools import execute_list_agents
-
-        output = execute_list_agents(session_id)
         return output, side_effects
 
     if tool_name == "ListSessions":
@@ -558,37 +537,12 @@ async def route_tool(
         output = execute_send_session_message(tool_input, session_id)
         return output, side_effects
 
-    if tool_name == "Team.create":
-        from server.agent_tools import execute_team_create
+    from server.skills import SKILLS, execute_tool
 
-        output, team_payload = await execute_team_create(
-            tool_input,
-            model_id,
-            session_id,
-            effort_label=effort_label,
-            parent_agent_id=_nesting["agent_id"] if _nesting else None,
-            depth=_nesting["depth"] if _nesting else 0,
-            event_channel=event_channel,
-        )
-        side_effects.append({"team_results": team_payload})
-        return output, side_effects
+    if tool_name in SKILLS:
+        return await _run_skill(tool_name, tool_input), side_effects
 
-    if tool_name == "Team.delete":
-        from server.agent_tools import execute_team_delete
-
-        output = await _submit(loop, executor, lambda ci=tool_input: execute_team_delete(ci))
-        return output, side_effects
-
-    if tool_name == "PromoteAgentType":
-        from server.agent_tools import execute_promote_agent_type
-
-        output = await _submit(
-            loop, executor, lambda ci=tool_input: execute_promote_agent_type(ci, session_id)
-        )
-        return output, side_effects
-
-    # --- Default: skill/executor fallback ---
-    from server.skills import execute_tool
+    # --- Default: executor fallback ---
 
     output = await _submit(
         loop,

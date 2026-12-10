@@ -1,21 +1,25 @@
 """Reading the credential stores: the Keychain, ~/.ssh, ~/.aws, ~/.snowflake
 and the rest of server/security/sensitive_paths.py.
 
-The user's rule (2026-12-02): the app may look at a credential folder and
-programs may use what is in it, but the model never sees the CONTENT of a
-credential store without a person's yes.
+The user's rules: the app may look at a credential folder and programs may
+use what is in it (2026-12-02). Outside bypassPermissions the model never
+sees the CONTENT of a credential store without a person's yes. In
+bypassPermissions a read never asks (2026-12-08).
 
 - Free, with no card: listing a credential folder (LS, ls,
   stat, find with no action), and a program that uses a credential itself
   (git, ssh, gh, aws, snow). Commands run with no OS sandbox
   (server/sandbox.py), so those programs find their keys and tokens.
-- A card, in every permission mode, bypassPermissions included: a file read
-  of a secret path (the ``secret_read`` card), and a command that names a
-  credential path for anything but listing it or logging in with a key
+- Free in bypassPermissions, with no card: every read of a credential store.
+- A card in every other mode with a person: a file read of a secret path
+  (the ``secret_read`` card), and a command that names a credential path
+  for anything but listing it or logging in with a key
   (server/security/command_validator.py::reads_secret_content). The command
   tools raise the card themselves; the model may also ask with
-  ``secret_access=true``. The Auto classifier never decides it, and a
-  blanket "Yes, all" never covers it.
+  ``secret_access=true``. The Auto classifier never decides it. The card
+  has its own category (``secret-read``): its "Yes, all" or "Block" holds
+  for the rest of the session, and a "Yes, all" for commands never covers
+  it.
 - Refused: dontAsk, and an unattended run (an agent, cron), which has no
   person to ask.
 
@@ -31,7 +35,7 @@ gate (server/tool_approvals.py) is the one place that decides a command's
 
 from __future__ import annotations
 
-from server.security.permissions import MODE_DONT_ASK
+from server.security.permissions import MODE_BYPASS, MODE_DONT_ASK
 
 # Stamped by server/tool_executor.py on every call input.
 SECRET_READS_KEY = "__secret_reads__"
@@ -48,6 +52,11 @@ REFUSED_DONT_ASK = (
     "similar) is not allowed in Don't ask mode. Ask the user to switch the "
     "permission mode if this read is needed."
 )
+BLOCKED_IN_SESSION = (
+    "[Refused] The user blocked reads of the credential stores (Keychain, ~/.ssh, "
+    "~/.aws and similar) for this session. Do not try again; tell the user what "
+    "you wanted to read."
+)
 REFUSED_UNATTENDED = (
     "[Refused] Reading the credential stores (Keychain, ~/.ssh, ~/.aws and "
     "similar) needs a person's approval, and this run has no person to ask. "
@@ -57,6 +66,8 @@ REFUSED_UNATTENDED = (
 
 def decision(mode: str) -> str:
     """ "allow" | "ask" | "deny" for a secret read in ``mode``."""
+    if mode == MODE_BYPASS:
+        return "allow"
     if mode == MODE_DONT_ASK:
         return "deny"
     return "ask"

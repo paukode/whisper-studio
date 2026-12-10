@@ -11,8 +11,9 @@
 - POST delete_reply {row_id}: remove the rows after the last user message for
   good.
 - POST clear {}: the Clear of the chat. The chat history is emptied and every
-  stored version goes for good. Stops nothing and undoes nothing: the files
-  stay as the chat left them.
+  stored version goes for good. Undoes nothing: the files stay as the chat
+  left them. It stops only a background summary of the last turn
+  (server/chat/turn_end_compaction.py).
 
 Every operation but clear first stops the work the removed turns started
 (shell commands, background tasks, agents, workflows, a wake turn), and
@@ -119,10 +120,13 @@ async def stop_work(session_id: str, since: float) -> None:
     and background shell tasks from ``since`` on
     (server/tasks/handoff.stop_turn_work), every running task-registry row of
     the session created from then on, of any kind, through the one stop of a
-    task (server/tasks/stop.py), and a wake turn that answers agent reports.
+    task (server/tasks/stop.py), a wake turn that answers agent reports, and
+    the background summary of the last turn
+    (server/chat/turn_end_compaction.py), which holds the removed turns.
     The reports of the stopped tasks are not added to the chat
     (server/tasks/events.py mark_cut): they would land in the new version."""
     from server.agents import wake
+    from server.chat import turn_end_compaction
     from server.tasks import events, registry
     from server.tasks.handoff import _started_at, stop_turn_work
     from server.tasks.stop import stop_row
@@ -136,6 +140,7 @@ async def stop_work(session_id: str, since: float) -> None:
     for task in cut:
         await stop_row(task)
     wake.yield_to_chat_turn(session_id, fresh=True)
+    turn_end_compaction.cancel(session_id)
 
 
 async def _turn_ended(session_id: str) -> bool:
@@ -214,6 +219,11 @@ async def delete_reply(session_id: str, request: Request):
 
 @router.post("/api/sessions/{session_id}/versions/clear")
 async def clear_versions(session_id: str):
+    from server.chat import turn_end_compaction
+
+    # A summary of the chat that is cleared is not needed (and its store
+    # would refuse it: the Clear changes the history_rev).
+    turn_end_compaction.cancel(session_id)
     try:
         async with _lock_for(session_id):
             answer = await asyncio.to_thread(_clear_sync, session_id)

@@ -46,6 +46,22 @@ async function load() {
   return { runtimes, refresh, applyChange, hydrate, applyEvent };
 }
 
+/** The row a long turn leaves (server/chat/turn_end_compaction.py). */
+const SUMMARY_ROW = {
+  id: 'sum-1',
+  role: 'compact_summary',
+  content: '[Context summary of earlier conversation]\nShort.',
+  timestamp: '2026-12-06T10:00:08.123456+00:00',
+  compactSummary: {
+    note: '',
+    messages: 2,
+    before_chars: 400_000,
+    after_chars: 2_000,
+    background: true,
+    before_tokens: 312_000,
+  },
+};
+
 beforeEach(() => {
   FakeEventSource.instances = [];
   vi.stubGlobal('EventSource', FakeEventSource);
@@ -103,7 +119,7 @@ describe('app event channel', () => {
 });
 
 describe('workspace changes on the event channel', () => {
-  it('turns a workspace_changed frame into the workspace-refresh event, naming its folders and files', async () => {
+  it('turns a workspace_changed frame into the workspace-refresh event, naming its folder, folders and files', async () => {
     const { runtimes } = await load();
     runtimes.openEventChannel();
     const seen: unknown[] = [];
@@ -117,7 +133,7 @@ describe('workspace changes on the event channel', () => {
     } finally {
       window.removeEventListener('whisper-workspace-refresh', onRefresh);
     }
-    expect(seen).toEqual([{ dirs: ['', 'app'], files: ['app/main.py'] }]);
+    expect(seen).toEqual([{ root: '/w', dirs: ['', 'app'], files: ['app/main.py'] }]);
   });
 });
 
@@ -142,6 +158,25 @@ describe('background commands and the terminal on the event channel', () => {
     }
   });
 
+  it('drops the wake of a result the running turn has read, and asks for no wake', async () => {
+    const requestWake = vi.fn();
+    const dropWakes = vi.fn();
+    vi.doMock('@/hooks/chatStream/backgroundWake', () => ({ requestWake, dropWakes, flushPendingWakes: vi.fn() }));
+    try {
+      const { runtimes } = await load();
+      runtimes.openEventChannel();
+      runtimes.getChatStore('sess-r');
+      FakeEventSource.instances[0].emit({
+        session_id: 'sess-r',
+        task_wake: { task_ids: [], read_task_ids: ['t1'] },
+      });
+      await vi.waitFor(() => expect(dropWakes).toHaveBeenCalledWith('sess-r', ['t1']));
+      expect(requestWake).not.toHaveBeenCalled();
+    } finally {
+      vi.doUnmock('@/hooks/chatStream/backgroundWake');
+    }
+  });
+
   it('asks the UI to show the terminal a command runs in, with no session runtime', async () => {
     const { runtimes } = await load();
     const { useUIStore } = await import('./uiStore');
@@ -153,6 +188,39 @@ describe('background commands and the terminal on the event channel', () => {
     await vi.waitFor(() =>
       expect(useUIStore.getState().terminalShow).toMatchObject({ terminalId: 'p1', cwd: '/w' }),
     );
+  });
+
+  it('puts a background summary at its place, once, before a message sent since', async () => {
+    const { runtimes } = await load();
+    runtimes.openEventChannel();
+    const chat = runtimes.getChatStore('sess-c');
+    chat.getState().setHistory(
+      [
+        { id: 'u1', role: 'user', content: 'build', timestamp: '2026-12-06T10:00:00.000Z' },
+        { id: 'a1', role: 'assistant', content: 'done', timestamp: '2026-12-06T10:00:10.000Z' },
+        { id: 'u2', role: 'user', content: 'next', timestamp: '2026-12-06T10:00:12.000Z' },
+      ],
+      {},
+      2,
+    );
+    const frame = { session_id: 'sess-c', compact_summary: { row: SUMMARY_ROW, history_rev: 2 } };
+    FakeEventSource.instances[0].emit(frame);
+    FakeEventSource.instances[0].emit(frame);
+    expect(chat.getState().messages.map((m) => m.id)).toEqual(['u1', 'a1', 'sum-1', 'u2']);
+  });
+
+  it('does not add a background summary to a window that holds another revision', async () => {
+    const { runtimes } = await load();
+    runtimes.openEventChannel();
+    const chat = runtimes.getChatStore('sess-d');
+    const first = { id: 'u1', role: 'user' as const, content: 'build', timestamp: '2026-12-06T10:00:00.000Z' };
+    // An edit, a delete, a switch or a Clear came between.
+    chat.getState().setHistory([first], {}, 3);
+    FakeEventSource.instances[0].emit({
+      session_id: 'sess-d',
+      compact_summary: { row: SUMMARY_ROW, history_rev: 2 },
+    });
+    expect(chat.getState().messages.map((m) => m.id)).toEqual(['u1']);
   });
 
   it('loads the chat history again when another window changed its versions', async () => {
@@ -172,6 +240,54 @@ describe('background commands and the terminal on the event channel', () => {
       expect(reloadHistory).toHaveBeenCalledTimes(1);
     } finally {
       vi.doUnmock('./sessionStore');
+    }
+  });
+});
+
+describe('background agent cards on the event channel', () => {
+  const card = (cardId: string, sessionId: string) => ({
+    card_id: cardId, tool_use_id: `tu-${cardId}`, action: 'ws_edit_file', tool: 'Edit', category: 'write',
+    preview: 'text', summary: 'Edit notes.md', payload: { path: 'notes.md' }, always_asks: true,
+    session_id: sessionId, agent_id: 'a1', agent_name: 'notes-writer',
+  });
+
+  it('adds a card for a chat with no runtime, marks that chat, and drops the card when it closes', async () => {
+    const { runtimes } = await load();
+    const { useAgentApprovalStore } = await import('./agentApprovalStore');
+    const { renderHook } = await import('@testing-library/react');
+    runtimes.openEventChannel();
+    const es = FakeEventSource.instances[0];
+    const activity = renderHook(() => runtimes.useSessionActivity('never-opened'));
+    expect(activity.result.current).toBeNull();
+
+    es.emit({ session_id: 'never-opened', agent_approval: card('c1', 'never-opened') });
+    expect(useAgentApprovalStore.getState().cards.map((c) => [c.cardId, c.sessionId, c.agentName]))
+      .toEqual([['c1', 'never-opened', 'notes-writer']]);
+    activity.rerender();
+    expect(activity.result.current).toBe('approval');
+
+    es.emit({ session_id: 'never-opened', agent_approval_closed: { card_id: 'c1', agent_id: 'a1', reason: 'stopped' } });
+    expect(useAgentApprovalStore.getState().cards).toEqual([]);
+    activity.rerender();
+    expect(activity.result.current).toBeNull();
+  });
+
+  it('reloads the waiting cards on every open, so a card sent while it was down still shows', async () => {
+    const { runtimes } = await load();
+    const { useAgentApprovalStore } = await import('./agentApprovalStore');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
+      String(input).endsWith('/api/approval/agent-cards')
+        ? new Response(JSON.stringify({ cards: [card('c9', 'sess-a')] }), {
+          status: 200, headers: { 'Content-Type': 'application/json' },
+        })
+        : new Response('{}', { status: 200 }),
+    );
+    try {
+      runtimes.openEventChannel();
+      FakeEventSource.instances[0].open();
+      await vi.waitFor(() => expect(useAgentApprovalStore.getState().cards.map((c) => c.cardId)).toEqual(['c9']));
+    } finally {
+      fetchSpy.mockRestore();
     }
   });
 });

@@ -34,9 +34,13 @@ FAMILY_DEFAULTS = {
     "openai_bedrock": 278_528,
 }
 
-# Fractions of the input budget where compaction acts: the proactive trigger
-# and the hard ceiling a summary must fit under.
-_TRIGGER_FRACTION = 0.95
+# Fractions of the input budget where compaction acts while a turn runs: the
+# proactive trigger and the hard ceiling a summary must fit under. The
+# trigger is late on purpose (user decision 2026-12-06): a summary in the
+# middle of a task loses detail the task still needs. A turn that ends large
+# is summarized after it ends, in the background
+# (server/chat/turn_end_compaction.py).
+COMPACT_TRIGGER_FRACTION = 0.90
 _HARD_FRACTION = 0.98
 _CHARS_PER_TOKEN = 4
 
@@ -141,12 +145,12 @@ def input_budget(model_key: str, meta: dict | None = None) -> int:
 
 
 def compact_thresholds_chars(model_key: str, meta: dict | None = None) -> tuple[int, int]:
-    """Per-model compaction thresholds in chars: the proactive trigger at 95%
-    of the input budget and the hard ceiling at 98%, at the codebase's
-    4-chars/token estimate."""
+    """Per-model compaction thresholds in chars: the proactive trigger at
+    COMPACT_TRIGGER_FRACTION (90%) of the input budget and the hard ceiling
+    at 98%, at the codebase's 4-chars/token estimate."""
     budget = input_budget(model_key, meta)
     chars = budget * _CHARS_PER_TOKEN
-    return int(chars * _TRIGGER_FRACTION), int(chars * _HARD_FRACTION)
+    return int(chars * COMPACT_TRIGGER_FRACTION), int(chars * _HARD_FRACTION)
 
 
 def parse_prompt_cap(error_message: str) -> int | None:

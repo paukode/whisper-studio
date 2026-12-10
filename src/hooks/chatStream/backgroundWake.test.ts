@@ -20,7 +20,7 @@ vi.mock('@/stores/sessionRuntimes', () => ({
 }));
 vi.mock('../useChatStream', () => ({ MAX_ACTIVE_SESSIONS: 3, sendChatTurn }));
 
-import { _resetPendingWakes, flushPendingWakes, requestWake } from './backgroundWake';
+import { _resetPendingWakes, dropWakes, flushPendingWakes, requestWake } from './backgroundWake';
 
 /** Let the lazy load of useChatStream (and its .then) run. A bare timer is
  *  not enough on a loaded machine: the import can resolve after the test,
@@ -76,6 +76,32 @@ describe('background wake', () => {
     flushPendingWakes();
     await settle();
     expect(sendChatTurn).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts no turn for results the running turn has read', async () => {
+    state.busy.add('s1');
+    requestWake('s1', ['t1', 't2']);
+    dropWakes('s1', ['t1', 't2']);
+    state.busy.delete('s1');
+    flushPendingWakes();
+    await settle();
+    expect(sendChatTurn).not.toHaveBeenCalled();
+  });
+
+  it('still wakes for the results the running turn has not read', async () => {
+    state.busy.add('s1');
+    requestWake('s1', ['t1', 't2', 't3']);
+    dropWakes('s1', ['t2', 'unknown']);
+    state.busy.delete('s1');
+    flushPendingWakes();
+    await settle();
+    expect(sendChatTurn.mock.calls).toEqual([wakeOf('s1', ['t1', 't3'])]);
+  });
+
+  it('starts no turn for a wake that names no result', async () => {
+    requestWake('s1', []);
+    await settle();
+    expect(sendChatTurn).not.toHaveBeenCalled();
   });
 
   it('never wakes a session this window has not loaded', async () => {

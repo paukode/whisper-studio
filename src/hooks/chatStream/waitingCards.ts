@@ -10,18 +10,18 @@
  * click on it later replaced whatever the session was doing (a /file upload
  * included).
  *
- * The ids stay in the store until a request that carries them is accepted
- * (useChatStream), so a send that never reached the server, such as a /file
- * upload that was stopped, hands them to the next one.
+ * The ids stay in the store until accepted or identified as stale by the
+ * server (useChatStream), so a send that never reached it, such as a /file
+ * upload that was stopped, hands them to the next one. A history refresh
+ * drops ids that no longer belong to the current turn (skippedCards).
  */
 import type { StoreApi } from 'zustand/vanilla';
 import type { ChatState } from '@/stores/chatStore';
 import { getChatStore } from '@/stores/sessionRuntimes';
 import type { ChatMessage } from '@/types/chat';
+import { questionsOf } from '@/utils/questionsOf';
 import { patchCommittedRows } from './committedRows';
-
-/** What a closed approval or folder call's row says. */
-export const SKIPPED_CARD_RESULT = 'Not run: you sent a new message instead.';
+import { SKIPPED_CARD_RESULT } from './skippedCards';
 
 type Question = NonNullable<ChatMessage['userQuestion']>;
 
@@ -30,6 +30,24 @@ const waits = (q: Question): boolean => !q.answered && !q.skipped;
 /** The folder card's row while it waits on the user (WorkspacePromptCard). */
 const waitingFolder = (m: ChatMessage): boolean =>
   !!m.toolUse?.some((t) => t.toolName === 'ws_workspace_prompt' && t.status === 'pending');
+
+/** Whether the session waits on a card: an approval, or a question or
+ *  folder card in the rows since the last user message (what
+ *  closeWaitingCards would close). */
+export function hasWaitingCards(sessionId: string): boolean {
+  const { currentApproval, approvalQueue, messages } = getChatStore(sessionId).getState();
+  if (currentApproval || approvalQueue.length > 0) return true;
+  const lastUser = messages.map((m) => m.role).lastIndexOf('user');
+  return messages.some((m, i) => i > lastUser && m.role === 'assistant'
+    && (questionsOf(m).some(waits) || waitingFolder(m)));
+}
+
+/** Whether a send may claim the session without replacing anything: no turn
+ *  is starting, streaming or running an approved action, and no card waits. */
+export function sessionIdle(sessionId: string): boolean {
+  const chat = getChatStore(sessionId).getState();
+  return chat.turnPhase === 'idle' && !chat.isStreaming && !hasWaitingCards(sessionId);
+}
 
 /**
  * Close every card the session waits on and remember their ids for the next
@@ -45,9 +63,9 @@ export function closeWaitingCards(sessionId: string): void {
   if (approvals.length > 0) {
     chat.getState().dropApprovals();
     for (const approval of approvals) {
-      if (!approval.toolUseId) continue;
-      ids.push(approval.toolUseId);
-      closeRow(chat, sessionId, approval.toolUseId);
+      if (!approval.cardId) continue;
+      ids.push(approval.cardId);
+      closeRow(chat, sessionId, approval.cardId);
     }
   }
 

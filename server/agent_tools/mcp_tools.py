@@ -20,6 +20,12 @@ async def execute_read_mcp_resource(tool_input: dict) -> str:
     uri = tool_input.get("uri", "")
     try:
         content = await read_resource(server, uri)
-        return json.dumps({"server": server, "uri": uri, "content": content})
+        from server.security.outside_content import frame
+
+        return frame(
+            json.dumps({"server": server, "uri": uri, "content": content}),
+            f"MCP resource {server} {uri}",
+            tool_input.get("__session_id__"),
+        )
     except Exception as e:
         return json.dumps({"error": str(e)})

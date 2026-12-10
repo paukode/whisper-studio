@@ -7,6 +7,11 @@ export interface FileTreeEntry {
 
 export interface EditorTab {
   path: string;
+  /** One opening of the tab. A tab closed and opened again at the same path
+   *  gets a new id, so a save, re-read or open answer started for the old
+   *  opening never lands in the new one. The store sets it on every tab it
+   *  opens. */
+  instanceId: number;
   language: string;
   content: string;
   originalContent: string;

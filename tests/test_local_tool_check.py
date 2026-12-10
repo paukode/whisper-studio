@@ -179,6 +179,9 @@ def test_fresh_session_tools_match_the_first_chat_round():
     ctx = SimpleNamespace(
         ws_path="/tmp/example",
         effort_label=None,
+        # An on-device turn leaves the Ultracode switch off (the TurnContext
+        # default), so the check never offers the Workflow tools.
+        ultracode=False,
         session_id="a-session-with-no-activations",
     )
     engine_tools, engine_core = _assemble_round_tools(ctx)

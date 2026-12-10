@@ -118,6 +118,7 @@ def record_request_snapshot(
     tools: list[dict],
     messages: list,
     effort_label: str | None = None,
+    ultracode: bool = False,
     is_last_round: bool = False,
     wire=None,
     attempt: int = 0,
@@ -149,6 +150,9 @@ def record_request_snapshot(
             "model_key": getattr(adapter, "model_key", ""),
             "model_id": getattr(adapter, "model_id", ""),
             "effort_label": effort_label,
+            # The turn's Ultracode switch: which prompt and catalog variant
+            # this round was built with.
+            "ultracode": bool(ultracode),
             "tool_names": [t.get("name", "?") for t in tools],
             "tools": tools,
             "messages": messages,

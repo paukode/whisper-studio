@@ -8,7 +8,6 @@ Also home to:
 - execute_open_folder: the bridge tool_router.py calls
 - _normalize_quotes + _replace_with_normalization: quote-tolerant matching
   used by Edit
-- _WORKTREES: in-memory worktree registry, cleared on a workspace switch
 
 Bash asks read_only._is_read_only_command whether a command may skip
 the approval card.
@@ -24,6 +23,7 @@ from dataclasses import dataclass
 from server import file_state
 from server.approval.markers import approval_request
 from server.executors import register_executor
+from server.security import outside_content
 from server.security import secret_reads as secret_reads_policy
 from server.security.permissions import bypass_call
 
@@ -55,6 +55,7 @@ from .state import (
     scratch_work_root,
     workspace_lost_message,
 )
+from .worktree_lookup import find_worktree, worktree_names
 
 log = logging.getLogger("whisper-studio")
 
@@ -443,6 +444,44 @@ def _normalize_quotes(text: str) -> str:
     return text
 
 
+class EditMismatch(ValueError):
+    """An Edit's old_string does not fit the text: the message is for the model."""
+
+
+def apply_edit(
+    text: str, path: str, old_string: str, new_string: str, replace_all: bool
+) -> tuple[str, int, bool]:
+    """``text`` with ``old_string`` replaced by ``new_string``: the new text,
+    how many places changed, and whether the match needed quote
+    normalization. Raises EditMismatch when the old text is missing, or
+    found more than once without ``replace_all``. The Edit handler uses it on
+    the file it read, and the approved write uses it again on the file as it
+    is when the write runs."""
+    count = text.count(old_string)
+    used_normalization = False
+    if count == 0:
+        count = _normalize_quotes(text).count(_normalize_quotes(old_string))
+        if count == 0:
+            raise EditMismatch(
+                f"Error: old_string not found in {path}. "
+                "Ensure the text matches exactly, including whitespace and indentation."
+            )
+        used_normalization = True
+    if not replace_all and count > 1:
+        raise EditMismatch(
+            f"Error: old_string found {count} times in {path}. "
+            "Provide more surrounding context to make the match unique, "
+            "or set replace_all=true to replace all occurrences."
+        )
+    if used_normalization:
+        new_text = _replace_with_normalization(text, old_string, new_string, replace_all)
+    elif replace_all:
+        new_text = text.replace(old_string, new_string)
+    else:
+        new_text = text.replace(old_string, new_string, 1)
+    return new_text, (count if replace_all else 1), used_normalization
+
+
 @register_executor("Edit", read_only=False, concurrent_safe=False)
 def _exec_edit_file(tool_input, transcript, current_attachments):
     """Edit a file by exact string replacement with quote normalization."""
@@ -474,40 +513,12 @@ def _exec_edit_file(tool_input, transcript, current_attachments):
     except Exception as e:
         return f"Error reading file: {e}"
 
-    # Try exact match first
-    count = original.count(old_string)
-
-    # If no exact match, try with quote normalization
-    used_normalization = False
-    if count == 0:
-        normalized_original = _normalize_quotes(original)
-        normalized_old = _normalize_quotes(old_string)
-        count = normalized_original.count(normalized_old)
-        if count > 0:
-            used_normalization = True
-        else:
-            return (
-                f"Error: old_string not found in {path}. "
-                "Ensure the text matches exactly, including whitespace and indentation."
-            )
-
-    if not replace_all and count > 1:
-        return (
-            f"Error: old_string found {count} times in {path}. "
-            "Provide more surrounding context to make the match unique, "
-            "or set replace_all=true to replace all occurrences."
+    try:
+        new_content, count, used_normalization = apply_edit(
+            original, path, old_string, new_string, replace_all
         )
-
-    # Compute the new content
-    if used_normalization:
-        # When using normalization, we need to find and replace using
-        # the normalized version but apply changes to the original
-        new_content = _replace_with_normalization(original, old_string, new_string, replace_all)
-    else:
-        if replace_all:
-            new_content = original.replace(old_string, new_string)
-        else:
-            new_content = original.replace(old_string, new_string, 1)
+    except EditMismatch as e:
+        return str(e)
 
     new_content = _normalize_lf(new_content)
 
@@ -521,7 +532,13 @@ def _exec_edit_file(tool_input, transcript, current_attachments):
         # after it is what it knew before (file_state.record_write).
         "edit": True,
         # How many places changed: the result says so in place of a diff.
-        "replacements": count if replace_all else 1,
+        "replacements": count,
+        # The edit itself, so the write can apply it again to the file as it
+        # is when it runs: another edit of this file in the same reply, or a
+        # card answered later, may have changed it (approval/executors.py).
+        "old_string": old_string,
+        "new_string": new_string,
+        "replace_all": bool(replace_all),
     }
     # Flag a fuzzy match so the approval banner can tell the user the edit
     # only matched after quote normalization, the model's old_string did not
@@ -571,29 +588,40 @@ def _replace_with_normalization(
     return "".join(result)
 
 
-def _stage_and_request_save(dest: str, filename: str, data: bytes) -> str:
+def _stage_and_request_save(
+    dest: str, filename: str, data: bytes, *, create_only: bool = False
+) -> str:
     """Shared tail of every direct-to-destination save: validate the
     destination against the sensitive-path denylist, write the FINISHED
     bytes to the app-sandbox staging area, and return the [WS_APPROVAL]
     payload whose approval simply MOVES the ready file into place
     (server/approval/executors.py's _do_save_to_path). By the time the user
     sees the card the file already exists, approving cannot fail on
-    content problems, and declining leaves nothing outside the sandbox."""
+    content problems, and declining leaves nothing outside the sandbox.
+
+    ``create_only`` (Write.create) makes a new file and never replaces one:
+    a taken path is refused here, and the payload carries the intent so the
+    approval refuses a file saved there while the card was open. SaveFile
+    replaces its own deliverable at the same path."""
     from server.security.sensitive_paths import is_sensitive_path
 
     if is_sensitive_path(dest):
         return f"Error: refusing to save to a sensitive path: {dest}"
+    if create_only and os.path.lexists(dest):
+        from server.tool_surface import mention
+
+        return f"File already exists: {dest}. Read it, then use {mention('Edit')} to change it."
     staged = stage_file_bytes(data, filename)
-    payload = json.dumps(
-        {
-            "action": "save_to_path",
-            "path": dest,
-            "filename": filename,
-            "staged_path": staged,
-            "size": len(data),
-        }
-    )
-    return approval_request(payload)
+    request = {
+        "action": "save_to_path",
+        "path": dest,
+        "filename": filename,
+        "staged_path": staged,
+        "size": len(data),
+    }
+    if create_only:
+        request["create_only"] = True
+    return approval_request(json.dumps(request))
 
 
 @register_executor("Write.create", read_only=False, concurrent_safe=False)
@@ -608,7 +636,9 @@ def _exec_create_file(tool_input, transcript, current_attachments):
         # No workspace connected (or the user named an explicit location):
         # stage the finished content and request the move, never connects
         # a persistent workspace.
-        return _stage_and_request_save(target, os.path.basename(target), content.encode("utf-8"))
+        return _stage_and_request_save(
+            target, os.path.basename(target), content.encode("utf-8"), create_only=True
+        )
 
     full = target
     path = tool_input.get("path", "")
@@ -836,7 +866,9 @@ def run_workspace_command(
     if session_id and new_cwd and os.path.isdir(new_cwd):
         update_cwd(session_id, new_cwd, generation=cwd_generation)
     if clean_output:
-        output = clean_output
+        # What curl or wget brought in is outside content; the app's own lines
+        # below stay outside the frame.
+        output = outside_content.frame_command(command, clean_output, session_id)
     elif result.returncode == 0 and _is_silent_command(command):
         output = "Done."
     else:
@@ -947,8 +979,6 @@ def _background_started_message(
 # Feature 8: Git Worktree Isolation
 # =============================================================================
 
-_WORKTREES: dict[str, dict] = {}  # name -> {"branch": its whisper/<name> branch}
-
 
 @register_executor("Worktree.create", read_only=False, concurrent_safe=False)
 def _exec_create_worktree(tool_input, transcript, current_attachments):
@@ -994,10 +1024,24 @@ def _exec_create_worktree(tool_input, transcript, current_attachments):
         )
         if result.returncode != 0:
             return f"Failed to create worktree: {result.stderr.strip()}"
-        _WORKTREES[name] = {"branch": branch}
         return json.dumps({"created": True, "name": name, "branch": branch, "path": worktree_path})
     except Exception as e:
         return f"Worktree error: {e}"
+
+
+def _no_such_worktree(name: str) -> str:
+    """The error for a name that is no worktree of the tool. It opens with an
+    error marker (server/tool_executor.py tool_outcome), so the call does not
+    count as one that worked, and it says what the tool can read: a model
+    with no shell took the tool for git and gave it branch names."""
+    from server.tool_surface import mention
+
+    made = ", ".join(f"'{n}'" for n in worktree_names(get_workspace_path() or "")) or "none"
+    return (
+        f"Error: no worktree named '{name}'. This tool reads only the worktrees that "
+        f"{mention('Worktree.create')} made for this repository ({made}). It is not a git "
+        f"command for a branch or a commit: git runs in {mention('Bash')}."
+    )
 
 
 @register_executor("Worktree.diff", read_only=True, concurrent_safe=True)
@@ -1006,9 +1050,9 @@ def _exec_diff_worktree(tool_input, transcript, current_attachments):
     if not ws:
         return "No workspace connected."
     name = tool_input.get("name", "")
-    info = _WORKTREES.get(name)
+    info = find_worktree(ws, name)
     if not info:
-        return f"Worktree '{name}' not found."
+        return _no_such_worktree(name)
     try:
         result = subprocess.run(
             ["git", "diff", f"HEAD...{info['branch']}"],
@@ -1058,9 +1102,9 @@ def _exec_merge_worktree(tool_input, transcript, current_attachments):
     if not ws:
         return "No workspace connected."
     name = tool_input.get("name", "")
-    info = _WORKTREES.get(name)
+    info = find_worktree(ws, name)
     if not info:
-        return f"Worktree '{name}' not found."
+        return _no_such_worktree(name)
     target, err = _current_branch(ws)
     if err:
         return f"Error: {err}"
@@ -1076,9 +1120,8 @@ def _exec_merge_worktree(tool_input, transcript, current_attachments):
 
 
 def do_merge_worktree(payload: dict) -> tuple[bool, str]:
-    """Run an allowed worktree merge. The branch comes from the worktree
-    registry, not the payload, and the merge runs only into the branch the
-    card named."""
+    """Run an allowed worktree merge. The branch comes from git, not the
+    payload, and the merge runs only into the branch the card named."""
     from server.approval.spec import refuse_if_agent
 
     refusal = refuse_if_agent(payload, what="A worktree merge")
@@ -1088,9 +1131,9 @@ def do_merge_worktree(payload: dict) -> tuple[bool, str]:
     if not ws:
         return False, "No workspace connected."
     name = payload.get("name", "")
-    info = _WORKTREES.get(name)
+    info = find_worktree(ws, name)
     if not info:
-        return False, f"Worktree '{name}' not found."
+        return False, _no_such_worktree(name)
     branch = info["branch"]
     if branch != payload.get("branch"):
         return False, f"Worktree '{name}' is now on {branch}, not the branch that was approved."

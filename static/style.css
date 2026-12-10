@@ -2187,6 +2187,12 @@ input.segment-speaker {
 .cg-model { color: var(--text-heading); }
 .cg-model .cg-t { max-width: 180px; }
 .cg-think { color: var(--accent); }
+/* Ultracode is on: an active item (accent tint, accent text). The text stays
+   at every composer width, because the switch starts costly runs. */
+.cg-ultra {
+    flex-shrink: 0; margin-left: 2px; padding: 5px 9px;
+    background: var(--accent-dim); color: var(--accent);
+}
 .cg-ws .cg-t { max-width: 150px; }
 .cg-ws.on { color: var(--text-heading); }
 .cg-perm.tone-safe { color: var(--success); }
@@ -2197,10 +2203,18 @@ input.segment-speaker {
 @container composer (max-width: 600px) {
     .cg-ws .cg-t { max-width: 70px; }
     .cg-think .cg-t { display: none; }
+    /* The Ultracode chip takes its room from the workspace name, not from the model name. */
+    .composer-box:has(.cg-ultra) .cg-ws .cg-t { display: none; }
 }
 @container composer (max-width: 480px) {
     .cg-ws .cg-t, .cg-perm .cg-t { display: none; }
     .cg-model .cg-t { max-width: 64px; }
+    /* Ultracode keeps its word and gives its side room to the model name. */
+    .cg-ultra { margin-left: 0; padding: 5px 4px; }
+}
+/* No room for a readable model name next to the chip: the model keeps its icon and title. */
+@container composer (max-width: 440px) {
+    .composer-box:has(.cg-ultra) .cg-model .cg-t { display: none; }
 }
 
 .cg-panel {
@@ -2301,6 +2315,11 @@ input.segment-speaker {
 .cg-segctl button:hover { color: var(--text-heading); }
 .cg-segctl button.on { background: var(--bg-surface); color: var(--accent); box-shadow: var(--shadow-sm); }
 .cg-note, .cg-muted { font-size: var(--fs-caption); color: var(--text-muted); line-height: 1.45; }
+/* A switch row of a panel: the caption, then the switch at the row's end. */
+.cg-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+.cg-switch .cg-note { min-width: 0; }
+.cg-switch.off .toggle-slider { opacity: 0.5; cursor: not-allowed; }
+.cg-switch .toggle-switch input:focus-visible + .toggle-slider { box-shadow: 0 0 0 2px var(--accent-dim); border-color: var(--accent); }
 .cg-ws-current {
     font-family: var(--font-mono); font-size: var(--fs-caption); color: var(--text-secondary);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -2841,16 +2860,6 @@ input.segment-speaker {
 /* A button placed directly under an input/select needs breathing room so it
    doesn't collide with the field's border (e.g. Permissions "Save Mode"). */
 .settings-form .settings-input + .btn { margin-top: 12px; }
-
-/* Inline save feedback (useSaveStatus / <SaveStatus>): sits beside a save
-   button and reports success/failure consistently across settings panels. */
-.save-status {
-    font-size: var(--fs-caption); color: var(--text-muted);
-    display: inline-flex; align-items: center; gap: 4px;
-    white-space: nowrap;
-}
-.save-status--saved { color: var(--accent-live); }
-.save-status--error { color: var(--accent-record); }
 
 /* Memory viewer file cards: head row (name, tier badge, filename pushed
    right) over a two-line clamped description. The desc must be block-level
@@ -5492,13 +5501,11 @@ button.ws-git-status-badge:hover {
 /* ---- Tasks card (TaskCard.tsx) ----
    The whole task list, in the chat: one card per section of the chat (the
    rows between two user messages) that wrote a list. It sits outside the
-   turn's bubble, so the wrap aligns it with the bubble's text (2px). */
+   turn's bubble, and it is as wide as the chat column, like the composer. */
 .chat-msg-wrap.task-card-wrap { width: 100%; }
 
 .task-card {
     width: 100%;
-    max-width: 560px;
-    margin-left: 2px;
     background: var(--bg-surface);
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
@@ -5506,26 +5513,29 @@ button.ws-git-status-badge:hover {
 }
 .task-card.live { animation: menuIn 0.22s var(--ease-spring); }
 .task-card.active { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
-.task-card.done { border-color: color-mix(in srgb, var(--success) 40%, var(--border)); }
+.task-card.done { border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
 
 .task-card-head {
     display: flex;
     align-items: center;
     gap: 9px;
-    padding: 7px var(--space-3);
-    border-bottom: 1px solid var(--border);
+    padding: 9px var(--space-3);
 }
 
 .task-card-head-icon { flex-shrink: 0; color: var(--accent); }
-.task-card.done .task-card-head-icon { color: var(--success); }
+.task-card.done .task-card-head-icon { color: var(--accent); }
 
 .task-card-label {
-    font-size: var(--fs-small);
-    font-weight: 650;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
     color: var(--text-primary);
 }
 
 .task-card-count {
+    font-family: var(--font-mono);
     font-size: var(--fs-caption);
     color: var(--text-muted);
     font-variant-numeric: tabular-nums;
@@ -5543,33 +5553,45 @@ button.ws-git-status-badge:hover {
     display: block;
     height: 100%;
     border-radius: 999px;
-    background: linear-gradient(90deg, var(--accent), var(--accent-hover));
-    transition: width 0.35s var(--ease-spring);
+    background: var(--accent);
+    transition: width 0.45s ease;
 }
-.task-card.done .task-card-bar-fill { background: var(--success); }
 
 .task-card-status {
-    font-size: var(--fs-caption);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--accent) 13%, transparent);
     color: var(--accent);
     white-space: nowrap;
 }
-.task-card-status.done { color: var(--success); }
 
+/* The list has its own box inside the card: a hairline frame on the inset
+   panel, a divider between tasks. */
 .task-card-list {
     list-style: none;
-    margin: 0;
-    padding: 4px 0;
+    margin: 0 var(--space-3) var(--space-3);
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg-inset);
+    overflow: hidden;
 }
 
 .task-card-item {
     display: flex;
     align-items: flex-start;
     gap: 10px;
-    padding: 5px var(--space-3);
+    padding: 8px var(--space-3);
     font-size: var(--fs-small);
     line-height: 1.45;
-    color: var(--text-secondary);
+    color: var(--text-primary);
+    transition: color 0.4s ease 0.4s;
 }
+.task-card-item + .task-card-item { border-top: 1px solid var(--border); }
 
 /* Take the remaining width and break long unbroken tokens (paths, URLs,
    branch names) instead of overflowing the card. */
@@ -5579,21 +5601,54 @@ button.ws-git-status-badge:hover {
     overflow-wrap: anywhere;
 }
 
-.task-card-item.status-completed .task-card-subject {
-    color: var(--text-muted);
-    text-decoration: line-through;
-    text-decoration-color: var(--border-strong);
-}
+/* A finished task only turns muted: no strike-through. */
+.task-card-item.status-completed { color: var(--text-muted); }
 .task-card-item.status-in_progress {
     background: color-mix(in srgb, var(--accent) 13%, transparent);
 }
-.task-card-item.status-in_progress .task-card-subject { color: var(--accent); }
 
-.task-card-icon { flex-shrink: 0; margin-top: 3px; }
-.task-card-icon.done { color: var(--success); }
-.task-card-icon.pending { color: var(--text-muted); opacity: 0.6; }
-.task-card-icon.running { color: var(--accent); }
-.task-card-icon.running.spin { animation: taskSpin 0.9s linear infinite; }
+/* Status icons: a rounded box (TaskCard StatusIcon). */
+.task-card-icon { flex-shrink: 0; margin-top: 2px; }
+.task-card-box { stroke: var(--accent); stroke-width: 2; }
+.task-card-icon.pending .task-card-box { stroke: var(--border-strong); }
+.task-card-icon.running.spin .task-card-box.track {
+    stroke: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+/* Two comets race round the edge: a dash of 8 and a gap of 24 on a path
+   of 64, so a shift of one period (32) loops without a jump. */
+.task-card-comets {
+    stroke: var(--accent);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-dasharray: 8 24;
+    animation: taskComets 1.2s linear infinite;
+}
+.task-card-box-fill { fill: var(--accent); }
+.task-card-tick {
+    stroke: var(--on-accent);
+    stroke-width: 3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+/* Finish: the fill rises from the bottom, then the tick draws in. */
+.task-card-icon.done.fresh .task-card-box-fill {
+    transform-box: fill-box;
+    transform-origin: 50% 100%;
+    animation: taskFill 0.35s ease both;
+}
+.task-card-icon.done.fresh .task-card-tick {
+    stroke-dasharray: 24;
+    animation: taskTick 0.3s ease 0.3s both;
+}
+@keyframes taskComets { to { stroke-dashoffset: -32; } }
+@keyframes taskFill { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes taskTick { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) {
+    .task-card-comets { animation: none; stroke-dasharray: none; }
+    .task-card-icon.done.fresh .task-card-box-fill,
+    .task-card-icon.done.fresh .task-card-tick { animation: none; }
+    .task-card-item { transition: none; }
+}
 
 /* Visually-hidden but screen-reader-available (the Tasks card's polite
    progress announcement, form labels). Standard clip pattern. */
@@ -5607,10 +5662,6 @@ button.ws-git-status-badge:hover {
     clip: rect(0, 0, 0, 0);
     white-space: nowrap;
     border: 0;
-}
-
-@keyframes taskSpin {
-    to { transform: rotate(360deg); }
 }
 
 .skill-handle {
@@ -6211,6 +6262,14 @@ button.ws-git-status-badge:hover {
     padding: 1px 6px;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border);
+}
+/* Ultracode is active for the selected model: an active item. */
+.asb-ultracode {
+    padding: 1px 6px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--accent);
+    background: var(--accent-dim);
+    color: var(--accent);
 }
 .asb-git {
     font-family: var(--font-mono);

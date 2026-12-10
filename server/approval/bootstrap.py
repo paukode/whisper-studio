@@ -18,6 +18,7 @@ from __future__ import annotations
 from .executors import (
     _do_aws_cli,
     _do_command,
+    _do_create,
     _do_delete,
     _do_enter_worktree,
     _do_exit_worktree,
@@ -69,12 +70,22 @@ def register_defaults() -> None:
                 # matched_via_normalization is set only by Edit's fuzzy
                 # quote match; Write.replace never emits it, so build_payload
                 # simply omits it there.
+                # edit, replacements and the edit's own strings ride along
+                # so the write reports an edit as one and can apply it again
+                # to a file that changed since the handler read it
+                # (approval/executors.py _do_write). build_payload keeps only
+                # the fields a call has, so a whole-file write carries none.
                 payload_fields=[
                     "path",
                     "content",
                     "original",
                     "matched_via_normalization",
                     "session_id",
+                    "edit",
+                    "replacements",
+                    "old_string",
+                    "new_string",
+                    "replace_all",
                 ],
             ),
         )
@@ -86,7 +97,7 @@ def register_defaults() -> None:
                 category="write",
                 preview="diff",
                 summary=_summary_create,
-                executor=_do_write,
+                executor=_do_create,
                 risk_hint="low",
                 payload_fields=["path", "content", "session_id"],
             ),
@@ -106,7 +117,7 @@ def register_defaults() -> None:
             summary=_summary_save,
             executor=_do_save_to_path,
             risk_hint="low",
-            payload_fields=["path", "filename", "staged_path", "size"],
+            payload_fields=["path", "filename", "staged_path", "size", "create_only"],
         ),
     )
 
@@ -122,11 +133,15 @@ def register_defaults() -> None:
     # specs live with their executors to keep this file under the size budget.
     from server.agent_tools.config_tools import register_config_approval
     from server.cron_scheduler import register_cron_approval
+    from server.executors.web import register_web_fetch_approval
     from server.security.secret_reads import register_secret_read_approval
 
     register_config_approval()
     register_cron_approval()
     register_secret_read_approval()
+    # A WebFetch of a URL that came from no person, search result or fetched
+    # page, after the chat read outside content (server/security/outside_content.py).
+    register_web_fetch_approval()
 
     # Folder access, its own category so it is never covered by "Yes for all
     # writes"/"all commands". Opening a folder outside the connected workspace
@@ -535,7 +550,7 @@ def register_defaults() -> None:
             summary=_mcp_tool_call_summary,
             executor=_do_mcp_tool_call,
             risk_hint="medium",
-            payload_fields=["tool_key", "arguments", "server", "tool_name"],
+            payload_fields=["tool_key", "arguments", "server", "tool_name", "session_id"],
         ),
     )
 

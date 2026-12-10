@@ -1,8 +1,10 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type { ForksIndex } from '@/types/versions';
 import type { ChatMessage, ApprovalCategory, ToolUseEvent, PreviewKind, RiskHint, TeamProgressEvent, TeamReportData, TurnModelSettings } from '@/types/chat';
-import { foldTeamProgressIntoMap, foldTeamResultsInto } from '@/hooks/chatStream/teamProgress';
+import { foldTeamProgressIntoMap } from '@/hooks/chatStream/teamProgress';
 import { activeMs, beginWait, endAllWaits, endWait, waitKindOfTool, type WaitSpan, type WaitKind } from '@/hooks/chatStream/waitClock';
+import { compactSummaryIndex } from '@/utils/compactSummaryPlace';
+import { retainedSkipIds } from '@/hooks/chatStream/skippedCards';
 
 /** One wait reason per tool row. An untagged frame's row carries the tool
  *  name as its id, so two parallel untagged sleeps share an id; the sequence
@@ -72,7 +74,7 @@ export interface PendingApproval {
    *  "Yes, all" / "Block", since the server would ignore that choice. */
   alwaysAsks: boolean;
   sessionId: string;
-  /** Model, effort and response length of the turn that paused here. The
+  /** Model, effort and Ultracode switch of the turn that paused here. The
    *  continuation resumes on exactly these, whatever the (window-wide)
    *  picker shows by the time the user answers. */
   turnSettings: TurnModelSettings;
@@ -123,7 +125,7 @@ export interface ChatState {
   thinkingOpen: boolean;
   /** Tool traces shown in real-time during streaming */
   currentStreamToolUse: ToolUseEvent[];
-  /** Turn-local team reports, folded live from team_progress / team_results
+  /** Turn-local agent cards, folded live from team_progress
    *  SSE events WHILE the assistant message does not exist yet. Rendered by
    *  StreamingMessage; taken (and cleared) at commit time so the report ends
    *  up on the final assistant message and persists with chat_history. */
@@ -212,6 +214,10 @@ export interface ChatState {
 
   // Actions
   addMessage: (message: ChatMessage) => void;
+  /** Put a compact_summary row from the session channel at its place
+   *  (utils/compactSummaryPlace), once: a row already here with the same id,
+   *  or a summary with the same timestamp, is not added again. */
+  placeCompactSummary: (row: ChatMessage) => void;
   setMessages: (messages: ChatMessage[]) => void;
   appendStreamToken: (token: string) => void;
   appendThinkingToken: (token: string) => void;
@@ -224,8 +230,6 @@ export interface ChatState {
   updateStreamToolUse: (key: string, updates: Partial<ToolUseEvent>) => void;
   /** Fold one live team_progress event into the turn-local report. */
   foldTeamEvent: (ev: TeamProgressEvent) => void;
-  /** Fold the final team_results payload into the turn-local report. */
-  foldTeamResults: (payload: unknown) => void;
   /** Return the turn-local reports (undefined when empty) and clear them.
    *  Called exactly once per commit site so the report lands on the message
    *  being committed and never leaks into a later turn. */
@@ -264,8 +268,9 @@ export interface ChatState {
   // Message versions
   /** Put the chat history the server holds in place, with its version
    *  switchers and version count: a session load, or the answer of a
-   *  versions operation. */
-  setHistory: (messages: ChatMessage[], forks: ForksIndex, historyRev: number) => void;
+   *  versions operation. `shownRows` decides which skip ids stay
+   *  (default: `messages`). */
+  setHistory: (messages: ChatMessage[], forks: ForksIndex, historyRev: number, shownRows?: ChatMessage[]) => void;
   setVersionsBusy: (busy: boolean) => void;
 
   // Approval actions
@@ -425,6 +430,19 @@ export const createChatStore = () => createStore<ChatState>()((rawSet, get) => {
     }));
   },
 
+  placeCompactSummary: (row: ChatMessage) => {
+    set((state) => {
+      const known = state.messages.some(
+        (m) =>
+          (row.id !== undefined && m.id === row.id) ||
+          (m.role === 'compact_summary' && m.timestamp === row.timestamp),
+      );
+      if (known) return {};
+      const at = compactSummaryIndex(state.messages, row);
+      return { messages: [...state.messages.slice(0, at), row, ...state.messages.slice(at)] };
+    });
+  },
+
   setMessages: (messages: ChatMessage[]) => {
     set({ messages });
   },
@@ -484,12 +502,6 @@ export const createChatStore = () => createStore<ChatState>()((rawSet, get) => {
       const folded = foldTeamProgressIntoMap(state.liveTeamReports, ev);
       return folded ? { liveTeamReports: folded } : state;
     });
-  },
-
-  foldTeamResults: (payload: unknown) => {
-    set((state) => ({
-      liveTeamReports: foldTeamResultsInto(state.liveTeamReports, payload),
-    }));
   },
 
   takeTeamReports: () => {
@@ -628,8 +640,8 @@ export const createChatStore = () => createStore<ChatState>()((rawSet, get) => {
 
   // ── Message versions ──
 
-  setHistory: (messages: ChatMessage[], forks: ForksIndex, historyRev: number) => {
-    set({ messages, forks, historyRev });
+  setHistory: (messages: ChatMessage[], forks: ForksIndex, historyRev: number, shownRows = messages) => {
+    set((state) => ({ messages, forks, historyRev, skippedCards: retainedSkipIds(state.skippedCards, shownRows) }));
   },
 
   setVersionsBusy: (busy: boolean) => {

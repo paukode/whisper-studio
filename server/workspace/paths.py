@@ -56,9 +56,7 @@ def _atomic_write_bytes(full: str, data: bytes) -> None:
             # New file: match a plain open()'s umask-derived permissions
             # rather than mkstemp's 0o600, which would silently tighten
             # new files.
-            umask = os.umask(0)
-            os.umask(umask)
-            target_mode = 0o666 & ~umask
+            target_mode = 0o666 & ~_UMASK
         # Applied to the temp file so the atomic replace lands with the right
         # permissions (no window where ``full`` carries the wrong mode).
         os.chmod(tmp, target_mode)
@@ -70,6 +68,59 @@ def _atomic_write_bytes(full: str, data: bytes) -> None:
         except OSError:
             pass
         raise
+
+
+def _process_umask() -> int:
+    """The process umask. Read once, at import: reading it means setting it,
+    and the umask is shared by every thread of the process, so a read during
+    a request could let another thread create a file with open permissions."""
+    mask = os.umask(0o022)
+    os.umask(mask)
+    return mask
+
+
+_UMASK = _process_umask()
+
+
+def _create_new_text(full: str, content: str) -> None:
+    """Create ``full`` holding ``content`` as UTF-8, only if nothing is at
+    that path (see :func:`_create_new_file`)."""
+    data = content.encode("utf-8")
+    _create_new_file(full, lambda f: f.write(data))
+
+
+def _create_new_file(full: str, fill) -> None:
+    """Create ``full`` only if nothing is at that path. ``fill`` writes the
+    content to the open binary file it is given. Anything at the path (a
+    file, a folder, a symlink, a dangling one too) raises FileExistsError
+    and stays as it is.
+
+    The content goes to a private temporary file in the destination's
+    folder (the same volume) and is complete and on disk before anything
+    appears at ``full``. Then one system call publishes it: a hard link
+    to ``full``, which fails with EEXIST when the path is taken, so a file
+    another program saves at any moment before it is never replaced. The
+    new file gets the process umask default, as a plain open() gives.
+
+    Every exit removes only the private file. The destination path is
+    never removed: after a failure, what is there belongs to another writer.
+    A volume that has no hard links (FAT, exFAT) refuses the create.
+    """
+    parent = os.path.dirname(full) or "."
+    os.makedirs(parent, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=parent, prefix=f".{os.path.basename(full)}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            fill(f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, 0o666 & ~_UMASK)
+        os.link(tmp, full, follow_symlinks=False)
+    finally:
+        try:
+            os.remove(tmp)
+        except OSError as e:
+            log.warning("create %s: private file %s not removed: %s", full, tmp, e)
 
 
 def _resolve_path(path: str) -> str:

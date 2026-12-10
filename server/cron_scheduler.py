@@ -40,8 +40,10 @@ from server.cron_schedule import (
     _zone,
     compute_next_run,
     cron_catch_up_due,
+    entry_fault,
     reject_interval_minutes,
     schedule_label,
+    stored_job_fault,
 )
 from server.cron_schedule import (
     build_trigger as _build_trigger,
@@ -215,9 +217,21 @@ class CronJobsUnreadable(RuntimeError):
     empty would let the next write replace every stored job."""
 
 
+class _StoredJobs(list):
+    """The jobs of one read of cron_jobs.json. ``kept`` holds the entries that
+    are not jobs, each with its place in the file, so a write puts them back."""
+
+    kept: tuple[tuple[int, object], ...] = ()
+
+
+_logged_entry_faults: set[tuple[str, int, str]] = set()
+
+
 def load_cron_jobs() -> list[dict]:
     """The jobs as stored, unchanged (old-format jobs included). A missing
-    file is no jobs; a file that cannot be read raises CronJobsUnreadable."""
+    file is no jobs; a file that cannot be read raises CronJobsUnreadable. An
+    entry that is not a job (entry_fault) is left out and logged once; it
+    stays in the file."""
     try:
         with open(CRON_PATH) as f:
             data = json.load(f)
@@ -225,9 +239,25 @@ def load_cron_jobs() -> list[dict]:
         return []
     except (OSError, ValueError) as e:
         raise CronJobsUnreadable(f"{CRON_PATH} cannot be read: {e}") from e
-    jobs = data.get("jobs", []) if isinstance(data, dict) else None
-    if not isinstance(jobs, list):
+    entries = data.get("jobs", []) if isinstance(data, dict) else None
+    if not isinstance(entries, list):
         raise CronJobsUnreadable(f"{CRON_PATH} does not hold a job list")
+    jobs, kept = _StoredJobs(), []
+    for place, entry in enumerate(entries):
+        fault = entry_fault(entry)
+        if fault is None:
+            jobs.append(entry)
+            continue
+        kept.append((place, entry))
+        if (CRON_PATH, place, fault) not in _logged_entry_faults:
+            _logged_entry_faults.add((CRON_PATH, place, fault))
+            log.warning(
+                "cron: entry %d of %s is not a job (%s); it is left as it is and not used",
+                place + 1,
+                CRON_PATH,
+                fault,
+            )
+    jobs.kept = tuple(kept)
     return jobs
 
 
@@ -251,13 +281,17 @@ def _mutate_jobs(fn):
     """Locked read-modify-write on cron_jobs.json. ``fn(jobs)`` mutates the list
     in place and returns any result value, which this returns. The file is
     written only when ``fn`` changed something, so a no-op (a refused change, a
-    deleted session that owned no runnable job) leaves it as it is."""
+    deleted session that owned no runnable job) leaves it as it is. ``fn`` gets
+    the jobs only: an entry that is not a job goes back to its place."""
     with _CRON_FILE_LOCK:
         jobs = load_cron_jobs()
         before = json.dumps(jobs, sort_keys=True, default=str)
         result = fn(jobs)
         if json.dumps(jobs, sort_keys=True, default=str) != before:
-            save_cron_jobs(jobs)
+            entries = list(jobs)
+            for place, entry in getattr(jobs, "kept", ()):
+                entries.insert(min(place, len(entries)), entry)
+            save_cron_jobs(entries)
         return result
 
 
@@ -408,7 +442,25 @@ async def init_scheduler():
         # change report the same error until the file is fixed.
         log.error("cron: no jobs scheduled: %s", e)
         jobs = []
+    # A job that cannot be read is logged and left out of each step below. It
+    # stays on disk and in the Settings list, where the user can fix it.
+    faults = [(job, stored_job_fault(job)) for job in jobs]
+    for job, fault in faults:
+        if fault:
+            log.warning(
+                "cron: stored job %r is not scheduled and is left as it is: %s",
+                job.get("name") or job.get("id"),
+                fault,
+            )
+    jobs = [job for job, fault in faults if not fault]
     _report_old_jobs(jobs)
+    from server.cron_missed import report_missed_runs
+
+    try:
+        report_missed_runs(jobs)
+    except Exception as exc:
+        # The notice is a report: a failure to write it never stops the jobs.
+        log.warning("cron: missed-run notice failed: %s", exc)
     from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
     _scheduler = AsyncIOScheduler()
@@ -445,15 +497,18 @@ def _spawn_cron_run(job_id: str) -> None:
         import contextvars
 
         from server.agents.tool_access import read_only_scope
+        from server.approval.agent_asks import asks_in_chat_scope
         from server.infrastructure.async_tasks import spawn
         from server.tasks.owner import run_owned
 
-        # A scheduled run is its own unattended turn, never a plan-mode one.
-        # The scheduler's timer can carry the context of whatever call last
-        # changed it (a Cron.create from a plan-mode turn), so the run starts
-        # from a copy with the read-only scope off.
+        # A scheduled run is its own unattended turn, never a plan-mode one
+        # and never the run of an agent that asks in its chat. The
+        # scheduler's timer can carry the context of whatever call last
+        # changed it (a Cron.create from a plan-mode turn or from such an
+        # agent), so the run starts from a copy with both scopes off.
         context = contextvars.copy_context()
         context.run(read_only_scope.set, False)
+        context.run(asks_in_chat_scope.set, False)
         # Its commands are its own: a chat Stop in the job's session spares them.
         spawn(
             run_owned(f"cron:{job_id}", _execute_cron_prompt(job_id)),
@@ -501,6 +556,11 @@ def _make_runner(job_id: str):
 
 def _add_job_to_scheduler(job: dict, *, catch_up: bool = False):
     if not _scheduler:
+        return
+    fault = stored_job_fault(job)
+    if fault:
+        # The same rule as at startup: a job the app cannot read never arms.
+        log.warning("cron: job %r is not scheduled: %s", job.get("name") or job.get("id"), fault)
         return
     if not job.get("enabled", True) or not _has_schedule(job):
         return

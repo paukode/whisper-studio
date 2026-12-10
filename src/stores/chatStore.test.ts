@@ -158,7 +158,7 @@ describe('chatStore — approval queue', () => {
     payload: { path: '/tmp/' + id },
     sessionId: 'sess1',
     alwaysAsks: false,
-    turnSettings: { model: 'm', effort_level: 'normal' },
+    turnSettings: { model: 'm', effort_level: 'normal', ultracode: false },
   });
 
   it('first enqueued approval becomes the current; siblings queue', () => {

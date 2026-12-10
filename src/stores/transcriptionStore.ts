@@ -39,7 +39,8 @@ export interface TranscriptionState {
   applySpeakerUpdates: (updates: { chunk_id: number; speaker: string }[]) => void;
   /** A sentence already on screen held a speaker handover: replace its
    *  chunk with one chunk per turn (the first keeps the chunk's id), then
-   *  label each turn, splitting the segment where the speaker changes. */
+   *  label each turn, splitting the segment where the speaker changes. A
+   *  chunk whose text a manual edit replaced keeps the corrected text. */
   splitChunk: (chunkId: number, parts: { chunk_id: number; text: string; speaker: string }[]) => void;
   editSegmentText: (segmentId: string, newText: string) => void;
   renameSpeaker: (originalKey: string, newName: string) => void;
@@ -216,6 +217,16 @@ export const createTranscriptionStore = () => createStore<TranscriptionState>()(
       segments: state.segments.flatMap((seg) => {
         if (!seg.chunks?.length) return [seg];
         const labels = seg.chunks.map((c) => bySpeakerChunk.get(c.id) ?? seg.speaker);
+        // The chunks a manual edit replaced are one span: their old offsets
+        // mean nothing in the corrected text. It moves to a new speaker only
+        // when all of them agree on one; otherwise it keeps its label.
+        const spanLabels = labels.filter((_, i) => seg.chunks![i].edited);
+        if (spanLabels.length > 0) {
+          const agreed = spanLabels.every((l) => l === spanLabels[0]) ? spanLabels[0] : seg.speaker;
+          seg.chunks.forEach((c, i) => {
+            if (c.edited) labels[i] = agreed;
+          });
+        }
         if (labels.every((l) => l === seg.speaker)) return [seg];
 
         // Group consecutive chunks that share a (possibly corrected) label.
@@ -269,6 +280,14 @@ export const createTranscriptionStore = () => createStore<TranscriptionState>()(
   splitChunk: (chunkId, parts) => {
     const turns = parts.filter((p) => p.text.length > 0);
     if (turns.length === 0) return;
+    // A manual edit replaced this chunk's text, and the turns hold the
+    // sentence as the recognizer first heard it: the corrected text stays.
+    // The chunk only takes the label of the turn that opens it, as a plain
+    // speaker correction would give it.
+    if (get().supersededChunks.includes(chunkId)) {
+      get().applySpeakerUpdates([{ chunk_id: chunkId, speaker: turns[0].speaker }]);
+      return;
+    }
     set((state) => ({
       segments: state.segments.map((seg) => {
         const at = seg.chunks?.findIndex((c) => c.id === chunkId) ?? -1;
@@ -337,9 +356,16 @@ export const createTranscriptionStore = () => createStore<TranscriptionState>()(
       // The corrected text outdates every machine line of the old text,
       // whether or not a re-translation follows.
       supersededChunks: supersede(state, segmentId),
+      // Every chunk the edit replaced becomes part of one span at the start
+      // of the corrected text; chunks appended later get real offsets.
       segments: state.segments.map((seg) =>
         seg.id === segmentId
-          ? { ...seg, text: newText, edited: true }
+          ? {
+              ...seg,
+              text: newText,
+              edited: true,
+              chunks: seg.chunks?.map((c) => ({ ...c, start: 0, edited: true as const })),
+            }
           : seg,
       ),
     }));

@@ -52,7 +52,13 @@ export interface SkillLike {
   name: string;
   description?: string;
   enabled?: boolean;
+  /** False when the skill's file sets `user-invocable: false`: the model
+   *  can call it, but `/` does not run it. */
+  userInvocable?: boolean;
 }
+
+/** A skill the user can run with `/name`: on, and not hidden by its file. */
+const runsFromSlash = (s: SkillLike) => s.enabled !== false && s.userInvocable !== false;
 
 export interface McpPromptLike {
   command: string;
@@ -98,7 +104,7 @@ export const skillCommand = (name: string) => name.replace(/_/g, '-');
 export function skillItems(query: string, skills: SkillLike[], skip?: ReadonlySet<string>): ACItem[] {
   const q = skillKey(query);
   return skills
-    .filter((s) => s.enabled !== false && !skip?.has(s.name.toLowerCase()) && skillKey(s.name).includes(q))
+    .filter((s) => runsFromSlash(s) && !skip?.has(s.name.toLowerCase()) && skillKey(s.name).includes(q))
     .map((s) => ({ icon: 'zap', name: '/' + skillCommand(s.name), desc: s.description || 'Skill', insert: skillCommand(s.name) + ' ', kind: 'skill' }));
 }
 
@@ -186,15 +192,15 @@ export type SlashSend =
   | { kind: 'skill'; name: string; text: string }
   | { kind: 'prompt'; command: string; args: string };
 
-/** The enabled skill a typed `/name` names, by its real name, or undefined. */
+/** The skill a typed `/name` runs, by its real name, or undefined. */
 export function enabledSkillName(typed: string, skills: SkillLike[]): string | undefined {
   const key = skillKey(typed);
-  return skills.find((s) => s.enabled !== false && skillKey(s.name) === key)?.name;
+  return skills.find((s) => runsFromSlash(s) && skillKey(s.name) === key)?.name;
 }
 
-/** Each `/name` in the text that is an enabled skill, with its position. */
+/** Each `/name` in the text that runs a skill, with its position. */
 export function skillMentions(text: string, skills: SkillLike[]): Array<{ start: number; end: number; name: string }> {
-  const byKey = new Map(skills.filter((s) => s.enabled !== false).map((s) => [skillKey(s.name), s.name]));
+  const byKey = new Map(skills.filter(runsFromSlash).map((s) => [skillKey(s.name), s.name]));
   const out: Array<{ start: number; end: number; name: string }> = [];
   for (const m of text.matchAll(/(^|\s)\/([\w-]+)(?=$|[\s.,;:!?)])/g)) {
     const name = byKey.get(skillKey(m[2]));

@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { FileTreeEntry, EditorTab } from '@/types/workspace';
 import { dialogConfirm, useUIStore } from './uiStore';
 import { listDir } from '@/api/workspace';
+import { workspaceFilePath } from '@/services/workspaceFiles';
 
 /** The connected root a new tab belongs to (undefined with none). */
 const currentRoot = (): string | undefined => useUIStore.getState().wsPath || undefined;
@@ -11,6 +12,115 @@ const currentRoot = (): string | undefined => useUIStore.getState().wsPath || un
 export const inConnectedRoot = (tab: EditorTab): boolean => tab.root === currentRoot();
 
 const baseName = (path: string) => path.split('/').pop() || path;
+
+/** The dirty state of a tab that holds `content` over the saved `original`.
+ *  A clean tab has no diff to show, so it leaves the diff view. */
+const dirtyAgainst = (content: string, original: string): Pick<EditorTab, 'isDirty' | 'diffMode'> =>
+  content === original ? { isDirty: false, diffMode: false } : { isDirty: true };
+
+let lastInstanceId = 0;
+/** A new EditorTab.instanceId: one per opening of a tab. */
+const newInstanceId = (): number => ++lastInstanceId;
+
+/**
+ * The opens of a file that are still wanted, per path. An open reads the file
+ * before its tab exists, so its answer can come back after the user closed
+ * the tab, opened the path again, or connected another folder. beginOpen
+ * starts one; openIsCurrent says whether its answer may still open the tab.
+ * A newer open of the path and a close of its tab both end it.
+ */
+export interface OpenTicket {
+  path: string;
+  root: string;
+  epoch: number;
+  seq: number;
+}
+
+const openSeq = new Map<string, number>();
+
+const endOpens = (path: string): void => {
+  openSeq.set(path, (openSeq.get(path) ?? 0) + 1);
+};
+
+export function beginOpen(path: string, root: string): OpenTicket {
+  path = workspaceFilePath(path);
+  endOpens(path);
+  return { path, root, epoch: useUIStore.getState().wsEpoch, seq: openSeq.get(path)! };
+}
+
+export function openIsCurrent(ticket: OpenTicket): boolean {
+  const ui = useUIStore.getState();
+  return openSeq.get(ticket.path) === ticket.seq && ui.wsEpoch === ticket.epoch && ui.wsPath === ticket.root;
+}
+
+/**
+ * Saves. Each save writes the text the tab held when it was asked for, to the
+ * tab's own root. Saves to one file run one after another (saveQueues), so
+ * the last save asked for is the last one on disk: an older write can never
+ * land after a newer one. A tab takes a save's text as its saved text only
+ * when no later save of the same opening is still running (saveRuns). Until
+ * then the tab stays as it was, so a late answer can never mark text clean
+ * that the next save is about to replace on disk.
+ */
+const saveKey = (root: string, path: string) => `${root}\u0000${path}`;
+const saveQueues = new Map<string, { settled: Promise<void>; reread?: () => void }>();
+
+/** A GET started during a write can see either side of it. Read after the
+ *  last queued save instead, coalescing notices for the same file. */
+export function readAfterSaves(root: string, path: string, read: () => void): void {
+  const queue = saveQueues.get(saveKey(root, path));
+  if (queue) queue.reread = read;
+  else read();
+}
+
+const saveRuns = new Map<number, { pending: number; written?: string }>();
+
+const latestReread = new Map<number, symbol>();
+
+/** The returned function finishes this read and says whether its answer can
+ *  be used. A newer read, edit or acknowledged save invalidates the token,
+ *  even if the tab is clean and holds the same text again. */
+export function beginReread(instanceId: number): () => boolean {
+  const token = Symbol();
+  latestReread.set(instanceId, token);
+  return () => {
+    if (latestReread.get(instanceId) !== token) return false;
+    latestReread.delete(instanceId);
+    return !saveRuns.has(instanceId);
+  };
+}
+
+async function writeTabText(path: string, content: string, root: string): Promise<void> {
+  const res = await fetch('/api/workspace/write', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path, content, root }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: 'Save failed' }));
+    throw new Error(err.error ?? 'Save failed');
+  }
+}
+
+/** Run `write` after every earlier save of the same file has settled. */
+function inSaveOrder(root: string, path: string, write: () => Promise<void>): Promise<void> {
+  const key = saveKey(root, path);
+  // With nothing ahead of it, the write starts at once.
+  const ahead = saveQueues.get(key);
+  const run = ahead ? ahead.settled.then(write) : write();
+  const settled = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  const queue = { settled, reread: ahead?.reread };
+  saveQueues.set(key, queue);
+  void settled.then(() => {
+    if (saveQueues.get(key) !== queue) return;
+    saveQueues.delete(key);
+    queue.reread?.();
+  });
+  return run;
+}
 
 export interface WorkspaceState {
   fileTree: FileTreeEntry[];
@@ -42,9 +152,10 @@ export interface WorkspaceState {
    * before closing; otherwise close immediately. Kept separate from the pure
    * `closeTab` action so programmatic mass-close (session switch, workspace
    * connect) can stay prompt-free — wiring the confirm into `closeTab` itself
-   * would fire one prompt per tab during those loops.
+   * would fire one prompt per tab during those loops. A tree action supplies
+   * its connection epoch to close only the file in that workspace.
    */
-  confirmCloseTab: (path: string) => Promise<void>;
+  confirmCloseTab: (path: string, workspaceEpoch?: number) => Promise<void>;
   /**
    * On a workspace disconnect: close every tab with no unsaved edits. Dirty
    * tabs are kept (closing them would throw the edits away without asking);
@@ -57,9 +168,17 @@ export interface WorkspaceState {
   /** Show what an inline write left on disk in the tab, dirty against what
    *  the tab held before, and remember it as applied (EditorTab.appliedContent). */
   applyWrite: (path: string, content: string) => void;
+  /** Save the tab's text to its root. Rejects with the reason when the save
+   *  fails; see saveQueues for how overlapping saves are ordered. */
   saveTab: (path: string) => Promise<void>;
+  /** The file on disk now holds `content`: the tab shows it, clean. A caller
+   *  that read the file first checks the tab is still the opening it read
+   *  for (EditorTab.instanceId). */
   refreshTabContent: (path: string, content: string) => void;
   setViewerType: (path: string, viewerType: EditorTab['viewerType']) => void;
+  /** Switch a dirty tab between its editor and the diff of the saved text
+   *  against the edited text (EditorTab.diffMode), and make it the active
+   *  tab so the switch shows at once. The edits stay in the tab. */
   toggleDiffMode: (path: string) => void;
 }
 
@@ -70,7 +189,7 @@ const ROOT_DIR = '.';
  *  the root ('.') prefixes every child path with "./" and the watcher does
  *  not, so without this no folder or tab below the root ever matched. */
 export function eventPath(path: string): string {
-  return path === ROOT_DIR ? '' : path.replace(/^\.\//, '');
+  return path === ROOT_DIR ? '' : workspaceFilePath(path);
 }
 
 /** The newest reload request per folder, so a slower earlier listing of the
@@ -118,6 +237,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   },
 
   openTab: (path: string, content: string, language: string, viewerType?: EditorTab['viewerType']) => {
+    path = workspaceFilePath(path);
     let { editorTabs } = get();
     const existing = editorTabs.find((tab) => tab.path === path);
     if (existing && inConnectedRoot(existing)) {
@@ -143,6 +263,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
     }
     const newTab: EditorTab = {
       path,
+      instanceId: newInstanceId(),
       language,
       content,
       originalContent: content,
@@ -159,6 +280,8 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   openDiffTab: (leftPath: string, leftContent: string, rightPath: string, rightContent: string, language: string) => {
     // Synthetic tab key: it is never a real file path, so every file
     // operation (read/save/reload) short-circuits on viewerType === 'diff'.
+    leftPath = workspaceFilePath(leftPath);
+    rightPath = workspaceFilePath(rightPath);
     const key = `${leftPath} ↔ ${rightPath}`;
     const { editorTabs } = get();
     if (editorTabs.some((tab) => tab.path === key)) {
@@ -167,6 +290,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
     }
     const newTab: EditorTab = {
       path: key,
+      instanceId: newInstanceId(),
       language,
       content: leftContent,
       originalContent: leftContent,
@@ -183,6 +307,9 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   },
 
   closeTab: (path: string) => {
+    path = workspaceFilePath(path);
+    // An open of this path still reading the file must not bring it back.
+    endOpens(path);
     const { editorTabs, activeTabPath } = get();
     const index = editorTabs.findIndex((tab) => tab.path === path);
     if (index === -1) return;
@@ -208,9 +335,16 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
     });
   },
 
-  confirmCloseTab: async (path: string) => {
+  confirmCloseTab: async (path: string, workspaceEpoch?: number) => {
+    const sameWorkspace = () => workspaceEpoch === undefined || useUIStore.getState().wsEpoch === workspaceEpoch;
+    if (!sameWorkspace()) return;
+    path = workspaceFilePath(path);
     const { editorTabs, closeTab } = get();
     const tab = editorTabs.find((t) => t.path === path);
+    if (workspaceEpoch !== undefined && tab && !inConnectedRoot(tab)) {
+      endOpens(path); // cancel the current root's pending open, not the other root's tab
+      return;
+    }
     if (tab?.isDirty) {
       const basename = path.split('/').pop() || path;
       const ok = await dialogConfirm({
@@ -219,7 +353,9 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
         danger: true,
         confirmText: 'Discard',
       });
-      if (ok !== true) return;
+      if (ok !== true || !sameWorkspace()) return;
+      // The prompt was for this opening, not a replacement at the same path.
+      if (!get().editorTabs.some((t) => t.instanceId === tab.instanceId)) return;
     }
     closeTab(path);
   },
@@ -237,6 +373,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   },
 
   setActiveTab: (path: string) => {
+    path = workspaceFilePath(path);
     const { editorTabs } = get();
     const exists = editorTabs.some((tab) => tab.path === path);
     if (exists) {
@@ -245,67 +382,86 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   },
 
   markDirty: (path: string, content: string) => {
+    path = workspaceFilePath(path);
     set((state) => ({
-      editorTabs: state.editorTabs.map((tab) =>
-        tab.path === path ? { ...tab, content, isDirty: true } : tab,
-      ),
+      editorTabs: state.editorTabs.map((tab) => {
+        if (tab.path !== path) return tab;
+        latestReread.delete(tab.instanceId);
+        return { ...tab, content, isDirty: true };
+      }),
     }));
   },
 
   applyWrite: (path: string, content: string) => {
+    path = workspaceFilePath(path);
     set((state) => ({
       editorTabs: state.editorTabs.map((tab) =>
         tab.path === path
-          ? { ...tab, content, appliedContent: content, isDirty: content !== tab.originalContent }
+          ? { ...tab, content, appliedContent: content, ...dirtyAgainst(content, tab.originalContent) }
           : tab,
       ),
     }));
   },
 
   saveTab: async (path: string) => {
-    const { editorTabs } = get();
-    const tab = editorTabs.find((t) => t.path === path);
+    path = workspaceFilePath(path);
+    const tab = get().editorTabs.find((t) => t.path === path);
     if (!tab) return;
     const connected = useUIStore.getState().wsPath;
-    if (tab.root && tab.root !== connected) {
-      const name = path.split('/').pop() || path;
+    const name = path.split('/').pop() || path;
+    if (!tab.root) {
+      throw new Error(`${name} was not opened in a workspace; nothing was written.`);
+    }
+    if (tab.root !== connected) {
       throw new Error(
         `${name} belongs to ${tab.root}, which is not the connected workspace. ` +
           'Reconnect that folder to save it; nothing was written.',
       );
     }
-
-    const res = await fetch('/api/workspace/write', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path, content: tab.content }),
-    });
-
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: 'Save failed' }));
-      throw new Error(err.error ?? 'Save failed');
+    const { instanceId, root } = tab;
+    // The text this request writes. The answer acknowledges this snapshot
+    // only: what the user types while the request is in flight is not on disk.
+    const submitted = tab.content;
+    const runs = saveRuns.get(instanceId) ?? { pending: 0 };
+    runs.pending += 1;
+    saveRuns.set(instanceId, runs);
+    try {
+      await inSaveOrder(root, path, () => writeTabText(path, submitted, root));
+      runs.written = submitted;
+    } finally {
+      runs.pending -= 1;
+      if (runs.pending === 0) {
+        saveRuns.delete(instanceId);
+        const written = runs.written;
+        if (written !== undefined) {
+          latestReread.delete(instanceId);
+          set((state) => ({
+            editorTabs: state.editorTabs.map((t) =>
+              // The opening that sent the saves: one of the same path opened
+              // since is a different tab, whatever its root.
+              t.instanceId === instanceId
+                ? { ...t, originalContent: written, ...dirtyAgainst(t.content, written) }
+                : t,
+            ),
+          }));
+        }
+      }
     }
-
-    set((state) => ({
-      editorTabs: state.editorTabs.map((t) =>
-        t.path === path
-          ? { ...t, isDirty: false, originalContent: t.content }
-          : t,
-      ),
-    }));
   },
 
   refreshTabContent: (path: string, content: string) => {
+    path = workspaceFilePath(path);
     set((state) => ({
       editorTabs: state.editorTabs.map((tab) =>
         tab.path === path
-          ? { ...tab, content, originalContent: content, isDirty: false }
+          ? { ...tab, content, originalContent: content, isDirty: false, diffMode: false }
           : tab,
       ),
     }));
   },
 
   setViewerType: (path: string, viewerType: EditorTab['viewerType']) => {
+    path = workspaceFilePath(path);
     set((state) => ({
       editorTabs: state.editorTabs.map((tab) =>
         tab.path === path ? { ...tab, viewerType } : tab,
@@ -314,11 +470,16 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   },
 
   toggleDiffMode: (path: string) => {
-    set((state) => ({
-      editorTabs: state.editorTabs.map((tab) =>
-        tab.path === path ? { ...tab, diffMode: !tab.diffMode } : tab,
-      ),
-    }));
+    path = workspaceFilePath(path);
+    set((state) => {
+      if (!state.editorTabs.some((tab) => tab.path === path)) return state;
+      return {
+        activeTabPath: path,
+        editorTabs: state.editorTabs.map((tab) =>
+          tab.path === path ? { ...tab, diffMode: !tab.diffMode } : tab,
+        ),
+      };
+    });
   },
 }));
 

@@ -125,7 +125,11 @@ def read_file(path: str, fallback_id: str = "") -> Session:
     session: Session | None = None
     segments: list = []
     messages: list = []
-    with open(path, encoding="utf-8") as f:
+    # Only a line feed ends a line, as in the migrations that rewrite these
+    # files (032_job_vocabulary._rewrite_lines): Python's default also ends
+    # one at a lone carriage return, so a file one of them leaves as damaged
+    # would read here as two good lines.
+    with open(path, encoding="utf-8", newline="\n") as f:
         for number, line in enumerate(f, start=1):
             if not line.strip():
                 continue
@@ -165,6 +169,29 @@ def load(session_id: str) -> Session | None:
         return read_file(session_paths.session_file(session_id), session_id)
     except FileNotFoundError:
         return None
+
+
+def stored_history_rev(session_id: str) -> int | None:
+    """The history_rev of the stored session, read from the metadata line
+    only (the first line of the file), or None when there is no session.
+    Call under ``locked`` to read it in one step with what depends on it."""
+    if not exists(session_id):
+        return None
+    try:
+        with open(session_paths.session_file(session_id), encoding="utf-8", newline="\n") as f:
+            for line in f:
+                if line.strip():
+                    row = json.loads(line)
+                    break
+            else:
+                return None
+    except FileNotFoundError:
+        return None
+    except ValueError as e:
+        raise SessionFileError(f"{session_id}: the session line is not valid JSON ({e}).") from e
+    if not isinstance(row, dict) or row.get("type") != META:
+        raise SessionFileError(f"{session_id}: the file has no session line first.")
+    return _from_meta(row, session_id).history_rev
 
 
 def _lines(session: Session) -> Iterator[str]:

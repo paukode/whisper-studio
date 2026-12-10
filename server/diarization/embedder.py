@@ -127,21 +127,15 @@ def _ensure_redimnet_files() -> str:
 
 
 def _ensure_ecapa_files() -> str:
-    """Download the ECAPA encoder into models/ if absent (idempotent)."""
+    """Download the ECAPA encoder into models/ unless the copy there has
+    every file the encoder loads (idempotent)."""
     global _load_error
-    hyperparams = os.path.join(ECAPA_MODEL_DIR, "hyperparams.yaml")
-    if not os.path.exists(hyperparams):
-        from huggingface_hub import snapshot_download
+    from server.infrastructure.speech_snapshots import ensure_snapshot
 
-        log.info("Downloading Speaker ID model %s ...", ECAPA_REPO_ID)
-        snapshot_download(
-            repo_id=ECAPA_REPO_ID,
-            local_dir=ECAPA_MODEL_DIR,
-        )
-        log.info("Speaker ID model download complete.")
+    path = ensure_snapshot(ECAPA_REPO_ID, ECAPA_MODEL_DIR)
     if _load_error is not None and _load_error[0] == NAME_ECAPA:
         _load_error = None
-    return os.path.abspath(ECAPA_MODEL_DIR)
+    return path
 
 
 def _load_ecapa():

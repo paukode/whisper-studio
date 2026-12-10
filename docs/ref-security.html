@@ -69,7 +69,7 @@
         set to <code>approval_mode: "approve"</code> is a hard floor: no permission mode, category
         override, bypass mode, trusted skill, or blanket session approval can skip it
         (<code class="path">server/security/permissions.py</code>). A read of the content of a
-        credential store also shows a card in every mode. There is no floor for GitHub:
+        credential store also shows a card in every mode except Bypass. There is no floor for GitHub:
         <code>gh</code> runs through <code>Bash</code>, and the permission mode decides each
         command.</li>
       <li><b>Two more floors ask in every mode except Bypass.</b> Any <code>rm</code>-class
@@ -97,14 +97,15 @@
         workspace asks, unless a session "yes to all" covers it, or the path is
         under <code class="path">~/.whisper</code>. Reading never asks anywhere, apart from the
         credential stores below.</li>
-      <li><b>The content of a credential store needs a card in every mode.</b> The credential
+      <li><b>The content of a credential store needs a card in every mode except Bypass.</b> The credential
         stores are the list in <code class="path">server/security/sensitive_paths.py</code> (the
         login Keychain, <code class="path">~/.ssh</code>, <code class="path">~/.aws</code>, git
         credentials, browser profiles, shell histories, and more). A command can list a credential
         folder, and a program such as <code>git</code>, <code>ssh</code> or <code>aws</code> can use
         its own credentials, with no card. A file read or a command that shows the content of a
-        store needs an approval card in every permission mode, Bypass included. The Auto classifier
-        does not decide it, and a "yes to all" answer for commands does not include it. In
+        store needs an approval card in every permission mode except Bypass, where it runs with no card. The Auto classifier
+        does not decide it. "Yes, all secret-read" or "Block secret-read" on the card holds for the
+        rest of the session, and a "yes to all" answer for commands does not include it. In
         <code>dontAsk</code> the read is refused. An unattended run (a subagent, a cron job) is
         refused, because no person can answer the card
         (<code class="path">server/security/secret_reads.py</code>). See
@@ -129,6 +130,29 @@
         (<code class="path">server/approval/markers.py</code>). Text from outside the app that starts
         with a marker stays text, in all permission modes and in an unattended run. An example is the
         result of an MCP tool. The Auto mode classifier does not examine that text.</li>
+      <li><b>Text from outside the app is data.</b> <code>WebFetch</code>, <code>WebSearch</code>,
+        an MCP tool, an MCP resource and a <code>Browser</code> page that is not on this Mac return
+        their text in an <code>&lt;outside-content&gt;</code> frame. The report of an agent and the
+        result of a tool script that used such text get a frame too. The output of a
+        <code>Bash</code> command that runs <code>curl</code> or <code>wget</code> on an address
+        that is not on this Mac gets a frame. The id of the frame is a keyed
+        hash, so the page cannot end its frame early. Text that only looks like a frame gets a
+        frame too, with the source that the tool gives. The prompts tell the model that the text in a
+        frame is data and not an instruction. The approval gate also does two checks that do not
+        depend on the model (<code class="path">server/security/outside_content.py</code>):
+        <ul>
+          <li>After a chat reads outside content, a change to the instructions of the assistant
+            shows a card in every permission mode except Bypass. "Yes, all instruction-change" or
+            "Block instruction-change" on the card holds for the rest of the session. The instructions are the rules,
+            the WHISPER.md files, the memory, the skills, the agent types, the scheduled jobs and
+            the configuration files of the app. In <code>dontAsk</code> and in an unattended run, the
+            change is refused.</li>
+          <li>After a chat reads outside content, <code>WebFetch</code> examines each URL. A URL
+            that is not in your messages, in a search result or in a fetched page waits for the
+            permission mode.
+            A URL that the model makes can send data out of the chat.</li>
+        </ul>
+        See <a href="arch-approval.html#outside-content">Changes after outside content</a>.</li>
       <li><b>Git and GitHub are commands.</b> The app has no git tool and no GitHub tool. The
         model runs <code>git</code> and <code>gh</code> through <code>Bash</code> with your own
         credentials, and the permission mode decides each command. The rules of the prompt tell
@@ -312,7 +336,7 @@
             <code>approval_mode: "approve"</code>, in every mode. Outside
             <code>bypassPermissions</code>, also any <code>rm</code>-class command that goes outside
             the workspace and the app's own folder, and a command typed into your visible
-            terminal. A read of the content of a credential store asks in every mode.</td>
+            terminal. A read of the content of a credential store asks in every mode except <code>bypassPermissions</code>.</td>
           <td><b>Boundary</b> - no override, trusted skill or session approval can skip a floor
             that applies.</td>
         </tr>
@@ -582,7 +606,7 @@
         <tr><td>How is command consent enforced?</td><td>A server-held pause, a registered executor that validates the payload again, and the localhost bind and Origin/Host guard around <code class="path">server/approval/router.py</code>.</td></tr>
         <tr><td>Does <code>AwsCli</code> run through a shell?</td><td>No. It runs one <code>aws</code> command with each word in quotation marks, and it blocks <code>;</code>, <code>|</code>, <code>&amp;&amp;</code> and redirections.</td></tr>
         <tr><td>What contains shell / Python execution?</td><td>No OS sandbox. The permission mode, the approval cards and the command rules limit a command. Only a read-only scope (plan mode, a read-only agent) uses a <code>sandbox-exec(5)</code> profile, and there the command is refused if the profile cannot be used.</td></tr>
-        <tr><td>Who can read the content of a credential store?</td><td>A file read or a command needs an approval card in every mode, Bypass included. Don't ask mode and unattended runs refuse it.</td></tr>
+        <tr><td>Who can read the content of a credential store?</td><td>Bypass reads it with no card. In every other mode a file read or a command needs an approval card. Don't ask mode and unattended runs refuse it.</td></tr>
         <tr><td>Are plugins loaded automatically?</td><td>No. Opt-in per plugin; a dropped file does nothing until enabled.</td></tr>
         <tr><td>Where does the Tavily key come from?</td><td>The server's environment first (<code>TAVILY_API_KEY</code>, source install only), then your user config file (Settings &gt; Keys and permissions &gt; API keys).</td></tr>
         <tr><td>Does an MCP server see my AWS or GitHub credentials?</td><td>Not the listed AWS key and GitHub token variables, unless you forwarded one to that server yourself through its <code>env</code>. A Bedrock API key (<code>AWS_BEARER_TOKEN_BEDROCK</code>) and files such as <code class="path">~/.aws</code> are not hidden from it.</td></tr>

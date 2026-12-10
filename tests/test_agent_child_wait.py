@@ -1,6 +1,6 @@
 """An agent's time limit covers its own work, not waiting on agents it starts.
 
-Each agent a call starts (Agent, Team.create, Skill.run) runs on its
+Each agent a call starts (Agent, Skill.run) runs on its
 own round and time limits, so the executor adds the time the call waits on
 them to the run's "waited" total (ToolScope.waited), the runner moves the
 deadline by it, and the card's time bar shows only the run's own time. The
@@ -82,7 +82,7 @@ class _Model(FakeBedrockClient):
         return super().invoke_model_with_response_stream(modelId, contentType, accept, body)
 
 
-def _run_coordinator(monkeypatch, model: _Model, *, worker_minutes: float = 12):
+def _run_delegating_agent(monkeypatch, model: _Model, *, worker_minutes: float = 12):
     started: list[float] = []
 
     async def route(name, tool_input, **kwargs):
@@ -94,7 +94,7 @@ def _run_coordinator(monkeypatch, model: _Model, *, worker_minutes: float = 12):
     monkeypatch.setattr(te, "route_tool", route)
     monkeypatch.setattr("server.chat.engine.anthropic._get_bedrock_client", lambda: model)
     result = asyncio.run(
-        run_agent("coordinate", agent_type="coordinator", session_id="sim", model_id_override="m")
+        run_agent("split the work", agent_type="general", session_id="sim", model_id_override="m")
     )
     return result, started
 
@@ -105,10 +105,10 @@ def _turn_start_elapsed(agent_id: str) -> list[float]:
     return [e["elapsed_s"] for e in events if e.get("phase") == "turn_start"]
 
 
-def test_a_coordinator_waiting_on_its_workers_is_not_stopped_by_the_time_limit(monkeypatch):
-    """Four 12-minute workers: 48 minutes of waiting, far past a 15-minute
-    limit counted on the wall clock, and the coordinator still finishes."""
-    result, started = _run_coordinator(monkeypatch, _Model(name_of("Agent"), calls=4))
+def test_an_agent_waiting_on_the_agents_it_started_is_not_stopped_by_the_time_limit(monkeypatch):
+    """Four 12-minute child agents: 48 minutes of waiting, far past a
+    15-minute limit counted on the wall clock, and the agent still finishes."""
+    result, started = _run_delegating_agent(monkeypatch, _Model(name_of("Agent"), calls=4))
 
     assert len(started) == 4
     assert _minutes() >= 4 * 12
@@ -120,8 +120,8 @@ def test_a_coordinator_waiting_on_its_workers_is_not_stopped_by_the_time_limit(m
 def test_its_own_work_still_runs_on_the_time_limit(monkeypatch):
     """The control: rounds that take its own time, with nothing to wait on,
     end the run at the limit."""
-    result, started = _run_coordinator(
-        monkeypatch, _Model(name_of("ListAgents"), calls=20, round_minutes=5)
+    result, started = _run_delegating_agent(
+        monkeypatch, _Model(name_of("Skill.list"), calls=20, round_minutes=5)
     )
 
     assert started == []

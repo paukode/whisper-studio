@@ -3,9 +3,12 @@
  * Mirrors server/infrastructure/effort.py. The backend is the source of
  * truth for which levels each model exposes (sent on /api/models as
  * `effort_levels`); this module only owns the display labels and the
- * client-side clamp used when switching models. */
+ * client-side clamp used when switching models.
+ *
+ * The ladder holds thinking levels only. Workflow orchestration (Ultracode)
+ * is a separate on/off switch, not a level (settingsStore.activeUltracode). */
 
-export const EFFORT_ORDER = ['none', 'low', 'medium', 'high', 'extra', 'max', 'ultracode'] as const;
+export const EFFORT_ORDER = ['none', 'low', 'medium', 'high', 'extra', 'max'] as const;
 export type EffortLevel = (typeof EFFORT_ORDER)[number];
 
 const EFFORT_LABELS: Record<string, string> = {
@@ -15,7 +18,6 @@ const EFFORT_LABELS: Record<string, string> = {
   high: 'High',
   extra: 'Extra',
   max: 'Max',
-  ultracode: 'Ultracode',
 };
 
 /** What a fresh install starts at; the composer saves the user's pick after that. */

@@ -9,9 +9,12 @@ vi.mock('./uiStore', () => ({ dialogConfirm: dialogConfirmMock }));
 
 import { useWorkspaceStore } from './workspaceStore';
 
+let opened = 0;
+
 function tab(path: string, isDirty: boolean): EditorTab {
   return {
     path,
+    instanceId: ++opened,
     language: 'plaintext',
     content: isDirty ? 'edited' : 'saved',
     originalContent: 'saved',

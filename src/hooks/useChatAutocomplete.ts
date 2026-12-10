@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { get } from '@/api/client';
+import { searchWorkspaceFiles } from '@/api/workspace';
+import { useUIStore } from '@/stores/uiStore';
 import { optLabel, optValue, type SessionLike, type SlashCommand } from '@/components/chat/chatInputConstants';
 import {
   atItems,
@@ -122,11 +123,14 @@ export function useChatAutocomplete(opts: UseChatAutocompleteOptions): UseChatAu
     if (searchTimer.current) clearTimeout(searchTimer.current);
     searchTimer.current = setTimeout(async () => {
       try {
-        const data = await get<{ results: Array<{ path: string; folder?: boolean }> }>(
-          `/api/workspace/search-files?q=${encodeURIComponent(query)}&folders=true&limit=${PATH_RESULTS}`,
-        );
+        // The folder connected now; the server lists nothing if another
+        // folder is connected by the time the request lands.
+        const results = await searchWorkspaceFiles(query, useUIStore.getState().wsPath, {
+          limit: PATH_RESULTS,
+          folders: true,
+        });
         if (reqId !== searchReqIdRef.current) return;
-        const items = [...pathItems(data.results ?? []), ...others];
+        const items = [...pathItems(results), ...others];
         setAcItems(items);
         setAcIndex(0);
         setAcVisible(items.length > 0);

@@ -46,12 +46,13 @@
       <tbody>
         <tr><td><code>/model &lt;name&gt;</code></td><td>Switch the chat model for the rest of the session.</td></tr>
         <tr><td><code>/effort &lt;level&gt;</code></td><td>Set thinking depth for models that support it.</td></tr>
+        <tr><td><code>/ultracode on|off|status</code></td><td>Set the Ultracode switch to on or off (the same switch as the "Ultracode" row of the "How it thinks" panel), or report its state.</td></tr>
         <tr><td><code>/plan</code></td><td>Toggle plan mode (a read-only, research-first assistant).</td></tr>
         <tr><td><code>/memory on|off|status</code></td><td>Set memory to on or off (the same switch as the "Memory" row of the More menu), or report its state.</td></tr>
         <tr><td><code>/goal &lt;text&gt;</code></td><td>Set a session goal, send it as the first message, and work toward it.</td></tr>
         <tr><td><code>/goal clear</code></td><td>End the active goal.</td></tr>
         <tr><td><code>/goal gate [add|remove|clear]</code></td><td>List or edit the shell commands that must pass before the goal counts as done.</td></tr>
-        <tr><td><code>/workflow &lt;saved-name&gt;</code></td><td>Launch a saved ultracode workflow run in this session.</td></tr>
+        <tr><td><code>/workflow &lt;saved-name&gt;</code></td><td>Launch a saved workflow run in this session.</td></tr>
         <tr><td><code>/skill-name [text]</code></td><td>Run an enabled skill on the text. With no text, the skill runs on the current conversation. You can also put <code>/skill-name</code> inside a sentence.</td></tr>
         <tr><td><code>/server:prompt [arguments]</code></td><td>Run a prompt of a connected MCP server, and send its text with your message.</td></tr>
         <tr><td><code>/skills</code></td><td>Open the Skills settings.</td></tr>
@@ -59,6 +60,7 @@
         <tr><td><code>/export</code></td><td>Download the visible conversation as a text file.</td></tr>
         <tr><td><code>/clear</code></td><td>Empty this session's chat (the next save persists it empty).</td></tr>
         <tr><td><code>/compact [note]</code></td><td>Summarize the conversation so far. The model then reads the summary in place of the earlier messages.</td></tr>
+        <tr><td><code>/init [note]</code></td><td>Study the connected project and write its <code>WHISPER.md</code>: the commands, the layout, and the conventions.</td></tr>
         <tr><td><code>/rename &lt;title&gt;</code></td><td>Rename the current session.</td></tr>
         <tr><td><code>/workspace</code></td><td>Open the Connect Workspace dialog.</td></tr>
         <tr><td><code>/theme &lt;mode&gt;</code></td><td>Switch between light, dark, and system mode.</td></tr>
@@ -92,26 +94,41 @@
     </div>
 
     <h3 id="effort">/effort</h3>
-    <p><code>/effort &lt;level&gt;</code> sets thinking depth for models that expose it, which is every
-      cloud model except Haiku. The palette offers <code>low</code>, <code>medium</code>,
-      <code>high</code>, <code>extra</code>, <code>max</code>, and <code>ultracode</code>; the raw API
-      name <code>xhigh</code> is accepted as an alias for <code>extra</code>. Which rungs a model actually has depends on its ladder:
-      <code>extra</code> exists on Opus 5.5, Sonnet 5.5 and Fable 5.2, while the GPT models go
-      straight from <code>high</code> to <code>max</code>. <code>ultracode</code> is the
-      top mode: it pairs the model's highest reasoning rung with dynamic-workflow orchestration (see
-      <a href="arch-ultracode.html">The ultracode workflow runtime</a>), and it is offered only on
-      models that can drive a workflow. Because each model advertises its own set, the validator is
-      model-aware:</p>
-    <p>On an on-device model that can think, <code>/effort</code> sets its <b>Thinking</b> level
-      instead (<code>off</code>, <code>low</code>, <code>medium</code>, <code>high</code>,
-      <code>max</code>, or only <code>off</code> and <code>max</code> on some MLX models).
-      <code>ultracode</code> is not offered on-device.</p>
+    <p><code>/effort &lt;level&gt;</code> sets the thinking level of a model that has thinking
+      levels. Each cloud model in the catalog of the app has them. The command menu shows
+      <code>low</code>, <code>medium</code>, <code>high</code>, <code>extra</code>, and
+      <code>max</code>. The command also accepts the raw API name <code>xhigh</code> as an alias for
+      <code>extra</code>. The ladder of a model gives its levels: <code>extra</code> is available
+      on Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.2, and the GPT models go directly from
+      <code>high</code> to <code>max</code>.</p>
+    <p><code>ultracode</code> is not a thinking level, and <code>/effort</code> does not accept it.
+      Ultracode is a separate switch that operates at each thinking level. To set it, use
+      <a href="#ultracode">/ultracode</a>.</p>
+    <p>On an on-device model that has thinking levels, <code>/effort</code> sets its <b>Thinking</b>
+      level (<code>off</code>, <code>low</code>, <code>medium</code>, <code>high</code>,
+      <code>max</code>, or only <code>off</code> and <code>max</code> on some MLX models).</p>
+    <p>Each model has its own set of levels. Thus the command compares the level with the levels
+      of the current model:</p>
     <ul>
       <li>Ask for a level the model supports and it is applied, with a toast naming the new level.</li>
       <li>Ask for a valid level the current model does <em>not</em> expose and it is
         <b>clamped</b> to the nearest lower one, with a note explaining the adjustment.</li>
       <li>On a model with no effort levels at all, the command reports that and does nothing.</li>
     </ul>
+
+    <h3 id="ultracode">/ultracode</h3>
+    <p><code>/ultracode on</code> and <code>/ultracode off</code> set the Ultracode switch, and
+      <code>/ultracode status</code> reports its state. It is the same switch as the "Ultracode" row
+      of the "How it thinks" panel (configuration key <code>ultracode</code>). The command palette
+      also has an Ultracode entry for a model that can orchestrate. While the switch is on, the
+      catalogue contains the workflow tools, and the prompt contains the directive for workflow
+      scripts. The switch operates at each thinking level, and the workflow agents use the selected
+      level unless the script sets <code>effort</code>.</p>
+    <p>On a model that cannot orchestrate, <code>/ultracode on</code> does not change the switch,
+      and the app shows "This model cannot run workflows." <code>/ultracode off</code> operates on
+      each model. Each change of the switch changes the tools array and the system prompt. Thus the
+      next request cannot read the provider cache of the chat. See
+      <a href="arch-ultracode.html#the-switch">The Ultracode switch</a>.</p>
 
     <h3 id="plan">/plan</h3>
     <p><code>/plan</code> toggles <b>plan mode</b>: a read-only stance where the assistant investigates and
@@ -160,15 +177,16 @@
     <p>These run work alongside the main conversation without derailing it.</p>
 
     <p>To give a task to one agent, use an <code>@agent-&lt;type&gt;</code> mention. Refer to
-      <a href="#agents">Agent mentions</a> and <a href="tut-subagents.html">Sub-agents &amp;
-      teams</a>.</p>
+      <a href="#agents">Agent mentions</a> and <a href="tut-subagents.html">Sub-agents</a>.</p>
 
     <h3 id="workflow">/workflow</h3>
     <p><code>/workflow &lt;saved-name&gt;</code> launches a <b>saved workflow</b> by name: a deterministic
       script from the <a href="arch-ultracode.html">ultracode workflow runtime</a> that orchestrates
       agents in the current session. The run starts immediately and renders a workflow card in the chat
       that tracks its phases, and it does not block the composer. It launches on the composer's current
-      model and effort, so the same saved workflow behaves the same way however you start it. It needs
+      model and effort, so the same saved workflow behaves the same way however you start it. The
+      command does not read the Ultracode switch: a saved workflow starts when the switch is on and
+      when it is off. It needs
       an <b>open session</b>. Two failures are told apart: a workflow that was saved but never approved
       is refused until you run it once from chat and approve its preview card, and a name that matches
       nothing asks you to check that it is saved. See
@@ -187,6 +205,11 @@
       <code>/my-skill tidy these notes</code>. The skill runs on that text. With no text, the skill
       runs on the current conversation. The server adds a line that asks the model to call the
       skill.</p>
+    <p>The frontmatter of a skill controls the menu. A skill with
+      <code>user-invocable: false</code> is not in the menu, and the server refuses a
+      <code>/name</code> request for it. A skill with <code>disable-model-invocation: true</code> runs
+      only from <code>/name</code>: the model can call it only in the turn that you start with
+      <code>/name</code>. Refer to <a href="tut-skills.html#how-it-runs">How a skill runs</a>.</p>
     <p>You can also name a skill inside a sentence, for example
       <code>tidy these notes with /my-skill</code>. Type <code>/</code> after a space and the menu
       shows the skills. The model gets the full sentence. If a sentence names more than one skill,
@@ -274,8 +297,8 @@
 
     <h3 id="agents">Agent mentions</h3>
     <p><code>@agent-&lt;type&gt;</code> gives the task to an agent of that type. The types are
-      <code>general</code>, <code>explore</code>, <code>plan</code>, <code>verify</code>, and
-      <code>coordinator</code>, and your custom types. A custom type is a
+      <code>general</code>, <code>explore</code>, <code>plan</code>, <code>verify</code> and
+      <code>review</code>, and your custom types. A custom type is a
       <code>.whisper/agents/*.md</code> file in your user folder
       (<code class="path">~/.whisper/agents/</code>) or in the project. For each type, the menu shows
       the <code>description</code> from the frontmatter of the file. Refer to
@@ -330,6 +353,29 @@
       The earlier messages stay on the screen and in the saved session. If the summary fails, or it
       is not smaller than the conversation, nothing changes and an error tells you why. You cannot
       run <code>/compact</code> while a reply streams.</p>
+    <p>The app also writes a summary when a turn ends above 250,000 prompt tokens. It does this in
+      the background, after the reply. The chat shows that row as "Compacted in the background".
+      The row has the same effect as the row of <code>/compact</code>, but it has no note. If
+      the summary model is a cloud model and the cost is at a cost cap, the app does not write
+      this summary.</p>
+
+    <h3 id="init">/init</h3>
+    <p><code>/init</code> tells the assistant to study the connected project and write its
+      <code>WHISPER.md</code> (the project instructions). The assistant reads the README, the
+      manifests, the build files, the CI configuration, and other assistant rule files such as
+      <code>AGENTS.md</code>. Then it writes the commands to install, build, test, lint, and run the
+      project, the main folders, the conventions, and the traps. It writes only facts that it found
+      in the project, and it changes no other file.</p>
+    <p>The file is in the project folder under your data folder
+      (<code class="path">~/.whisper/data/projects/&lt;project&gt;/WHISPER.md</code> in the Mac app),
+      not in the repository. Each chat turn and each agent in the project reads it. If there is a
+      file already, the assistant keeps what you wrote and adds what is missing. Add a note after the
+      command to tell it what to include, for example <code>/init say how the export job runs</code>.
+      Connect a workspace first. You cannot run <code>/init</code> while a reply streams.</p>
+    <p>The message in the chat shows only the command that you typed. When you regenerate the
+      message, or edit the note, the assistant gets the full instruction again for the same
+      project. If a different project is connected at that time, the app does not send the
+      message. Connect the first project, or type <code>/init</code> again.</p>
 
     <h3 id="rename">/rename</h3>
     <p><code>/rename &lt;new title&gt;</code> sets a custom title for the current session and marks it as

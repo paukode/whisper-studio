@@ -249,10 +249,12 @@ def ws_client(monkeypatch):
 
 
 def _until_ended(ws) -> list[dict]:
+    """Every frame up to ``session_ended``, audio acknowledgments left out."""
     ws.send_json({"type": "stop"})
     frames = []
     while (frame := ws.receive_json()) != {"type": "session_ended"}:
-        frames.append(frame)
+        if frame.get("type") != "audio_ack":
+            frames.append(frame)
     return frames
 
 

@@ -101,7 +101,7 @@ def test_a_running_turn_reads_it_at_its_next_round(out):
     assert task_wake.report_finished(_task(), stopped_on_request=False) == "live"
     assert [r for r, _ in rows] == ["task_report"]
     assert _wake_frames(frames) == []
-    (entry,) = midturn_inbox.drain(SID)
+    (entry,) = midturn_inbox.drain(SID, stream_slot.active_streams[SID])
     assert entry.kind == midturn_inbox.TASK_REPORT
     assert "make release" in entry.text and entry.payload["task_id"] == "t1"
 
@@ -109,7 +109,7 @@ def test_a_running_turn_reads_it_at_its_next_round(out):
 def test_a_turn_that_is_ending_hands_it_to_a_wake(out):
     _, frames = out
     stream_slot.active_streams[SID] = time.monotonic()
-    midturn_inbox.close_and_take(SID)
+    midturn_inbox.close_and_take(SID, stream_slot.active_streams[SID])
     assert task_wake.report_finished(_task(), stopped_on_request=False) == "wake"
     assert _wake_frames(frames) == [{"task_ids": ["t1"]}]
 
@@ -130,7 +130,7 @@ def test_a_result_the_turn_never_read_asks_for_a_wake(out):
         (_task(meta={"cwd": "/w"}), False),  # an agent's or the user's command
         (_task(session_id=""), False),
         (_task(kind="agent"), False),
-        (_task(status="stopped", exit_code=None), True),  # Stop or Job.stop
+        (_task(status="killed", exit_code=None), True),  # Stop or Job.stop
     ],
 )
 def test_who_wakes_nobody(out, task, stopped):
@@ -141,9 +141,9 @@ def test_who_wakes_nobody(out, task, stopped):
 
 def test_the_runtime_cap_still_reports_back(out):
     rows, _ = out
-    capped = _task(status="stopped", exit_code=-9, result_text="[stopped: exceeded the cap]")
+    capped = _task(status="killed", exit_code=-9, result_text="[killed: exceeded the cap]")
     assert task_wake.report_finished(capped, stopped_on_request=False) == "wake"
-    assert rows[0][1]["status"] == "stopped"
+    assert rows[0][1]["status"] == "killed"
 
 
 # ── the shell runner and the command tools set it up ───────────────────────

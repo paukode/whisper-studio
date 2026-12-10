@@ -17,13 +17,12 @@ import os
 
 import pytest
 
+from server import agent_scope
 from server.cwd_tracker import (
     _session_cwd,
     clear_scope,
     get_cwd,
     register_override,
-    reset_cwd_scope,
-    set_cwd_scope,
     update_cwd,
 )
 
@@ -47,19 +46,19 @@ def test_sibling_agents_in_one_run_do_not_share_a_cwd_slot(tmp_path):
     sub = root / "sub"
     sub.mkdir(parents=True)
 
-    tok_a = set_cwd_scope("agent-a")
+    tok_a = agent_scope.enter("agent-a")
     try:
         update_cwd(session_id, str(sub))
         assert get_cwd(session_id, str(root)) == str(sub)
     finally:
-        reset_cwd_scope(tok_a)
+        agent_scope.leave(tok_a)
 
-    tok_b = set_cwd_scope("agent-b")
+    tok_b = agent_scope.enter("agent-b")
     try:
         # Agent B never cd'd — it must start at the root, not in A's subdir.
         assert get_cwd(session_id, str(root)) == str(root)
     finally:
-        reset_cwd_scope(tok_b)
+        agent_scope.leave(tok_b)
 
 
 def test_scopes_survive_real_concurrent_tasks(tmp_path):
@@ -70,13 +69,13 @@ def test_scopes_survive_real_concurrent_tasks(tmp_path):
     b_dir.mkdir()
 
     async def _agent(scope: str, target: str, delay: float):
-        tok = set_cwd_scope(scope)
+        tok = agent_scope.enter(scope)
         try:
             update_cwd(session_id, target)
             await asyncio.sleep(delay)  # let the sibling interleave
             return get_cwd(session_id, "/default")
         finally:
-            reset_cwd_scope(tok)
+            agent_scope.leave(tok)
             clear_scope(session_id, scope)
 
     async def _run():
@@ -109,21 +108,21 @@ def test_scope_and_worktree_override_compose(tmp_path):
 
     ws_tok = set_workspace_override(str(wt))
     register_override(str(wt))
-    scope_tok = set_cwd_scope("agent-a")
+    scope_tok = agent_scope.enter("agent-a")
     try:
         update_cwd(session_id, str(wt / "deep"))
         assert get_cwd(session_id, str(wt)) == str(wt / "deep")
     finally:
-        reset_cwd_scope(scope_tok)
+        agent_scope.leave(scope_tok)
         reset_workspace_override(ws_tok)
 
     # A different agent, same worktree path, must still be isolated.
     ws_tok2 = set_workspace_override(str(wt))
-    scope_tok2 = set_cwd_scope("agent-b")
+    scope_tok2 = agent_scope.enter("agent-b")
     try:
         assert get_cwd(session_id, str(wt)) == str(wt)
     finally:
-        reset_cwd_scope(scope_tok2)
+        agent_scope.leave(scope_tok2)
         reset_workspace_override(ws_tok2)
 
 
@@ -135,34 +134,24 @@ def test_clear_scope_removes_only_that_agents_entries(tmp_path):
     b.mkdir()
 
     for scope, target in (("agent-a", a), ("agent-b", b)):
-        tok = set_cwd_scope(scope)
+        tok = agent_scope.enter(scope)
         try:
             update_cwd(session_id, str(target))
         finally:
-            reset_cwd_scope(tok)
+            agent_scope.leave(tok)
 
     clear_scope(session_id, "agent-a")
 
-    tok = set_cwd_scope("agent-b")
+    tok = agent_scope.enter("agent-b")
     try:
         assert get_cwd(session_id, "/default") == str(b)  # B survived
     finally:
-        reset_cwd_scope(tok)
-    tok = set_cwd_scope("agent-a")
+        agent_scope.leave(tok)
+    tok = agent_scope.enter("agent-a")
     try:
         assert get_cwd(session_id, "/default") == "/default"  # A is gone
     finally:
-        reset_cwd_scope(tok)
-
-
-def test_run_agent_sets_and_clears_its_own_cwd_scope():
-    import inspect
-
-    from server.agents import runtime
-
-    src = inspect.getsource(runtime.run_agent)
-    assert "set_cwd_scope(agent_id)" in src
-    assert "clear_scope(session_id, agent_id)" in src
+        agent_scope.leave(tok)
 
 
 # ── 1. stop vs natural finish: first writer wins ────────────────────────────

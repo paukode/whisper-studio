@@ -44,6 +44,12 @@ class TurnContext:
     # that pin their own root) leaves tools unlatched.
     ws_latch: Any = None
     effort_label: str | None = None
+    # The Ultracode switch of this turn, after the capability check
+    # (effort.can_orchestrate): the Workflow tools are in the tools array and
+    # in ToolSearch only when it is on. Independent of effort_label. Only the
+    # cloud chat route sets it; an on-device turn, an agent, a cron run, a
+    # headless run and a wake turn keep the default and never orchestrate.
+    ultracode: bool = False
     transcript: str = ""
     current_attachments: dict = field(default_factory=dict)
     session_denials: dict = field(default_factory=dict)
@@ -70,10 +76,38 @@ class TurnContext:
     # run under the same session_id, and draining there took the user's
     # message into a context nobody reads back.
     midturn_inbox: bool = False
+    # The token the chat route claimed the session's slot with
+    # (server/chat/stream_slot.py). The turn reads the inbox and leaves a
+    # summary only while it holds the slot with it. None: no route started
+    # the turn (a test), and nobody holds the session.
+    slot_token: float | None = None
+    # The turn's id, the revision of the chat its history came from and the
+    # rows of that history (turn_end_compaction.TurnSource), bound by the
+    # route and never changed. A turn that waits on a card keeps it in its
+    # paused state, for its continuation.
+    turn_source: Any = None
     # Called at every round start with (round_num, messages): the agent
     # runtime snapshots the message list to its on-disk journal here, so a
     # killed run can be resumed from its last round. Errors are swallowed.
     on_round: Callable[[int, list], None] | None = None
+    # An agent run's inbox (server/agents/inbox.py): called at every round
+    # start with the round number, it returns the texts of the messages sent
+    # to the agent since the last round, which the round adds as reminders.
+    agent_inbox: Callable[[int], list[str]] | None = None
+    # For a background agent a chat started: where a person decides its
+    # gated calls, by the chat's permission mode (server/approval/
+    # agent_asks.py Asker). None: an unattended run approves its own.
+    ask_person: Any = None
+    # A check at the point the turn would end, for an agent run
+    # (server/agents/agent_hooks.py, the SubagentStop hooks): called with the
+    # final reply and whether a check already sent the run back, it returns
+    # the reason the run must go on, or None. Bounded like the completion
+    # gate (goal_max_consecutive_blocks) and by the run's own limits.
+    finish_check: Callable[[str, bool], Any] | None = None
+    # The skill the user asked for with /name in this turn (the route's
+    # force_skill). A skill only the user runs is refused to every other call
+    # (server/skill_invoke.py).
+    user_skill: str | None = None
     # Extra text appended to the reminder that forces the final round (turn
     # cap, deadline or cost cap): the agent runtime passes its report
     # template so the last message is a report, not the tail of a narration.
@@ -89,6 +123,11 @@ class TurnContext:
     # refuse instead of pausing, and every dispatched call is stamped
     # __agent__.
     unattended: bool = False
+    # Whether the user messages of this turn are a person's words (a chat, a
+    # scheduled prompt) and not a brief that a model wrote (an agent). Only a
+    # person's words make a URL known to WebFetch's check
+    # (server/security/outside_content.py).
+    person_wrote: bool = True
     # Alternate key for turn-scoped, session_id-keyed global state (goal
     # store, the auto-mode circuit breaker, the paused-turn store, and the
     # loop-hints context tracker). None keys on session_id. Agents and cron
@@ -117,3 +156,7 @@ class TurnContext:
     # blocking wait that is not child-agent waiting never runs past it
     # (server/tasks/wait.py::WaitBounds).
     wait_deadline: float | None = None
+    # Set by run_turn when the soft time limit forces the last round. A turn
+    # that ends with this unset ended by itself, however late its answer came
+    # (server/agents/run_result.py reads it for the run's stop reason).
+    deadline_forced: bool = False

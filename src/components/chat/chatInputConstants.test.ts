@@ -139,3 +139,24 @@ describe('command and mention menu icons', () => {
     for (const row of mentions) expect(EMOJI.test(row.name + row.desc), row.name).toBe(false);
   });
 });
+
+describe('the thinking level and Ultracode commands', () => {
+  const byCmd = (cmd: string) => BASE_SLASH_COMMANDS.find((c) => c.cmd === cmd);
+
+  it('/effort offers thinking levels only', () => {
+    const offered = (byCmd('effort ')?.options ?? []).map(optValue);
+    expect(offered.length).toBeGreaterThan(0);
+    expect(offered).not.toContain('ultracode');
+  });
+
+  it('/ultracode offers the same arguments as the other switch command', () => {
+    const offered = (byCmd('ultracode ')?.options ?? []).map(optValue);
+    expect(offered).toEqual((byCmd('memory ')?.options ?? []).map(optValue));
+    expect(offered).toEqual(expect.arrayContaining(['on', 'off', 'status']));
+  });
+
+  it('the list stays alphabetical', () => {
+    const cmds = BASE_SLASH_COMMANDS.map((c) => c.cmd);
+    expect(cmds).toEqual([...cmds].sort());
+  });
+});

@@ -155,8 +155,11 @@ function recordOutcome(
   const idx = messages.findIndex((m) => m.timestamp === row.timestamp && m.content === row.content);
   if (idx < 0) return;
   const next = messages.slice();
+  // The same row with its outcome: it keeps its id, so the save changes the
+  // stored row and does not add a second one.
   next[idx] = {
     ...stoppedActionMessage(approval, row.stopped ? 'stopped' : 'replaced', outcome),
+    id: messages[idx].id,
     timestamp: row.timestamp,
   };
   chat.getState().setMessages(next);
@@ -180,18 +183,20 @@ function patchApprovedRow(
   approval: PendingApproval,
   outcome: ApprovalOutcome,
 ): void {
-  if (!approval.toolUseId) return;
+  if (!approval.cardId) return;
+  // The row shows the text without the frame lines of outside content.
+  const output = outcome.shown_output ?? outcome.output;
   let result: string;
   if (outcome.ok) {
-    result = outcome.output || `[OK] ${approvalName(approval)}`;
+    result = output || `[OK] ${approvalName(approval)}`;
   } else {
     // A command that ran and failed carries its output next to the exit code.
-    const error = `Error: ${outcome.error || 'unknown error'}`;
-    result = outcome.output ? `${error}\n\n${outcome.output}` : error;
+    const error = `Error: ${(outcome.shown_error ?? outcome.error) || 'unknown error'}`;
+    result = output ? `${error}\n\n${output}` : error;
   }
   if (result.length > RESULT_PREVIEW_CHARS) result = `${result.slice(0, RESULT_PREVIEW_CHARS)}...`;
   const stats = outcome.stats;
-  patchCommittedRows(chat, sessionId, approval.toolUseId, {
+  patchCommittedRows(chat, sessionId, approval.cardId, {
     result,
     status: outcome.ok ? 'complete' : outcome.stopped ? 'stopped' : 'error',
     isError: !outcome.ok,
@@ -204,8 +209,8 @@ function patchApprovedRow(
  *  the way an inline session-rule denial reads ("Write a.py failed"), not
  *  the "Awaiting approval" it was committed with. */
 function patchDeniedRow(chat: StoreApi<ChatState>, sessionId: string, approval: PendingApproval): void {
-  if (!approval.toolUseId) return;
-  patchCommittedRows(chat, sessionId, approval.toolUseId, {
+  if (!approval.cardId) return;
+  patchCommittedRows(chat, sessionId, approval.cardId, {
     result: `[Denied by user] ${approvalName(approval)}: ${approvalTarget(approval)}`,
     status: 'error',
     isError: true,
@@ -229,7 +234,7 @@ async function runApprovedAction(approval: PendingApproval): Promise<ApprovalOut
   if (!outcome.ok) {
     useUIStore.getState().addToast({
       type: 'error',
-      message: `Approval failed: ${outcome.error ?? 'unknown error'}`,
+      message: `Approval failed: ${outcome.shown_error ?? outcome.error ?? 'unknown error'}`,
       duration: 6000,
       key: 'approval-apply-error',
     });

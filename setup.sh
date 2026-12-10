@@ -341,10 +341,24 @@ fi
 # (server/capture_helper.py). Rebuilt only when its sources change: macOS ties
 # the microphone and System Audio Recording permissions to the program, so a
 # rebuild can ask again.
+#
+# The helper is built for macOS 14.4 (macapp/helper/build_helper.sh), above
+# this script's own floor of 14.0: the system audio taps start there, and a
+# program built for 14.4 does not start on 14.0 to 14.3. On those the step is
+# skipped and the install goes on. The server reports no helper there
+# (HELPER_MIN_MACOS in server/capture_helper.py, the same version), and the
+# page records with the browser microphone.
+macos_supports_capture_helper() {
+    local major minor rest
+    IFS=. read -r major minor rest <<<"$(sw_vers -productVersion)"
+    [ "$major" -gt 14 ] || { [ "$major" -eq 14 ] && [ "${minor:-0}" -ge 4 ]; }
+}
 CAPTURE_HELPER="vendor/capture/whisper-capture"
 CAPTURE_SOURCES=(macapp/helper/main.swift macapp/helper/build_helper.sh macapp/shell/NativeAudioCapture.swift macapp/shell/NativeMicCapture.swift)
 CAPTURE_SHA="$(cat "${CAPTURE_SOURCES[@]}" | shasum -a 256 | awk '{print $1}')"
-if [ -x "$CAPTURE_HELPER" ] && [ "$(cat "$CAPTURE_HELPER.sha256" 2>/dev/null)" = "$CAPTURE_SHA" ]; then
+if ! macos_supports_capture_helper; then
+    echo "Native capture needs macOS 14.4 or later (this Mac has $(sw_vers -productVersion)): the capture helper is not built. Recording uses the browser microphone."
+elif [ -x "$CAPTURE_HELPER" ] && [ "$(cat "$CAPTURE_HELPER.sha256" 2>/dev/null)" = "$CAPTURE_SHA" ]; then
     echo "Capture helper is up to date."
 else
     run_quiet "Building the capture helper (native mic and system audio)" \
@@ -439,8 +453,9 @@ fi
 # are bundled infrastructure (~190MB total): every transcription path needs
 # them, they are hidden from the Settings model lists, and the Mac app ships
 # them inside the bundle (build_app.sh stages the same three and stops when one
-# fails). Idempotent: the ensure functions check their sentinel files and
-# return at once when the models are already on disk.
+# fails). Idempotent: the ensure functions return at once when every file a
+# model loads is on disk, and download a copy that has its YAML but no weights
+# (server/infrastructure/speech_snapshots.py; build_app.sh asks the same check).
 run_quiet "Fetching the always-on speech models (language ID + speaker encoders, ~190MB)" \
     python -c "
 from server.asr.lid import _ensure_model

@@ -41,7 +41,19 @@ const EVENT_HELP: Record<string, string> = {
   UserPromptSubmit: 'When you send a message. stdout is added as context.',
   SessionStart: 'At the start of a turn. Good for loading project conventions.',
   Stop: 'When the turn is about to end. Exit 2 keeps the model working toward the goal.',
+  SubagentStart: "Before an agent run starts. stdout is added to the agent's first message. It cannot stop the run.",
+  SubagentStop: "When an agent run is about to end with its report. Exit 2 (or JSON deny) sends the reason back to the agent, within the run's limits.",
 };
+
+/** The command placeholder: an example that fits the event's payload. */
+const COMMAND_EXAMPLE: Record<string, string> = {
+  PreToolUse: 'jq -e ".tool_input.path | test(\\"secret\\") | not" || exit 2',
+  SubagentStart: 'cat docs/agent-conventions.md',
+  SubagentStop: 'jq -e ".last_message | test(\\"CHECKED\\")" || exit 2',
+};
+
+/** Events whose matcher selects agent types, not tools. */
+const AGENT_EVENTS = new Set(['SubagentStart', 'SubagentStop']);
 
 const BLANK = { event: 'PreToolUse', matcher: '*', command: '', timeout: 10, on_error: 'ignore', enabled: true };
 
@@ -185,6 +197,7 @@ export const HooksPanel: React.FC = () => {
   }, [data]);
 
   const matcherLabel = form.event === 'PreToolUse' || form.event === 'PostToolUse' || form.event === 'PostToolUseFailure';
+  const agentMatcher = AGENT_EVENTS.has(form.event);
 
   return (
     <div className="settings-form" style={{ maxWidth: 620 }}>
@@ -305,13 +318,15 @@ export const HooksPanel: React.FC = () => {
             </select>
             <p className="settings-hint" style={{ marginTop: 4 }}>{EVENT_HELP[form.event] ?? ''}</p>
 
-            {matcherLabel && (
+            {(matcherLabel || agentMatcher) && (
               <>
-                <label>Tool matcher (* = all, <code>a|b</code>, or <code>/regex/</code>)</label>
+                <label>
+                  {agentMatcher ? 'Agent type matcher' : 'Tool matcher'} (* = all, <code>a|b</code>, or <code>/regex/</code>)
+                </label>
                 <input
                   className="settings-input"
                   id="hookMatcher"
-                  placeholder="* or Write.replace|Edit"
+                  placeholder={agentMatcher ? '* or explore|general' : '* or Write.replace|Edit'}
                   value={form.matcher}
                   onChange={(e) => setForm((p) => ({ ...p, matcher: e.target.value }))}
                 />
@@ -322,7 +337,7 @@ export const HooksPanel: React.FC = () => {
             <input
               className="settings-input"
               id="hookCommand"
-              placeholder='jq -e ".tool_input.path | test(\"secret\") | not" || exit 2'
+              placeholder={COMMAND_EXAMPLE[form.event] ?? COMMAND_EXAMPLE.PreToolUse}
               value={form.command}
               onChange={(e) => setForm((p) => ({ ...p, command: e.target.value }))}
             />

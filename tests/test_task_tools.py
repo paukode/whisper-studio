@@ -68,7 +68,7 @@ def test_task_cancel_stops_running_shell(tmp_path):
     deadline = time.time() + 3
     while time.time() < deadline and registry.get_task(info["task_id"])["status"] == "running":
         time.sleep(0.05)
-    assert registry.get_task(info["task_id"])["status"] == "stopped"
+    assert registry.get_task(info["task_id"])["status"] == "killed"
 
 
 def test_task_cancel_rejects_finished():
@@ -127,3 +127,92 @@ def test_task_cancel_stops_a_running_workflow(monkeypatch):
     msg = _cancel_on_worker(monkeypatch, tid, "s1")
     assert stopped == ["r1"]
     assert "Stop signal sent" in msg
+
+
+# ── a finished agent's output is its report, of its own run ──
+
+
+def _finished_agent(tmp_path, monkeypatch, report: str, agent_id: str = "ag-out") -> str:
+    from server.agents import journal
+
+    monkeypatch.setenv("WHISPER_DATA_DIR", str(tmp_path / "data"))
+    j = journal.AgentJournal.open(
+        agent_id, session_id="s1", task="look", agent_type="general", model="m", run_id="run-1"
+    )
+    j.event("text", text="working on it")
+    j.finish(stop_reason="completed", report=report, turns_used=2)
+    return agent_id
+
+
+def _long_report(last: str) -> str:
+    body = "\n".join(f"Finding {i}: the module reads its config once." for i in range(200))
+    return f"FINDINGS:\n{body}\n{last}"
+
+
+def test_a_finished_agent_gives_its_whole_report_then_its_trail(tmp_path, monkeypatch):
+    report = _long_report("ONE LINE: the unique closing sentence.")
+    assert len(report) > 6000
+    tid = _finished_agent(tmp_path, monkeypatch, report)
+
+    text = execute_background_task_tool("Job.output", {"task_id": tid}, "s1")
+
+    assert report in text
+    # The progress log follows the report, for a salvage report's trail.
+    assert text.index("ONE LINE: the unique closing sentence.") < text.index('"phase": "finished"')
+
+
+def test_job_output_and_agent_feed_keep_the_reports_original_newlines(tmp_path, monkeypatch):
+    from server.agents import journal
+
+    report = "\n" + "a" * 5981 + "\r\nVERDICT: PASS\r\n"
+    tid = _finished_agent(tmp_path, monkeypatch, report)
+
+    text = execute_background_task_tool("Job.output", {"task_id": tid}, "s1")
+
+    assert text.partition("\n")[2].partition("\n\n[Progress log")[0] == report
+    assert journal.load_feed(tid)["report"] == report
+
+
+def test_a_running_agent_gives_its_progress_log(tmp_path, monkeypatch):
+    from server.agents import journal
+
+    monkeypatch.setenv("WHISPER_DATA_DIR", str(tmp_path / "data"))
+    j = journal.AgentJournal.open(
+        "ag-run", session_id="s1", task="look", agent_type="general", model="m", run_id="run-1"
+    )
+    j.event("text", text="still reading files")
+    text = execute_background_task_tool("Job.output", {"task_id": "ag-run"}, "s1")
+    assert "still reading files" in text and "[Progress log" not in text
+
+
+def test_a_stopped_resume_never_gives_the_previous_runs_report(tmp_path, monkeypatch):
+    from server.tasks import agents as task_agents
+
+    tid = _finished_agent(tmp_path, monkeypatch, "FINDINGS: the old run's answer.")
+    rec_dir = registry.get_task(tid)["meta"]["journal_dir"]
+    # A resume puts the row back with no run id until its record opens
+    # (server/tasks/agents.py resume_agent), and is stopped while it waits.
+    registry.ensure_active_task(
+        tid,
+        kind="agent",
+        session_id="s1",
+        title="look",
+        output_path=f"{rec_dir}/events.jsonl",
+        meta={"agent_type": "general", "journal_dir": rec_dir},
+        pending=True,
+    )
+    assert task_agents._journal_record(tid, "s1") == ""
+    registry.finish_task(tid, status="killed", result_text="[Stopped by user]")
+
+    text = execute_background_task_tool("Job.output", {"task_id": tid}, "s1")
+    assert "the old run's answer" not in text
+    assert "[Stopped by user]" in text
+
+
+def test_a_cancelled_run_keeps_the_salvage_report_of_its_own_run(tmp_path, monkeypatch):
+    from server.tasks import agents as task_agents
+
+    tid = _finished_agent(tmp_path, monkeypatch, _long_report("ISSUES: 0"))
+    rec = task_agents._journal_record(tid, "s1")
+    assert rec.startswith("FINDINGS:") and rec.splitlines()[-1] == "ISSUES: 0"
+    assert len(rec) <= 6000

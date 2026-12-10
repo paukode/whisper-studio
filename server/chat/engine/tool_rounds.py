@@ -26,6 +26,7 @@ import logging
 import time
 from dataclasses import dataclass, field
 
+from server.chat import stream_slot
 from server.utils import ndjson_dumps
 
 from .cache_watch import latch_key
@@ -88,12 +89,16 @@ async def run_tool_round(
     tool_schemas: dict,
     scope_id: str,
     round_num: int,
+    tools: list | None = None,
+    core_count: int | None = None,
 ):
     """Yield the SSE strings of one round's tool phase.
 
     ``ctx`` is the turn's TurnContext. ``messages`` is the live
     message list, with the round's assistant content (the one holding
-    ``tool_uses``) already appended. ``scope_id`` keys the turn-scoped
+    ``tool_uses``) already appended. ``tools`` and ``core_count`` are the
+    tools array the round sent, for a fork started in the batch
+    (server/agents/fork.py). ``scope_id`` keys the turn-scoped
     stores (the paused store, the auto-mode breaker, the loop guard).
     ``outcome`` is filled in as the phase progresses. Closing the generator
     mid-phase (the turn torn down by a Stop or a closed tab) cancels a tool
@@ -134,6 +139,25 @@ async def run_tool_round(
     from server import file_state
 
     _batch_context.run(file_state.reads_in_context.set, file_state.reads_in_messages(messages))
+    # The turn a skill call runs in: the scope its allowed-tools grants are
+    # kept under, and the skill the user asked for (server/skill_invoke.py).
+    from server.skill_invoke import SkillTurn, skill_turn
+
+    _batch_context.run(skill_turn.set, SkillTurn(scope_id=scope_id, user_skill=ctx.user_skill))
+    # A background agent started here asks in this chat (agent_asks.py).
+    from server.approval.agent_asks import started_from_chat
+
+    _batch_context.run(started_from_chat.set, ctx.midturn_inbox)
+    # The request this round sent, for an Agent call with fork true.
+    from server.agents.fork import ForkSource, fork_source
+
+    if tools is not None:
+        _batch_context.run(
+            fork_source.set,
+            ForkSource(
+                adapter=ctx.adapter, tools=tools, core_count=core_count, messages=list(messages)
+            ),
+        )
     _batch_task = asyncio.create_task(
         execute_tool_batch(
             tool_uses,
@@ -149,9 +173,11 @@ async def run_tool_round(
             agent_model_id=ctx.agent_model_id,
             plan_mode=ctx.plan_mode,
             mode=ctx.mode,
-            # Subagents inherit the turn's clamped effort so an
-            # ultracode parent no longer fans out to plain children.
+            # Agents inherit the turn's clamped thinking level. The
+            # Ultracode switch goes along for ToolSearch only, so a search
+            # sees the same catalog as the round's tools array.
             effort_label=ctx.effort_label,
+            ultracode=ctx.ultracode,
             unattended=ctx.unattended,
             guard_scope=scope_id,
             event_channel=ctx.event_channel,
@@ -184,6 +210,7 @@ async def run_tool_round(
             states = _batch_task.result()
             # The gate runs pre-approved actions (a command, the steps of a
             # Browser call), so what they publish is relayed live too.
+            card_calls: dict[str, str] = {}
             _gate_task = asyncio.create_task(
                 process_tool_results(
                     states,
@@ -202,6 +229,9 @@ async def run_tool_round(
                     unattended=ctx.unattended,
                     # Pre-approved actions run in there, under the batch's latch.
                     workspace_latch=ctx.ws_latch,
+                    ask_person=ctx.ask_person,
+                    slot_token=ctx.slot_token,
+                    card_calls=card_calls,
                 ),
             )
             async for _frame in _relay(_gate_task):
@@ -217,20 +247,26 @@ async def run_tool_round(
 
         outcome.tool_results = tool_results
 
-        for evt in sse_events:
-            yield f"data: {evt}\n\n"
-
         if has_user_question or has_pending_approval:
-            # Stash the paused conversation so the continuation turn can
-            # rebuild a well-formed request with placeholders replaced.
+            outcome.paused = True
+            if not stream_slot.owns(scope_id, ctx.slot_token):
+                return
+            # Publish before yielding any card: its answer can arrive as
+            # soon as the client sees it. No yield separates the slot check
+            # from this write, and no later write can resurrect the pause.
             paused_sessions[scope_id] = {
+                "slot_token": ctx.slot_token,
                 "messages": list(messages),
                 "pending_tool_results": list(tool_results),
+                "card_calls": card_calls,
                 "provider": ctx.adapter.provider,
                 # When the model last spoke: a card answered an hour or more
                 # later finds no prompt cache, and the continuation then
                 # clears old tool results (compaction.clear_idle_tool_results).
                 "paused_at": time.time(),
+                # The continuation is the same turn: it keeps the source the
+                # route bound (server/chat/turn_end_compaction.py).
+                "turn_source": ctx.turn_source,
                 # The adapter holds what the turn latched at its start (model
                 # id, effort, output limit, system text). The continuation
                 # reuses it while the settings below still hold, so answering
@@ -241,13 +277,19 @@ async def run_tool_round(
                     latch_key(
                         model_key=ctx.model_key,
                         effort_label=ctx.effort_label,
+                        ultracode=ctx.ultracode,
                         plan_mode=ctx.plan_mode,
                         mode=ctx.mode,
                         ws_path=ctx.ws_path,
                     ),
                 ),
             }
-            outcome.paused = True
+
+        for evt in sse_events:
+            if outcome.paused and not stream_slot.owns(scope_id, ctx.slot_token):
+                return
+            yield f"data: {evt}\n\n"
+        if outcome.paused:
             return
 
         log.info("Round %d: %d tool results, continuing loop", round_num, len(tool_results))

@@ -234,3 +234,59 @@ def test_removed_flags_are_unknown(tmp_path, flag):
     assert out.returncode == 1
     assert f"Unknown option: {flag}" in out.stdout
     assert keep.read_text() == "{}"
+
+
+# The capture helper needs a newer macOS than the install does.
+
+
+def _run_capture_step(tmp_path: Path, macos: str) -> subprocess.CompletedProcess:
+    """The capture helper step of setup.sh on a Mac that reports ``macos``.
+    ``run_quiet`` is a stand-in that prints the command it gets, so nothing
+    is compiled and no device is opened."""
+    step = re.search(r"^# ── Capture helper ─.*?(?=^# Build frontend)", SETUP, re.S | re.M).group(0)
+    tools = tmp_path / "bin"
+    _stand_in(tools / "sw_vers", f'echo "{macos}"')
+    for source in re.search(r"^CAPTURE_SOURCES=\((.*)\)$", step, re.M).group(1).split():
+        path = tmp_path / source
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("// invented source\n")
+    run_quiet = 'run_quiet() { shift; echo "RUN: $*"; mkdir -p vendor/capture; }\n'
+    script = "set -euo pipefail\n" + run_quiet + step + "echo reached\n"
+    return _bash(script, {"PATH": f"{tools}:/usr/bin:/bin"}, cwd=tmp_path)
+
+
+def _helper_minimum() -> tuple[int, int]:
+    from server.capture_helper import HELPER_MIN_MACOS
+
+    return HELPER_MIN_MACOS
+
+
+def _below_and_at_minimum() -> tuple[list[str], list[str]]:
+    major, minor = _helper_minimum()
+    below = [f"{major}.{minor - 1}", f"{major}.{minor - 1}.1", f"{major}.0"]
+    at = [f"{major}.{minor}", f"{major}.{minor}.1", f"{major + 1}.0", f"{major + 12}"]
+    return below, at
+
+
+@pytest.mark.parametrize("macos", _below_and_at_minimum()[0])
+def test_setup_skips_the_capture_helper_below_its_minimum_macos(tmp_path, macos):
+    """The helper is built for a newer macOS than setup.sh accepts. Below it
+    the build is skipped and the install goes on: the browser microphone
+    needs no helper."""
+    out = _run_capture_step(tmp_path, macos)
+
+    assert out.returncode == 0, out.stderr
+    assert "RUN:" not in out.stdout
+    assert out.stdout.strip().endswith("reached")
+    major, minor = _helper_minimum()
+    assert f"macOS {major}.{minor}" in out.stdout and "browser microphone" in out.stdout
+    assert not (tmp_path / "vendor").exists()
+
+
+@pytest.mark.parametrize("macos", _below_and_at_minimum()[1])
+def test_setup_builds_the_capture_helper_from_its_minimum_macos(tmp_path, macos):
+    out = _run_capture_step(tmp_path, macos)
+
+    assert out.returncode == 0, out.stderr
+    assert "RUN: bash macapp/helper/build_helper.sh vendor/capture/whisper-capture" in out.stdout
+    assert out.stdout.strip().endswith("reached")

@@ -50,7 +50,7 @@ function approval(): PendingApproval {
     explanation: null,
     sessionId: SID,
     alwaysAsks: false,
-    turnSettings: { model: 'm', effort_level: 'normal' },
+    turnSettings: { model: 'm', effort_level: 'normal', ultracode: false },
   };
 }
 
@@ -151,6 +151,8 @@ describe('approval leg', () => {
     act(() => killSessionStream(SID));
     // Instant: the session is idle the moment Stop returns.
     expect(getChatStore(SID).getState().isStreaming).toBe(false);
+    const stopped = getChatStore(SID).getState().messages;
+    const stopRow = stopped[stopped.length - 1];
 
     await act(async () => {
       finishAction!({ ok: true, output: 'built' });
@@ -163,6 +165,11 @@ describe('approval leg', () => {
     const msgs = getChatStore(SID).getState().messages;
     const last = msgs[msgs.length - 1];
     expect(last?.stopped).toBe(true);
+    // The row Stop wrote, with its outcome: the same row by its id, so the
+    // save changes the stored row and adds no second one.
+    expect(stopRow?.id).toBeTruthy();
+    expect(last?.id).toBe(stopRow?.id);
+    expect(msgs.filter((m) => m.stopped)).toHaveLength(1);
     expect(last?.content).toContain('Terminal.run');
     expect(last?.content).toContain('completed');
   });
@@ -389,6 +396,7 @@ describe('approval leg', () => {
     });
     const pausedRow = {
       toolId: 'tu_dev',
+      approvalCardId: 'card-1',
       toolName: 'Write.replace',
       input: { path: 'a.py' },
       result: 'Awaiting approval: Write a.py',
@@ -408,7 +416,7 @@ describe('approval leg', () => {
         content: '',
         timestamp: 't1',
         toolUse: [otherRow, pausedRow],
-        traces: [{ id: 'tu_dev', name: 'Write.replace', input: {}, output: pausedRow.result, status: 'complete' }],
+        traces: [{ id: 'tu_dev', approvalCardId: 'card-1', name: 'Write.replace', input: {}, output: pausedRow.result, status: 'complete' }],
       },
     ]);
     const rows = () => getChatStore(SID).getState().messages[1].toolUse ?? [];
@@ -484,6 +492,38 @@ describe('approval leg', () => {
       });
     });
 
+    it('shows the text without the frame lines of outside content, and sends the frame to the model', async () => {
+      seed();
+      const framed = '<outside-content id="ab12" source="ToolScript result that used https://docs.example/a">\nSummary of the page.\n</outside-content id="ab12">';
+      let answered: Promise<boolean> = Promise.resolve(true);
+      await act(async () => {
+        answered = answerApproval(writeApproval(), true, false);
+        await tick();
+      });
+      await act(async () => {
+        finishAction!({ ok: true, output: framed, shown_output: 'Summary of the page.' });
+        await answered;
+      });
+      expect(rows()[1].result).toBe('Summary of the page.');
+      expect(JSON.stringify(chatCalls()[0])).toContain('outside-content');
+    });
+
+    it('a failed action shows its error without the frame lines, in the row and in the toast', async () => {
+      seed();
+      const framed = '<outside-content id="ab12" source="ToolScript result that used https://docs.example/a">\nError: bad page\n</outside-content id="ab12">';
+      let answered: Promise<boolean> = Promise.resolve(true);
+      await act(async () => {
+        answered = answerApproval(writeApproval(), true, false);
+        await tick();
+      });
+      await act(async () => {
+        finishAction!({ ok: false, error: framed, shown_error: 'Error: bad page' });
+        await answered;
+      });
+      expect(rows()[1].result).toBe('Error: Error: bad page');
+      expect(useUIStore.getState().toasts.map((t) => t.message)).toEqual(['Approval failed: Error: bad page']);
+    });
+
     it("a refused card's row says the user refused it, and saves before the turn resumes", async () => {
       seed();
       const saves: Array<{ result?: string; resumed: number }> = [];
@@ -514,7 +554,7 @@ describe('approval leg', () => {
         { role: 'user', content: 'build it', timestamp: 't0' },
         {
           role: 'assistant', content: '', timestamp: 't1',
-          toolUse: [{ toolId: 'tu_dev', toolName: 'Bash', input: { command: 'grep x a.txt' }, result: 'Awaiting approval: grep', status: 'complete' }],
+          toolUse: [{ toolId: 'tu_dev', approvalCardId: 'card-1', toolName: 'Bash', input: { command: 'grep x a.txt' }, result: 'Awaiting approval: grep', status: 'complete' }],
         },
       ]);
       let answered: Promise<boolean> = Promise.resolve(true);

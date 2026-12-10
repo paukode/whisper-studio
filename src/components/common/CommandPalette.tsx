@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useUIStore } from '@/stores/uiStore';
-import { useSettingsStore } from '@/stores/settingsStore';
+import { activeUltracode, modelCanOrchestrate, useSettingsStore } from '@/stores/settingsStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useTheme } from '@/providers/ThemeProvider';
 import { useDismiss } from '@/hooks/useDismiss';
@@ -34,6 +34,7 @@ export const CommandPalette: React.FC = () => {
   const close = useUIStore((s) => s.closeCommandPalette);
   const models = useSettingsStore((s) => s.models);
   const selectedModel = useSettingsStore((s) => s.selectedModel);
+  const ultracodeOn = useSettingsStore(activeUltracode);
   const { themes, setTheme } = useTheme();
 
   const panelRef = useRef<HTMLDivElement>(null);
@@ -115,6 +116,14 @@ export const CommandPalette: React.FC = () => {
       }
     }
 
+    // Ultracode: one entry that turns the composer's switch on or off, only
+    // for a model that can run workflows (the switch is disabled elsewhere).
+    if (modelCanOrchestrate(picked)) {
+      list.push({ id: 'ultracode', group: 'Ultracode', title: ultracodeOn ? 'Ultracode: turn off' : 'Ultracode: turn on',
+        keywords: 'workflow orchestration parallel agents',
+        run: run(() => settings.setUltracode(!ultracodeOn)) });
+    }
+
     // Themes: keep keywords generic ("appearance") so the distinguishing
     // word (System/Light/Dark) comes from the label, not a shared keyword
     // that would make every theme match "light".
@@ -124,7 +133,7 @@ export const CommandPalette: React.FC = () => {
     }
 
     return list;
-  }, [models, selectedModel, themes, setTheme, close]);
+  }, [models, selectedModel, ultracodeOn, themes, setTheme, close]);
 
   const filtered = useMemo(() => {
     const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);

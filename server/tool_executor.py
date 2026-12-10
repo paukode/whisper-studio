@@ -33,7 +33,9 @@ from server.approval.markers import (
 )
 from server.hooks import run_hooks
 from server.preview.start_policy import never_prompts
+from server.security import outside_content
 from server.security.permissions import BYPASS_KEY, MODE_BYPASS
+from server.skills import ModelPrompt
 from server.tool_approvals import PAUSE as APPROVAL_PAUSE
 from server.tool_approvals import REPLY as APPROVAL_REPLY
 from server.tool_approvals import gate_approval
@@ -189,7 +191,7 @@ def tool_outcome(tool_name: str, output) -> ToolOutcome:
     AwsCli's first line on a failure. Every other tool's code is None, and
     its content never makes it an error. The loop guard and the skill_result
     frame share this one rule."""
-    text = output if isinstance(output, str) else str(output)
+    text = outside_content.unframe(output if isinstance(output, str) else str(output))
     markers = _RUN_ERROR_PREFIXES if tool_name == "Bash" else _ERROR_PREFIXES
     prefixed = text.startswith(markers)
     exit_code: int | None = None
@@ -236,7 +238,7 @@ def _result_frame(
     return ndjson_dumps(
         {
             "skill_result": state.tool_name,
-            "output": preview,
+            "output": outside_content.unframe(preview),
             "tool_use_id": state.tool_id,
             "is_error": outcome.is_error,
             "exit_code": outcome.exit_code,
@@ -295,6 +297,9 @@ class ToolState:
     # The diff stats of a write this gate ran inline (ApprovalOutcome.stats),
     # for the same meta; None for every other call.
     stats: dict | None = None
+    # The kind of the result, read once when route_tool returns: True for a
+    # model prompt (server.skills.ModelPrompt), which the size cap never cuts.
+    model_prompt: bool = False
 
     @property
     def tool_id(self) -> str:
@@ -370,6 +375,7 @@ async def execute_tool_batch(
     # (TurnContext.agent_model_id).
     agent_model_id: str | None = None,
     effort_label: str | None = None,
+    ultracode: bool = False,
     unattended: bool = False,
     guard_scope: str = "",
     event_channel: str | None = None,
@@ -603,7 +609,18 @@ async def execute_tool_batch(
             from server.tasks.wait import waits_on_agents
 
             _waits = waits_on_agents(tool_name, call_input)
+        # A skill called by its own name that runs in an agent.
+        from server.skill_invoke import runs_in_agent
+
+        _forked = runs_in_agent(tool_name)
+        if tool_scope is not None and not _waits:
+            _waits = _forked
         _started = time.monotonic()
+        if _waits:
+            tool_scope.begin_wait()
+        # An agent's report that used outside content is outside content too
+        # (server/security/outside_content.py). A tool script labels its own.
+        _reads = outside_content.reads(session_id)
         try:
             try:
                 output, side_effects = await route_tool(
@@ -617,6 +634,7 @@ async def execute_tool_batch(
                     model_id=model_id if agent_model_id is None else agent_model_id,
                     tool_use_id=state.tool_id,
                     effort_label=effort_label,
+                    ultracode=ultracode,
                     event_channel=event_channel,
                     tool_scope=tool_scope,
                 )
@@ -630,7 +648,11 @@ async def execute_tool_batch(
             # Text from outside the app (an MCP server's reply, a file, a
             # saved tool result) that starts with an app marker stays text: only
             # an AppRequest the app made is a request (server/approval/markers.py).
+            state.model_prompt = isinstance(output, ModelPrompt)
             output = as_plain_text(_explain_lost_workspace(output))
+            _nested = _forked or outside_content.runs_nested(tool_name)
+            if _nested and not isinstance(output, AppRequest):
+                output = outside_content.frame_nested(output, tool_name, session_id, _reads)
             if is_app_request(output, APPROVAL):
                 from server.workspace.state import load_workspace_config
 
@@ -761,6 +783,9 @@ async def process_tool_results(
     cost_session_id: str = "",
     unattended: bool = False,
     workspace_latch=None,
+    ask_person=None,
+    slot_token: float | None = None,
+    card_calls: dict[str, str] | None = None,
 ) -> tuple[list[dict], list[str], bool, bool]:
     """Post-process completed tool states into Bedrock messages and SSE events.
 
@@ -782,6 +807,10 @@ async def process_tool_results(
             error tool_result. has_pending_approval/has_user_question stay
             False in this mode by construction: there is nothing to resume,
             since no continuation turn from a human is coming.
+
+        ask_person: For a background agent a chat started, where a person
+            decides its gated calls (server/approval/agent_asks.py); None
+            for every other turn.
 
         workspace_latch: The turn's server.workspace.state.WorkspaceLatch, the
             same one execute_tool_batch ran the batch under. Everything here
@@ -811,6 +840,9 @@ async def process_tool_results(
             session_id=session_id,
             cost_session_id=cost_session_id,
             unattended=unattended,
+            ask_person=ask_person,
+            slot_token=slot_token,
+            card_calls=card_calls if card_calls is not None else {},
         )
     finally:
         reset_turn_latch(latch_token)
@@ -827,9 +859,13 @@ async def _process_tool_results(
     session_id: str,
     cost_session_id: str,
     unattended: bool,
+    ask_person=None,
+    slot_token: float | None = None,
+    card_calls: dict[str, str],
 ) -> tuple[list[dict], list[str], bool, bool]:
     """process_tool_results' body, run under the turn's workspace latch."""
     from server.chat import result_store
+    from server.chat.engine.pause import present_card
 
     # The chat session owns the files of results saved for their size.
     store_session = cost_session_id or session_id
@@ -840,7 +876,9 @@ async def _process_tool_results(
         session_approvals = {}
 
     if session_approvals:
-        log.info("process_tool_results: session_approvals=%s", session_approvals)
+        from server.security.permissions import decided_by
+
+        log.info("process_tool_results: %s", decided_by(mode, session_approvals))
 
     tool_results: list[dict] = []
     sse_events: list[str] = []
@@ -861,6 +899,9 @@ async def _process_tool_results(
                 if not unattended:
                     has_user_question = True
                 continue
+            if "user_question" in effect and not unattended:
+                question = present_card(card_calls, state.tool_id, effect["user_question"])
+                effect = {"user_question": question}
             sse_events.append(ndjson_dumps(effect))
 
         tool_output = state.output
@@ -904,7 +945,7 @@ async def _process_tool_results(
                     sse_events,
                 )
                 continue
-            prompt_parsed = {**prompt_parsed, "tool_use_id": state.tool_id}
+            prompt_parsed = present_card(card_calls, state.tool_id, prompt_parsed)
             sse_events.append(_result_frame(state, WS_PROMPT_NOT_RUN, WS_PROMPT_NOT_RUN))
             prompt_frame = ndjson_dumps({"ws_workspace_prompt": prompt_parsed})
             has_pending_approval = True
@@ -929,8 +970,12 @@ async def _process_tool_results(
                 session_id=session_id,
                 cost_session_id=cost_session_id,
                 unattended=unattended,
+                ask_person=ask_person,
+                slot_token=slot_token,
             )
             if step.kind == APPROVAL_PAUSE:
+                if step.card_id:
+                    card_calls[step.card_id] = state.tool_id
                 has_pending_approval = True
                 # Its row waits for the card's answer (the client patches it).
                 paused_id = state.tool_id
@@ -971,9 +1016,7 @@ async def _process_tool_results(
                 if p.get("type") == "image"
             ]
             full_text = "\n\n".join(texts)
-            sent_text = result_store.cap_result(
-                store_session, state.tool_id, state.tool_name, full_text
-            )
+            sent_text = result_store.cap_call(store_session, state, full_text)
             if sent_text == full_text:
                 # In step order: each picture after the text of its step.
                 blocks = [
@@ -1020,14 +1063,12 @@ async def _process_tool_results(
 
         # The size of the result is decided here, once: over its cap it is
         # saved to a file and the model receives the size, the path and a
-        # preview (server/chat/result_store.py, which also exempts a result
-        # that is a model prompt and the file read tool).
+        # preview (server/chat/result_store.py, which also exempts the file
+        # read tool, and a model prompt by the kind of the result).
         if not isinstance(tool_output, str):
             tool_output = str(tool_output)
         full_output = tool_output
-        tool_output = result_store.cap_result(
-            store_session, state.tool_id, state.tool_name, tool_output
-        )
+        tool_output = result_store.cap_call(store_session, state, tool_output)
 
         # Emit result preview as SSE; the outcome is read from the full
         # output, before the cap, and the meta sees both texts.
@@ -1081,9 +1122,7 @@ async def _process_tool_results(
                 # overwrites the approved tool's id, so a "[Not executed]"
                 # placeholder here would never be corrected and would prompt a
                 # duplicate call.)
-                content = result_store.cap_result(
-                    store_session, state.tool_id, state.tool_name, out
-                )
+                content = result_store.cap_call(store_session, state, out)
                 preview = _preview(state, content, store_session)
                 frames[state.tool_id] = (len(sse_events), state, out)
                 sse_events.append(_result_frame(state, out, preview, sent=content))
@@ -1144,7 +1183,8 @@ async def _process_tool_results(
     # The results of the round together: over the round cap the largest are
     # saved too, and their rows say so.
     names = {s.tool_id: s.tool_name for s in states}
-    for tool_id in result_store.cap_round(store_session, tool_results, names):
+    prompts = {s.tool_id for s in states if result_store.is_prompt(s)}
+    for tool_id in result_store.cap_round(store_session, tool_results, names, keep=prompts):
         if tool_id not in frames:
             continue
         index, state, full_output = frames[tool_id]

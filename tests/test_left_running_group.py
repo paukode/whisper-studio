@@ -80,7 +80,7 @@ def test_backgrounded_work_of_an_inline_command_is_tracked_and_stopped(tmp_path)
         stopped = handoff.stop_turn_work("s-linger", since)
         assert result.task_id in stopped["stopped"]
         assert _wait(lambda: not _alive(child)), "Stop left the backgrounded child running"
-        assert _wait(lambda: _status(result.task_id) == "stopped")
+        assert _wait(lambda: _status(result.task_id) == "killed")
     finally:
         _cleanup(child)
 
@@ -118,7 +118,7 @@ def test_handed_off_task_whose_leader_exited_is_still_stopped(tmp_path):
         stopped = handoff.stop_turn_work("s-leader", since)
         assert result.task_id in stopped["stopped"]
         assert _wait(lambda: not _alive(child)), "Stop spared the child of an exited leader"
-        assert _wait(lambda: _status(result.task_id) == "stopped")
+        assert _wait(lambda: _status(result.task_id) == "killed")
     finally:
         _cleanup(child)
 
