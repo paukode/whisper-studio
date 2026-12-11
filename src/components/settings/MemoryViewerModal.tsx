@@ -6,6 +6,9 @@ import { useUIStore } from '@/stores/uiStore';
 import { sessionFolder, useSessionStore } from '@/stores/sessionStore';
 import { toError } from '@/utils/toError';
 import { useBackdropDismiss } from '@/hooks/useBackdropDismiss';
+import { HelpTip } from '@/components/common/HelpTip';
+import { RichMarkdownEditor, type FooterQuestion } from '@/components/common/RichMarkdownEditor';
+import { MEMORY_TYPES, parseMemoryFile, serializeMemoryFile, type MemoryHeader } from './memoryFrontmatter';
 
 interface MemoryFileMeta {
   filename: string;
@@ -33,21 +36,32 @@ interface MemoryViewerModalProps {
   onClose: () => void;
 }
 
+type Scope = 'global' | 'project';
+
+/** A question in the editor footer: discard changes before leaving, or delete the file. */
+type Ask = { kind: 'discard'; then: () => void } | { kind: 'delete' };
+
+const ABOUT =
+  'Global memory: facts about you and how you work, used in every session.\n' +
+  "Project memory: facts about this session's folder, used only in sessions there.\n" +
+  'The assistant writes these files itself; you can edit them here.';
+
+const errorText = (err: unknown): string => (err instanceof ApiError ? err.message : 'unknown error');
+
 /**
- * Two-tier memory browser backed by /api/memory: Global (cross-workspace)
- * and Project (workspace-scoped) tabs, with view/edit/delete per file and
- * project -> global promotion. Distinct from MemoryEditorModal, which edits
- * the hand-written WHISPER.md; this browses the memory files the assistant
- * keeps.
+ * The memory files the assistant keeps, in two tiers (Global and Project).
+ * A list first; a click opens the fact in the same dialog with its header as
+ * fields and its body in the rich text editor. Distinct from
+ * MemoryEditorModal, which edits the hand-written WHISPER.md.
  */
 export const MemoryViewerModal: React.FC<MemoryViewerModalProps> = ({ isOpen, onClose }) => {
-  const [tab, setTab] = useState<'global' | 'project'>('global');
+  const [tab, setTab] = useState<Scope>('global');
   // The project tier is the memory of the session in view: its own folder.
   const folder = useSessionStore((s) => sessionFolder(s.currentSessionId));
   const inFolder = `&folder=${encodeURIComponent(folder)}`;
   const [selected, setSelected] = useState<string | null>(null);
-  const [editContent, setEditContent] = useState('');
-  const [status, setStatus] = useState('');
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const [dirty, setDirty] = useState(false);
   const addToast = useUIStore((s) => s.addToast);
   const queryClient = useQueryClient();
 
@@ -58,12 +72,8 @@ export const MemoryViewerModal: React.FC<MemoryViewerModalProps> = ({ isOpen, on
     staleTime: 0,
   });
 
-  const tier = useMemo(
-    () => listing?.tiers.find((t) => t.scope === tab),
-    [listing, tab],
-  );
+  const tier = useMemo(() => listing?.tiers.find((t) => t.scope === tab), [listing, tab]);
 
-  // Load a file's raw content when selected
   const {
     data: fileContent,
     isError: fileError,
@@ -79,14 +89,16 @@ export const MemoryViewerModal: React.FC<MemoryViewerModalProps> = ({ isOpen, on
   });
 
   // Seed the editor per FETCH (dataUpdatedAt), not once per file: reopening
-  // the modal refetches (staleTime 0) and must replace the textarea with the
-  // current on-disk body, or Save would clobber whatever the assistant
-  // wrote in the meantime. During-render previous-value
-  // pattern, same as MemoryEditorModal.
-  const [seededAt, setSeededAt] = useState(0);
-  if (selected && fileContent !== undefined && dataUpdatedAt !== seededAt) {
-    setSeededAt(dataUpdatedAt);
-    setEditContent(fileContent.content);
+  // the dialog refetches (staleTime 0) and must show the current file on
+  // disk, or Save would overwrite what the assistant wrote in the meantime.
+  // The refetch after our own Save returns the text we wrote: that one keeps
+  // the editor (and its "Saved" status). During-render previous-value pattern.
+  const [seenAt, setSeenAt] = useState(0);
+  const [seed, setSeed] = useState<{ at: number; content: string } | null>(null);
+  const [written, setWritten] = useState<string | null>(null);
+  if (selected && fileContent !== undefined && dataUpdatedAt !== seenAt) {
+    setSeenAt(dataUpdatedAt);
+    if (!seed || fileContent.content !== written) setSeed({ at: dataUpdatedAt, content: fileContent.content });
   }
 
   const refresh = useCallback(() => {
@@ -96,245 +108,310 @@ export const MemoryViewerModal: React.FC<MemoryViewerModalProps> = ({ isOpen, on
 
   const closeFile = useCallback(() => {
     setSelected(null);
-    setSeededAt(0);
-    setEditContent('');
-    setStatus('');
+    setSeenAt(0);
+    setSeed(null);
+    setWritten(null);
+    setAsk(null);
+    setDirty(false);
   }, []);
 
-  // The modal stays mounted while closed (AppShell renders it with
-  // isOpen=false), so drop the file selection on close: otherwise the next
-  // open shows the previous file's stale body. During-render previous-value
-  // pattern (repo lint bans setState-in-effect).
+  // The dialog stays mounted while closed (AppShell renders it with
+  // isOpen=false), so drop the open file on close: the next open shows the
+  // list. During-render previous-value pattern (lint bans setState in effects).
   const [wasOpen, setWasOpen] = useState(isOpen);
   if (wasOpen !== isOpen) {
     setWasOpen(isOpen);
     if (!isOpen) closeFile();
   }
 
-  const handleSave = useCallback(async () => {
-    if (!selected) return;
-    try {
-      await put('/api/memory/file', { scope: tab, filename: selected, content: editContent, folder });
-      setStatus('Saved');
-      setTimeout(() => setStatus(''), 2500);
-      refresh();
-    } catch (err) {
-      setStatus(`Save failed: ${err instanceof ApiError ? err.message : 'unknown error'}`);
-    }
-  }, [selected, tab, editContent, refresh, folder]);
-
-  const handleDelete = useCallback(
-    async (filename: string) => {
-      if (!confirm(`Delete memory file ${filename}?`)) return;
-      try {
-        await apiDel(`/api/memory/file?scope=${tab}&filename=${encodeURIComponent(filename)}${inFolder}`);
-        if (selected === filename) closeFile();
-        refresh();
-      } catch (err) {
-        addToast({
-          type: 'error',
-          message: `Delete failed: ${err instanceof ApiError ? err.message : 'unknown error'}`,
-        });
-      }
+  // Back, Cancel, x, Escape and a backdrop press: ask first when a field or
+  // the body has unsaved changes.
+  const requestLeave = useCallback(
+    (then: () => void) => {
+      if (selected && dirty) setAsk({ kind: 'discard', then });
+      else then();
     },
-    [tab, selected, closeFile, refresh, addToast, inFolder],
+    [selected, dirty],
   );
-
-  const handlePromote = useCallback(
-    async (filename: string) => {
-      try {
-        await post('/api/memory/promote', { filename, folder });
-        addToast({ type: 'success', message: `${filename} promoted to global memory` });
-        if (selected === filename) closeFile();
-        refresh();
-      } catch (err) {
-        addToast({
-          type: 'error',
-          message: `Promote failed: ${err instanceof ApiError ? err.message : 'unknown error'}`,
-        });
-      }
-    },
-    [selected, closeFile, refresh, addToast, folder],
-  );
-
-  // Dismiss only on a genuine backdrop press (mousedown AND click both land on
-  // the overlay). A naive e.target===e.currentTarget check wrongly closes when a
-  // selection drag starts inside the content and releases on the backdrop.
-  const backdrop = useBackdropDismiss(onClose);
+  const requestClose = useCallback(() => requestLeave(onClose), [requestLeave, onClose]);
+  const requestBack = useCallback(() => requestLeave(closeFile), [requestLeave, closeFile]);
+  const backdrop = useBackdropDismiss(requestClose);
 
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        requestClose();
       }
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, requestClose]);
+
+  const saveFile = useCallback(
+    async (content: string) => {
+      if (!selected) return;
+      await put('/api/memory/file', { scope: tab, filename: selected, content, folder });
+      setWritten(content);
+      refresh();
+    },
+    [selected, tab, folder, refresh],
+  );
+
+  const handleDelete = useCallback(async () => {
+    if (!selected) return;
+    try {
+      await apiDel(`/api/memory/file?scope=${tab}&filename=${encodeURIComponent(selected)}${inFolder}`);
+      closeFile();
+      refresh();
+    } catch (err) {
+      addToast({ type: 'error', message: `Delete failed: ${errorText(err)}` });
+    }
+  }, [selected, tab, inFolder, closeFile, refresh, addToast]);
+
+  const handlePromote = useCallback(async () => {
+    if (!selected) return;
+    try {
+      await post('/api/memory/promote', { filename: selected, folder });
+      addToast({ type: 'success', message: `${selected} promoted to global memory` });
+      closeFile();
+      refresh();
+    } catch (err) {
+      addToast({ type: 'error', message: `Promote failed: ${errorText(err)}` });
+    }
+  }, [selected, folder, closeFile, refresh, addToast]);
 
   if (!isOpen) return null;
 
   const projectAvailable = listing?.has_project ?? false;
+  const meta = selected ? tier?.files.find((f) => f.filename === selected) : undefined;
+
+  const question: FooterQuestion | null =
+    ask?.kind === 'discard'
+      ? {
+          text: 'Discard your changes?',
+          cancelLabel: 'Keep editing',
+          confirmLabel: 'Discard',
+          onCancel: () => setAsk(null),
+          onConfirm: () => {
+            setAsk(null);
+            ask.then();
+          },
+        }
+      : ask?.kind === 'delete'
+        ? {
+            text: 'Delete this memory?',
+            cancelLabel: 'Cancel',
+            confirmLabel: 'Delete',
+            onCancel: () => setAsk(null),
+            onConfirm: () => {
+              setAsk(null);
+              void handleDelete();
+            },
+          }
+        : null;
+
+  const closeButton = (
+    <button className="btn-icon settings-close" aria-label="Close" onClick={requestClose} type="button">
+      ×
+    </button>
+  );
 
   return (
     <div className="settings-overlay" id="memoryViewerOverlay" {...backdrop}>
       <div
-        className="settings-container"
-        style={{ maxWidth: 760 }}
+        className="settings-container pm-dialog mv-dialog"
+        role="dialog"
+        aria-label="Memory"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="settings-header">
-          <h2>Memory</h2>
-          <button className="btn-icon settings-close" onClick={onClose} type="button">
-            ×
-          </button>
-        </div>
-        <div className="settings-body" style={{ padding: 16 }}>
-          <p style={{ color: 'var(--text-muted)', fontSize: '0.85em', marginBottom: 12 }}>
-            What the assistant remembers. Global persists across every chat and project;
-            Project belongs to the session's folder. The assistant writes these files itself,
-            one fact for each file, when you tell it to remember something or correct it.
-          </p>
-
-          <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-            {(['global', 'project'] as const).map((scope) => (
-              <button
-                key={scope}
-                type="button"
-                className={`btn ${tab === scope ? 'btn-primary' : 'btn-secondary'}`}
-                disabled={scope === 'project' && !projectAvailable}
-                title={
-                  scope === 'project' && !projectAvailable
-                    ? 'This session has no folder, so it has no project memory'
-                    : undefined
-                }
-                onClick={() => {
-                  setTab(scope);
-                  closeFile();
-                }}
-              >
-                {scope === 'global' ? 'Global' : 'Project'}
-                {listing && (
-                  <span style={{ opacity: 0.7, marginLeft: 6 }}>
-                    {listing.tiers.find((t) => t.scope === scope)?.files.length ?? 0}
-                  </span>
-                )}
+        {selected ? (
+          <>
+            <div className="pm-head">
+              <button type="button" className="mv-back" aria-label="Back to list" title="Back to list" onClick={requestBack}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M19 12H5" /><path d="m12 19-7-7 7-7" />
+                </svg>
               </button>
-            ))}
-          </div>
-
-          {isLoading ? (
-            <div aria-busy="true">
-              <span className="skeleton skeleton-text" style={{ width: '90%' }} />
-              <span className="skeleton skeleton-text" style={{ width: '75%' }} />
+              <h2 className="mv-title">{meta?.name || selected}</h2>
+              {closeButton}
             </div>
-          ) : isError ? (
-            <p role="alert" style={{ color: 'var(--text-muted)' }}>
-              Could not load memory: {toError(listingError).message}
-            </p>
-          ) : selected ? (
-            <div>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  marginBottom: 8,
-                }}
-              >
-                <strong style={{ fontFamily: 'var(--font-mono)', fontSize: '0.9em' }}>
-                  {selected}
-                </strong>
-                <button type="button" className="btn btn-secondary" onClick={closeFile}>
-                  Back to list
-                </button>
+            {fileError ? (
+              <p className="mv-note mv-error" role="alert">
+                Could not load {selected}. Go back to the list and try again.
+              </p>
+            ) : !seed ? (
+              <div className="pm-doc" aria-busy="true">
+                <span className="skeleton skeleton-text" style={{ width: '90%' }} />
+                <span className="skeleton skeleton-text" style={{ width: '70%' }} />
               </div>
-              {fileError ? (
-                <p style={{ color: 'var(--danger)' }}>
-                  Could not load {selected}. It may have just been deleted or renamed by the
-                  assistant. Go back and refresh the list.
-                </p>
-              ) : seededAt === 0 ? (
-                <div aria-busy="true">
-                  <span className="skeleton skeleton-text" style={{ width: '90%' }} />
-                  <span className="skeleton skeleton-text" style={{ width: '70%' }} />
-                </div>
-              ) : (
-                <>
-                  <textarea
-                    value={editContent}
-                    onChange={(e) => setEditContent(e.target.value)}
-                    spellCheck={false}
-                    style={{
-                      width: '100%',
-                      minHeight: 260,
-                      fontFamily: 'var(--font-mono)',
-                      fontSize: '0.85em',
-                    }}
-                  />
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={() => void handleSave()}
-                    >
-                      Save
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      onClick={() => void handleDelete(selected)}
-                    >
+            ) : (
+              <MemoryFileEditor
+                key={`${tab}/${selected}/${seed.at}`}
+                content={seed.content}
+                onSave={saveFile}
+                onDirty={setDirty}
+                requestBack={requestBack}
+                question={question}
+                footerStart={
+                  <>
+                    <button type="button" className="btn btn-sm btn-secondary" onClick={() => setAsk({ kind: 'delete' })}>
                       Delete
                     </button>
                     {tab === 'project' && (
                       <button
                         type="button"
-                        className="btn btn-secondary"
-                        title="Move to global memory so every project can use it"
-                        onClick={() => void handlePromote(selected)}
+                        className="btn btn-sm btn-secondary"
+                        disabled={dirty}
+                        title={dirty ? 'Save or discard your changes first' : 'Move to global memory so every session can use it'}
+                        onClick={() => void handlePromote()}
                       >
                         Promote to global
                       </button>
                     )}
-                    <span style={{ color: 'var(--text-muted)', fontSize: '0.85em' }}>{status}</span>
-                  </div>
-                </>
-              )}
+                  </>
+                }
+              />
+            )}
+          </>
+        ) : (
+          <>
+            <div className="pm-head">
+              <h2>Memory</h2>
+              <HelpTip text={ABOUT} />
+              {closeButton}
             </div>
-          ) : (
-            <div>
-              {tier && tier.files.length > 0 ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {tier.files.map((f) => (
-                    <div
-                      key={f.filename}
-                      className="memory-file-card"
-                      onClick={() => setSelected(f.filename)}
+            <div className="mv-tabs-row">
+              <div className="mv-tabs" role="group" aria-label="Memory tier">
+                {(['global', 'project'] as const).map((scope) => {
+                  const off = scope === 'project' && !projectAvailable;
+                  return (
+                    <button
+                      key={scope}
+                      type="button"
+                      className={`mv-tab${tab === scope ? ' on' : ''}`}
+                      aria-pressed={tab === scope}
+                      disabled={off}
+                      title={off ? 'This session has no folder, so it has no project memory' : undefined}
+                      onClick={() => setTab(scope)}
                     >
-                      <div className="memory-file-head">
-                        <span className="toolbar-dropdown-item-name">{f.name}</span>
-                        {f.type && <span className="memory-tier-badge">{f.type}</span>}
-                        <span className="memory-file-filename">{f.filename}</span>
-                      </div>
-                      {f.description && (
-                        <span className="memory-file-desc">{f.description}</span>
+                      {scope === 'global' ? 'Global' : 'Project'}
+                      {listing && (
+                        <span className="mv-count">
+                          {listing.tiers.find((t) => t.scope === scope)?.files.length ?? 0}
+                        </span>
                       )}
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p style={{ color: 'var(--text-muted)' }}>
-                  No {tab} memories yet. They accumulate automatically as you chat
-                  {tab === 'global' ? ' (in every session)' : " in this session's folder"}.
-                </p>
+                    </button>
+                  );
+                })}
+              </div>
+              {listing && !projectAvailable && (
+                <HelpTip text="This session has no folder, so it has no project memory." />
               )}
             </div>
-          )}
-        </div>
+            {isLoading ? (
+              <div aria-busy="true">
+                <span className="skeleton skeleton-text" style={{ width: '90%' }} />
+                <span className="skeleton skeleton-text" style={{ width: '75%' }} />
+              </div>
+            ) : isError ? (
+              <p className="mv-note" role="alert">
+                Could not load memory: {toError(listingError).message}
+              </p>
+            ) : tier && tier.files.length > 0 ? (
+              <ul className="mv-list">
+                {tier.files.map((f) => (
+                  <li key={f.filename}>
+                    <button type="button" className="mv-row" title={f.filename} onClick={() => setSelected(f.filename)}>
+                      <span className="mv-row-head">
+                        <span className="mv-name">{f.name}</span>
+                        {f.type && <span className="mv-type">{f.type}</span>}
+                      </span>
+                      {f.description && <span className="mv-desc">{f.description}</span>}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mv-note">No {tab} memories yet.</p>
+            )}
+          </>
+        )}
       </div>
     </div>
+  );
+};
+
+interface MemoryFileEditorProps {
+  /** The file as it is on disk: header and body. */
+  content: string;
+  onSave: (content: string) => Promise<void>;
+  onDirty: (dirty: boolean) => void;
+  requestBack: () => void;
+  question: FooterQuestion | null;
+  footerStart: React.ReactNode;
+}
+
+const FIELDS: (keyof MemoryHeader)[] = ['name', 'description', 'type'];
+
+/** The header as fields over the body in the rich editor. Save writes both back as one file. */
+const MemoryFileEditor: React.FC<MemoryFileEditorProps> = ({
+  content, onSave, onDirty, requestBack, question, footerStart,
+}) => {
+  const parsed = useMemo(() => parseMemoryFile(content), [content]);
+  const [fields, setFields] = useState<MemoryHeader>(parsed.header);
+  // The fields as last saved, so a Save clears the change.
+  const [base, setBase] = useState<MemoryHeader>(parsed.header);
+  const fieldsDirty = FIELDS.some((k) => fields[k] !== base[k]);
+
+  // A type outside the list (or none) stays selectable, so opening a file never changes it.
+  const types: string[] = (MEMORY_TYPES as readonly string[]).includes(parsed.header.type)
+    ? [...MEMORY_TYPES]
+    : [parsed.header.type, ...MEMORY_TYPES];
+
+  const save = useCallback(
+    async (body: string) => {
+      await onSave(serializeMemoryFile(parsed, fields, body));
+      setBase(fields);
+    },
+    [onSave, parsed, fields],
+  );
+
+  const set = (key: keyof MemoryHeader) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+    setFields((f) => ({ ...f, [key]: e.target.value }));
+
+  return (
+    <>
+      <div className="mv-fields">
+        <label className="mv-field">
+          <span className="mv-label">Name</span>
+          <input className="mv-input" type="text" value={fields.name} onChange={set('name')} spellCheck={false} />
+        </label>
+        <label className="mv-field">
+          <span className="mv-label">Type</span>
+          <select className="mv-input" value={fields.type} onChange={set('type')}>
+            {types.map((t) => (
+              <option key={t} value={t}>{t || 'Not set'}</option>
+            ))}
+          </select>
+        </label>
+        <label className="mv-field mv-field-wide">
+          <span className="mv-label">Description</span>
+          <input className="mv-input" type="text" value={fields.description} onChange={set('description')} />
+        </label>
+      </div>
+      <RichMarkdownEditor
+        initial={parsed.body}
+        ariaLabel="Memory body"
+        onSave={save}
+        onDirty={onDirty}
+        extraDirty={fieldsDirty}
+        requestClose={requestBack}
+        cancelLabel="Cancel"
+        question={question}
+        footerStart={footerStart}
+      />
+    </>
   );
 };

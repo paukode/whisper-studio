@@ -2906,33 +2906,6 @@ input.segment-speaker {
    doesn't collide with the field's border (e.g. Permissions "Save Mode"). */
 .settings-form .settings-input + .btn { margin-top: 12px; }
 
-/* Memory viewer file cards: head row (name, tier badge, filename pushed
-   right) over a two-line clamped description. The desc must be block-level
-   here: the shared dropdown desc class relies on a flex-column parent for
-   its ellipsis, and as a plain inline it overflowed the modal sideways. */
-.memory-file-card {
-    display: flex; flex-direction: column; gap: 2px; min-width: 0;
-    padding: 8px 10px; border-radius: var(--radius-md); cursor: pointer;
-    font-size: var(--fs-small);
-}
-.memory-file-card:hover { background: var(--bg-hover); }
-.memory-file-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.memory-tier-badge {
-    flex-shrink: 0; font-size: 0.75em; color: var(--text-muted);
-    border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 7px;
-}
-.memory-file-filename {
-    margin-left: auto; min-width: 0; font-size: var(--fs-caption);
-    color: var(--text-muted); font-family: var(--font-mono);
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.memory-file-desc {
-    font-size: var(--fs-caption); color: var(--text-muted); line-height: 1.5;
-    white-space: normal; overflow-wrap: anywhere;
-    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
-    overflow: hidden;
-}
-
 /* No-select during resize */
 .resizing { user-select: none; cursor: col-resize; }
 .resizing .panel-body { pointer-events: none; }
@@ -5880,3 +5853,62 @@ button.ws-git-status-badge:hover {
 .pm-foot { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
 .pm-status { margin-right: auto; font-size: var(--fs-caption); color: var(--text-muted); }
 .pm-status.pm-ask { color: var(--text-primary); }
+
+/* Memory: the assistant's memory files. A list first, then one fact in the
+   same dialog with its header as fields over the rich editor (pm-*). Flat:
+   hairline borders, small corners, theme variables only. */
+.mv-dialog { width: min(720px, calc(100vw - 32px)); max-width: none; }
+.mv-dialog .pm-head { margin-bottom: 12px; }
+.mv-dialog .pm-doc { height: auto; flex: 1 1 300px; min-height: 160px; }
+.mv-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-heading); }
+.mv-back {
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+    width: 28px; height: 28px; padding: 0; border: 1px solid var(--border); border-radius: 6px;
+    background: transparent; color: var(--text-secondary); cursor: pointer;
+}
+.mv-back:hover { background: var(--bg-hover); color: var(--text-primary); }
+.mv-back:focus-visible, .mv-tab:focus-visible, .mv-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mv-tabs-row { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.mv-tabs { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 6px; }
+.mv-tab {
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px;
+    border: 0; border-radius: 4px; background: transparent; cursor: pointer;
+    font-family: var(--font-sans); font-size: var(--fs-small); color: var(--text-secondary);
+}
+.mv-tab:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); }
+.mv-tab.on { background: var(--accent-dim); color: var(--accent); }
+.mv-tab:disabled { opacity: .45; cursor: not-allowed; }
+.mv-count { font-family: var(--font-mono); font-size: 11px; color: inherit; opacity: .75; }
+.mv-list {
+    list-style: none; margin: 0; padding: 0; min-height: 0; overflow-y: auto;
+    border: 1px solid var(--border); border-radius: 6px;
+}
+.mv-list li + li { border-top: 1px solid var(--border); }
+.mv-row {
+    display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 10px 12px;
+    border: 0; background: transparent; text-align: left; cursor: pointer;
+    font-family: var(--font-sans); color: var(--text-primary);
+}
+.mv-row:hover { background: var(--bg-hover); }
+.mv-row-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.mv-name { font-size: var(--fs-body); font-weight: 500; color: var(--text-primary); min-width: 0; overflow-wrap: anywhere; }
+.mv-type {
+    flex-shrink: 0; font-family: var(--font-mono); font-size: 10px; letter-spacing: .08em; text-transform: uppercase;
+    padding: 1px 6px; border: 1px solid var(--border); border-radius: 4px; color: var(--text-secondary);
+}
+.mv-desc {
+    font-size: var(--fs-caption); line-height: 1.5; color: var(--text-muted); overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.mv-note { margin: 0; font-size: var(--fs-small); color: var(--text-muted); }
+.mv-note.mv-error { color: var(--danger); }
+.mv-fields { display: grid; grid-template-columns: minmax(0, 1fr) 160px; gap: 10px 12px; margin-bottom: 12px; }
+.mv-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.mv-field-wide { grid-column: 1 / -1; }
+.mv-label { font-family: var(--font-mono); font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--text-muted); }
+.mv-input {
+    width: 100%; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px;
+    background: var(--bg-secondary); color: var(--text-primary);
+    font-family: var(--font-sans); font-size: var(--fs-small); outline: none;
+}
+.mv-input:focus { border-color: var(--accent); }
