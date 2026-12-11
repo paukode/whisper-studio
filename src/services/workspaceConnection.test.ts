@@ -7,6 +7,7 @@ import { useUIStore } from '@/stores/uiStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import {
   disconnectWorkspace,
+  followSessionFolder,
   reportConnectWarnings,
   settleWorkspaceOps,
   syncWorkspaceStatus,
@@ -226,5 +227,24 @@ describe('reportConnectWarnings', () => {
       type: 'warning',
       message: 'The damaged workspace config was replaced (bad JSON).',
     });
+  });
+});
+
+describe('followSessionFolder', () => {
+  it('leaves a closed panel closed', async () => {
+    useUIStore.setState({ wsConnected: false, wsPath: '' } as never);
+    const done = followSessionFolder('/quiz');
+    await flush();
+    await done;
+    expect(pending.filter((p) => p.url.includes('/api/workspace/connect'))).toHaveLength(0);
+    expect(useUIStore.getState().wsConnected).toBe(false);
+  });
+
+  it("moves an open panel to the session's folder", async () => {
+    const done = followSessionFolder('/quiz');
+    await flush();
+    take('/api/workspace/connect').resolve(json({ path: '/quiz', warnings: [] }));
+    await done;
+    expect(useUIStore.getState().wsPath).toBe('/quiz');
   });
 });

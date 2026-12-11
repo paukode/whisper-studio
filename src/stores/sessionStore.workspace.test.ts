@@ -22,10 +22,11 @@ vi.mock('@/api/sessions', () => ({
 vi.mock('@/services/workspaceConnection', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/workspaceConnection')>()),
   showSessionFolder: vi.fn(async () => {}),
+  followSessionFolder: vi.fn(async () => {}),
 }));
 
 import * as sessionsApi from '@/api/sessions';
-import { showSessionFolder } from '@/services/workspaceConnection';
+import { followSessionFolder, showSessionFolder } from '@/services/workspaceConnection';
 import { dropRuntime, getChatStore, useRuntimeIndex } from './sessionRuntimes';
 import { adoptConnectedFolder, openFolder, useSessionStore } from './sessionStore';
 import { useUIStore } from './uiStore';
@@ -99,8 +100,10 @@ describe("a session's folder", () => {
     const loose = useSessionStore.getState().createSession('');
     expect(workspaceOf(inFolder)).toBe('/Users/me/code/quiz');
     expect(workspaceOf(loose)).toBe('');
-    // Starting a session shows its folder in the workspace panel.
-    expect(showSessionFolder).toHaveBeenLastCalledWith('');
+    // Starting a session never opens the workspace panel: an open panel
+    // follows it, a closed one stays closed.
+    expect(followSessionFolder).toHaveBeenLastCalledWith('');
+    expect(showSessionFolder).not.toHaveBeenCalled();
   });
 
   it('is the shown folder for a session started with no choice', () => {

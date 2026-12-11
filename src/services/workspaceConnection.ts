@@ -147,6 +147,20 @@ export function showSessionFolder(folder: string): Promise<void> {
   return showQueue;
 }
 
+/**
+ * Keep an open workspace panel on the folder of the session in view. A closed
+ * panel (no folder connected) stays closed: only Open workspace or the
+ * composer's folder button opens it. A collapsed panel still follows, so it
+ * shows the right folder when it is expanded.
+ */
+export function followSessionFolder(folder: string): Promise<void> {
+  wantedFolder = folder;
+  showQueue = showQueue.then(() =>
+    wantedFolder === folder && useUIStore.getState().wsConnected ? applyFolder(folder) : undefined,
+  );
+  return showQueue;
+}
+
 async function applyFolder(folder: string): Promise<void> {
   const ui = useUIStore.getState();
   const shown = ui.wsConnected ? ui.wsPath : '';

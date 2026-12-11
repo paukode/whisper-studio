@@ -17,6 +17,7 @@ import { useHiddenFoldersStore } from '@/stores/hiddenFoldersStore';
 import { pickFolder } from '@/services/workspaceConnection';
 import { groupSessions, knownFolders } from './sessionGroups';
 import { NewSessionButton } from './NewSessionButton';
+import { useRevealCurrentSession } from './useRevealCurrentSession';
 import { SessionFolderHeader, folderMenuItems, moveToItems } from './SessionFolderHeader';
 import { SessionIcon, VerticalDots } from './SessionIcon';
 
@@ -137,6 +138,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
   const sidebarRef = useRef<HTMLElement>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
   const selectAllCheckboxRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  useRevealCurrentSession(listRef);
   // Remember the user's chosen width across collapse/expand cycles.
   // Without this, expanding after a collapse would reset to the CSS
   // default (272px) instead of returning to whatever the user dragged
@@ -740,6 +743,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
       )}
 
       <div
+        ref={listRef}
         className="session-list"
         id="sessionList"
         onMouseMove={(e) => trackSheen(e, '.session-item')}

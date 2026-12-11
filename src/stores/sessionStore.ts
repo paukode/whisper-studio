@@ -23,7 +23,7 @@ import { useComposerDraftStore } from '@/stores/composerDraftStore';
 import { useCronUnreadStore } from './cronUnreadStore';
 import { refreshSessionUsage } from './sessionUsage';
 import { toError } from '@/utils/toError';
-import { showSessionFolder } from '@/services/workspaceConnection';
+import { followSessionFolder, showSessionFolder } from '@/services/workspaceConnection';
 import { useHiddenFoldersStore } from './hiddenFoldersStore';
 
 /** Sessions whose save failure is already in the notification bell. A lasting
@@ -238,13 +238,13 @@ export async function adoptConnectedFolder(folder: string): Promise<void> {
 export function openFolder(folder: string): void {
   const store = useSessionStore.getState();
   useUIStore.getState().expandWorkspacePanel();
-  if (sessionFolder(store.currentSessionId) === folder) {
-    void showSessionFolder(folder);
-    return;
+  if (sessionFolder(store.currentSessionId) !== folder) {
+    const newest = store.sessions.find((s) => s.workspacePath === folder && !s.archived);
+    if (newest) void store.switchSession(newest.id);
+    else store.createSession(folder);
   }
-  const newest = store.sessions.find((s) => s.workspacePath === folder && !s.archived);
-  if (newest) void store.switchSession(newest.id);
-  else store.createSession(folder);
+  // Last, so it replaces the follow request of the switch or the new session.
+  void showSessionFolder(folder);
 }
 
 /** The folder of a session ('' for none or an unknown session). */
@@ -575,10 +575,10 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
       liveSessions: { ...state.liveSessions, [id]: newSession },
     }));
 
-    // The pane shows the folder again if it was removed from the list, and
-    // the workspace panel shows the new session's folder.
+    // The pane shows the folder again if it was removed from the list. An
+    // open workspace panel moves to the new session's folder.
     if (folder) useHiddenFoldersStore.getState().show(folder);
-    void showSessionFolder(folder);
+    void followSessionFolder(folder);
 
     // Save to backend; once it lands, the server holds the empty session.
     const created = saveSources(id);
@@ -619,9 +619,9 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
 
     // UI rebinds to the target runtime instantly; content follows.
     set({ currentSessionId: id });
-    // The workspace panel shows the session's own folder (none for a session
-    // with no folder): the session works there whatever was shown before.
-    void showSessionFolder(sessionFolder(id));
+    // An open workspace panel shows the session's own folder (none for a
+    // session with no folder). The session works in its folder either way.
+    void followSessionFolder(sessionFolder(id));
     // Opening a session clears its unread cron badge.
     useCronUnreadStore.getState().markSeen(id);
 
@@ -675,7 +675,7 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
         ),
       }));
       if (res.workspacePath) useHiddenFoldersStore.getState().show(res.workspacePath);
-      if (get().currentSessionId === id) void showSessionFolder(res.workspacePath);
+      if (get().currentSessionId === id) void followSessionFolder(res.workspacePath);
       const where = res.workspacePath ? res.workspacePath.split('/').pop() : 'No folder';
       useUIStore.getState().addToast({ type: 'success', message: `Moved to ${where}`, duration: 2500 });
     } catch (err) {
@@ -930,7 +930,8 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
     if (!live) return;
     // A turn that opened a folder (OpenFolder) moved its session into it as
     // the turn ended (server/chat/routes.py): the list shows where it is now.
-    if (id === get().currentSessionId && connectedFolder() !== sessionFolder(id)) {
+    const shown = connectedFolder();
+    if (id === get().currentSessionId && shown && shown !== sessionFolder(id)) {
       void get().loadSessions();
     }
 
