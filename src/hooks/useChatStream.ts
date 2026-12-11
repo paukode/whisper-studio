@@ -44,6 +44,7 @@ import {
   wasKillFinalized,
 } from './chatStream/streamControl';
 import { closeWaitingCards, sessionIdle } from './chatStream/waitingCards';
+import { resetStuckSession } from './chatStream/clearConversation';
 
 export interface SendOptions {
   forceSkill?: string;
@@ -402,7 +403,8 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
       // flight (another tab, or a previous reply whose connection was
       // suspended/abandoned). Surface the server's actionable guidance: the
       // slot auto-reclaims after a short timeout, or the user can reset it
-      // immediately from the chat ⋯ menu.
+      // now from the toast. A refusal with an error_code (the model, a stale
+      // or unreadable history) is not a busy session: no reset there.
       // The server did not take the message: its bubble goes, and the
       // composer gets the text back (ChatInput), so it shows one time.
       if (userRowId) {
@@ -412,7 +414,7 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
       // A wake that found a turn running has nothing to say: that turn
       // carries the results in its history.
       if (opts?.runtimeWake) return false;
-      let msg = 'This session is busy. If it looks stuck, reset it from the chat ⋯ menu.';
+      let msg = 'This session is busy. If it looks stuck, reset it.';
       const data = await readJsonReply(response);
       const rejected = data?.rejected_skip_ids;
       if (Array.isArray(rejected)) store().clearSkippedCards(skippedCards.filter((id) => rejected.includes(id)));
@@ -424,6 +426,7 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
         duration: 6000,
         key: 'parallel-409',
         source: 'chat',
+        action: data?.error_code ? undefined : { label: 'Reset session', run: () => void resetStuckSession(activeSessionId) },
       });
       return false;
     }

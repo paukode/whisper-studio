@@ -80,6 +80,13 @@ export interface Toast {
   persist?: boolean;
   /** Origin slug for the persistent log (e.g. "chat", "model-download"). Defaults to "app". */
   source?: string;
+  /** One button on the toast that acts on what it reports; the toast closes after it. */
+  action?: ToastAction;
+}
+
+export interface ToastAction {
+  label: string;
+  run: () => void;
 }
 
 /* ── Dialog types ── */

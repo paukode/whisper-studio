@@ -32,6 +32,20 @@ export async function resetSession(sessionId: string): Promise<boolean> {
 }
 
 /**
+ * Reset a session the server still counts as busy (a turn whose connection
+ * was lost) and say how it went. Offered on the "session is busy" toast.
+ * Deletes no messages.
+ */
+export async function resetStuckSession(sessionId: string): Promise<void> {
+  const { addToast } = useUIStore.getState();
+  if (await resetSession(sessionId)) {
+    addToast({ type: 'success', message: 'Session reset. You can send a new message now.', duration: 4000, persist: false });
+  } else {
+    addToast({ type: 'error', message: 'Could not reset the session.', duration: 4000 });
+  }
+}
+
+/**
  * Empty the session's conversation: stop a running turn (and the commands it
  * started), end every card it waits on, and empty the transcript. The server
  * empties it too, with every kept version of its messages
