@@ -3,6 +3,7 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { useUIStore } from '@/stores/uiStore';
 import { useDismiss } from '@/hooks/useDismiss';
 import { usePanelRoom } from '@/hooks/usePanelRoom';
+import { HelpTip } from '@/components/common/HelpTip';
 
 const BrainIcon = (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -56,7 +57,7 @@ export const MemoryGroup: React.FC<MemoryGroupProps> = ({ open, onToggle, onClos
           <div className="cg-row cg-mem-row">
             <div className="cg-row-label">
               <b id="memoryLabel">Memory</b>
-              <small id="memoryNote">{memoryOn ? 'Reads and saves facts for later sessions' : 'Off: no facts are read or saved'}</small>
+              <HelpTip text="Saves facts about you and your projects as plain files, and reads them in later sessions. Off: no facts are read or saved." />
             </div>
             <div className="cg-switch">
               <label className="toggle-switch">
@@ -64,7 +65,6 @@ export const MemoryGroup: React.FC<MemoryGroupProps> = ({ open, onToggle, onClos
                   type="checkbox"
                   role="switch"
                   aria-labelledby="memoryLabel"
-                  aria-describedby="memoryNote"
                   data-testid="memory-switch"
                   checked={memoryOn}
                   onChange={(e) => setMemoryOn(e.target.checked)}
@@ -75,15 +75,19 @@ export const MemoryGroup: React.FC<MemoryGroupProps> = ({ open, onToggle, onClos
           </div>
           <div className="cg-mem-list">
             <button type="button" className="cg-opt" data-testid="memory-files" onClick={() => { onClose(); openMemoryViewer(); }}>
-              <b>Memory files</b><small>What it remembers about you and this project</small>
+              <b>Memory files</b>
             </button>
             {folder ? (
-              <button type="button" className="cg-opt" data-testid="project-memory" title={folder} onClick={() => { onClose(); openMemoryEditor(); }}>
-                <b>Project memory</b><small>WHISPER.md of {folderName(folder)}, read on every turn</small>
-              </button>
+              <div className="cg-opt-row">
+                <button type="button" className="cg-opt" data-testid="project-memory" title={folder} onClick={() => { onClose(); openMemoryEditor(); }}>
+                  <b>Project memory</b>
+                </button>
+                <HelpTip text={`The WHISPER.md of ${folderName(folder)}. The assistant reads it on every turn in this folder.`} />
+              </div>
             ) : (
               <div className="cg-muted cg-mem-none" data-testid="no-project-memory">
-                No project memory: this session has no folder.
+                No project memory
+                <HelpTip text="This session has no folder. Start a session in a folder to give it project memory." />
               </div>
             )}
           </div>

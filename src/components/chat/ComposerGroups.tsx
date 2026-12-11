@@ -1,4 +1,5 @@
 import React, { useMemo, useRef } from 'react';
+import { HelpTip } from '@/components/common/HelpTip';
 import { activeUltracode, modelCanOrchestrate, useSettingsStore } from '@/stores/settingsStore';
 import { useDismiss } from '@/hooks/useDismiss';
 import { usePanelRoom } from '@/hooks/usePanelRoom';
@@ -106,7 +107,7 @@ export const ThinkGroup: React.FC<ThinkGroupProps> = ({
         <div className="cg-panel cg-panel-think" role="group" aria-label="How it thinks" data-testid="think-panel">
           <div className="cg-panel-title">How it thinks</div>
           <div className="cg-row">
-            <div className="cg-row-label"><b>Model</b><small>who answers</small></div>
+            <div className="cg-row-label"><b>Model</b></div>
             <ModelDropdown
               models={models}
               selectedModel={selectedModel}
@@ -118,7 +119,7 @@ export const ThinkGroup: React.FC<ThinkGroupProps> = ({
           </div>
           {levels.length > 0 ? (
             <div className="cg-row cg-row-stack">
-              <div className="cg-row-label"><b>Thinking</b><small>how hard it works</small></div>
+              <div className="cg-row-label"><b>Thinking</b><HelpTip text={note} testId="effort-note" /></div>
               <div className="cg-segctl" role="radiogroup" aria-label="Thinking level">
                 {levels.map((lv) => (
                   <button
@@ -134,11 +135,10 @@ export const ThinkGroup: React.FC<ThinkGroupProps> = ({
                   </button>
                 ))}
               </div>
-              <div className="cg-note" data-testid="effort-note">{note}</div>
             </div>
           ) : (
             <div className="cg-row">
-              <div className="cg-row-label"><b>Thinking</b><small>how hard it works</small></div>
+              <div className="cg-row-label"><b>Thinking</b></div>
               <span className="cg-muted">This model has no thinking levels</span>
             </div>
           )}
@@ -147,17 +147,16 @@ export const ThinkGroup: React.FC<ThinkGroupProps> = ({
            *  reason, so the switch never seems to be lost. The stored choice
            *  is kept and applies again on a model that can. */}
           <div className="cg-row" data-testid="ultracode-row">
-            <div className="cg-row-label"><b id="ultracodeLabel">Ultracode</b><small>how it splits work</small></div>
+            <div className="cg-row-label">
+              <b id="ultracodeLabel">Ultracode</b>
+              <HelpTip text={canOrchestrate ? ULTRACODE_NOTE : ULTRACODE_UNAVAILABLE_NOTE} testId="ultracode-note" />
+            </div>
             <div className={`cg-switch${canOrchestrate ? '' : ' off'}`}>
-              <span className="cg-note" id="ultracodeNote" data-testid="ultracode-note">
-                {canOrchestrate ? ULTRACODE_NOTE : ULTRACODE_UNAVAILABLE_NOTE}
-              </span>
               <label className="toggle-switch">
                 <input
                   type="checkbox"
                   role="switch"
                   aria-labelledby="ultracodeLabel"
-                  aria-describedby="ultracodeNote"
                   data-testid="ultracode-switch"
                   checked={ultracodeOn}
                   disabled={!canOrchestrate}
@@ -169,14 +168,14 @@ export const ThinkGroup: React.FC<ThinkGroupProps> = ({
           </div>
           {local && (
             <div className="cg-row">
-              <div className="cg-row-label"><b>Context</b><small>memory it reads</small></div>
+              <div className="cg-row-label"><b>Context</b><HelpTip text="How much of this chat the on-device model reads each turn. More context uses more memory." /></div>
               <LocalContextWindowSlider />
             </div>
           )}
           {/* This chat's tokens, context and cost (renders nothing before the
            *  first turn, and the section hides with it). */}
           <div className="cg-usage">
-            <div className="cg-row-label"><b>This chat</b><small>tokens and cost so far</small></div>
+            <div className="cg-row-label"><b>This chat</b></div>
             <TokenCounter />
           </div>
         </div>
@@ -219,20 +218,22 @@ export const PermissionGroup: React.FC<PermissionGroupProps> = ({
         <div ref={panelRef} className="cg-panel" role="group" aria-label="Permissions" data-testid="perm-panel">
           <div className="cg-panel-title">Permissions</div>
           <div className="cg-row cg-row-stack">
-            <div className="cg-row-label"><b>What runs without asking</b><small>applies to every chat</small></div>
+            <div className="cg-row-label"><b>What runs without asking</b><HelpTip text="The mode applies to every chat." /></div>
             <div className="cg-modes">
               {PERMISSION_MODES.map((m) => (
-                <button
-                  type="button"
-                  key={m.value}
-                  className={`cg-opt cg-mode tone-${modeTone(m.value)}${permissionMode === m.value ? ' on' : ''}`}
-                  data-testid={`mode-option-${m.value}`}
-                  aria-pressed={permissionMode === m.value}
-                  onClick={() => void onSelectMode(m.value)}
-                >
-                  <span className="cg-mode-icon">{Icon.shield}</span>
-                  <span><b>{m.label}</b><small>{m.help}</small></span>
-                </button>
+                <div className={`cg-opt-row${permissionMode === m.value ? ' on' : ''}`} key={m.value}>
+                  <button
+                    type="button"
+                    className={`cg-opt cg-mode tone-${modeTone(m.value)}${permissionMode === m.value ? ' on' : ''}`}
+                    data-testid={`mode-option-${m.value}`}
+                    aria-pressed={permissionMode === m.value}
+                    onClick={() => void onSelectMode(m.value)}
+                  >
+                    <span className="cg-mode-icon">{Icon.shield}</span>
+                    <b>{m.label}</b>
+                  </button>
+                  <HelpTip text={m.help} />
+                </div>
               ))}
             </div>
           </div>

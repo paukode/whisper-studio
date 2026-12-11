@@ -2293,8 +2293,8 @@ input.segment-speaker {
 }
 .cg-row:last-child, .cg-row:has(+ .cg-usage) { border-bottom: none; }
 .cg-row-stack { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-.cg-row-label b { display: block; font-size: var(--fs-small); color: var(--text-heading); }
-.cg-row-label small { font-size: var(--fs-caption); color: var(--text-muted); }
+.cg-row-label { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.cg-row-label b { font-size: var(--fs-small); color: var(--text-heading); }
 .cg-row .toolbar-dropdown-wrap { justify-self: start; min-width: 0; max-width: 100%; }
 /* The "How it thinks" panel is short, so it never scrolls: the model menu
    floats over it instead of being clipped. */
@@ -2377,11 +2377,17 @@ input.segment-speaker {
 .cg-switch .cg-note { min-width: 0; }
 .cg-switch.off .toggle-slider { opacity: 0.5; cursor: not-allowed; }
 .cg-switch .toggle-switch input:focus-visible + .toggle-slider { box-shadow: 0 0 0 2px var(--accent-dim); border-color: var(--accent); }
-/* The Memory switch row: the description takes the width, the switch sits right. */
+/* The Memory switch row: the label takes the width, the switch sits right. */
 .cg-row.cg-mem-row { grid-template-columns: minmax(0, 1fr) auto; }
+/* An option with its "?" beside it: the tip is outside the option button. */
+.cg-opt-row { display: flex; align-items: center; gap: 4px; border-radius: var(--radius-md); }
+.cg-opt-row .cg-opt { flex: 1; min-width: 0; }
+.cg-opt-row .help-tip { margin-right: 8px; }
+.cg-opt-row.on { background: var(--accent-dim); }
+.cg-opt-row.on .cg-opt.on { background: transparent; }
 .cg-mem-list, .cg-modes { display: flex; flex-direction: column; gap: 2px; }
 .cg-mem-list { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
-.cg-mem-none { padding: 7px 9px; font-size: var(--fs-caption); }
+.cg-mem-none { display: flex; align-items: center; gap: 6px; padding: 7px 9px; font-size: var(--fs-caption); }
 .cg-opt {
     display: flex; align-items: flex-start; gap: 10px; width: 100%;
     padding: 7px 9px; border: none; border-radius: var(--radius-md);
@@ -2395,8 +2401,6 @@ input.segment-speaker {
     display: block; font-size: var(--fs-caption); color: var(--text-muted); line-height: 1.4;
     overflow: hidden; text-overflow: ellipsis;
 }
-.cg-mem-list .cg-opt { flex-direction: column; gap: 0; }
-.cg-mem-list .cg-opt small { white-space: nowrap; max-width: 100%; }
 .cg-mode-icon { display: inline-flex; margin-top: 2px; }
 .cg-mode.tone-safe .cg-mode-icon { color: var(--success); }
 .cg-mode.tone-calm .cg-mode-icon { color: var(--text-muted); }
@@ -3389,11 +3393,10 @@ input.segment-speaker {
 .effort-pop { overflow: visible; max-height: none; }
 
 /* "?" help tip: hover, keyboard focus, or touch (tap focuses the button)
-   shows the bubble: a solid card in the theme's colors, below and to the
-   right of the "?", so it is never cut off by the edge above it. When
-   shown it accepts the pointer so the
-   cursor can move onto it (WCAG 1.4.13 hoverable); Escape dismisses via
-   blur in HelpTip.tsx. */
+   shows the bubble: a solid card in the theme's colors. HelpTip.tsx draws it
+   on the page body at a fixed place beside the "?", inside the window, so no
+   scrolling panel clips it. The pointer can move onto it (WCAG 1.4.13
+   hoverable); Escape dismisses it. */
 .help-tip {
     position: relative; display: inline-flex; align-items: center; justify-content: center;
     width: 15px; height: 15px; flex-shrink: 0; border-radius: 50%;
@@ -3404,18 +3407,17 @@ input.segment-speaker {
 .help-tip:hover, .help-tip:focus { color: var(--text-secondary); border-color: var(--text-muted); outline: none; }
 .help-tip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .help-tip-bubble {
-    position: absolute; left: -8px; top: calc(100% + 8px); width: 320px; max-width: 70vw;
+    position: fixed;
     background: var(--bg-elevated); color: var(--text-primary);
     border: 1px solid var(--border-strong);
     font-family: var(--font-sans); font-size: var(--fs-small); font-weight: 400;
     line-height: 1.55; text-align: left;
     padding: 10px 12px; border-radius: var(--radius-md); box-shadow: var(--shadow-lg);
-    opacity: 0; pointer-events: none; transition: opacity 0.12s ease; z-index: 60;
+    z-index: calc(var(--z-modal) + 10); animation: fadeIn 0.12s ease;
     /* pre-line: a tip may list several facts, one per line. */
     white-space: pre-line; overflow-wrap: anywhere;
     text-transform: none; letter-spacing: normal;
 }
-.help-tip:hover .help-tip-bubble, .help-tip:focus .help-tip-bubble { opacity: 1; pointer-events: auto; }
 
 /* Dialog resize handles (kept inside the dialog since overflow is hidden). */
 .ws-rz { position: absolute; z-index: 5; touch-action: none; }

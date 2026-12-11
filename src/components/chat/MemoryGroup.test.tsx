@@ -39,7 +39,7 @@ describe('MemoryGroup', () => {
   it("opens the project memory of the session's folder", () => {
     const onClose = vi.fn();
     renderMemory({ onClose });
-    expect(screen.getByTestId('project-memory')).toHaveTextContent('quiz');
+    expect(screen.getByTestId('project-memory').parentElement!.querySelector('[role="tooltip"]')).toHaveTextContent('quiz');
     fireEvent.click(screen.getByTestId('project-memory'));
     expect(useUIStore.getState().memoryEditorOpen).toBe(true);
     expect(onClose).toHaveBeenCalled();
@@ -48,7 +48,8 @@ describe('MemoryGroup', () => {
   it('has no project memory for a session with no folder', () => {
     renderMemory({ folder: '' });
     expect(screen.queryByTestId('project-memory')).toBeNull();
-    expect(screen.getByTestId('no-project-memory')).toHaveTextContent('no folder');
+    expect(screen.getByTestId('no-project-memory')).toHaveTextContent('No project memory');
+    expect(screen.getByTestId('no-project-memory').querySelector('[role="tooltip"]')).toHaveTextContent('has no folder');
   });
 
   it('opens the memory files', () => {

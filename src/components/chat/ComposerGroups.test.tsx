@@ -197,12 +197,12 @@ describe('ThinkGroup Ultracode switch', () => {
 describe('ThinkGroup panel', () => {
   beforeEach(() => setCloudModel('max'));
 
-  it('labels every row with what it controls', () => {
+  it('labels every row, with no description beside the obvious ones', () => {
     renderThink();
     const panel = screen.getByTestId('think-panel');
-    for (const text of ['Model', 'who answers', 'Thinking', 'how hard it works']) {
-      expect(panel).toHaveTextContent(text);
-    }
+    for (const text of ['Model', 'Thinking', 'Ultracode']) expect(panel).toHaveTextContent(text);
+    expect(panel.querySelector('.cg-row-label small')).toBeNull();
+    expect(panel.querySelector('.cg-note')).toBeNull();
   });
 
   it('sets the effort level and explains it', () => {
@@ -258,7 +258,10 @@ describe('PermissionGroup', () => {
     for (const value of ['default', 'auto', 'plan', 'acceptEdits', 'bypassPermissions', 'dontAsk']) {
       expect(screen.getByTestId(`mode-option-${value}`)).toBeTruthy();
     }
-    expect(screen.getByTestId('mode-option-plan')).toHaveTextContent(/changes come back as a proposal/);
+    // The explanation is in the "?" beside the option, not in the option.
+    expect(screen.getByTestId('mode-option-plan')).not.toHaveTextContent(/changes come back as a proposal/);
+    const tip = screen.getByTestId('mode-option-plan').parentElement!.querySelector('[role="tooltip"]');
+    expect(tip).toHaveTextContent(/changes come back as a proposal/);
     expect(screen.getByTestId('mode-option-default')).toHaveAttribute('aria-pressed', 'true');
   });
 
