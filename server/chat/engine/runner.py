@@ -934,6 +934,25 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                     if _unchecked:
                         yield f"data: {ndjson_dumps(_unchecked)}\n\n"
 
+                # The memory check (server/memory/turn_check.py): a turn of
+                # real work that saved nothing goes back once to save what a
+                # later session needs. Chat turns only, not agent runs.
+                if (
+                    not _mid_pending
+                    and not is_last_round
+                    and ctx.policy.completion_gate
+                    and ctx.finish_check is None
+                ):
+                    from server.memory.turn_check import nudge as _memory_nudge
+
+                    _ask = _memory_nudge(
+                        [*messages, {"role": "assistant", "content": result_content}],
+                        ctx.ws_path,
+                    )
+                    if _ask:
+                        _send_back(messages, result_content, _ask)
+                        continue
+
                 # The last look. No await from here to run_turn's close of
                 # the inbox, which hands on whatever is still queued when no
                 # round is left to spend on it.

@@ -8,7 +8,8 @@ everywhere, or there is no workspace. The tool writes rules files and nothing
 else.
 
 A fact says what is true (the staging database is stg-eu-2, the release day
-is the 15th). A fact is never a rule: the assistant keeps facts as memory
+is the 15th). A correction or a confirmed approach that the user did not
+state as a rule is a feedback fact. A fact is never a rule: the assistant keeps facts as memory
 files with Write and Edit (server/memory/memdir.py). ``WHISPER.md`` is the
 user's own description, which the assistant changes with Edit only when the
 user asks for that file.
@@ -53,7 +54,9 @@ RULES_TOOLS: list[dict] = [
             "plan mode only. Not for a FACT: something that is true about the user, the "
             "project or the work (a name, a date, a decision, where something is) is a "
             "memory file, also when the user says 'remember that'. Test: can you obey it? "
-            "Then it is a rule. Can you only know it? Then it is a fact."
+            "Then it is a rule. Can you only know it? Then it is a fact. Also not for "
+            "feedback the user gave without rule words (a fix to your work, a yes to an "
+            "approach): keep that as a memory file of type feedback."
         ),
         "input_schema": {
             "type": "object",

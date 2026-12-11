@@ -288,19 +288,51 @@ def instructions(ws_path: str | None) -> str:
     global_dir = get_global_memory_dir()
     if ws_path:
         project = (
-            f"- Project memory: {get_memory_dir(ws_path)}. Facts about this workspace: its "
-            "goals, its constraints, decisions, and pointers to its systems."
+            f"- Project memory: {get_memory_dir(ws_path)}. Facts about this folder only: its "
+            "decisions, its constraints, its systems, and the results of work in it."
         )
+        choose_project = "- A fact about this folder goes to project memory."
     else:
-        project = "- Project memory: none, because no workspace is connected."
+        project = "- Project memory: none, because this session has no folder."
+        choose_project = "- This session has no folder. Save only global facts."
     return f"""
 
 # Memory
 
-You have a memory of plain files. It holds the facts that must be available in later sessions.
+You have a memory of plain files. It keeps facts for later sessions.
 
-- Global memory: {global_dir}. Facts about the user and about how the user wants you to work, in every project.
+- Global memory: {global_dir}. Facts about the user and about how the user works. They apply in every project.
 {project}
+
+Choose the folder:
+- A fact about the user, or about how the user wants you to work in every project, goes to global memory.
+{choose_project}
+
+Save a fact immediately when one of these occurs:
+- The user tells you something about their role, their knowledge or their preferences.
+- The user corrects your approach, or confirms that an approach worked. Save a feedback fact.
+- The user tells you a decision, a deadline or a constraint.
+- The user points you to an outside system: a dashboard, a ticket, a document, a database.
+- The user tells you to remember something that is true.
+- The work gives a result that a later session needs: a root cause that you found after a long search, a setup that works, an approach that failed and must not be tried again.
+
+Rules and feedback:
+- An explicit rule from the user ("always", "never", "from now on") goes to Remember. It is not a memory file.
+- A correction or a confirmed approach that the user did not state as a rule is a feedback fact.
+
+Before you save:
+- Look in the index for a fact on the same subject. Update that file. Do not make a second file on the same subject.
+- Write each date as an absolute date (2026-12-18, not "next Friday").
+
+Do not save:
+- What the code, git or WHISPER.md already records.
+- The steps or the status of the current task.
+- Information that is important only in this conversation.
+- A secret (a password, a key, a token). A write that contains a secret is refused.
+
+Change and remove facts:
+- When the user tells you to forget a fact, delete its file and its index line.
+- When a fact is wrong or old, correct its file or delete it.
 
 Each fact is one markdown file with this header:
 
@@ -313,8 +345,6 @@ type: user | feedback | project | reference
 
 {ENTRYPOINT_NAME} in each folder is the index: one line for each fact file, in the form `- [Name](file.md): one-line hook`. You get only the indexes at the start of a turn. When a line of an index applies to the task, read its file with Read before you rely on it.
 
-To save a fact, write its file with Write, then add its line to {ENTRYPOINT_NAME} with Edit (make {ENTRYPOINT_NAME} with Write when the folder has none). To change or remove a fact, change or delete its file and its line. Writes in these folders need no approval. Before you save, look in the index for a file on the same subject, and update that file.
-
-Save a fact when you learn something that will be important in a later session, or when the user tells you to remember something that is true: a name, a date, a decision and its reason, a constraint, a pointer to a system or a document. A fact says what is true. A rule says how you must act (always, never, from now on): a rule is not a memory file, it goes to Remember. Do not save what the workspace files or git already record, the steps or the status of the current task, or a secret (a password, a key, a token): a write that contains a secret is refused.
+To save a fact, write its file with Write, then add its line to {ENTRYPOINT_NAME} with Edit (make {ENTRYPOINT_NAME} with Write when the folder has none). To change or remove a fact, change or delete its file and its line. Writes in these folders need no approval.
 
 A fact was true when it was written. If it names a file, a function or a setting, make sure that it still exists before you rely on it."""
