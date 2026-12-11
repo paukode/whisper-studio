@@ -196,8 +196,8 @@
       <dt><code class="path">server/local/serving.py</code></dt>
       <dd>The engine facade every other module calls. It is the one place that knows which engine a
         model key belongs to, and it owns the cross-engine residency rule. It also holds the
-        non-streaming <code>complete(...)</code> used by the workspace index and the on-device session
-        summariser, which deliberately sends no tools.</dd>
+        non-streaming <code>complete_on_resident(...)</code> that the on-device goal judge uses. That
+        call sends no tools.</dd>
       <dt><code class="path">server/local/llama_server.py</code></dt>
       <dd>The GGUF subprocess lifecycle: locating the pinned binary
         (<code>WHISPER_LLAMA_SERVER_PATH</code>, else <code class="path">vendor/llama</code>) and
@@ -494,8 +494,8 @@
     <h2 id="modes-vs-models">Model backend is not model mode</h2>
     <p>This is the distinction that trips people up. The <b>chat model</b> (which backend runs your turn)
       is one setting, chosen in the composer. The <b>model mode</b> (cloud / hybrid / local) is a
-      different setting: it decides where the <em>indexing and retrieval stack</em> runs, which chat
-      models the picker offers, and whether cloud calls are allowed at all.</p>
+      different setting. It decides which chat models the picker offers, where the one-shot writer
+      runs, and if the app permits cloud calls.</p>
     <div class="cols-2">
       <div class="card">
         <h3>Chat model (composer)</h3>
@@ -504,23 +504,21 @@
       </div>
       <div class="card">
         <h3>Model mode (cloud / hybrid / local)</h3>
-        <p>Selects where the RAG stack runs (embeddings, the reranker, and entity extraction for the
-          <a href="arch-index.html">workspace index</a>) and which chat models the picker offers:
-          cloud models only in Cloud mode, on-device models only in Local mode, both in Hybrid mode.
+        <p>Selects where the one-shot writer of long summaries runs, and which chat models the
+          picker offers. Cloud mode offers only cloud models. Local mode offers only on-device
+          models. Hybrid mode offers both.
           Local mode refuses every cloud call. A fresh install starts in <b>local</b> mode.</p>
       </div>
     </div>
-    <p>So to chat with cloud Claude while your index embeddings run on-device, use Hybrid mode and
-      set the embedding backend to on-device. For a
-      hands-on tour of the mode dial, see the <a href="tut-model-modes.html">Model modes</a> tutorial;
-      for what each capability actually runs in each mode, see
-      <a href="arch-index.html">Index / GraphRAG &amp; search</a>.</p>
+    <p>So to chat with cloud Claude while the one-shot writer runs on-device, use Hybrid mode and
+      set the one-shot writer to an on-device model. For a
+      hands-on tour of the mode dial, see the <a href="tut-model-modes.html">Model modes</a>
+      tutorial.</p>
 
     <div class="callout callout--tip">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
       <div class="callout__body"><p><b>Related:</b> <a href="arch-chat-pipeline.html">Chat &amp; tool orchestration</a>,
-        <a href="arch-costs.html">Cost tracking &amp; budgets</a>,
-        <a href="arch-index.html">Index / GraphRAG &amp; search</a>, and the
+        <a href="arch-costs.html">Cost tracking &amp; budgets</a>, and the
         <a href="tut-model-modes.html">Model modes</a> tutorial.</p></div>
     </div>
   </main>

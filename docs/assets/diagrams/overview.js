@@ -7,7 +7,7 @@ WSDiagram.mount("overview-diagram", {
   groups: {
     browser: { label: "Browser" }, transport: { label: "Transport" },
     server: { label: "Routers" }, tools: { label: "Tools" }, agents: { label: "Agents" },
-    security: { label: "Security" }, local: { label: "On-device" }, index: { label: "Index" },
+    security: { label: "Security" }, local: { label: "On-device" },
     persist: { label: "Storage" }, external: { label: "Cloud" }
   },
   zones: [
@@ -17,7 +17,7 @@ WSDiagram.mount("overview-diagram", {
     { label: "Tool loop", group: "tools", col: 4, row: 0, cols: 1, rows: 4 },
     { label: "Executors", group: "tools", col: 5, row: 0, cols: 1, rows: 5 },
     { label: "Security", group: "security", col: 6, row: 0, cols: 1, rows: 3 },
-    { label: "Local runtime", group: "local", col: 6, row: 3, cols: 1, rows: 5 },
+    { label: "Local runtime", group: "local", col: 6, row: 3, cols: 1, rows: 4 },
     { label: "Persistence", group: "persist", col: 7, row: 0, cols: 1, rows: 4 },
     { label: "External", group: "external", col: 7, row: 4, cols: 1, rows: 3 }
   ],
@@ -54,16 +54,15 @@ WSDiagram.mount("overview-diagram", {
 
     { id: "whisper", group: "local", col: 6, row: 3, label: "On-device ASR", sub: "2 engines + Canary translate", desc: "Whisper or Parakeet transcribes on-device, with optional live translation (Canary, or Apple Translation in the Mac app). Audio bytes never leave the machine." },
     { id: "diarize", group: "local", col: 6, row: 4, label: "Speaker encoder", sub: "ReDimNet2 / ECAPA", desc: "Speaker embeddings and clustering on-device (server/diarization/embedder.py). speaker_embedder picks the encoder: ReDimNet2 by default, ECAPA when selected. Named voices are remembered across sessions only when speaker_voiceprints is on (off by default)." },
-    { id: "index", group: "index", col: 6, row: 5, label: "index + search", sub: "embeddings · GraphRAG", desc: "Workspace embeddings, reranking, entities, and retrieval grounding. On-device in Local mode, on Bedrock (Cohere, Haiku) in Cloud mode, per capability in Hybrid mode." },
-    { id: "sched", group: "local", col: 6, row: 6, label: "APScheduler", sub: "cron jobs", desc: "Fires scheduled jobs, which run a chat turn in the background." },
-    { id: "localchat", group: "local", col: 6, row: 7, label: "On-device chat model", sub: "llama-server / MLX", desc: "In local mode, chat runs entirely on your machine through the same turn engine: GGUF weights through llama-server, or an MLX model through mlx-lm. No Bedrock call at all." },
+    { id: "sched", group: "local", col: 6, row: 5, label: "APScheduler", sub: "cron jobs", desc: "Fires scheduled jobs, which run a chat turn in the background." },
+    { id: "localchat", group: "local", col: 6, row: 6, label: "On-device chat model", sub: "llama-server / MLX", desc: "In local mode, chat runs entirely on your machine through the same turn engine: GGUF weights through llama-server, or an MLX model through mlx-lm. No Bedrock call at all." },
 
-    { id: "db", group: "persist", kind: "store", col: 7, row: 0, label: "SQLite (WAL)", sub: "index · costs · cron", desc: "sessions.db holds the index of the session files, the search mirror, the cost log, and cron runs. The sessions are .jsonl files in project folders under the data root. Each indexed workspace has its own index database." },
+    { id: "db", group: "persist", kind: "store", col: 7, row: 0, label: "SQLite (WAL)", sub: "index · costs · cron", desc: "sessions.db holds the index of the session files, the search mirror, the cost log, and cron runs. The sessions are .jsonl files in project folders under the data root." },
     { id: "wsfs", group: "persist", kind: "store", col: 7, row: 1, label: "Workspace files", sub: "+ WHISPER.md", desc: "Your connected project files and the project WHISPER.md." },
     { id: "cfg", group: "persist", kind: "store", col: 7, row: 2, label: "config.user.json", sub: "+ env overlay", desc: "Your settings, over the shipped config.example.json defaults: in ~/.whisper for the Mac app, at the checkout root for a source install, with the TAVILY_API_KEY env overlay on top." },
     { id: "memdir", group: "persist", kind: "store", col: 7, row: 3, label: "memory files", sub: "memory/ + projects/*/memory/", desc: "Memory as plain files: global memory in data/memory, project memory in data/projects/&lt;project&gt;/memory. Each folder has one file for each fact and the MEMORY.md index. Only the indexes go into later prompts." },
 
-    { id: "bedrock", group: "external", kind: "external", col: 7, row: 4, label: "Amazon Bedrock", sub: "Claude · GPT", desc: "The only cloud LLM. Called for chat turns on cloud models and for background work (titles, captions, the goal judge, cron runs, cloud-mode indexing), never in Local mode. Bedrock hosts the Claude and GPT models in the picker." },
+    { id: "bedrock", group: "external", kind: "external", col: 7, row: 4, label: "Amazon Bedrock", sub: "Claude · GPT", desc: "The only cloud LLM. Called for chat turns on cloud models and for background work (titles, captions, the goal judge, cron runs), never in Local mode. Bedrock hosts the Claude and GPT models in the picker." },
     { id: "mcp", group: "external", kind: "external", col: 7, row: 5, label: "MCP servers", sub: "stdio or HTTP, optional", desc: "External tool providers: local child processes over stdio, or remote HTTP servers you explicitly configure (URL plus optional bearer-token env var). Per-server approval_mode and tool allow/deny lists gate what they expose." },
     { id: "tavily", group: "external", kind: "external", col: 7, row: 6, label: "Tavily", sub: "web search", desc: "Optional web-search provider for the research tools." }
   ],
@@ -82,7 +81,6 @@ WSDiagram.mount("overview-diagram", {
     { from: "chatR", to: "trouter" },
     { from: "chatR", to: "agents" },
     { from: "sessR", to: "db", label: "persist" },
-    { from: "chatR", to: "index", label: "grounding" },
     { from: "trouter", to: "texec" },
     { from: "texec", to: "ex_web" },
     { from: "texec", to: "ex_code" },

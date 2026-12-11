@@ -138,7 +138,7 @@
           <td><code>WHISPER_HOME</code></td>
           <td>the repo root</td>
           <td>The app home. It holds <code class="path">storage/</code> (the databases:
-            <code class="path">sessions.db</code>, which is the index of the sessions, and the workspace indexes) and
+            <code class="path">sessions.db</code>, which is the index of the sessions) and
             <code class="path">logs/</code>. The Mac app sets it to
             <code class="path">~/Library/Application Support/WhisperStudio</code>, and when it is set the
             user root moves to <code class="path">~/.whisper</code>.</td>
@@ -164,8 +164,7 @@
           <td><code>WHISPER_DOCS_DIR</code></td>
           <td>the <code class="path">docs/</code> folder beside the server</td>
           <td>Where the bundled documentation site is read from: the pages served at
-            <code>/docs-site</code>, opened from the <b>?</b> dock panel, and searched by
-            <code>@docs</code>. Point it elsewhere to serve a different copy.</td>
+            <code>/docs-site</code>, and opened from the <b>?</b> dock panel. Point it elsewhere to serve a different copy.</td>
         </tr>
       </tbody>
     </table></div>
@@ -268,28 +267,6 @@ HOST=0.0.0.0 PORT=8080 python -m server.main</code></pre></div>
           <td><code>600</code> seconds</td>
           <td>How long a request waits for the one resident on-device model when another request is
             already using it.</td>
-        </tr>
-        <tr>
-          <td><code>WHISPER_INDEX_*</code></td>
-          <td>see below</td>
-          <td>Nineteen knobs on the indexing and retrieval pipeline
-            (<code class="path">server/index/config.py</code>): the embedding model
-            (<code>WHISPER_INDEX_EMBED_MODEL</code>, <code>WHISPER_INDEX_EMBED_BATCH</code>), the
-            reranker (<code>WHISPER_INDEX_RERANK_MODEL</code>,
-            <code>WHISPER_INDEX_RERANK_CANDIDATES</code>, <code>WHISPER_INDEX_RERANK_BATCH</code>,
-            <code>WHISPER_INDEX_RERANK_MAX_TOKENS</code>), the Bedrock side
-            (<code>WHISPER_INDEX_COHERE_EMBED_MODEL</code>,
-            <code>WHISPER_INDEX_COHERE_RERANK_MODEL</code>,
-            <code>WHISPER_INDEX_COHERE_EMBED_DIM</code>), entity extraction
-            (<code>WHISPER_INDEX_GLINER_MODEL</code>, <code>WHISPER_INDEX_GLINER2_MODEL</code>,
-            <code>WHISPER_INDEX_GLINER_CALL_THRESHOLD</code>,
-            <code>WHISPER_INDEX_GLINER2_REL_MIN_CONF</code>, <code>WHISPER_INDEX_SEMANTIC_MERGE</code>,
-            <code>WHISPER_INDEX_SEMANTIC_THRESHOLD</code>), and the quality floors
-            (<code>WHISPER_INDEX_SALIENCE_JUNK_FLOOR</code>,
-            <code>WHISPER_INDEX_SALIENCE_GRAPH_FLOOR</code>,
-            <code>WHISPER_INDEX_BOILERPLATE_DF_FRAC</code>,
-            <code>WHISPER_INDEX_GROUND_REL_FLOOR</code>). Each has a working default in that file; read
-            it before changing one. See <a href="arch-index.html">Index / GraphRAG &amp; search</a>.</td>
         </tr>
         <tr>
           <td><code>PLAYWRIGHT_BROWSERS_PATH</code></td>

@@ -241,10 +241,10 @@
             <code>WebFetch</code> instead requests the page you named, directly.</td>
         </tr>
         <tr>
-          <td>Text of the files you index, and your index searches</td>
-          <td>Amazon Bedrock: Cohere embed and rerank, and the index writer model (Haiku by default)</td>
-          <td>Only in cloud or hybrid model mode, for each capability set to a cloud backend. In local
-            mode (the first-run default) indexing stays on-device.</td>
+          <td>The parts of a transcript that is too long for the chat model</td>
+          <td>Amazon Bedrock: the one-shot writer (Haiku by default)</td>
+          <td>Only in cloud or hybrid model mode, when the one-shot writer is a cloud model. In local
+            mode (the first-run default), the one-shot writer runs on-device.</td>
         </tr>
         <tr>
           <td>The page address you named</td>
@@ -264,7 +264,7 @@
         <tr>
           <td>A model weight request (no content of yours)</td>
           <td>Hugging Face, and GitHub for the ReDimNet2 checkpoint that comes through torch.hub</td>
-          <td>When a speech engine, index model, speaker encoder, or on-device chat model is downloaded
+          <td>When a speech engine, speaker encoder, or on-device chat model is downloaded
             for the first time. Weights are cached under your models folder, so it happens once.</td>
         </tr>
         <tr>
@@ -610,7 +610,7 @@
         <tr><td>Are plugins loaded automatically?</td><td>No. Opt-in per plugin; a dropped file does nothing until enabled.</td></tr>
         <tr><td>Where does the Tavily key come from?</td><td>The server's environment first (<code>TAVILY_API_KEY</code>, source install only), then your user config file (Settings &gt; Keys and permissions &gt; API keys).</td></tr>
         <tr><td>Does an MCP server see my AWS or GitHub credentials?</td><td>Not the listed AWS key and GitHub token variables, unless you forwarded one to that server yourself through its <code>env</code>. A Bedrock API key (<code>AWS_BEARER_TOKEN_BEDROCK</code>) and files such as <code class="path">~/.aws</code> are not hidden from it.</td></tr>
-        <tr><td>What leaves the machine?</td><td>Your conversation to Bedrock, indexed text to Bedrock in cloud or hybrid mode, search queries to Tavily, pages you fetch, calls to remote MCP servers you added, Discover searches and model-weight downloads, and whatever a command you approved sends. No telemetry. See <a href="#what-leaves">What leaves the machine</a>.</td></tr>
+        <tr><td>What leaves the machine?</td><td>Your conversation to Bedrock, long transcripts to the one-shot writer on Bedrock in cloud or hybrid mode, search queries to Tavily, pages you fetch, calls to remote MCP servers you added, Discover searches and model-weight downloads, and whatever a command you approved sends. No telemetry. See <a href="#what-leaves">What leaves the machine</a>.</td></tr>
         <tr><td>How is TLS verified?</td><td>Against the macOS keychain plus the bundled certifi CA list. A certificate still has to chain to a root you trust. If this cannot be set up, the server does not start.</td></tr>
         <tr><td>Can an "approve"-tier MCP call skip the approval prompt?</td><td>No. It is a floor in every mode. An <code>rm</code> outside the workspace and a command in your visible terminal are floors in every mode except Bypass.</td></tr>
         <tr><td>Does a <code>git push</code> or a <code>gh pr merge</code> ask first?</td><td>It is a <code>Bash</code> command, so the permission mode decides. A mode that asks shows the command on a card. Bypass runs it with no card. There is no floor for GitHub.</td></tr>

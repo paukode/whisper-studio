@@ -61,7 +61,6 @@
         <tr><td><code>history</code></td><td>Prior user/assistant turns, capped to the last 40 entries. UI-only rows are already filtered client-side.</td></tr>
         <tr><td><code>model</code> / <code>effort_level</code> / <code>ultracode</code></td><td>The selected model, its thinking level, and the state of the Ultracode switch (a boolean). An approval or answer continuation sends the values recorded with its card. When the body does not contain <code>ultracode</code>, the latched configuration value applies. A value of <code>false</code> in the body always applies.</td></tr>
         <tr><td><code>transcript</code></td><td>The live transcript of the session's recording, when there is one.</td></tr>
-        <tr><td><code>selected_search_indexes</code></td><td>The indexed workspaces this session searches. Absent means all indexed folders; an empty list means none.</td></tr>
         <tr><td><code>local_context_window</code></td><td>The composer's context size for an on-device model. Cloud models ignore it.</td></tr>
         <tr><td><code>force_skill</code></td><td>The skill of a <code>/skill-name</code> message, when set.</td></tr>
         <tr><td><code>session_id</code></td><td>Which conversation this turn belongs to.</td></tr>
@@ -151,9 +150,7 @@
         <code>@server:uri</code> resource and the recent conversation of each
         <code>@&lt;session&gt;</code> into the message. It also finds the
         <code>@agent-&lt;type&gt;</code> mentions, and <code>agent_hint</code> adds a line that asks
-        for <code>Agent</code>. Then add <a href="arch-index.html">index grounding</a> if the
-        turn passes the grounding intent gate with indexes selected (an <code>@index</code> mention
-        forces it).</li>
+        for <code>Agent</code>.</li>
       <li><b>Run the session hooks.</b> <code>SessionStart</code> and <code>UserPromptSubmit</code>
         <a href="arch-hooks.html">hooks</a> run, and the context they return is appended to your
         message.</li>

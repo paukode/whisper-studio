@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Model modes - Whisper Studio Docs</title>
-  <meta name="description" content="Select where indexing, retrieval, and chat run: cloud, hybrid, or fully local. Install an on-device chat model from Discover, and learn the memory fit, the tool-call check, and the thinking levels.">
+  <meta name="description" content="Select which chat models you can use and where the one-shot writer runs: cloud, hybrid, or fully local. Install an on-device chat model from Discover, and learn the memory fit, the tool-call check, and the thinking levels.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23c4841d'/%3E%3Cg stroke='white' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M7 16h1'/%3E%3Cpath d='M12 11v10'/%3E%3Cpath d='M16 7v18'/%3E%3Cpath d='M20 11v10'/%3E%3Cpath d='M24 16h1'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="stylesheet" href="assets/theme.css">
   <link rel="stylesheet" href="assets/site.css">
@@ -15,34 +15,30 @@
 <body>
   <main class="doc" data-page="tut-model-modes">
     <h1>Model modes</h1>
-    <p class="subtitle">Select where indexing, retrieval, and chat run: cloud, hybrid, or fully local.
-      One setting selects if embeddings, the reranker, and entity extraction use Amazon Bedrock or stay
-      on your Mac. The same setting selects which chat models you can use.</p>
+    <p class="subtitle">Select which chat models you can use and where the one-shot writer runs:
+      cloud, hybrid, or fully local. One setting selects if these models use Amazon Bedrock or stay
+      on your Mac.</p>
 
-    <p class="lead">Example: you want to index a private repository and keep all the data on your Mac.
-      Or you want a small install and let Bedrock do the work. Model mode is the one setting for this
-      choice. This tutorial helps you select the correct mode.</p>
+    <p class="lead">Example: you want to keep all your chats on your Mac. Or you want a small install
+      and let Bedrock do the work. Model mode is the one setting for this choice. This tutorial helps
+      you select the correct mode.</p>
 
     <figure class="diagram-figure">
       <div id="modes-flow-diagram" class="diagram"></div>
-      <figcaption>One mode selects where the index and RAG stack runs. <b>Click a box</b> to see the
-        details of each step. The three modes use the same retrieval stage with different
-        backends.</figcaption>
+      <figcaption>One mode selects the chat models and the one-shot writer. <b>Click a box</b> to see
+        the details of each step.</figcaption>
     </figure>
 
     <h2 id="the-goal">The goal</h2>
-    <p>Select where the indexing and RAG stack runs. When you index a folder for
-      <a href="tut-index-search.html">semantic search</a>, three functions do the work:</p>
+    <p>Model mode controls two items:</p>
     <ul>
-      <li>An <b>embedder</b> changes text into vectors.</li>
-      <li>A <b>reranker</b> changes the sequence of the top results. The reranker is optional. The
-        <code>rag_reranker</code> flag turns it on, and the default is off.</li>
-      <li>An <b>entity extractor</b> finds names and relations for the entity graph.</li>
+      <li>The <b>chat models</b> that you can select.</li>
+      <li>The <b>one-shot writer</b>. When a transcript is too long for the chat model, this model
+        condenses the transcript part by part. Then the chat model writes the summary.</li>
     </ul>
-    <p>Model mode sets if these functions run in the cloud, on-device, or in a mix.</p>
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg></span>
-      <div class="callout__body"><p><b>Model mode also controls chat.</b> You select the chat model in
+      <div class="callout__body"><p><b>Model mode controls the chat models.</b> You select the chat model in
         the "How it thinks" control of the composer. Model mode (<b>Settings &rarr; Chat and models
         &rarr; Model mode</b>) sets which chat models that control shows:</p>
         <ul>
@@ -53,51 +49,38 @@
     </div>
 
     <h2 id="the-three-modes">The three modes</h2>
-    <p>The config key <code>model_mode</code> stores the mode. This table shows the backends of each
-      mode:</p>
+    <p>The config key <code>model_mode</code> stores the mode. This table shows each mode:</p>
     <div class="table-wrap"><table>
-      <thead><tr><th>Mode</th><th>Embeddings</th><th>Reranker</th><th>Entity extraction</th><th>On-device weights</th></tr></thead>
+      <thead><tr><th>Mode</th><th>Chat models</th><th>One-shot writer</th></tr></thead>
       <tbody>
-        <tr><td><b>Cloud</b></td><td>Cohere Embed v4 (Bedrock)</td><td>Cohere Rerank 3.5</td><td>Claude Haiku</td><td>None. The install is small.</td></tr>
-        <tr><td><b>Hybrid</b></td><td>Selected for each function</td><td>Selected for each function</td><td>Selected for each function</td><td>The index weights download at the first index build.</td></tr>
-        <tr><td><b>Local</b> (the default of a new install)</td><td>Qwen3 (on-device)</td><td>Qwen3 Reranker</td><td>GLiNER</td><td>The index weights download at the first index build.</td></tr>
+        <tr><td><b>Cloud</b></td><td>Cloud models</td><td>Claude Haiku (Bedrock)</td></tr>
+        <tr><td><b>Hybrid</b></td><td>Cloud models and on-device models</td><td>The model that you select</td></tr>
+        <tr><td><b>Local</b> (the default of a new install)</td><td>On-device models</td><td>The active on-device model</td></tr>
       </tbody>
     </table></div>
-    <p>Whisper Studio has <b>no local chat model</b> after the install. "On-device weights" in the
-      table means only the index and RAG stack: the embedder, the reranker, and the entity extractor.
-      An on-device chat model is a separate download from <b>Settings &rarr; Chat and models &rarr;
-      Models &rarr; Discover</b> (see below).</p>
+    <p>Whisper Studio has <b>no local chat model</b> after the install. An on-device chat model is a
+      separate download from <b>Settings &rarr; Chat and models &rarr; Models &rarr; Discover</b> (see
+      below).</p>
 
     <h3 id="cloud">Cloud</h3>
-    <p>Embeddings and reranking use Cohere on Amazon Bedrock. Entity extraction uses Claude Haiku.
-      Nothing runs on-device, so the install does not need the index weights. This is the smallest
-      setup and the fastest to start. Chat uses only cloud models. Select this mode when indexing can
-      use Bedrock, and its cost is acceptable.</p>
+    <p>Chat uses only cloud models on Amazon Bedrock. The one-shot writer is Claude Haiku. Nothing
+      runs on-device, so the install does not need model weights. This is the smallest setup and the
+      fastest to start.</p>
 
-    <h3 id="hybrid">Hybrid (for each function)</h3>
-    <p>In Hybrid mode, you select a backend for each function. The <code>backends</code> config key
-      stores these choices:</p>
+    <h3 id="hybrid">Hybrid (select the writer)</h3>
+    <p>In Hybrid mode, chat can use cloud and on-device models. You also select the one-shot writer.
+      The <code>backends</code> config key stores this choice in its <code>index_llm</code> key:</p>
     <ul>
-      <li><code>embed</code>: <code>cohere</code> or <code>qwen3</code>.</li>
-      <li><code>rerank</code>: <code>cohere</code> or <code>qwen3</code>.</li>
-      <li><code>ner</code>: <code>haiku</code>, <code>gliner</code>, or the key of an on-device chat
-        model.</li>
-      <li><code>index_llm</code>: <code>haiku</code>, the key of an on-device chat model,
-        <code>local</code> (the active on-device model), or <code>none</code>.</li>
+      <li><code>haiku</code>: Claude Haiku on Bedrock.</li>
+      <li>The key of an installed on-device chat model.</li>
+      <li><code>local</code>: the active on-device model.</li>
+      <li><code>none</code>: no writer. The app cuts the transcript to fit the chat model.</li>
     </ul>
-    <p>A function without a value uses the cloud backend. The on-device index weights download the
-      first time that an on-device backend runs. Select this mode when you want a mix, for example
-      local embeddings for privacy and the cloud reranker for quality. Chat can use cloud and
-      on-device models.</p>
-    <p>The entity extractor of the <a href="tut-index-search.html">entity graph</a> is a separate
-      setting. Each workspace has a <code>ner_model</code> choice (GLiNER or the larger GLiNER2) in
-      the Index settings panel of the folder. The <code>backends.ner</code> function is for queries
-      and summaries, not for the extractor during indexing.</p>
+    <p>If <code>index_llm</code> has no value, the app uses the cloud backend.</p>
 
     <h3 id="local">Local (fully on-device)</h3>
-    <p>All of the index and RAG stack runs on your Mac: Qwen3 for embeddings, the Qwen3 Reranker,
-      and GLiNER for entity extraction. Indexing and retrieval do not call Bedrock. Thus no data of
-      your indexed folders goes off your Mac. A new install starts in this mode.</p>
+    <p>Chat and the one-shot writer run on your Mac. No call goes to Bedrock. A new install starts in
+      this mode.</p>
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg></span>
       <div class="callout__body"><p><b>Local mode runs chat only on an on-device model.</b> A new
@@ -111,8 +94,7 @@
     </div>
 
     <h3 id="discover">Install an on-device chat model from Discover</h3>
-    <p>Hybrid mode and Local mode can run the index stack on-device. But they do not give you a chat
-      model. You download an on-device chat model from <b>Settings &rarr; Chat and models &rarr; Models
+    <p>Hybrid mode and Local mode do not give you a chat model. You download an on-device chat model from <b>Settings &rarr; Chat and models &rarr; Models
       &rarr; Discover</b>. Start with a <b>Recommended</b> model (Gemma 4 12B, Gemma 4 Coder, Qwen3.5
       9B, Ministral 3 14B). Or search Hugging Face for a GGUF or MLX chat model that the local engines
       can run.</p>
@@ -160,8 +142,7 @@
       long chat. If the model does not fit, the size of the prompt cache is 0.</p>
     <p>The installation of an on-device chat model can also change one setting. In Local mode and
       Hybrid mode, if <code>backends.index_llm</code> is <code>haiku</code>, the app sets it to
-      <code>local</code>. Then the summaries and relations of <code>index_llm</code> use your
-      on-device model, not Haiku. You can change the value again in the Model mode tab.</p>
+      <code>local</code>. Then the one-shot writer uses your on-device model, not Haiku. You can change the value again in the Model mode tab.</p>
     <p>An installed model has a <b>Local</b> badge in the picker. The menu of a model row has
       <b>Delete downloaded files</b> and <b>Remove from list</b>. The first item deletes the weights
       and keeps the model in the list. The second item removes the model from the picker.</p>
@@ -214,29 +195,9 @@
     </div>
 
     <h2 id="what-stays-local-always">What stays local in all modes</h2>
-    <p>Two items do not change with the mode:</p>
-    <ul>
-      <li><b>Transcription is always on-device.</b> Whisper, Parakeet, and the Canary translator run
-        on your Mac in all modes. Audio does not go off your Mac. See <a href="tut-voice.html">Voice
-        &amp; meetings</a>.</li>
-      <li><b>Each embedder keeps its own index.</b> The cloud embedder and the local embedder make
-        different vectors, so they keep separate indexes. A mode change does not rebuild or delete the
-        other index. But a folder that you indexed with one backend is not available to the other
-        backend until you index it again.</li>
-    </ul>
-    <div class="callout callout--tip">
-      <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1h6c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2Z"/></svg></span>
-      <div class="callout__body"><p>If a folder gives no results after a mode change, the cause is
-        usually the embedder. You indexed that folder with the other embedder. Index the folder again
-        in the new mode. The old index stays for when you change back.</p></div>
-    </div>
-
-    <h2 id="regions">Regions</h2>
-    <p>Cohere embed and rerank run in the <b>Bedrock Region</b> that you set in Settings, as chat and
-      all other Bedrock calls do. Embed uses its global inference profile
-      (<code>global.cohere.embed-v4:0</code>). Rerank has no global profile, so it runs in the Region.
-      The default Region, <code>us-east-1</code>, has the two models. Rerank 3.5 is not available in
-      all Regions. If a rerank call fails, the search keeps the order of its fused results.</p>
+    <p><b>Transcription is always on-device.</b> Whisper, Parakeet, and the Canary translator run on
+      your Mac in all modes. Audio does not go off your Mac. See <a href="tut-voice.html">Voice
+      &amp; meetings</a>.</p>
 
     <h2 id="changing-mode">Change the mode</h2>
     <p>A new install starts in Local mode, for <code>setup.sh</code> and for the Mac app. Change the
@@ -249,31 +210,21 @@
       <li>
         <h4>Select the mode</h4>
         <p>In the <b>Mode</b> list, select <em>Cloud (all Bedrock)</em>, <em>Hybrid (pick per
-          capability)</em>, or <em>Local (all on-device)</em>. In Hybrid mode, four lists show below
-          it: "Embeddings (search index)", "Reranker", "Entity extraction", and "One-shot writer
-          (summaries)".</p>
+          capability)</em>, or <em>Local (all on-device)</em>. In Hybrid mode, the "One-shot writer
+          (long summaries)" list shows below it.</p>
       </li>
       <li>
         <h4>Reload the app</h4>
         <p>After you save, a banner shows. The banner does not block the panel, so you can complete the
           Hybrid choices first. Click <b>Reload now</b> on the banner. The app starts again in the new
-          mode, loads or releases the on-device models, and starts the index stack on the selected
-          backends.</p>
+          mode, and loads or releases the on-device models.</p>
       </li>
     </ol>
-    <div class="callout callout--warn">
-      <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 20h20L12 2Z"/><path d="M12 9v5M12 17h.01"/></svg></span>
-      <div class="callout__body"><p>Make sure that you have approximately 5 GB of free disk space
-        before the first index build. The app downloads the on-device index
-        weights (Qwen3 embedding, GLiNER, and the Qwen3 reranker) at that time, not before. The
-        download takes one or two minutes. A mode change does not download a local chat model.</p></div>
-    </div>
-
     <h2 id="first-run">First start</h2>
     <p>Each new install starts in <b>Local</b> mode, for <code>setup.sh</code> and for the Mac app.
-      The app writes Local mode and the on-device index backends into your user config one time. The
-      weights download when the app needs them. A dialog with the heading <em>"You're in Local mode"</em> explains the three modes. The dialog has the buttons <b>Open model settings</b> and
-      <b>Got it</b>. Indexing and chat do not use the cloud until you change to Hybrid or Cloud.</p>
+      The app writes Local mode and the backend of the one-shot writer into your user config one
+      time. A dialog with the heading <em>"You're in Local mode"</em> explains the three modes. The dialog has the buttons <b>Open model settings</b> and
+      <b>Got it</b>. The app does not use the cloud until you change to Hybrid or Cloud.</p>
     <p>First, <code class="path">config.example.json</code> contains
       <code>"model_mode": "cloud"</code>. That file is the lower SYSTEM layer. The first-run value
       <code>local</code> in your user config has priority. Second, the <code>backends</code> map in
@@ -285,24 +236,23 @@
     <div class="card-grid">
       <div class="card">
         <h3>Select Cloud if</h3>
-        <p>You want the smallest install and the fastest start. Indexing and chat on Bedrock are
-          acceptable, and your indexed data does not have to stay on your Mac.</p>
+        <p>You want the smallest install and the fastest start. Chat on Bedrock is acceptable, and
+          your chats do not have to stay on your Mac.</p>
       </div>
       <div class="card">
         <h3>Keep Local if</h3>
-        <p>The data of your folders and your chats must stay on your Mac. You accept some gigabytes
-          of weights and local compute. Install an on-device chat model to chat.</p>
+        <p>Your chats must stay on your Mac. You accept some gigabytes of weights and local compute.
+          Install an on-device chat model to chat.</p>
       </div>
       <div class="card">
         <h3>Select Hybrid if</h3>
-        <p>You want to select a backend for each function, for example local embeddings for privacy
-          and the cloud reranker for quality. You can use cloud and on-device chat models.</p>
+        <p>You want to use cloud and on-device chat models, and select the one-shot writer
+          yourself.</p>
       </div>
       <div class="card">
         <h3>Not sure?</h3>
         <p>Keep Local and install an on-device chat model, or select Hybrid to also use cloud chat
-          models. You can change the mode later without a loss of data. Each backend keeps its own
-          index.</p>
+          models. You can change the mode later without a loss of data.</p>
       </div>
     </div>
 
@@ -313,15 +263,14 @@
       checkout.</p>
     <div class="spec">
       <dt><code class="path">model_mode</code></dt><dd><code>cloud</code>, <code>hybrid</code>, or <code>local</code>. A new install writes <code>local</code>. The shipped <code class="path">config.example.json</code> has <code>cloud</code> as the lower SYSTEM-layer value. <code class="path">server/infrastructure/model_mode.py</code> reads the value. The mode also sets which chat models the picker shows: Cloud hides on-device models, Local hides cloud models, and Hybrid shows all. In Local mode without an on-device model, the picker is empty and shows an install hint.</dd>
-      <dt><code class="path">backends</code></dt><dd>Only Hybrid mode uses this key. It is a map with the keys <code>embed</code>, <code>rerank</code>, <code>ner</code>, and <code>index_llm</code>. A function without a value uses the cloud backend.</dd>
+      <dt><code class="path">backends</code></dt><dd>Only Hybrid mode uses this key. It is a map with one key, <code>index_llm</code>: the one-shot writer. If the key has no value, the app uses the cloud backend.</dd>
     </div>
-    <p>For how the app reads these settings and selects the backend of each function, see
+    <p>For how the app reads these settings and selects the backend, see
       <a href="arch-backends.html">Model backends &amp; modes</a>.</p>
 
     <div class="callout callout--tip">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
-      <div class="callout__body"><p><b>Related:</b> <a href="tut-index-search.html">Index &amp;
-        semantic search</a> to index a folder and use retrieval. <a href="configuration.html">Configuration</a>
+      <div class="callout__body"><p><b>Related:</b> <a href="configuration.html">Configuration</a>
         for the config layers. <a href="arch-backends.html">Model backends &amp; modes</a> for the
         backend selection at runtime.</p></div>
     </div>

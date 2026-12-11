@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>The workspace IDE - Whisper Studio Docs</title>
-  <meta name="description" content="Connect a project folder. Then the assistant reads, edits, runs, and commits in your repository, with a file tree, a Monaco editor, a terminal, a Git panel, and LSP in the same tab.">
+  <meta name="description" content="Start a session in a project folder. Then the assistant reads, edits, runs, and commits in your repository, with a file tree, a Monaco editor, a terminal, a Git panel, and LSP in the same tab.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23c4841d'/%3E%3Cg stroke='white' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M7 16h1'/%3E%3Cpath d='M12 11v10'/%3E%3Cpath d='M16 7v18'/%3E%3Cpath d='M20 11v10'/%3E%3Cpath d='M24 16h1'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="stylesheet" href="assets/theme.css">
   <link rel="stylesheet" href="assets/site.css">
@@ -15,18 +15,18 @@
 <body>
   <main class="doc" data-page="tut-workspace">
     <h1>The workspace IDE</h1>
-    <p class="subtitle">Connect a project folder to make Whisper Studio a coding assistant. The
+    <p class="subtitle">Start a session in a project folder to make Whisper Studio a coding assistant. The
       assistant can read, edit, run, and commit in your repository. A file tree, a Monaco editor, a
       terminal, a Git panel, and LSP let you work in the same tab.</p>
 
     <p>All of this runs in the same local process. The chat is on the right. The workspace panel is
-      the IDE on the left. When you connect a folder, the assistant can use the workspace tools on
+      the IDE on the left. In a session with a folder, the assistant can use the workspace tools on
       real files. The <a href="tut-permissions.html">Permissions control</a> sets which actions ask
       you first.</p>
 
     <figure class="diagram-figure wide">
       <div id="workspace-flow-diagram" class="diagram"></div>
-      <figcaption>The procedure: connect a folder, give a task, and the assistant uses the
+      <figcaption>The procedure: start a session in a folder, give a task, and the assistant uses the
         <code>ws_*</code> tools. A write can stop for an approval card. Then you examine the diff.
         Click a box to see the details of each step.</figcaption>
     </figure>
@@ -40,7 +40,7 @@
     </figure>
 
     <h2 id="what-you-get">What you get</h2>
-    <p>When you connect a workspace, the left panel becomes a full IDE. You do not need a build step
+    <p>When you open the workspace of a folder, the left panel becomes a full IDE. You do not need a build step
       or a separate editor window.</p>
     <div class="card-grid">
       <div class="card">
@@ -89,16 +89,23 @@
       </div>
     </div>
 
-    <h2 id="connect">Connect a folder</h2>
-    <p>Use the Workspace control to select a project folder. When the folder is connected, the
-      assistant can use the workspace tools. The panel shows the tree, and the editor shows the files
-      that you open.</p>
+    <h2 id="connect">Work in a folder</h2>
+    <p>A folder belongs to a session. The sessions pane groups the sessions by folder. In a session
+      with a folder, the assistant can use the workspace tools in that folder. The panel shows the
+      tree, and the editor shows the files that you open.</p>
     <ol class="steps">
       <li>
-        <h4>Open the Workspace panel</h4>
-        <p>The panel header shows <b>Workspace</b>. The header has buttons to refresh the file tree,
-          to disconnect, and to collapse the panel. After the app indexes the folder, the header also
-          shows an <b>Explore index</b> button. Connect the folder of your project.</p>
+        <h4>Start a session in the folder</h4>
+        <p>At the top of the sessions pane, click the arrow of the <b>New session</b> button. Select
+          a folder in the list, or click "Choose folder…" and select the folder of your project. The
+          main part of the button starts a session with no folder.</p>
+      </li>
+      <li>
+        <h4>Open the workspace panel</h4>
+        <p>A new session in a folder does not open the workspace panel. Open the menu of the folder
+          row in the sessions pane, and click <b>Open workspace</b>. The panel header shows
+          <b>Workspace</b>, and buttons to refresh the file tree, to disconnect, and to collapse the
+          panel.</p>
       </li>
       <li>
         <h4>Find a file</h4>
@@ -115,7 +122,7 @@
     <div class="callout callout--tip">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1h6c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2Z"/></svg></span>
       <div class="callout__body"><p>The tree refreshes automatically. The backend monitors the
-        connected folder and tells the panel which files changed. The change can come from a tool, a
+        open folder and tells the panel which files changed. The change can come from a tool, a
         build, or a different editor. The app reloads each open tab without unsaved edits. The app
         does not change a tab with unsaved edits. The <b>refresh</b> button lists all the loaded
         folders again.</p></div>
@@ -138,12 +145,12 @@ with WorkspacePanel.tsx</code></pre></div>
       <code>Glob</code>.</p>
 
     <h2 id="workspace-tools">The tools of the assistant</h2>
-    <p>When a workspace is connected, the assistant uses these tools. Read tools run without a
+    <p>In a session with a folder, the assistant uses these tools. Read tools run without a
       question. A tool that changes something goes through the approval gate.</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Tool</th><th>What it does</th><th>Type</th></tr></thead>
       <tbody>
-        <tr><td><code>Read</code></td><td>Reads a file from the connected codebase.</td><td>read</td></tr>
+        <tr><td><code>Read</code></td><td>Reads a file from the codebase of the folder.</td><td>read</td></tr>
         <tr><td><code>Grep</code></td><td>Finds text in files with a regex (ripgrep), globs, and context lines.</td><td>read</td></tr>
         <tr><td><code>Glob</code></td><td>Finds files with a glob pattern.</td><td>read</td></tr>
         <tr><td><code>LS</code></td><td>Lists files and folders.</td><td>read</td></tr>
@@ -269,22 +276,18 @@ with WorkspacePanel.tsx</code></pre></div>
     </ol>
 
     <h2 id="disconnect">Disconnect</h2>
-    <p>The <b>disconnect</b> button in the panel header removes the workspace connection
-      immediately. A turn that runs continues. But the app refuses each workspace tool that the turn
-      calls after the disconnect, and it gives the reason. Thus no change goes into the old folder or
-      into a new folder. The same rule applies to agents of that turn and to scheduled runs.</p>
-    <p>Work with its own folder is different. An agent in its own worktree, or a workflow run with
-      its own folder, completes in that folder. When a worktree agent completes, the app applies its
-      changes to the folder where the agent started. If you click <b>Yes</b> on an approval card after
-      the disconnect, the app refuses the action.</p>
-    <p>Open terminals, background commands, and previews continue. The app keeps unsaved editor tabs
-      until you connect that folder again. The assistant can read or write files again after you
-      connect a folder. The disconnect does not change your session history or transcript.</p>
+    <p>The <b>disconnect</b> button in the panel header closes the panel view of the folder. It does
+      not change the session. Each turn of the session uses the folder of the session, not the
+      panel. The same rule applies to the agents and the scheduled runs of the session.</p>
+    <p>Open terminals, background commands, and previews continue. The app closes the editor tabs
+      that have no unsaved changes. To show the folder again, click <b>Open workspace</b> in the
+      folder menu of the sessions pane. The disconnect does not change your session history or
+      transcript.</p>
 
     <div class="callout callout--tip">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
       <div class="callout__body"><p><b>Related:</b> <a href="tut-permissions.html">Permissions &amp; approvals</a>,
-        <a href="tut-index-search.html">Index &amp; semantic search</a>,
+        <a href="tut-sessions.html">Sessions</a>,
         <a href="arch-git-lsp.html">Git integration &amp; LSP</a>, and
         <a href="arch-tools.html">Tool dispatch &amp; executors</a>.</p></div>
     </div>

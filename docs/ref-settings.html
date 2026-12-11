@@ -43,7 +43,7 @@
     <h2 id="fields">Settings-panel fields</h2>
     <p>Open the panel with the gear icon in the top bar. The panels sit in a grouped rail rather than
       one flat list: <b>General</b> (General; Appearance), <b>Chat and models</b> (Model mode; Models,
-      with Chat / Discover / Transcription / Indexing sub-tabs), <b>Tools and automation</b> (Skills;
+      with Chat / Discover / Transcription sub-tabs), <b>Tools and automation</b> (Skills;
       Plugins; MCP servers; Code tools; Hooks; Scheduled tasks; Import project), and <b>Usage and
       advanced</b> (Costs; Feature flags). The permission mode is
       not in Settings: select it with the permission mode chip in the composer. Each row below is
@@ -85,18 +85,18 @@
         <tr>
           <td><b>Mode</b> (model mode)</td>
           <td>Model mode</td>
-          <td>Where indexing and retrieval run: <b>Cloud</b> (all on Amazon Bedrock), <b>Hybrid</b>
-            (pick a backend per capability) or <b>Local</b> (all on-device). This also drives which
-            chat models the picker shows. Changing it prompts a reload so the app re-initializes in the
+          <td>Which chat models the picker shows, and where the one-shot writer runs: <b>Cloud</b>
+            (all on Amazon Bedrock), <b>Hybrid</b> (select the writer) or <b>Local</b> (all
+            on-device). Changing it prompts a reload so the app re-initializes in the
             new mode. A fresh install (setup.sh or the Mac app alike) is seeded to <b>Local</b>; see
             <a href="#model-selection">Model mode and backends</a> for the shipped value versus the
             first-run seeded value. See <a href="tut-model-modes.html">Model modes</a>.</td>
         </tr>
         <tr>
-          <td><b>Per-capability backends</b></td>
+          <td><b>One-shot writer (long summaries)</b></td>
           <td>Model mode</td>
-          <td>Shown only in Hybrid mode: one picker each for Embeddings, Reranker, Entity extraction
-            and the <b>One-shot writer (summaries)</b>. Writes the <code>backends</code> object.</td>
+          <td>Shown only in Hybrid mode. Selects the model that condenses a transcript that is too
+            long for the chat model. Writes <code>backends.index_llm</code>.</td>
         </tr>
         <tr>
           <td><b>Models &gt; Chat</b></td>
@@ -126,8 +126,7 @@
         <tr>
           <td><b>Feature flags</b></td>
           <td>Feature flags</td>
-          <td>Per-feature on/off toggles for gated behavior (hybrid search, reranker, query rewrite,
-            prompt caching, the loop guard, and others) without editing config by hand. Changes persist
+          <td>Per-feature on/off toggles for gated behavior (prompt caching, the loop guard, and others) without editing config by hand. Changes persist
             immediately. See <a href="#feature-flags">Feature flags</a>.</td>
         </tr>
         <tr>
@@ -242,7 +241,7 @@
         <tr><td><code>chat_models</code></td><td>object</td><td>the catalog in <code class="path">config.example.json</code></td><td>Models &gt; Discover adds an entry for each installed on-device model; edit others in config.user.json (the catalog behind the picker)</td></tr>
         <tr><td><code>chat_models_disabled</code></td><td>array</td><td><code>[]</code></td><td>Models &gt; Chat visibility toggles (hides shipped models without deleting them)</td></tr>
         <tr><td><code>model_mode</code></td><td>string</td><td><code>"cloud"</code> in code and in the shipped file; a fresh install is seeded <code>"local"</code></td><td>Model mode &gt; Mode</td></tr>
-        <tr><td><code>backends</code></td><td>object</td><td><code>{}</code>; a fresh install is seeded <code>{"embed":"qwen3","rerank":"qwen3","ner":"gliner","index_llm":"haiku"}</code></td><td>Model mode (hybrid only)</td></tr>
+        <tr><td><code>backends</code></td><td>object</td><td><code>{}</code>; a fresh install is seeded <code>{"index_llm":"haiku"}</code></td><td>Model mode (hybrid only)</td></tr>
         <tr><td><code>effort_level</code></td><td>string</td><td><code>"medium"</code></td><td>No field. The Thinking row of a cloud model starts from it. When you change the level in the composer, the app writes your choice here, so it stays after a restart or an update. The app refuses a value that is not a thinking level. In a project settings file, the app ignores such a value and shows a notice</td></tr>
         <tr><td><code>ultracode</code></td><td>boolean</td><td><code>false</code></td><td>No field. The Ultracode row of the composer starts from it. When you change the switch in the composer, the app writes the value here. A project file cannot set this key</td></tr>
         <tr><td><code>auxiliary_models</code></td><td>object</td><td><code>{}</code></td><td>No field. See <a href="#auxiliary">Auxiliary models</a></td></tr>
@@ -294,16 +293,17 @@
         <tr><td><code>cron_max_runs_per_job</code></td><td>number</td><td><code>200</code></td><td>No field. How many past runs of one job are kept in the run history</td></tr>
         <tr><td><code>cron_misfire_grace_sec</code></td><td>number</td><td><code>3600</code></td><td>No field. How late a fire missed while the app was off may still run. Booting at 09:15 still runs a 09:00 job; booting at 11:00 skips it</td></tr>
         <tr><td><code>data_dir</code></td><td>string</td><td><code>""</code></td><td>No field. Where app data lives: the JSON stores (<code class="path">permissions.json</code> among them), the session files and their folders (scratch, agent journals, saved tool results, request snapshots), memory and workflows. Blank means the <code class="path">data</code> folder in your user folder: <code class="path">~/.whisper/data</code> for the Mac app, <code class="path">data/</code> in the checkout for a source install. <code class="path">sessions.db</code> (the index of the sessions) and the workspace indexes stay in the app storage folder. The <code>WHISPER_DATA_DIR</code> environment variable wins over it</td></tr>
-        <tr><td><code>memory</code></td><td>boolean</td><td><code>true</code></td><td>The "Memory" row of the More menu in the composer, or <code>/memory on|off</code>. It is the only switch of memory. On: the prompt contains the memory instructions and the <code>MEMORY.md</code> indexes. Off: the prompt contains neither, and the files stay on disk. See <a href="arch-memory.html#the-switch">Memory system</a></td></tr>
+        <tr><td><code>memory</code></td><td>boolean</td><td><code>true</code></td><td>The switch in the panel of the Memory chip in the composer, or <code>/memory on|off</code>. It is the only switch of memory. On: the prompt contains the memory instructions and the <code>MEMORY.md</code> indexes. Off: the prompt contains neither, and the files stay on disk. See <a href="arch-memory.html#the-switch">Memory system</a></td></tr>
         <tr><td><code>mode_notice_seen</code></td><td>boolean</td><td><code>false</code></td><td>Set to <code>true</code> when you dismiss the first-run model-mode notice. It lives in config rather than browser storage because browser storage belongs to the page origin, which changes when the app has to use a port other than its usual one</td></tr>
         <tr><td><code>map_reduce_summary</code></td><td>object</td><td>the block in <code class="path">config.example.json</code></td><td>No field. See <a href="#map-reduce">Transcript condensation keys</a></td></tr>
       </tbody>
     </table></div>
 
     <h2 id="model-selection">Model mode and backends</h2>
-    <p><code>model_mode</code> picks where the index and retrieval pipeline runs; the
-      <code>backends</code> object is consulted <em>only</em> in <code>"hybrid"</code> mode, where each
-      capability can point at a different engine. Unset capabilities fall back to the cloud backend.</p>
+    <p><code>model_mode</code> selects which chat models the picker shows and where the one-shot
+      writer runs. The app reads the <code>backends</code> object <em>only</em> in
+      <code>"hybrid"</code> mode. Its one key, <code>index_llm</code>, selects the one-shot writer. If
+      the key has no value, the app uses the cloud backend.</p>
 
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg></span>
@@ -313,8 +313,7 @@
         does not stop there: the first time it starts with no user config,
         <code class="path">server/infrastructure/config.py</code> seeds
         <code class="path">config.user.json</code> with <code>model_mode: "local"</code> plus a
-        <code>backends</code> map of on-device embeddings and reranking (Qwen3), GLiNER entity
-        extraction, and cloud Haiku as the one-shot writer. The user layer outranks SYSTEM, so
+        <code>backends</code> map with cloud Haiku as the one-shot writer. The user layer outranks SYSTEM, so
         <code>"local"</code> is what a fresh Mac app or a fresh <code>setup.sh</code> install actually
         runs. That seeded <code>backends</code> map is dormant while the mode is local and takes effect
         the moment you switch to hybrid. The seed is written only when no
@@ -322,19 +321,16 @@
         afterwards.</p></div>
     </div>
     <div class="spec">
-      <dt><code class="path">backends.embed</code></dt><dd><code>cohere</code> or <code>qwen3</code>: the embedding model for the index.</dd>
-      <dt><code class="path">backends.rerank</code></dt><dd><code>cohere</code> or <code>qwen3</code>: the reranker applied to retrieved passages.</dd>
-      <dt><code class="path">backends.ner</code></dt><dd><code>haiku</code>, <code>gliner</code>, or an on-device model key (LLM-based NER): entity extraction for the GraphRAG entity graph.</dd>
-      <dt><code class="path">backends.index_llm</code></dt><dd><code>haiku</code>, an on-device model key, <code>local</code> (follow whichever local model is currently active), or <code>none</code> (Off): the <b>One-shot writer (summaries)</b>, which runs one-shot map calls such as transcript condensation. The index settings of each folder choose the models for relationship mapping and chunk headers. Installing a local chat model in Local or Hybrid mode changes a still-seeded <code>"haiku"</code> to <code>"local"</code>.</dd>
+      <dt><code class="path">backends.index_llm</code></dt><dd><code>haiku</code>, an on-device model key, <code>local</code> (follow whichever local model is currently active), or <code>none</code> (Off): the <b>One-shot writer (long summaries)</b>, which runs one-shot map calls such as transcript condensation. Installing a local chat model in Local or Hybrid mode changes a still-seeded <code>"haiku"</code> to <code>"local"</code>.</dd>
     </div>
-    <p>See <a href="arch-backends.html">Model backends &amp; modes</a> and
-      <a href="arch-index.html">Index / GraphRAG</a> for how each capability is used.</p>
+    <p>See <a href="arch-backends.html">Model backends &amp; modes</a> for how the app uses the
+      backend.</p>
 
     <h2 id="auxiliary">Auxiliary models</h2>
     <p>The <code>auxiliary_models</code> map names the model for each side call the assistant makes
       on your behalf: a value is a <code>chat_models</code> key, and the special value
       <code>"main"</code> means the session's own model. A task absent from the map uses the default
-      in the table below, so the empty default map runs every task on its default. The seven tasks, from
+      in the table below, so the empty default map runs every task on its default. The five tasks, from
       <code class="path">server/infrastructure/auxiliary.py</code>:</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Task</th><th>Default</th><th>What it does</th></tr></thead>
@@ -343,16 +339,15 @@
         <tr><td><code>title</code></td><td>Haiku</td><td>Names a session from its first exchange.</td></tr>
         <tr><td><code>auto_mode_classifier</code></td><td>Haiku</td><td>Decides allow or ask for each tool call in <code>auto</code> permission mode.</td></tr>
         <tr><td><code>permission_explainer</code></td><td>Haiku</td><td>Writes the risk level and explanation on an approval card.</td></tr>
-        <tr><td><code>query_rewrite</code></td><td>Haiku</td><td>Rewrites a follow-up question into a standalone search query before grounding.</td></tr>
         <tr><td><code>compaction</code></td><td>the session model</td><td>Summarizes older turns when the context window fills, and after a chat turn that ends above 250,000 prompt tokens.</td></tr>
       </tbody>
     </table></div>
-    <p>An on-device model key works for the tasks that go through the one-shot path. Four tasks call
+    <p>An on-device model key works for the tasks that go through the one-shot path. Three tasks call
       Bedrock directly and need a cloud model:
-      <code>auto_mode_classifier</code>, <code>permission_explainer</code>,
-      <code>query_rewrite</code> and <code>title</code>. Given an on-device key, they use their
-      default model instead. In Local mode no side task calls the cloud: a session keeps its default title,
-      the auto-mode classifier asks you, and the permission explainer and query rewriting do nothing.</p>
+      <code>auto_mode_classifier</code>, <code>permission_explainer</code>
+      and <code>title</code>. Given an on-device key, they use their
+      default model instead. In Local mode, no side task calls the cloud. A session keeps its default title,
+      the auto-mode classifier asks you, and the permission explainer does nothing.</p>
 
     <h2 id="loop-caps">Loop-guard caps</h2>
     <p>The loop guard (<code class="path">server/chat/loop_guard.py</code>, gated by the
@@ -383,9 +378,6 @@
         <tr><td><code>git_context</code></td><td><code>true</code></td><td>Include git status and instructions in the system prompt.</td></tr>
         <tr><td><code>prompt_caching</code></td><td><code>true</code></td><td>Cloud (Bedrock) prompt caching of tool definitions and the static system prompt, to cut input-token cost on multi-turn conversations. It applies to chat, cron, headless runs, subagents and workflow agents on Claude models. GPT models cache on their own.</td></tr>
         <tr><td><code>progressive_tools</code></td><td><code>true</code></td><td>Progressive tool disclosure: advertise a core tool set plus session-activated tools, with everything else discoverable via <code>ToolSearch</code> from a compact index.</td></tr>
-        <tr><td><code>rag_hybrid_search</code></td><td><code>true</code></td><td>Fuse keyword/BM25 (SQLite FTS5) results with dense vector search via reciprocal-rank fusion.</td></tr>
-        <tr><td><code>rag_reranker</code></td><td><code>false</code></td><td>Cross-encoder reranking of fused retrieval candidates before grounding's top-k (Cohere Rerank 3.5 in cloud mode, Qwen3-Reranker-0.6B in local mode). Off by default: the local model adds seconds per grounded turn and can OOM on memory-pressured machines, for a modest gain on top of hybrid retrieval.</td></tr>
-        <tr><td><code>rag_query_rewrite</code></td><td><code>false</code></td><td>Use a fast LLM (Haiku) to rewrite a follow-up question into a standalone search query before grounding. Adds one model call per grounded turn. Off in Local mode, since the rewrite runs on a cloud model; the Feature flags panel says so.</td></tr>
         <tr><td><code>SessionSearch</code></td><td><code>true</code></td><td>Full-text search over past sessions: the <code>SessionSearch</code> tool and the sidebar's content search share one SQLite FTS5 index, with no model call. Also puts a recovery pointer in every compaction summary so summarized-away messages can be read back verbatim.</td></tr>
         <tr><td><code>goal_loop</code></td><td><code>true</code></td><td>Goal loop + completion gate: a session goal (set with <code>/goal</code>) auto-continues the turn until a judge says it is achieved (the <code>goal_evaluator</code> model for a cloud session, the session's own model on-device), capped by <code>goal_max_consecutive_blocks</code> (8). See <a href="arch-goals.html">The goal loop &amp; completion gate</a>.</td></tr>
         <tr><td><code>requested_file_check</code></td><td><code>true</code></td><td>When you asked for a file in this turn and none was made, the completion gate asks for it once before the turn ends, so a request for a document, diagram or export is not answered in chat only.</td></tr>

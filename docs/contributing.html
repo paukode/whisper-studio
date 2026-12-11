@@ -77,7 +77,7 @@ npm run build                       # production build</code></pre></div>
 │   ├── diarization/        speaker embedding + VAD
 │   ├── approval/           approval registry + router (server-held pause)
 │   ├── security/           command validator, permission modes
-│   ├── index/ · search/    GraphRAG indexing + semantic search
+│   ├── search/             ripgrep engine of the Grep and Glob tools
 │   ├── extract/            attachment to Markdown extraction
 │   ├── git/                git status and diff helpers, prompt rules, watcher, worktrees
 │   ├── preview/            dev-server spawn + Playwright + screenshots
@@ -231,7 +231,6 @@ npm run build                       # production build</code></pre></div>
         <tr><td>AI (cloud)</td><td>Amazon Bedrock: Claude Haiku 5.5, Sonnet 5.5, Opus 5.5, Fable 5.2, GPT-6.2 Astra / Sol, GPT-6.1 Terra, and GPT-6 Luna</td></tr>
         <tr><td>AI (local)</td><td>On-device models: GGUF weights through llama-server, MLX snapshots through <code>mlx_lm server</code>. None ship by default; they are installed in-app from Settings &gt; Models &gt; Discover</td></tr>
         <tr><td>Transcription</td><td>mlx-whisper + Parakeet, Canary translation (vendored MLX port), ReDimNet2 (default) and SpeechBrain ECAPA speaker encoders, WebRTC VAD (all on-device); Apple on-device translation in the Mac app</td></tr>
-        <tr><td>Retrieval</td><td>GraphRAG: embeddings, reranker, entity graph, sqlite-vec (see <a href="arch-index.html">Index / GraphRAG</a>)</td></tr>
         <tr><td>Frontend</td><td>React 19, TypeScript (strict), Vite 8, Zustand, Monaco Editor, xterm.js</td></tr>
         <tr><td>Search</td><td>ripgrep</td></tr>
         <tr><td>Protocols</td><td>HTTP/JSON, Server-Sent Events, WebSocket, MCP (stdio and streamable HTTP)</td></tr>

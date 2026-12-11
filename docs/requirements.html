@@ -86,7 +86,7 @@ xcode-select --install</code></pre></div>
       <li>Installs <b>Python 3.13</b> from Homebrew (<code>python@3.13</code>) when it is missing,
         creates the <code>venv/</code> from it, and installs the Python dependencies from
         <code class="path">requirements.txt</code> (ripgrep comes from there too). The Python must be
-        an arm64 build that can load SQLite extensions, because vector search needs sqlite-vec.</li>
+        an arm64 build, because the MLX wheels are arm64 only.</li>
       <li>Installs <b>Node</b> into the venv via <code>nodeenv</code> (the version is pinned in
         <code class="path">.nvmrc</code>), then installs the npm packages from
         <code class="path">package-lock.json</code> and builds the frontend. You never install Node
@@ -167,9 +167,8 @@ source ~/.zshrc</code></pre></div>
 
     <h2 id="hardware">Hardware, by model mode</h2>
     <p>The disk and memory you need depend on which <b>model mode</b> you run in. The mode decides
-      where indexing and retrieval run and, with that, which model <b>weights</b> end up on your
-      machine as you use the app. It also decides which chat models the picker offers: Local offers
-      only on-device models, Cloud only Bedrock models, Hybrid both. A fresh install starts in
+      which chat models the picker offers: Local offers only on-device models, Cloud only Bedrock
+      models, Hybrid both. With that, it decides which model <b>weights</b> are on your machine. A fresh install starts in
       <b>local</b> mode; you change it any time under <b>Settings &rarr; Model mode</b>, so this is
       not a permanent commitment.</p>
 
@@ -178,34 +177,32 @@ source ~/.zshrc</code></pre></div>
       <tbody>
         <tr>
           <td><b>Cloud</b></td>
-          <td>Only transcription. Embeddings, reranking, entity extraction, and chat all run on Bedrock.</td>
+          <td>Only transcription. Chat and the one-shot writer run on Bedrock.</td>
           <td>None beyond the transcription models.</td>
-          <td>Lean. The smallest install.</td>
+          <td>Small. The smallest install.</td>
         </tr>
         <tr>
           <td><b>Hybrid</b></td>
-          <td>Whatever you choose per capability. You pick a backend (cloud or on-device) for each of embeddings, reranking, and entity extraction.</td>
-          <td>The on-device index stack (Qwen3 embed and rerank, GLiNER), downloaded on your first index build, plus the llama.cpp serving runtime.</td>
-          <td>About 5 GB of index weights once you index a folder; you decide at runtime what actually runs.</td>
+          <td>Transcription, and the on-device chat models that you install. You select the one-shot writer (cloud or on-device).</td>
+          <td>The chat models that you install from Settings &rarr; Models &rarr; Discover.</td>
+          <td>The size of each chat model that you install.</td>
         </tr>
         <tr>
           <td><b>Local</b> <span class="badge badge--muted">first-run default</span></td>
-          <td>Everything on-device: chat (a model you install from Discover), embeddings and reranking (Qwen3), entity extraction (GLiNER), and transcription. Fully offline.</td>
-          <td>The same index stack and runtime as Hybrid (~5 GB). Chat models are installed per model from Settings &rarr; Models &rarr; Discover.</td>
-          <td>~5 GB of index weights, plus several GB per chat model you install, plus the RAM to load the ones you run.</td>
+          <td>All on-device: chat (a model that you install from Discover), the one-shot writer, and transcription. No call goes to the cloud.</td>
+          <td>The chat models that you install from Settings &rarr; Models &rarr; Discover.</td>
+          <td>The size of each chat model that you install, and the RAM to load the model that you run.</td>
         </tr>
       </tbody>
     </table></div>
 
     <p>The rule of thumb: <b>install time pulls only the three always-on speech models</b> (about
       190 MB: language ID and the two speaker encoders). Everything else downloads on demand, exactly
-      like the Mac app's first launch: the transcription engines on your first recording, and in
-      Hybrid and Local the same ~5 GB index stack (Qwen3 embed and rerank, GLiNER) on your first index
-      build. No mode pulls a chat model: a fresh install ships none, and on-device chat models are
+      like the Mac app's first launch: the transcription engines on your first recording. No mode pulls a chat model: a fresh install ships none, and on-device chat models are
       chosen and downloaded per model (several GB each) from
       <b>Settings &rarr; Models &rarr; Discover</b>, so the total depends on which you install. The
-      difference between Hybrid and Local is what you let run: Hybrid mixes per capability; Local
-      commits to running everything locally.</p>
+      difference between Hybrid and Local is what you let run: Hybrid also offers cloud chat models.
+      Local runs everything on your Mac.</p>
 
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3ZM5 11a7 7 0 0 0 14 0M12 18v4"/></svg></span>
@@ -220,7 +217,7 @@ source ~/.zshrc</code></pre></div>
     <p>A few practical notes on the on-device weights:</p>
     <dl class="spec">
       <dt><code class="path">models/</code></dt><dd>Where every weight lands when it is downloaded on demand (in the checkout for a source install, under <code class="path">~/.whisper</code> for the Mac app). Downloads are idempotent and resume on first use if interrupted.</dd>
-      <dt>Memory</dt><dd>The ~5 GB figure is disk for the index stack. On-device chat with whichever model you install additionally needs enough free RAM to hold it while it runs. You do not have to guess: Discover grades every model against your machine's memory before you download, so you see whether it fits (and how much free RAM it needs) before committing. Only one on-device chat model is resident at a time, across both serving engines, because chat weights and the speech stack share the same unified memory. The smaller index models (Qwen3, GLiNER) are lighter.</dd>
+      <dt>Memory</dt><dd>On-device chat with the model that you install needs sufficient free RAM to hold it while it runs. You do not have to guess: Discover grades every model against your machine's memory before you download, so you see whether it fits (and how much free RAM it needs) before committing. Only one on-device chat model is resident at a time, across both serving engines, because chat weights and the speech stack share the same unified memory.</dd>
       <dt>Apple Silicon</dt><dd>The on-device runtimes (MLX for transcription, llama.cpp with Metal or MLX for chat models) are built for Apple Silicon.</dd>
     </dl>
 
@@ -228,8 +225,8 @@ source ~/.zshrc</code></pre></div>
     <p>A fresh install starts in <b>Local</b>, so none of your data leaves the machine until you
       decide otherwise. The only automatic request is an update check that sends no user data (see
       <a href="ref-security.html#what-leaves">What leaves the machine</a>). That is a fine place to stay if you want everything offline and have the disk and
-      memory for an on-device chat model. Switch to <b>Hybrid</b> when you want cloud chat with some
-      of the index stack on-device, and to <b>Cloud</b> for the leanest footprint with everything on
+      memory for an on-device chat model. Switch to <b>Hybrid</b> when you want cloud chat and on-device
+      chat in one install. Switch to <b>Cloud</b> for the leanest footprint with everything on
       Bedrock. Nothing is locked in: you change the mode in Settings at any time. Local mode offers
       and runs only on-device models, so for Bedrock chat switch to Hybrid or Cloud. The full trade-offs, including which backend handles what, are on the
       <a href="tut-model-modes.html">Model modes</a> page.</p>

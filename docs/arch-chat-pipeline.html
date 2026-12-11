@@ -49,7 +49,7 @@
     <h2 id="busy-slot">The busy slot and mid-turn messages</h2>
     <p>A session may have only one turn in flight. The endpoint claims that slot
       <em>synchronously</em>, at the top of <code>chat_endpoint()</code>, before any of the turn's own
-      setup work (transcript condensation, attachment analysis, index grounding, hooks) runs, which
+      setup work (transcript condensation, attachment analysis, hooks) runs, which
       can take seconds on a heavy turn. Every turn claims it, approval continuations included.</p>
     <p>What happens to a second request depends on what it is:</p>
     <div class="table-wrap"><table>
@@ -80,6 +80,13 @@
       <b>900 seconds</b> (<code>STALE_AFTER_S</code>, above a single Bedrock read timeout) is
       presumed abandoned and reclaimed by the next turn. The pulse lives exactly as long as the
       stream generator, so Stop or a closed connection stops it immediately.</p>
+    <p>If the server refuses a message because the session is busy, the composer shows a toast:
+      "This session is busy. If it looks stuck, reset it." The toast has a <b>Reset session</b>
+      button. The button sends <code>POST /api/chat/sessions/{id}/reset</code>. The server then clears
+      the busy slot and the paused approvals of the session, so the session accepts a new turn. The
+      reset deletes no messages. A refusal with an <code>error_code</code>
+      (for example a model error) is not a busy session, and its toast has no button. This button is
+      the only place where the app offers a reset.</p>
 
     <h2 id="building-the-turn">Building the turn</h2>
     <p>Before the model is ever called, the endpoint assembles everything the model will read:</p>
@@ -125,11 +132,6 @@
         call <code>Agent</code>.</li>
       <li><b>Expand attachments.</b> Documents are capped (around 150K characters) and images become
         vision blocks. See <a href="arch-extraction.html">attachment extraction</a>.</li>
-      <li><b>Index grounding.</b> If the turn passes the grounding intent gate (contentless
-        smalltalk skips retrieval; <code>@index</code> forces it) with workspace indexes selected,
-        relevant passages are retrieved and injected, the sources are persisted per session, and a
-        "grounding" chip is surfaced over SSE; clicking it opens the passages behind the answer. See
-        <a href="arch-index.html">Index / GraphRAG</a>.</li>
       <li><b>Condense an oversized transcript.</b> A transcript above a size threshold is condensed
         to per-chunk extracts before it enters the prompt: both the transcript block and the
         transcript handed to the summary skills, so the prompt never overflows. It self-gates: below
@@ -328,8 +330,7 @@
         <tr><td><code>midturn_read</code></td><td>The server added a message that you sent during the turn to the model input. The frame gives the <code>text</code> of the message. The client closes the answer before this point and shows the message below it.</td></tr>
         <tr><td><code>round_discarded</code></td><td>The server stopped the current round before the model started its answer, and the next round adds your message. The client removes the reasoning text of the stopped round.</td></tr>
         <tr><td><code>team_progress</code> / <code>team_results</code></td><td>Sub-agent events (spawn, progress, completion) and the final per-agent reports.</td></tr>
-        <tr><td><code>grounding</code></td><td>Index-search metadata (folders searched, passages retrieved, and the id of the persisted sources behind the expandable chip).</td></tr>
-        <tr><td><code>status</code></td><td>Coarse turn-setup stage. The stream opens from byte zero, so these frames replace a silent wait while condensation, grounding, and dispatch run. Every turn starts <code>preparing</code> then <code>connecting</code>.</td></tr>
+        <tr><td><code>status</code></td><td>Coarse turn-setup stage. The stream opens from byte zero, so these frames replace a silent wait while condensation and dispatch run. Every turn starts <code>preparing</code> then <code>connecting</code>.</td></tr>
         <tr><td><code>approval_request</code> / <code>user_question</code></td><td>The turn paused on an approval, or on an <code>AskUser</code>.</td></tr>
         <tr><td><code>stop_hook_block</code> / <code>goal_eval</code> / <code>goal_cap_reached</code></td><td>Completion-gate decisions: a block and its reason, a goal verdict, or the consecutive-block cap being reached.</td></tr>
         <tr><td><code>budget_warning</code></td><td>The session or daily cost cap tripped, carrying <code>budget_kind</code>, <code>budget_limit</code>, and <code>budget_current</code>. The first one announces the reserved final round; the second ends the turn.</td></tr>
@@ -568,7 +569,7 @@
 
     <h2 id="key-files">Key files</h2>
     <div class="spec">
-      <dt><code class="path">server/chat/routes.py</code></dt><dd>The SSE endpoint and turn assembly (parsing, grounding, attachments, system prompt, adapter selection).</dd>
+      <dt><code class="path">server/chat/routes.py</code></dt><dd>The SSE endpoint and turn assembly (parsing, attachments, system prompt, adapter selection).</dd>
       <dt><code class="path">server/chat/engine/</code></dt><dd>The unified turn engine: the loop (runner.py), provider adapters (anthropic/openai/local), TurnPolicy presets, the pause store, and window accounting.</dd>
       <dt><code class="path">server/chat/tool_pool.py</code></dt><dd>Assembles the per-turn tool catalogue (mode filter + dedup); with the <code>progressive_tools</code> flag it splits the catalogue into a core prefix plus a deferred, session-activated index.</dd>
       <dt><code class="path">server/chat/caching.py</code></dt><dd>System-prompt resolution with cache-aligned splits, plus the moving <code>annotate_messages_cache</code> checkpoint on conversation history.</dd>

@@ -36,9 +36,8 @@ window.WS_NAV = [
       { t: "Skills", h: "tut-skills.html", d: "Built-in and custom Markdown skills." },
       { t: "Sub-agents", h: "tut-subagents.html", d: "Start agents, run them in parallel, and watch them." },
       { t: "Scheduled tasks (cron)", h: "tut-cron.html", d: "Create jobs, run history, inline result cards." },
-      { t: "Index & semantic search", h: "tut-index-search.html", d: "Index a folder, entity graph, retrieval grounding." },
       { t: "MCP & plugins", h: "tut-mcp-plugins.html", d: "Connect external tools; opt-in Python plugins." },
-      { t: "Model modes", h: "tut-model-modes.html", d: "Cloud, hybrid, or local for indexing and chat, and per-capability backends." }
+      { t: "Model modes", h: "tut-model-modes.html", d: "Cloud, hybrid, or local for chat and the one-shot writer." }
     ]
   },
   {
@@ -59,7 +58,6 @@ window.WS_NAV = [
       { t: "Transcription & diarization", h: "arch-transcription.html", d: "WebSocket audio, Whisper/Parakeet, Canary translation, speaker ID." },
       { t: "Transcript summarization", h: "arch-summarization.html", d: "Map-reduce condensation of huge transcripts; the summary skills." },
       { t: "Attachment extraction", h: "arch-extraction.html", d: "Type-aware file to Markdown, OCR, vision sizing." },
-      { t: "Index / GraphRAG & search", h: "arch-index.html", d: "Embeddings, reranker, entities, sqlite-vec, grounding." },
       { t: "Memory system", h: "arch-memory.html", d: "Global and project memory as plain files, WHISPER.md and rules, and where each enters the prompt." },
       { t: "Cron / scheduled tasks", h: "arch-cron.html", d: "Wall-clock scheduling, run history, cron events." },
       { t: "Model backends & modes", h: "arch-backends.html", d: "Anthropic, OpenAI on Bedrock, and on-device models (llama-server or MLX)." },

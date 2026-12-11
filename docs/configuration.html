@@ -97,9 +97,6 @@
     <div class="code-block"><pre><code>{
   "model_mode": "local",
   "backends": {
-    "embed": "qwen3",
-    "rerank": "qwen3",
-    "ner": "gliner",
     "index_llm": "haiku"
   }
 }</code></pre></div>
@@ -190,8 +187,8 @@ source ~/.zshrc</code></pre></div>
       <tbody>
         <tr><td rowspan="2"><b>General</b></td><td>General</td><td>-</td><td>The fields listed below.</td></tr>
         <tr><td>Appearance</td><td>-</td><td>The theme and its color palette.</td></tr>
-        <tr><td rowspan="2"><b>Chat and models</b></td><td>Model mode</td><td>-</td><td>The <code>cloud</code> / <code>hybrid</code> / <code>local</code> dial and, in hybrid, one backend picker per capability.</td></tr>
-        <tr><td>Models</td><td>Chat, Discover, Transcription, Indexing</td><td>The chat-model catalog and its visibility toggles, the on-device model browser, and the speech and index weights you have on disk.</td></tr>
+        <tr><td rowspan="2"><b>Chat and models</b></td><td>Model mode</td><td>-</td><td>The <code>cloud</code> / <code>hybrid</code> / <code>local</code> dial and, in hybrid, the picker of the one-shot writer.</td></tr>
+        <tr><td>Models</td><td>Chat, Discover, Transcription</td><td>The chat-model catalog and its visibility toggles, the on-device model browser, and the speech weights you have on disk.</td></tr>
         <tr><td rowspan="7"><b>Tools and automation</b></td><td>Skills</td><td>-</td><td>Your skill folders.</td></tr>
         <tr><td>Plugins</td><td>-</td><td>Opt-in Python plugins.</td></tr>
         <tr><td>MCP servers</td><td>-</td><td>Local stdio and remote HTTP MCP servers.</td></tr>
@@ -292,13 +289,11 @@ source ~/.zshrc</code></pre></div>
     <h3 id="model-mode-and-flags">Model Mode and Feature Flags</h3>
     <p>These two deserve a note because they behave a little differently from the rest.</p>
     <ul>
-      <li><b>Model Mode</b> changes which stack runs embeddings, reranking, and entity extraction.
-        Switching it prompts a reload so the app re-initializes cleanly in the new mode. In
-        <code>hybrid</code>, you then pick a backend per capability (embed, rerank, NER, index LLM);
-        anything you leave unset falls back to the cloud backend. Each embedder keeps its own index, so
-        switching mode never rebuilds the other one. See <a href="tut-model-modes.html">Model modes</a>.</li>
-      <li><b>Feature Flags</b> toggle features such as hybrid search, the reranker, query rewrite, and
-        prompt caching without editing <code class="path">config.user.json</code>. A toggle is written
+      <li><b>Model Mode</b> changes which chat models the picker shows and where the one-shot writer
+        runs. A change shows a reload banner, so the app starts again in the new mode. In
+        <code>hybrid</code>, you also select the one-shot writer (<code>index_llm</code>). If it has
+        no value, the app uses the cloud backend. See <a href="tut-model-modes.html">Model modes</a>.</li>
+      <li><b>Feature Flags</b> toggle features such as prompt caching and the loop guard without editing <code class="path">config.user.json</code>. A toggle is written
         surgically (only that one boolean changes) and persists immediately, so aligned formatting and
         the rich <code>chat_models</code> shape in your config file are preserved.</li>
     </ul>

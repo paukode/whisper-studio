@@ -198,8 +198,8 @@ bash setup.sh</code></pre></div>
       <li><h4>Creates the venv and installs Python deps</h4><p>Installs <code>python@3.13</code> from
         Homebrew when it is missing, builds an isolated <code class="path">venv/</code> from it, and
         installs from <code class="path">requirements.txt</code> (ripgrep comes from there). The Python
-        must be an arm64 build whose SQLite can load extensions, because vector search uses
-        sqlite-vec; setup stops with an error otherwise. A kept venv gets the same checks on every
+        must be an arm64 build, because the MLX wheels are arm64 only. <code>setup.sh</code> stops with an error
+        if it is not. A kept venv gets the same checks on every
         run. Python packages are reinstalled whenever <code class="path">requirements.txt</code>
         changes. Your default <code>python3</code> and shell config are left untouched.</p></li>
       <li><h4>Fetches Playwright Chromium</h4><p>The Playwright pip package carries no browser, so the
@@ -227,7 +227,7 @@ bash setup.sh</code></pre></div>
         <code class="path">config.user.json</code>, it calls the same <code>seed_user_config()</code>
         the packaged app runs on its first launch. That writes a
         <code class="path">config.user.json</code> holding the first-run defaults: <b>local mode</b>,
-        with the on-device index backends recorded for later. An existing
+        with Claude Haiku recorded as the one-shot writer for Hybrid mode. An existing
         <code class="path">config.user.json</code> is never read or changed. An old
         <code class="path">config.json</code> is not read; the script prints a note about it.</p></li>
       <li><h4>Installs the on-device serving runtime</h4><p>The llama.cpp build that
@@ -253,11 +253,9 @@ bash setup.sh</code></pre></div>
         <kbd>Ctrl</kbd>+<kbd>C</kbd> to stop.</p></li>
     </ol>
 
-    <p><b>No chat, transcription, or index weights are downloaded by setup.</b> Apart from the three
+    <p><b><code>setup.sh</code> downloads no chat weights and no transcription engines.</b> Apart from the three
       always-on speech models above, every model arrives on demand with an in-app progress banner,
-      exactly like the Mac app's first launch: the transcription engines on your first recording, the
-      on-device index weights (Qwen3 embed and rerank, GLiNER, about 5 GB) on your first index build in
-      hybrid or local mode, and chat models when you install them from <b>Settings &rarr; Models &rarr;
+      exactly like the Mac app's first launch: the transcription engines on your first recording, and chat models when you install them from <b>Settings &rarr; Models &rarr;
       Discover</b> (a fresh install ships none).</p>
 
     <div class="callout">
@@ -307,16 +305,17 @@ bash setup.sh</code></pre></div>
     </div>
 
     <h2 id="model-modes">Model modes</h2>
-    <p>Model mode controls <em>where indexing and retrieval run</em>, and which chat models the picker
-      offers: Local only on-device models, Cloud only Bedrock models, Hybrid both. You change it any
+    <p>Model mode controls which chat models the picker offers, and <em>where the one-shot writer
+      runs</em>. In Local mode, the picker offers only on-device models. In Cloud mode, it offers
+      only Bedrock models. In Hybrid mode, it offers both. You change it any
       time under <b>Settings &rarr; Model mode</b> (changing it prompts a reload so the app
       re-initializes).</p>
     <div class="table-wrap"><table>
-      <thead><tr><th>Mode</th><th>Embeddings</th><th>Reranker</th><th>Entity extraction</th><th>On-device weights</th></tr></thead>
+      <thead><tr><th>Mode</th><th>Chat models</th><th>One-shot writer</th><th>On-device weights</th></tr></thead>
       <tbody>
-        <tr><td><b>Cloud</b></td><td>Cohere Embed v4 (Bedrock)</td><td>Cohere Rerank 3.5</td><td>Claude Haiku</td><td>none (lean install)</td></tr>
-        <tr><td><b>Hybrid</b></td><td>per-capability pick</td><td>per-capability pick</td><td>per-capability pick</td><td>downloaded on first index build</td></tr>
-        <tr><td><b>Local</b> (first-run default)</td><td>Qwen3 (on-device)</td><td>Qwen3 Reranker</td><td>GLiNER</td><td>~5 GB index stack on first index build; chat models installed from Discover</td></tr>
+        <tr><td><b>Cloud</b></td><td>Cloud models</td><td>Claude Haiku (Bedrock)</td><td>None (small install)</td></tr>
+        <tr><td><b>Hybrid</b></td><td>Cloud and on-device models</td><td>The model that you select</td><td>The chat models that you install from Discover</td></tr>
+        <tr><td><b>Local</b> (first-run default)</td><td>On-device models</td><td>The active on-device model</td><td>The chat models that you install from Discover</td></tr>
       </tbody>
     </table></div>
 
@@ -329,10 +328,8 @@ bash setup.sh</code></pre></div>
 
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></svg></span>
-      <div class="callout__body"><p><b>Each embedder keeps its own index.</b> Switching modes never
-        rebuilds the other backend's index, so you re-index a folder once under a given backend to search
-        it there. Cohere embed and rerank run in the Bedrock Region you set, like chat (embed through
-        its global profile). Transcription is always on-device (Whisper or Parakeet) in every mode.</p></div>
+      <div class="callout__body"><p>Transcription is always on-device (Whisper or Parakeet) in every
+        mode.</p></div>
     </div>
     <p>For the full picture of how each backend is wired, see
       <a href="tut-model-modes.html">Model modes</a> and the architecture page
@@ -401,7 +398,7 @@ bash setup.sh</code></pre></div>
 
     <h2 id="import-project">Import an existing Claude Code or Codex project</h2>
     <p>If you are coming from Claude Code or the Codex CLI, you do not have to re-create your project
-      setup by hand. Connect the workspace, open <b>Settings &rarr; Import project</b>, and point it
+      setup by hand. Open <b>Settings &rarr; Import project</b>, and point it
       at the project. It migrates:</p>
     <ul>
       <li><b>The instructions file</b>: <code class="path">CLAUDE.md</code> (Claude Code) or

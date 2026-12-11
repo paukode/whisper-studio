@@ -38,26 +38,26 @@
     </figure>
 
     <h2 id="turn-it-on">On by default, in two folders</h2>
-    <p>Memory is <b>on by default</b>. One switch controls it: the "Memory" row. To disable
-      memory, click the "More" button (···) in the chat box, and then click the "Memory" row. You
-      can also type <code>/memory off</code>. The config key of the switch is
-      <code>memory</code>.</p>
+    <p>Memory is <b>on by default</b>. One switch controls it. The Memory chip in the chat box shows
+      the state: "Memory on" or "Memory off". To disable memory, click the chip. Then set the
+      "Memory" switch in the panel to off. You can also type <code>/memory off</code>. The config key of
+      the switch is <code>memory</code>.</p>
     <ul>
       <li>When memory is on, the prompt contains the memory instructions and the indexes of the
         memory files.</li>
       <li>When memory is off, the prompt contains neither. The files stay on disk.</li>
     </ul>
 
-    <p>Memory has two folders. Thus, a fact has a location with or without a workspace:</p>
+    <p>Memory has two folders. Thus, a fact has a location with or without a folder:</p>
     <ul>
-      <li><b>Global</b> memory applies in all workspaces and in a chat with no workspace. It contains facts of you: preferences, role, and feedback on how Claude must work.</li>
-      <li><b>Project</b> memory applies only in the connected workspace. It contains facts of that
-        workspace, for example goals, constraints, decisions, and references.</li>
+      <li><b>Global</b> memory applies in all sessions, also in a session with no folder. It contains facts of you: preferences, role, and feedback on how Claude must work.</li>
+      <li><b>Project</b> memory applies only in the sessions of one folder. It contains facts of that
+        folder, for example goals, constraints, decisions, and references.</li>
     </ul>
 
     <div class="callout">
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg></span>
-      <div class="callout__body"><p>The name of a project folder is the name of the workspace
+      <div class="callout__body"><p>The name of a project folder is the name of the session
         folder and 8 characters from a hash of its full path. Thus, two projects with the same
         folder name have separate memories. Global memory is in a separate folder, and all chats
         share it.</p></div>
@@ -112,8 +112,8 @@ type: user | feedback | project | reference
 
     <h3 id="recall">How the app reads memory</h3>
     <p>The app does not add the fact files to the prompt. On each turn, the app adds only the
-      <code>MEMORY.md</code> indexes: the global index, and the project index when a workspace is
-      connected. When a line of an index applies to your question, Claude reads that fact file
+      <code>MEMORY.md</code> indexes. These are the global index, and the project index when the
+      session has a folder. When a line of an index applies to your question, Claude reads that fact file
       with the <code>Read</code> tool. The app reads maximum 200 lines and 25,000 bytes of each
       index. Thus, keep each line of the index short.</p>
 
@@ -124,10 +124,10 @@ type: user | feedback | project | reference
 
     <h3 id="memory-files">Read and edit the memory files</h3>
     <ol class="steps">
-      <li><h4>Open the viewer</h4><p>Click the "More" button (···) in the chat box. Then click
+      <li><h4>Open the viewer</h4><p>Click the Memory chip in the chat box. Then click
         "Memory files".</p></li>
       <li><h4>Select a file</h4><p>The viewer shows the global memory files and the project memory
-        files.</p></li>
+        files. The Project tab shows the memory of the folder of the current session.</p></li>
       <li><h4>Change the file</h4><p>You can edit or delete the file. You can also move a project
         memory to the global memory. After each change, the app makes the index agree with the
         files.</p></li>
@@ -147,8 +147,8 @@ type: user | feedback | project | reference
     <div class="spec">
       <dt><code class="path">~/.whisper/WHISPER.md</code></dt><dd>Your profile: who you are, your tools, and the style of answer that you like. The assistant changes it only when you ask.</dd>
       <dt><code class="path">~/.whisper/rules/global/rules.md</code></dt><dd>Rules for all projects, one instruction on each line. The app gives default rules (no emoji, no em dashes). The app also reads each other <code>.md</code> file in this folder.</dd>
-      <dt><code class="path">~/.whisper/data/projects/&lt;project&gt;/WHISPER.md</code></dt><dd>The overview of the project: its function, its layout, and how to build and test it. There is one folder for each workspace. The folder name is <code>&lt;folder name&gt;-&lt;8 character hash&gt;</code>, the same name as the memory folder of the project.</dd>
-      <dt><code class="path">~/.whisper/data/projects/&lt;project&gt;/rules/rules.md</code></dt><dd>Rules for that workspace only.</dd>
+      <dt><code class="path">~/.whisper/data/projects/&lt;project&gt;/WHISPER.md</code></dt><dd>The overview of the project: its function, its layout, and how to build and test it. There is one folder for each session folder. The folder name is <code>&lt;folder name&gt;-&lt;8 character hash&gt;</code>, the same name as the memory folder of the project.</dd>
+      <dt><code class="path">~/.whisper/data/projects/&lt;project&gt;/rules/rules.md</code></dt><dd>Rules for the sessions of that folder only.</dd>
     </div>
     <p>In a source install, replace <code class="path">~/.whisper</code> with the checkout
       folder.</p>
@@ -160,10 +160,10 @@ type: user | feedback | project | reference
     <h3 id="remember-this">"Remember this"</h3>
     <p>You can add a rule without the files. Say "remember this", "my rule is", "from now on", or
       "do not do that again". The assistant writes your words as one line in the
-      <code>rules.md</code> of the connected project. If the folder is missing, the assistant makes
+      <code>rules.md</code> of the project of the session. If the folder is missing, the assistant makes
       it.</p>
     <p>If you add "always", "everywhere", "all the time", or "in every project", the line goes to
-      the global <code>rules.md</code>. With no workspace connected, a rule also goes to the global
+      the global <code>rules.md</code>. In a session with no folder, a rule also goes to the global
       file. The assistant tells you the name of the file in one line. The rule applies from the next
       turn.</p>
     <p>The assistant keeps rules and facts apart. A rule says how the assistant must act
@@ -186,13 +186,30 @@ type: user | feedback | project | reference
 
     <p>You can edit these files in two ways:</p>
     <ol class="steps">
-      <li><h4>The editor in the app</h4><p>Connect a workspace. Click the "More" button (···) in
-        the chat box. Then click "Project memory". The row shows only when a workspace is connected.
-        The editor opens the <code>WHISPER.md</code> of the connected project.</p></li>
+      <li><h4>The editor in the app</h4><p>Open a session in a folder. Click the Memory chip in the
+        chat box. Then click "Project memory". The editor opens the <code>WHISPER.md</code> of the
+        folder of the session. In a session with no folder, the panel shows "No project memory: this
+        session has no folder."</p></li>
       <li><h4>A text editor</h4><p>The files are Markdown files in the user folder. Open them in a
         text editor and save them. The next turn reads the new text. You do not restart the
         app.</p></li>
     </ol>
+    <h3 id="project-memory-editor">The Project memory editor</h3>
+    <p>The editor shows the text with its format, not the Markdown marks. It saves the text as
+      Markdown in the <code>WHISPER.md</code> of the project. The line below the title shows the
+      path of the file.</p>
+    <p>The toolbar has these buttons: Heading, Bold, Italic, Bulleted list, Numbered list, Code,
+      Undo, and Redo.</p>
+    <ol class="steps">
+      <li><h4>Change the text</h4><p>Type in the editor. The status shows "Unsaved changes".</p></li>
+      <li><h4>Save the file</h4><p>Click <b>Save</b>. The status shows "Saved". The next turn reads
+        the new text.</p></li>
+      <li><h4>Close the editor</h4><p>Click <b>Cancel</b>. When there are no changes, the button
+        shows <b>Close</b>.</p></li>
+    </ol>
+    <p>If you close the editor with unsaved changes, the editor shows "Discard your changes?". Click
+      <b>Keep editing</b> to go back to the text. Click <b>Discard</b> to close the editor without a
+      save.</p>
 
     <h3 id="agents-md">If your repository has an AGENTS.md file</h3>
     <p>You do not change it. The app reads an <code>AGENTS.md</code> at the workspace root on
@@ -214,8 +231,8 @@ type: user | feedback | project | reference
     <p>The data folder is <code class="path">~/.whisper/data</code> for the Mac app, and <code
       class="path">data/</code> in the checkout for a source install.</p>
     <div class="spec">
-      <dt><code class="path">data/memory/</code></dt><dd>Global memory: the fact files and the <code>MEMORY.md</code> index, for all workspaces and for a chat with no workspace.</dd>
-      <dt><code class="path">data/projects/&lt;project&gt;/memory/</code></dt><dd>Project memory: the fact files and the <code>MEMORY.md</code> index of one workspace. The same project folder contains the sessions of that workspace.</dd>
+      <dt><code class="path">data/memory/</code></dt><dd>Global memory: the fact files and the <code>MEMORY.md</code> index, for all sessions, also for a session with no folder.</dd>
+      <dt><code class="path">data/projects/&lt;project&gt;/memory/</code></dt><dd>Project memory: the fact files and the <code>MEMORY.md</code> index of one session folder. The same project folder contains the sessions of that folder.</dd>
       <dt><code class="path">projects/&lt;project&gt;/</code></dt><dd>The <code>WHISPER.md</code> of the project and its <code class="path">rules/</code> folder, next to the project memory. The global files are <code class="path">WHISPER.md</code> and <code class="path">rules/global/</code> in the user folder.</dd>
       <dt><code class="path">server/memory/</code></dt><dd>The code of the memory system: the folders, the index, the memory instructions, the secret scan, and the Memory viewer.</dd>
     </div>
