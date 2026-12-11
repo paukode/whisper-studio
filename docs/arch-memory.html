@@ -98,24 +98,49 @@ type: user | feedback | project | reference
     </table></div>
 
     <h3 id="what-to-save">What the assistant saves</h3>
-    <p>The memory instructions tell the model when to save a fact. The model saves a fact that it
-      learns in a session and that will be important in a subsequent session. Examples are:</p>
+    <p>The memory instructions (<code>instructions()</code> in
+      <code class="path">server/memory/memdir.py</code>) tell the model to save a fact immediately
+      when one of these occurs:</p>
     <ul>
-      <li>A decision and its reason.</li>
-      <li>A correction of how the assistant worked.</li>
-      <li>A constraint.</li>
-      <li>A pointer to a system or a document.</li>
-      <li>A fact that the user asks the assistant to keep.</li>
+      <li>The user tells it something about their role, their knowledge, or their preferences.</li>
+      <li>The user corrects its approach, or confirms that an approach worked (a
+        <code>feedback</code> fact).</li>
+      <li>The user tells it a decision, a deadline, or a constraint.</li>
+      <li>The user points it to an outside system.</li>
+      <li>The user tells it to remember something that is true.</li>
+      <li>The work gives a result that a later session needs: a root cause, a setup that works, or
+        an approach that failed.</li>
     </ul>
-    <p>Before it saves, the model looks in the index for a file on the same subject and updates
-      that file.</p>
+    <p>A fact about the user goes to global memory. A fact about the folder of the session goes
+      to project memory. Before it saves, the model looks in the index for a file on the same
+      subject and updates that file. It writes each date as an absolute date. When the user tells
+      it to forget a fact, or a fact is wrong, it corrects or deletes the file and its index
+      line.</p>
     <p>The instructions also tell the model what not to save:</p>
     <ul>
-      <li>A rule or a behavior that the user tells it to obey. That goes to <code>Remember</code>.</li>
-      <li>Data that the workspace files or git already record.</li>
+      <li>An explicit rule (always, never, from now on). That goes to <code>Remember</code>. A
+        correction that the user did not state as a rule is a <code>feedback</code> fact.</li>
+      <li>Data that the code, git, or <code>WHISPER.md</code> already record.</li>
       <li>The steps or the status of the current task.</li>
+      <li>Information that is important only in the current conversation.</li>
       <li>A secret (a password, a key, a token).</li>
     </ul>
+    <h3 id="memory-check">The memory check at the end of a turn</h3>
+    <p>The instructions alone do not make the model save. Thus, the runner
+      (<code class="path">server/chat/engine/runner.py</code>) calls <code>nudge()</code> in
+      <code class="path">server/memory/turn_check.py</code> before a chat turn ends. The check
+      sends the turn back one time when all these conditions are true:</p>
+    <ul>
+      <li>Memory is on.</li>
+      <li>The turn did 5 or more rounds of tool calls (<code>MIN_TOOL_ROUNDS</code>).</li>
+      <li>The turn wrote no file in a memory folder and recorded no rule with
+        <code>Remember</code>.</li>
+      <li>The turn is not an agent run, and it is not the last round.</li>
+      <li>The turn was not sent back by the check before.</li>
+    </ul>
+    <p>The check adds an engine row (<code>[completion gate] [memory check] ...</code>). The model
+      then saves a fact or ends the turn with no more text. The check costs one more round, only on
+      long turns that saved nothing.</p>
     <p>A fact was true when the assistant wrote it. The instructions tell the model to make sure
       that a file, a function or a setting that a fact names still exists.</p>
 
@@ -131,7 +156,8 @@ type: user | feedback | project | reference
     </ul>
 
     <h3 id="removed">What the app does not do</h3>
-    <p>The app has no <code>Memory</code> tool. It has no background job that writes memory: no
+    <p>The app has no <code>Memory</code> tool. It has no background job that writes memory (the
+      memory check sends a turn back to the same model, in the same turn): no
       extraction after a turn, no learning review, and no automatic consolidation. It keeps no
       summary for each session, and no model selects memory files before a turn. The feature
       flags <code>auto_memory</code>, <code>session_memory</code>, <code>dream_consolidation</code>

@@ -99,16 +99,39 @@ type: user | feedback | project | reference
     <p>A write or a delete in a memory folder shows no approval card in all permission modes. It
       also works in plan mode. If the content contains a secret (a password, a key, or a token),
       the app refuses the write.</p>
-    <p>The memory instructions tell Claude to save a fact that will be important in a later
-      session. Examples are a decision and its reason, a correction, a constraint, and a fact that
-      you ask Claude to keep. The instructions tell Claude not to save these items:</p>
+    <p>The memory instructions tell Claude to save a fact immediately when one of these occurs:</p>
     <ul>
-      <li>Data that the workspace files or git already record.</li>
-      <li>The steps or the status of the current task.</li>
-      <li>A secret.</li>
-      <li>A rule that you tell Claude to obey. A rule goes to your rules files. Refer to
-        <a href="#remember-this">"Remember this"</a>.</li>
+      <li>You tell Claude something about your role, your knowledge, or your preferences.</li>
+      <li>You correct the approach of Claude, or you confirm that an approach worked. This is a
+        <code>feedback</code> fact.</li>
+      <li>You tell Claude a decision, a deadline, or a constraint.</li>
+      <li>You point Claude to an outside system: a dashboard, a ticket, a document, or a
+        database.</li>
+      <li>You tell Claude to remember something that is true.</li>
+      <li>The work gives a result that a later session needs: a root cause, a setup that works,
+        or an approach that failed.</li>
     </ul>
+    <p>A fact about you, or about how you work in every project, goes to global memory. A fact
+      about the folder of the session goes to project memory. A session with no folder saves only
+      global facts.</p>
+    <p>Before Claude saves, it looks for a fact on the same subject and updates that file. It
+      writes each date as an absolute date. When you tell Claude to forget a fact, it deletes the
+      file and its index line. When a fact is wrong, Claude corrects or deletes it.</p>
+    <p>The instructions tell Claude not to save these items:</p>
+    <ul>
+      <li>Data that the code, git, or <code>WHISPER.md</code> already record.</li>
+      <li>The steps or the status of the current task.</li>
+      <li>Information that is important only in the current chat.</li>
+      <li>A secret.</li>
+      <li>A rule that you state (always, never, from now on). A rule goes to your rules files.
+        Refer to <a href="#remember-this">"Remember this"</a>.</li>
+    </ul>
+    <h3 id="memory-check">The memory check at the end of a turn</h3>
+    <p>A turn can end with no saved fact. Thus, the app does a check before a chat turn ends. If
+      the turn did 5 or more rounds of tool calls and wrote no memory file and no rule, the app
+      sends the turn back to Claude one time. Claude then saves a fact that a later session needs,
+      or ends the turn. You see no more text. Short turns, agent runs, and turns with memory off
+      do not get the check.</p>
 
     <h3 id="recall">How the app reads memory</h3>
     <p>The app does not add the fact files to the prompt. On each turn, the app adds only the
@@ -124,13 +147,17 @@ type: user | feedback | project | reference
 
     <h3 id="memory-files">Read and edit the memory files</h3>
     <ol class="steps">
-      <li><h4>Open the viewer</h4><p>Click the Memory chip in the chat box. Then click
+      <li><h4>Open the Memory dialog</h4><p>Click the Memory chip in the chat box. Then click
         "Memory files".</p></li>
-      <li><h4>Select a file</h4><p>The viewer shows the global memory files and the project memory
-        files. The Project tab shows the memory of the folder of the current session.</p></li>
-      <li><h4>Change the file</h4><p>You can edit or delete the file. You can also move a project
-        memory to the global memory. After each change, the app makes the index agree with the
-        files.</p></li>
+      <li><h4>Select a tab</h4><p>The Global tab shows the global facts. The Project tab shows the
+        facts of the folder of the current session. Each row shows the name, the type, and the
+        description of a fact.</p></li>
+      <li><h4>Open a fact</h4><p>Click a row. The editor shows the header as fields (Name, Type,
+        Description) and the text of the fact as formatted text.</p></li>
+      <li><h4>Change the fact</h4><p>Change the fields or the text. Then click <b>Save</b>. The app
+        saves the file as markdown with its header. To go back without a save, click
+        <b>Cancel</b>. You can also delete the fact, or move a project fact to global memory.
+        After each change, the app makes the index agree with the files.</p></li>
     </ol>
     <h2 id="whisper-md">WHISPER.md and rules: your instructions</h2>
     <p>Claude writes the memory files above. The files in this section are your files. The app adds
