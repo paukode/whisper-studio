@@ -1,11 +1,10 @@
-"""Switching workspaces must drop state scoped to the old workspace.
+"""A session's shell cwd belongs to the session, not to the folder the UI shows.
 
-`connect_workspace` used to clear only the undo copies. The per-session cwd
-(`server.cwd_tracker`) survived the switch, so after moving to a new
-workspace read-only commands kept running in the OLD folder. These tests pin
-that a real switch resets it, while the initial connect / reconnect to the
-same path leaves it alone. Task worktrees are not state of this kind: git
-holds them per repository (tests/test_worktree_lookup.py).
+A session works in its own folder (server/workspace/state.py
+bind_session_folder), so connecting another folder in the UI, or
+disconnecting, must not reset the cwd of any session: a session running in
+the background would otherwise lose its `cd` mid-turn. Task worktrees are not
+state of this kind: git holds them per repository (tests/test_worktree_lookup.py).
 """
 
 import os
@@ -26,7 +25,7 @@ def _reset_registries():
     cwd_tracker._session_cwd.clear()
 
 
-def test_switch_clears_session_cwd(monkeypatch, tmp_path):
+def test_a_switch_keeps_every_session_cwd(monkeypatch, tmp_path):
     _isolate_config(monkeypatch, tmp_path)
     _reset_registries()
 
@@ -35,21 +34,13 @@ def test_switch_clears_session_cwd(monkeypatch, tmp_path):
     ws_a.mkdir()
     ws_b.mkdir()
 
-    # Initial connect to A.
     real_a = connect_workspace(str(ws_a))
-
-    # Seed per-session cwd (pointing into A).
     update_cwd("sess1", real_a)
-    assert get_cwd("sess1", str(ws_b)) == real_a  # persisted before the switch
 
-    # Switch to B — an actual workspace change.
     real_b = connect_workspace(str(ws_b))
     assert real_b != real_a
-
-    # Per-session cwd is cleared: get_cwd falls back to the passed default
-    # (the new workspace), NOT the stale A path.
-    assert get_cwd("sess1", real_b) == real_b
-    assert get_cwd("sess1", real_b) != real_a
+    # sess1 works in A whatever the UI shows: its cwd stays.
+    assert get_cwd("sess1", real_b) == real_a
 
 
 def test_reconnect_same_path_keeps_state(monkeypatch, tmp_path):
@@ -71,20 +62,12 @@ def test_reconnect_same_path_keeps_state(monkeypatch, tmp_path):
     assert get_cwd("sess1", real) == str(sub)  # unchanged
 
 
-def test_disconnect_then_connect_a_different_workspace_clears_state(monkeypatch, tmp_path):
-    """Report item #9: connect_workspace's switch check requires a truthy
-    `previous` path. Disconnecting nulls that path out FIRST, so reconnecting
-    to a different workspace afterward used to see `previous=None` and skip
-    the clear entirely — a stale cwd from the disconnected workspace kept
-    resolving commands there even after moving to an unrelated one."""
+def test_a_disconnect_keeps_every_session_cwd(monkeypatch, tmp_path):
     _isolate_config(monkeypatch, tmp_path)
     _reset_registries()
 
     ws_a = tmp_path / "ws_a"
-    ws_b = tmp_path / "ws_b"
     ws_a.mkdir()
-    ws_b.mkdir()
-
     real_a = connect_workspace(str(ws_a))
     update_cwd("sess1", real_a)
 
@@ -94,9 +77,7 @@ def test_disconnect_then_connect_a_different_workspace_clears_state(monkeypatch,
 
     asyncio.run(ws_disconnect())
 
-    real_b = connect_workspace(str(ws_b))
-    assert real_b != real_a
-    assert get_cwd("sess1", real_b) == real_b  # not the stale A path
+    assert get_cwd("sess1", str(tmp_path)) == real_a
 
 
 def test_initial_connect_does_not_crash_with_no_prior_config(monkeypatch, tmp_path):

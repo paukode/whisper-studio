@@ -253,10 +253,10 @@ def stale_workspace_refusal(
     """
     if WORKSPACE_ROOT_KEY not in payload or not spec.binds_workspace(payload):
         return None
-    from server.workspace.state import load_workspace_config
+    from server.workspace.state import connected_root
 
     raised_in = payload.get(WORKSPACE_ROOT_KEY) or None
-    current = load_workspace_config().get("path") or None
+    current = connected_root()
     if _same_root(raised_in, current):
         return None
     if raised_in is None:

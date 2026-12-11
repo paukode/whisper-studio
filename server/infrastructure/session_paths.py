@@ -25,11 +25,13 @@ A project folder is named after the workspace folder plus 8 characters from a
 hash of its full path, so two workspaces with the same folder name do not
 share one.
 
-A session lives in one home for its whole life: the project of the workspace
-that was connected when the session was first stored, or ``sessions/`` when
-none was. A later change of workspace does not move it. The home is on disk
-(the session's folder or its .jsonl file), so no database says where a
-session is.
+A session lives in one home: the project of the folder it was started in,
+or ``sessions/`` for a session with no folder. That folder is the session's
+folder: every turn of the session works in it, whatever folder the UI shows
+(server/workspace/state.py ``bind_session_folder``). Connecting another
+folder does not move a session; only ``move_session`` does, and the files of
+the session go with it. The home is on disk (the session's folder or its
+.jsonl file), so no database says where a session is.
 
 Every writer of a per-session or per-project file gets its path here: the
 session store, scratch folders (server/workspace/paths.py), agent journals
@@ -205,19 +207,78 @@ def _connected_workspace() -> str | None:
 
 def home_of(session_id: str | None, ws_path: str | None = None) -> str:
     """The home of a session. A session that is not on disk yet gets its
-    home here: the project of ``ws_path`` (default: the workspace connected
-    now), or ``sessions/`` with none. The session's folder is made at once,
-    so the home is on disk from then on."""
+    home here: the project of ``ws_path``, or ``sessions/`` when ``ws_path``
+    is "" (no folder). With ``ws_path`` None the folder is the workspace of
+    the current call (get_workspace_path). The session's folder is made at
+    once, so the home is on disk from then on."""
     found = find_home(session_id)
     if found:
         return found
     name = safe_id(session_id)
-    workspace = ws_path or _connected_workspace()
+    workspace = _connected_workspace() if ws_path is None else ws_path
     home = project_dir(workspace) if workspace else sessions_root()
     os.makedirs(os.path.join(home, name), exist_ok=True)
     with _lock:
         _homes[(data_root(), name)] = home
     return home
+
+
+def folder_of_home(home: str) -> str:
+    """The folder whose sessions ``home`` holds: the workspace path of a
+    project folder, or "" for ``sessions/``."""
+    if os.path.realpath(home) == os.path.realpath(sessions_root()):
+        return ""
+    return project_workspace(home)
+
+
+def folder_from_client(value) -> str:
+    """The folder a client names for a new session: an existing directory,
+    canonical, or "" (no folder) for anything else."""
+    if not isinstance(value, str) or not value.strip():
+        return ""
+    path = os.path.realpath(os.path.expanduser(value.strip()))
+    return path if os.path.isdir(path) else ""
+
+
+def session_folder(session_id: str | None) -> str | None:
+    """The folder of a stored session ("" when it has no folder), or None
+    when the session is not on disk."""
+    home = find_home(session_id)
+    if home is None:
+        return None
+    return folder_of_home(home)
+
+
+def move_session(session_id: str | None, ws_path: str) -> str:
+    """Move a stored session, its file and its folder (scratch, subagents,
+    tool results, requests, rewind copies, versions), to the home of
+    ``ws_path`` ("" for no folder). Returns the new home. The memory, the
+    rules and the WHISPER.md of a project belong to the project, not to one
+    session, so they stay. Raises FileNotFoundError when the session is not
+    on disk and FileExistsError when the target already holds a session with
+    this id. The caller holds the session (session_store.locked) and makes
+    sure no turn of it runs."""
+    home = find_home(session_id)
+    if home is None:
+        raise FileNotFoundError(f"No stored session {session_id}")
+    target = project_dir(ws_path) if ws_path else sessions_root()
+    if os.path.realpath(target) == os.path.realpath(home):
+        return home
+    name = safe_id(session_id)
+    os.makedirs(target, exist_ok=True)
+    moves = [
+        (os.path.join(home, n), os.path.join(target, n))
+        for n in (name + SESSION_SUFFIX, name)
+        if os.path.exists(os.path.join(home, n))
+    ]
+    for _src, dst in moves:
+        if os.path.exists(dst):
+            raise FileExistsError(f"{dst} already exists")
+    for src, dst in moves:
+        shutil.move(src, dst)
+    with _lock:
+        _homes[(data_root(), name)] = target
+    return target
 
 
 def session_dir(session_id: str | None) -> str:

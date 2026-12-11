@@ -144,24 +144,38 @@ def test_an_unattended_agent_cannot_open_a_folder(ws):
 
 def test_open_folder_now_switches_like_a_ui_connect(ws, monkeypatch, tmp_path):
     """open_folder_now used to write the config itself: the git and file-tree
-    watchers kept pointing at the old folder and the old cwds survived."""
+    watchers kept pointing at the old folder."""
     S, home = ws
     pointed: dict = {}
-    cleared: list = []
     monkeypatch.setattr(S, "_point_git_watcher_at", lambda p: pointed.update(git=p))
     monkeypatch.setattr(S, "_point_workspace_watcher_at", lambda p: pointed.update(tree=p))
-    monkeypatch.setattr(S, "clear_workspace_scoped_state", lambda: cleared.append(True))
     a = os.path.realpath(str(home / "Documents" / "notes"))
     b = os.path.realpath(str(home / "Documents" / "ml-ops"))
     S.connect_workspace(a)
-    cleared.clear()
 
     out = json.loads(E.open_folder_now(b))
 
     assert out["opened"] is True and out["path"] == b
     assert S.get_workspace_path() == b
     assert pointed == {"git": b, "tree": b}
-    assert cleared == [True]
+
+
+def test_a_turn_goes_on_in_the_folder_it_opens(ws, monkeypatch):
+    """In a session's turn, OpenFolder makes the folder the turn's workspace
+    for the rest of the turn (the chat route then moves the session there)."""
+    S, home = ws
+    monkeypatch.setattr(S, "_point_git_watcher_at", lambda p: None)
+    monkeypatch.setattr(S, "_point_workspace_watcher_at", lambda p: None)
+    a = os.path.realpath(str(home / "Documents" / "notes"))
+    b = os.path.realpath(str(home / "Documents" / "ml-ops"))
+    token = S.bind_session_folder("s-open", a)
+    try:
+        json.loads(E.open_folder_now(b))
+        bound = S.session_folder_binding()
+        assert S.get_workspace_path() == b
+        assert (bound.start, bound.path) == (a, b)
+    finally:
+        S.unbind_session_folder(token)
 
 
 def test_a_folder_the_app_may_not_read_is_refused(ws, monkeypatch):

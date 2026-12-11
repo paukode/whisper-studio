@@ -174,7 +174,7 @@ def workspace_lost_message() -> str | None:
     turn that began with no workspace is never released. Neither is a pinned
     run (a per-task override): it keeps its own root, see get_workspace_path.
     """
-    if _WS_OVERRIDE.get():
+    if _WS_OVERRIDE.get() or _SESSION_FOLDER.get() is not None:
         return None
     latch = _TURN_LATCH.get()
     current = load_workspace_config().get("path")
@@ -263,12 +263,60 @@ def get_workspace_override() -> str | None:
     return _WS_OVERRIDE.get()
 
 
+@dataclass
+class SessionFolder:
+    """The folder a session's turn works in: the session's own folder
+    (session_paths.session_folder), not the folder the UI shows.
+
+    ``path`` is None for a session with no folder. ``start`` is the folder
+    the turn began in. A folder a tool of the turn opens (OpenFolder) becomes
+    ``path`` for the rest of the turn, and the session moves into it when the
+    turn ends (the chat route). The object is shared by every copy of the
+    context, so the worker threads of the turn see the change.
+    """
+
+    session_id: str
+    path: str | None
+    start: str | None
+
+
+_SESSION_FOLDER: _ContextVar[SessionFolder | None] = _ContextVar("session_folder", default=None)
+
+
+def bind_session_folder(session_id: str, path: str | None):
+    """Make ``path`` (None or "" for no folder) the workspace of every call in
+    this context: a turn of the session, a scheduled run, a headless run.
+    Returns the token for unbind_session_folder."""
+    path = path or None
+    return _SESSION_FOLDER.set(SessionFolder(session_id=session_id, path=path, start=path))
+
+
+def unbind_session_folder(token) -> None:
+    _SESSION_FOLDER.reset(token)
+
+
+def session_folder_binding() -> SessionFolder | None:
+    """The session folder of the current context, or None outside a turn."""
+    return _SESSION_FOLDER.get()
+
+
+def connected_root() -> str | None:
+    """The root a call of the current context works in, with no turn latch:
+    the session's folder inside a turn, else the folder connected in the UI."""
+    bound = _SESSION_FOLDER.get()
+    if bound is not None:
+        return bound.path
+    return load_workspace_config().get("path") or None
+
+
 def get_workspace_path() -> str | None:
     """The workspace the current call resolves against.
 
     A per-task override (a worktree-isolated agent, a pinned workflow run)
     wins: that work is frozen to its own root at launch and belongs to the
-    session, so a later disconnect does not redirect or stop it. Otherwise
+    session, so a later disconnect does not redirect or stop it. Next the
+    session's folder (bind_session_folder): a turn works in the folder of
+    its own session, whatever the UI connects while it runs. Outside a turn,
     the connected workspace, except that a turn whose workspace the user let
     go of mid-turn sees none (workspace_lost_message says why), so its
     remaining tool calls cannot act on a folder that was disconnected or on
@@ -277,6 +325,9 @@ def get_workspace_path() -> str | None:
     override = _WS_OVERRIDE.get()
     if override:
         return override
+    bound = _SESSION_FOLDER.get()
+    if bound is not None:
+        return bound.path
     path = load_workspace_config().get("path")
     if _released(_TURN_LATCH.get(), path):
         return None
@@ -483,29 +534,6 @@ def record_save_location(path: str) -> None:
     _write_json_atomically(SAVE_LOCATIONS_PATH, saved)
 
 
-def clear_workspace_scoped_state() -> None:
-    """Drop state scoped to a workspace that is going away.
-
-    Without this, per-session shell cwds keep running read-only commands in
-    the old folder. (Task worktrees need no reset: git holds them, per
-    repository, see worktree_lookup.find_worktree.)
-    Called both on an actual workspace switch (connect_workspace) and on
-    disconnect, disconnecting represents "no workspace connected" regardless
-    of what gets connected next, so it must not defer this to whatever
-    connect happens to follow. A disconnect immediately followed by
-    reconnecting to a DIFFERENT path used to skip this entirely: connect's own
-    switch check only fires on a truthy `previous`, and disconnect had
-    already nulled it out.
-
-    The cwd reset goes through cwd_tracker.clear_all, which also retires every
-    command still running: one that finishes after this point cannot write
-    the old workspace's cwd back and leak it into the next workspace.
-    """
-    from server import cwd_tracker
-
-    cwd_tracker.clear_all()
-
-
 def _point_git_watcher_at(path: str | None) -> None:
     # Re-target the git file watcher so its cache invalidates on the new
     # repo's branch/HEAD changes and the SSE subscribers (panel, terminal
@@ -535,15 +563,14 @@ def disconnect_workspace() -> list[str]:
     never waits on anything a running turn holds. It stops no turn and kills
     no process a session started: terminals, background shells, previews,
     LSP servers and pinned agent runs belong to the session and keep running.
-    A turn that is still running finds out at its next workspace tool call,
-    which is refused (workspace_lost_message).
+    A session's turn keeps working in its own folder (bind_session_folder);
+    only a call outside a session turn sees the change.
     """
     previous, damage = _set_connected_path(None, replace_damaged=True)
     if previous:
         _release_workspace()
     warnings: list[str] = [damage] if damage else []
     for label, step in (
-        ("session shell state", clear_workspace_scoped_state),
         ("git watcher", lambda: _point_git_watcher_at(None)),
         ("workspace watcher", lambda: _point_workspace_watcher_at(None)),
     ):
@@ -602,12 +629,8 @@ def connect_workspace(
     if switched and by_user:
         _release_workspace()
     save_recent_workspace(real)
-    # On an ACTUAL workspace change, drop state scoped to the old workspace so
-    # it can't bleed into the new one. Without this, per-session shell cwds keep
-    # running read-only commands in the old folder. Skip on the initial connect
-    # / reconnect to the same path so we don't needlessly wipe live session state.
-    if switched:
-        clear_workspace_scoped_state()
+    # The shell cwds stay: each belongs to a session, and a session works in
+    # its own folder (bind_session_folder), not in the one connected here.
     _point_git_watcher_at(real)
     _point_workspace_watcher_at(real)
     return real

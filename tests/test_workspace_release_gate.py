@@ -434,7 +434,17 @@ def _switch_then_route(ws_b):
     return route
 
 
-def test_a_scheduled_run_is_refused_after_a_switch(ws_a, ws_b, monkeypatch):
+def _store_session_in(session_id: str, folder) -> None:
+    from server.infrastructure import sessions
+
+    session = sessions.new_session(session_id)
+    session.workspace_path = os.path.realpath(folder)
+    sessions.store_session(session)
+
+
+def test_a_scheduled_run_keeps_its_session_folder_after_a_switch(ws_a, ws_b, monkeypatch):
+    """A scheduled run works in the folder of its session: a switch in the UI
+    mid-run neither stops it nor sends its tools to the other folder."""
     import server.cron_history as H
     import server.cron_scheduler as C
     import server.infrastructure.config as CFG
@@ -472,18 +482,19 @@ def test_a_scheduled_run_is_refused_after_a_switch(ws_a, ws_b, monkeypatch):
         recorded["status"] = status
 
     monkeypatch.setattr(C, "_push_result", fake_push)
+    _store_session_in(job["session_id"], ws_a)
     connect_workspace(str(ws_a))
 
     asyncio.run(C._execute_cron_prompt(job["id"]))
 
     assert recorded.get("status") == "ok"
     assert (ws_b / "build" / "out.txt").exists(), "the scheduled run deleted B's file"
-    assert "No workspace connected" in _replayed_result(fake_bedrock)
+    assert "No workspace connected" not in _replayed_result(fake_bedrock)
 
 
-def test_a_headless_run_is_refused_after_a_switch(ws_a, ws_b, monkeypatch):
-    """An unpinned headless run (the agent wake) is latched: after the user
-    switches to B, the delete is refused instead of acting on B."""
+def test_a_headless_run_keeps_its_session_folder_after_a_switch(ws_a, ws_b, monkeypatch):
+    """An unpinned headless run (the agent wake) works in the folder of its
+    session: after the user switches to B, its delete never acts on B."""
     from server.approval.bootstrap import register_defaults
     from server.exec.headless import run_headless_turn
     from server.infrastructure import config as config_mod
@@ -497,6 +508,7 @@ def test_a_headless_run_is_refused_after_a_switch(ws_a, ws_b, monkeypatch):
         lambda: {"chat_models": {"sonnet": "test-model"}, "default_chat_model": "sonnet"},
     )
     monkeypatch.setattr(te, "route_tool", _switch_then_route(ws_b))
+    _store_session_in("sess-headless-release", ws_a)
     connect_workspace(str(ws_a))
 
     async def collect():
@@ -516,4 +528,4 @@ def test_a_headless_run_is_refused_after_a_switch(ws_a, ws_b, monkeypatch):
     assert "approval_request" not in kinds and "workspace_prompt" not in kinds, kinds
     assert events[-1]["status"] == "completed", events[-1]
     assert (ws_b / "build" / "out.txt").exists()
-    assert "No workspace connected" in _replayed_result(fake_bedrock)
+    assert "No workspace connected" not in _replayed_result(fake_bedrock)

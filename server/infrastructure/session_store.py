@@ -153,6 +153,15 @@ def read_file(path: str, fallback_id: str = "") -> Session:
     return session
 
 
+def read_session(path: str, fallback_id: str = "") -> Session:
+    """The session in the file at ``path`` as the app uses it: its folder is
+    the folder of the home the file is in (session_paths), never what an
+    older file says. read_file gives the file as it is."""
+    session = read_file(path, fallback_id)
+    session.workspace_path = session_paths.folder_of_home(os.path.dirname(path))
+    return session
+
+
 def exists(session_id: str) -> bool:
     home = session_paths.find_home(session_id)
     return bool(home) and os.path.isfile(
@@ -166,7 +175,7 @@ def load(session_id: str) -> Session | None:
     if not exists(session_id):
         return None
     try:
-        return read_file(session_paths.session_file(session_id), session_id)
+        return read_session(session_paths.session_file(session_id), session_id)
     except FileNotFoundError:
         return None
 
@@ -222,8 +231,13 @@ def stamp_ids(rows: list) -> int:
 
 def save(session: Session) -> str:
     """Write the session to its file and return the path. A session that is
-    not on disk yet gets its home now (session_paths.home_of)."""
+    not on disk yet gets its home now: the project of its ``workspace_path``,
+    or ``sessions/`` when that is "" (session_paths.home_of). After the write
+    ``workspace_path`` is the folder of the home the file is in."""
+    if session_paths.find_home(session.id) is None:
+        session_paths.home_of(session.id, session.workspace_path or "")
     path = session_paths.session_file(session.id)
+    session.workspace_path = session_paths.folder_of_home(os.path.dirname(path))
     write_file(session, path)
     return path
 

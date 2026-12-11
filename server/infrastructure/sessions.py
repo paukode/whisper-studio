@@ -191,7 +191,7 @@ def rebuild_index() -> int:
     sessions: list[Session] = []
     for name, path in session_store.stored():
         try:
-            sessions.append(session_store.read_file(path, name))
+            sessions.append(session_store.read_session(path, name))
         except (OSError, ValueError) as e:
             log.error("session index: %s is not readable and is left out (%s)", path, e)
     with _get_conn() as conn:
@@ -218,7 +218,7 @@ def sync_index() -> tuple[int, int]:
         if name in known:
             continue
         try:
-            session = session_store.read_file(path, name)
+            session = session_store.read_session(path, name)
         except (OSError, ValueError) as e:
             log.error("session index: %s is not readable and is left out (%s)", path, e)
             continue
@@ -256,7 +256,17 @@ def session_to_dict(session: Session) -> dict:
 
 def list_session_summaries() -> list[dict]:
     """Sidebar rows for every session, newest first, from the index alone:
-    no session file is opened for the list."""
+    no session file is opened for the list. ``folderMissing`` marks a
+    session whose folder is no longer on disk (moved or deleted)."""
+    exists: dict[str, bool] = {}
+
+    def missing(path: str) -> bool:
+        if not path:
+            return False
+        if path not in exists:
+            exists[path] = os.path.isdir(path)
+        return not exists[path]
+
     with _get_conn() as conn:
         rows = conn.execute(
             """
@@ -276,6 +286,7 @@ def list_session_summaries() -> list[dict]:
             "segmentCount": int(r["segment_count"] or 0),
             "chatCount": int(r["chat_count"] or 0),
             "workspacePath": r["workspace_path"] or "",
+            "folderMissing": missing(r["workspace_path"] or ""),
             "pinned": bool(r["pinned"]),
             "archived": bool(r["archived"]),
         }
@@ -694,19 +705,18 @@ def ensure_cron_inbox() -> str:
     return CRON_INBOX_ID
 
 
-def record_session_workspace(session_id: str, path: str) -> None:
-    """Remember the folder a session's chat turn ran in, which the sidebar's
-    "Open workspace in" opens. This is the field's only writer: client saves
-    never touch it. It writes only on a change, leaves updated_at alone, and
-    never stores a session, so an id with no stored session records nothing.
-    The session's home folder does not move with it
-    (server/infrastructure/session_paths.py)."""
+def move_stored_session(session_id: str, folder: str) -> Session:
+    """Move a stored session to ``folder`` ("" for no folder) with all of its
+    files (session_paths.move_session) and index it again. Returns the moved
+    session. The caller makes sure no turn of the session runs."""
     with session_store.locked(session_id):
+        if load_session(session_id) is None:
+            raise FileNotFoundError(f"No stored session {session_id}")
+        session_paths.move_session(session_id, folder)
         session = load_session(session_id)
-        if session is None or session.workspace_path == path:
-            return
-        session.workspace_path = path
-        store_session(session)
+        with _get_conn() as conn:
+            _index_row(conn, session)
+    return session
 
 
 def update_session(session_id: str, change) -> Session | None:
@@ -864,14 +874,16 @@ def _upsert_session(
     chat_history_frontend: list,
     speaker_names: dict,
     history_rev: int = 0,
+    folder: str = "",
 ) -> SaveResult:
     """Store a client save, merging backend-owned UI-only chat_history rows
     (e.g. cron_event entries appended by the cron daemon) into the
     frontend's submitted chat history so they survive the save.
 
     Only the client's own fields are written. The rest of the session is the
-    server's (the folder record_session_workspace keeps, the sidebar flags)
-    and stays as stored.
+    server's (its folder, which is where its file is, and the sidebar flags)
+    and stays as stored. ``folder`` is used only by the first save, which
+    makes the session's home.
 
     ``updated_at`` is taken only when the save changes the session. The
     client re-saves every open session with its clock as updatedAt (on a
@@ -943,7 +955,10 @@ def _upsert_session(
             "speaker_names": speaker_names,
         }
         if stored is None:
+            # The first save makes the session's home: the folder the client
+            # started it in ("" for none). Later saves never move it.
             session = new_session(session_id, now=created_at)
+            session.workspace_path = folder
         elif all(getattr(stored, name) == value for name, value in written.items()):
             return SaveResult(stale, revs)
         else:

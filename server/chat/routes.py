@@ -19,7 +19,6 @@ import asyncio
 import functools
 import json
 import logging
-import os
 import sqlite3
 import threading as _threading
 import time
@@ -39,7 +38,7 @@ from server.workspace import (
     get_workspace_path,
     is_plan_mode,
 )
-from server.workspace.state import latch_workspace, reset_turn_latch, set_turn_latch
+from server.workspace.state import bind_session_folder, latch_workspace
 
 from . import executor, router, stream_slot
 
@@ -266,30 +265,36 @@ def _skill_call_hint(skill: str, ultracode: bool, model_key: str) -> str:
     return call_now_hint(skill, schemas, skill in core_names(), uses_dispatcher(model_key))
 
 
-async def _record_turn_workspace(session_id: str, latch) -> None:
-    """Remember the folder this session's turn ran in, for the sidebar's "Open
-    workspace in". Read as the turn's stream closes rather than when it starts:
-    a session begun from the empty composer creates its row in the same
-    instant as its first turn. It is read through the turn's workspace latch,
-    as the turn's own tools see it, so a folder the turn connected itself
-    (OpenFolder) counts, while a turn whose folder the user let go of mid-turn
-    (a disconnect, or another folder connected from the UI, perhaps for
-    another session) records nothing. A turn with no folder keeps the last."""
-    token = set_turn_latch(latch)
-    try:
-        ws = get_workspace_path()
-    finally:
-        reset_turn_latch(token)
-    if not ws or not os.path.isdir(ws):
+def _turn_folder(session_id: str, body: dict) -> str:
+    """The folder of the session a turn is for ("" for none). A session that
+    is not stored yet gets its home now, in the folder the client started it
+    in (``session_folder``, "" for none)."""
+    from server.infrastructure import session_paths
+
+    folder = session_paths.session_folder(session_id)
+    if folder is None:
+        folder = session_paths.folder_from_client(body.get("session_folder"))
+        session_paths.home_of(session_id, folder)
+    return folder
+
+
+async def _move_to_opened_folder(session_id: str) -> None:
+    """A turn that opened a folder (OpenFolder) worked in it from then on.
+    Now that the turn is over, its session moves into that folder with all
+    of its files (move_stored_session), so its next turn starts there too."""
+    from server.workspace.state import session_folder_binding
+
+    bound = session_folder_binding()
+    if bound is None or not bound.path or bound.path == bound.start:
         return
-    from server.infrastructure.sessions import record_session_workspace
+    from server.infrastructure.sessions import move_stored_session
 
     try:
-        # Shielded so a stream closed by Stop or a lost client still records
-        # the folder; the client already shows it on the session's row.
-        await asyncio.shield(asyncio.to_thread(record_session_workspace, session_id, ws))
-    except sqlite3.Error:
-        log.warning("Could not record the workspace of session %s", session_id, exc_info=True)
+        # Shielded so a stream closed by Stop or a lost client still moves it.
+        await asyncio.shield(asyncio.to_thread(move_stored_session, session_id, bound.path))
+        bound.start = bound.path
+    except (OSError, sqlite3.Error):
+        log.exception("Could not move session %s into %s", session_id, bound.path)
 
 
 @router.post("/api/chat/sessions/{session_id}/reset")
@@ -873,6 +878,11 @@ async def chat_endpoint(request: Request):
     model_key = body.get("model")
     force_skill = body.get("force_skill")
     session_id = body.get("session_id", "default")
+    # The session's own folder is the workspace of this request and of every
+    # task and thread it starts, so the turn works in it whatever the UI
+    # connects meanwhile. Bound on the loop: a set in a worker thread stays
+    # there. Left bound until the request ends.
+    bind_session_folder(session_id, await asyncio.to_thread(_turn_folder, session_id, body))
     # Denial tracking per session (passed from frontend)
     session_denials = body.get("session_denials", {})
     # Session-scoped tool approvals (categories pre-approved by user)
@@ -1052,8 +1062,7 @@ async def chat_endpoint(request: Request):
     def _status(stage: str) -> None:
         status_q.put_nowait(stage)
 
-    # The workspace latch _build_turn takes as the turn starts; the stream's
-    # finally records the session's folder through it.
+    # The workspace latch _build_turn takes as the turn starts.
     ws_latch = None
 
     async def _build_turn():
@@ -1926,11 +1935,10 @@ async def chat_endpoint(request: Request):
                     if isinstance(_resp, StreamingResponse):
                         await stream_slot.aclose(_resp.body_iterator)
             finally:
-                stream_slot.release(session_id, stream_token, stopped=not finished)
-                # Last, once the slot is freed: on a cancelled stream the
-                # cancellation lands on this await, and anything after it
-                # would be skipped.
-                if turn_ran:
-                    await _record_turn_workspace(session_id, ws_latch)
+                try:
+                    if turn_ran:
+                        await _move_to_opened_folder(session_id)
+                finally:
+                    stream_slot.release(session_id, stream_token, stopped=not finished)
 
     return StreamingResponse(staged_stream(), media_type="text/event-stream")

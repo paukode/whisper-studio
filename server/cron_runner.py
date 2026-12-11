@@ -113,6 +113,15 @@ async def _execute_cron_prompt(job_id: str) -> None:
     run_id = str(uuid.uuid4())[:8]
     started = datetime.now(UTC)
     session_id = job.get("session_id", "")
+    # The run works in the folder of its session, like a chat turn of it
+    # (bind_session_folder), whatever the UI shows when it fires. Bound in
+    # this task, so it replaces any binding the scheduler's context carried.
+    from server.infrastructure import session_paths
+    from server.workspace.state import bind_session_folder
+
+    bind_session_folder(
+        session_id, await asyncio.to_thread(session_paths.session_folder, session_id) or ""
+    )
 
     try:
         from server import cron_history

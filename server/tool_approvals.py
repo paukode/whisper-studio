@@ -145,15 +145,15 @@ def _bind_to_workspace(spec, state, ws_parsed: dict) -> str | None:
 
     The root is the one taken when the tool returned (ToolState.ws_root); a
     state that never ran through execute_tool_batch falls back to the root
-    connected now."""
+    the call works in now (the session's folder in a turn)."""
     if not spec.binds_workspace(ws_parsed):
         return None
     if getattr(state, "ws_root_taken", False):
         root = state.ws_root
     else:
-        from server.workspace.state import load_workspace_config
+        from server.workspace.state import connected_root
 
-        root = load_workspace_config().get("path")
+        root = connected_root()
     ws_parsed[WORKSPACE_ROOT_KEY] = root
     return turn_workspace_refusal(spec, ws_parsed)
 

@@ -157,6 +157,13 @@ def open_folder_now(path: str) -> str:
         path = connect_workspace(path)
     except ValueError as e:
         return json.dumps({"error": str(e)})
+    # The turn goes on in the folder it opened, and its session moves into
+    # that folder when the turn ends (server/chat/routes.py).
+    from server.workspace.state import session_folder_binding
+
+    bound = session_folder_binding()
+    if bound is not None:
+        bound.path = path
     entries = _list_dir(path)
     return json.dumps(
         {
@@ -823,16 +830,12 @@ def run_workspace_command(
     """
     from server.cwd_tracker import (
         extract_cwd_from_output,
-        generation,
         get_cwd,
         update_cwd,
         wrap_command_for_cwd,
     )
     from server.tasks.handoff import run_with_handoff
 
-    # Captured before the command starts, so its cwd write-back is refused if
-    # the workspace is disconnected or switched while it runs.
-    cwd_generation = generation()
     effective_cwd = get_cwd(session_id, ws) if session_id else ws
     redirected = _apply_stdin_redirect(command) if _needs_stdin_redirect(command) else command
     exec_command = wrap_command_for_cwd(redirected)
@@ -864,7 +867,7 @@ def run_workspace_command(
         return CommandRun(text=text, background=True)
     clean_output, new_cwd = extract_cwd_from_output(result.output.strip())
     if session_id and new_cwd and os.path.isdir(new_cwd):
-        update_cwd(session_id, new_cwd, generation=cwd_generation)
+        update_cwd(session_id, new_cwd)
     if clean_output:
         # What curl or wget brought in is outside content; the app's own lines
         # below stay outside the frame.

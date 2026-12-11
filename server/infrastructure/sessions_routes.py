@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from fastapi import File, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
+from server.infrastructure import session_paths
 from server.infrastructure import sessions as _s
 from server.infrastructure.old_stop_reasons import convert_agent_reports
 from server.infrastructure.sessions import (
@@ -299,8 +300,8 @@ async def get_answer_grounding(session_id: str, grounding_id: str):
 async def _save_session_body(session_id: str, body: dict) -> SaveResult:
     """Write one client save, the PUT and the unload beacon alike, so both
     follow the same rules (see _upsert_session for when updated_at moves).
-    A workspacePath in the body is ignored: the server records the folder
-    itself when a chat turn ends (record_session_workspace). The result says
+    The workspacePath of the first save is the folder the session starts in
+    (session_paths.folder_from_client); later saves cannot move it. The result says
     if the stored chat history is the one the save sent, and gives the new
     version of each stored row the save changed (_upsert_session)."""
     title = body.get("title", "Untitled Session")
@@ -334,6 +335,7 @@ async def _save_session_body(session_id: str, body: dict) -> SaveResult:
                 chat_history_frontend=chat_history_frontend,
                 speaker_names=speaker_names,
                 history_rev=history_rev,
+                folder=session_paths.folder_from_client(body.get("workspacePath")),
             ),
         )
 
@@ -439,6 +441,45 @@ async def open_session_workspace(session_id: str, request: Request):
     return {"ok": True, "path": path}
 
 
+def _move_refusal(session_id: str) -> str | None:
+    """Why the session cannot move now, or None. Its files are in use while
+    a turn runs, a card of a paused turn waits, or a job it started (an
+    agent, a background command) has not ended."""
+    from server.chat import stream_slot
+    from server.chat.engine.pause import paused_sessions
+    from server.tasks.registry import list_tasks
+
+    if stream_slot.is_live(session_id):
+        return "The session is running. Stop it or wait for the turn to end, then move it."
+    if session_id in paused_sessions:
+        return "The session waits for an answer to a card. Answer it first, then move it."
+    if list_tasks(session_id=session_id, active=True, limit=1):
+        return "A job of this session is still running. Wait for it to end, then move it."
+    return None
+
+
+@router.post("/api/sessions/{session_id}/move")
+async def move_session(session_id: str, request: Request):
+    """Move the session to another folder ({"path": ""} for no folder) with
+    all of its files: the chat file, scratch, subagents, tool results,
+    rewind copies and versions. Its next turn works in the new folder."""
+    body = await request.json()
+    raw = body.get("path")
+    folder = session_paths.folder_from_client(raw)
+    if isinstance(raw, str) and raw.strip() and not folder:
+        return JSONResponse({"error": f"Folder not found: {raw}"}, status_code=404)
+    refusal = await asyncio.to_thread(_move_refusal, session_id)
+    if refusal:
+        return JSONResponse({"error": refusal}, status_code=409)
+    try:
+        session = await asyncio.to_thread(_s.move_stored_session, session_id, folder)
+    except FileNotFoundError:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    except FileExistsError as e:
+        return JSONResponse({"error": str(e)}, status_code=409)
+    return {"ok": True, "workspacePath": session.workspace_path}
+
+
 @router.post("/api/sessions/{session_id}/beacon")
 async def beacon_save_session(session_id: str, request: Request):
     """Save via navigator.sendBeacon (POST with JSON body), the same write
@@ -464,6 +505,8 @@ async def branch_session(session_id: str):
     branch_num = len(existing) + 1
     new_title = base_title + (" (branch)" if branch_num == 1 else f" (branch {branch_num})")
     branch = new_session(str(uuid.uuid4()), title=new_title)
+    # A branch starts in the folder of the session it comes from.
+    branch.workspace_path = source.workspace_path
     branch.segments = source.segments
     branch.chat_history = source.chat_history
     branch.speaker_names = source.speaker_names

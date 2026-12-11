@@ -99,6 +99,8 @@ def test_the_list_comes_from_the_index_and_the_session_from_its_file():
         "segmentCount": 1,
         "chatCount": 2,
         "workspacePath": "/Users/me/app",
+        # The folder is not on this disk.
+        "folderMissing": True,
         "pinned": True,
         "archived": False,
     }
@@ -150,15 +152,47 @@ def test_a_client_save_keeps_what_the_server_owns():
     assert stored.created_at == "2026-01-01"
 
 
-def test_the_workspace_of_a_turn_is_recorded_and_the_home_stays(tmp_path):
-    sessions.store_session(_session("s4", workspace_path=""))
-    home = session_paths.find_home("s4")
-    sessions.record_session_workspace("s4", str(tmp_path))
-    assert sessions.load_session("s4").workspace_path == str(tmp_path)
-    assert session_paths.find_home("s4") == home
-    # An id with no stored session records nothing and stores nothing.
-    sessions.record_session_workspace("nobody", str(tmp_path))
-    assert sessions.load_session("nobody") is None
+def test_a_session_lives_in_the_folder_it_starts_in(tmp_path):
+    folder = os.path.realpath(tmp_path)
+    sessions.store_session(_session("s4", workspace_path=folder))
+    assert session_paths.find_home("s4") == session_paths.project_dir(folder)
+    assert sessions.load_session("s4").workspace_path == folder
+    # An older file that names another folder still belongs where it is.
+    path = session_paths.session_file("s4")
+    raw = session_store.read_file(path, "s4")
+    raw.workspace_path = "/somewhere/else"
+    session_store.write_file(raw, path)
+    assert sessions.load_session("s4").workspace_path == folder
+
+
+def test_a_session_moves_with_all_of_its_files(tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir()
+    b.mkdir()
+    a, b = os.path.realpath(a), os.path.realpath(b)
+    sessions.store_session(_session("s6", workspace_path=a))
+    with open(os.path.join(session_paths.scratch_dir("s6"), "note.txt"), "w") as f:
+        f.write("kept")
+    memory = session_paths.project_memory_dir(a)
+    os.makedirs(memory, exist_ok=True)
+
+    moved = sessions.move_stored_session("s6", b)
+
+    assert moved.workspace_path == b
+    assert session_paths.find_home("s6") == session_paths.project_dir(b)
+    with open(os.path.join(session_paths.scratch_dir("s6"), "note.txt")) as f:
+        assert f.read() == "kept"
+    assert sessions.load_session("s6").chat_history == HISTORY
+    (row,) = [s for s in sessions.list_session_summaries() if s["id"] == "s6"]
+    assert row["workspacePath"] == b
+    # The project's memory belongs to the project, not to the session.
+    assert os.path.isdir(memory)
+
+    sessions.move_stored_session("s6", "")
+    assert session_paths.find_home("s6") == session_paths.sessions_root()
+    assert sessions.load_session("s6").workspace_path == ""
+    with pytest.raises(FileNotFoundError):
+        sessions.move_stored_session("nobody", b)
 
 
 def test_deleting_a_session_removes_its_file_its_folder_and_its_row():

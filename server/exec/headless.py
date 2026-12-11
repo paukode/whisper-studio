@@ -156,8 +156,8 @@ async def run_headless_turn(
         workspace_path: Workspace to run against for this call only (via the
             same context-local override worktree-isolated agents already use,
             server.workspace.state.set_workspace_override), never mutates
-            the process-wide connected workspace. None means "whatever
-            workspace is currently connected, if any" (same as an agent run).
+            the process-wide connected workspace. None means the folder of
+            the session (same as a chat turn of it).
         model_key: A ``chat_models`` config key. None resolves the user's
             default chat model via the exact fallback chain
             server.agents.runtime._resolve_agent_model already implements
@@ -288,6 +288,16 @@ async def run_headless_turn(
 
     # ── Workspace override (this call only; never touches the global one) ──
     _ws_token = set_workspace_override(workspace_path) if workspace_path is not None else None
+    # An unpinned run works in the folder of its session, like a chat turn of
+    # it (a session that is not stored has no folder).
+    from server.infrastructure import session_paths
+    from server.workspace.state import bind_session_folder, unbind_session_folder
+
+    _folder_token = (
+        bind_session_folder(session_id, session_paths.session_folder(session_id) or "")
+        if workspace_path is None
+        else None
+    )
     if workspace_path is not None:
         # Same cwd-tracker scoping a worktree-isolated agent gets (see
         # server.agents.runtime.run_agent): without this, a shell tool call
@@ -574,6 +584,8 @@ async def run_headless_turn(
             "session_id": session_id,
         }
     finally:
+        if _folder_token is not None:
+            unbind_session_folder(_folder_token)
         if _ws_token is not None:
             reset_workspace_override(_ws_token)
         if workspace_path is not None:
