@@ -70,8 +70,7 @@ def extract_media(content: bytes, ext: str, filename: str) -> tuple[str, list[di
     Returns ``(text, frames)`` where ``frames`` is a list of retained video
     keyframes ``{"data": <base64 jpeg>, "media_type": "image/jpeg",
     "timestamp": <seconds>}`` — empty for audio and for video with no readable
-    frames. Callers that only want text (e.g. the index pipeline) discard the
-    second element."""
+    frames. Callers that only want text discard the second element."""
     tmp_path = None
     try:
         with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as tmp:
@@ -127,7 +126,7 @@ def _transcribe_with_speakers(path: str) -> str:
     }
 
     # Decode on the Whisper backend's single-worker executor rather than on
-    # whatever thread is doing attachment/index extraction. That executor is
+    # whatever thread is doing attachment extraction. That executor is
     # the one live ASR sessions decode on, so routing through it means: (a) the
     # mlx-whisper ModelHolder is loaded exactly once and shared (no second,
     # unlocked model load), and (b) media transcription is serialized with live

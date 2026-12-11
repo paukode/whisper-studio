@@ -47,7 +47,7 @@ _HOST = "127.0.0.1"
 # The server's own caches grow in host memory during a session, beside the
 # weights, KV cache and compute buffers that the Discover fit grade counts:
 #   * the prompt cache (--cache-ram, 8 GiB by default) saves the slot's used KV
-#     cache whenever a different prompt arrives (a subagent, an index job), so
+#     cache whenever a different prompt arrives (a subagent, a one-shot job), so
 #     the first chat's next turn restores it instead of prefilling it again;
 #   * context checkpoints (--ctx-checkpoints, 32 per slot by default) copy the
 #     sliding-window or recurrent state near the end of each prompt, so a turn
@@ -432,7 +432,7 @@ def _strip_reasoning_markers(text: str) -> str:
     not claim a model's thought channel, ``reasoning_content`` comes back empty and
     the content arrives as ``"<channel|>the real answer"``, sometimes with the
     whole thought block ahead of it. Callers here want clean prose or JSON (session
-    summaries, index extraction), so keep only what follows the LAST close marker
+    summaries, one-shot extraction), so keep only what follows the LAST close marker
     and drop any stray markers. Text without markers is returned untouched.
     """
     if not text:

@@ -2,15 +2,15 @@
 
 The turn engine records chat, agent, workflow, cron and headless
 rounds. Titles, compaction summaries, the auto-mode classifier, the
-permission explainer, memory recall, query rewriting, the goal evaluator,
-index passes, OCR, condensation and structured-output distillation call Bedrock themselves; each is billed, so each is logged.
+permission explainer, memory recall, the goal evaluator, OCR, condensation
+and structured-output distillation call Bedrock themselves; each is billed,
+so each is logged.
 """
 
 import asyncio
 import io
 import json
 import time
-from datetime import UTC
 from types import SimpleNamespace
 
 import pytest
@@ -170,7 +170,11 @@ def test_a_call_whose_payload_has_no_usage_is_estimated_from_its_payloads(cloud)
     cloud.usage = {}
     body = json.dumps({"messages": [{"role": "user", "content": "x" * 800}]})
     calls.invoke_claude(
-        cloud, model_id=_get_chat_models()["haiku"], body=body, source="index", session_id="s-est"
+        cloud,
+        model_id=_get_chat_models()["haiku"],
+        body=body,
+        source="condensation",
+        session_id="s-est",
     )
     row = _only_row("s-est")
     # The estimate reads what was posted, which can carry fields the wrapper
@@ -442,57 +446,3 @@ def test_a_gpt_distillation_that_breaks_mid_stream_is_still_logged(monkeypatch):
     row = _only_row("s-gpt-broken")
     assert row["input_tokens"] == capture.estimate_tokens(capture.json_chars(posted[0]))
     assert row["count_source"] == "estimated"
-
-
-class _Cohere:
-    """Bedrock invoke_model for Cohere Embed v4 (with Bedrock's input
-    token-count header) and Rerank 3.5 (without one)."""
-
-    def __init__(self):
-        self.bodies = []
-
-    def invoke_model(self, modelId, body):
-        self.bodies.append(body)
-        req = json.loads(body)
-        if "texts" in req:
-            payload = {"embeddings": {"float": [[1.0, 0.0] for _ in req["texts"]]}}
-            headers = {"x-amzn-bedrock-input-token-count": "42"}
-        else:
-            payload = {"results": [{"index": 1, "relevance_score": 0.9}]}
-            headers = {}
-        return {
-            "body": _Body(json.dumps(payload).encode()),
-            "ResponseMetadata": {"HTTPHeaders": headers},
-        }
-
-
-def test_cohere_embed_is_priced_and_rerank_is_shown_as_unpriced(monkeypatch):
-    from datetime import datetime, timezone
-
-    from server.costs import usage
-    from server.index import embedder_cohere, reranker
-    from server.index.config import COHERE_EMBED_MODEL_ID, COHERE_RERANK_MODEL_ID
-
-    fake = _Cohere()
-    monkeypatch.setattr(embedder_cohere, "_bedrock", lambda: fake)
-    embedder_cohere.embed_documents(["alpha", "beta"])
-    assert reranker._rerank_cohere("q", ["alpha", "beta"]) == [0.0, 0.9]
-    embed, rerank = session_cost_rows("")
-    assert (embed["model"], embed["source"], embed["input_tokens"]) == (
-        COHERE_EMBED_MODEL_ID,
-        "index",
-        42,
-    )
-    assert (embed["output_tokens"], embed["count_source"]) == (0, "reported")
-    assert rerank["model"] == COHERE_RERANK_MODEL_ID
-    assert rerank["input_tokens"] == capture.estimate_tokens(len(fake.bodies[1]))
-    assert (rerank["count_source"], rerank["estimated_fields"]) == ("estimated", "input")
-    # Embed bills per input token at the Price List rate. Rerank bills per
-    # search unit, so its token row has no rate and says so.
-    today = datetime.now(UTC).date()
-    rows = {r["key"]: r for r in usage.usage_report(today, today, "day", "model")["rows"]}
-    embed_rate = tracker.get_model_pricing(COHERE_EMBED_MODEL_ID)["input"]
-    assert rows[COHERE_EMBED_MODEL_ID]["cost_usd"] == pytest.approx(42 * embed_rate / 1e6, abs=1e-6)
-    assert rows[COHERE_EMBED_MODEL_ID]["cost_usd"] > 0
-    assert rows[COHERE_EMBED_MODEL_ID]["note"] == ""
-    assert rows[COHERE_RERANK_MODEL_ID]["note"] == usage.UNPRICED_NOTE

@@ -2,7 +2,7 @@
 
 Collect: the union of every tool source (skills, workspace, git, LSP,
 notebook, agents, cron, memory, MCP, etc.). The catalogue is deliberately
-STABLE across per-turn state (plan mode, grounding, workspace connect or
+STABLE across per-turn state (plan mode, workspace connect or
 disconnect): register always, refuse at execution. A tools array that
 changes between turns invalidates the prompt-prefix cache, so per-turn
 restrictions live in server/tool_executor.py, not here.

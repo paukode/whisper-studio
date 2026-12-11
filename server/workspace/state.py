@@ -515,7 +515,7 @@ def resolve_write_destination(tool_name: str, tool_input: dict) -> tuple[str, st
 
 def load_save_locations() -> list[str]:
     """Directories written to via the one-shot SaveFile flow. Small, capped
-    list, never 'connected' or 'indexed', that lets a file saved this way
+    list, never 'connected', that lets a file saved this way
     stay clickable/revealable via /open-with and /reveal afterward without
     the heavyweight persistent-workspace machinery."""
     return _read_path_list(SAVE_LOCATIONS_PATH)

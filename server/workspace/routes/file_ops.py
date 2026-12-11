@@ -76,16 +76,13 @@ async def read_file_endpoint(path: str = "", raw: bool = False, root: str = ""):
         )
 
 
-def _resolve_indexed_file(path: str) -> str | None:
-    """Resolve a chat 'source' path to an absolute file we're allowed to read.
+def _resolve_source_file(path: str) -> str | None:
+    """Resolve a chat file link's path to an absolute file we're allowed to read.
 
-    Grounded-index citations link files by *absolute* path, and those files can
-    live in an indexed folder that is not the connected workspace (or with no
-    workspace connected at all). So an absolute path is accepted when it sits
-    inside the connected workspace or any known indexed workspace (the
-    /reveal roots without the SaveFile folders). A relative path resolves
-    against the connected workspace. Returns the realpath of an existing file,
-    or None.
+    An absolute path is accepted when it sits inside one of the /reveal roots
+    without the SaveFile folders (the connected workspace and the sessions'
+    scratch folders). A relative path resolves against the connected
+    workspace. Returns the realpath of an existing file, or None.
     """
     if not path:
         return None
@@ -106,9 +103,8 @@ def _resolve_indexed_file(path: str) -> str | None:
     return full
 
 
-# Rich document types the index extracts text from. For the dock preview we
-# re-run that extraction on demand so a cited .docx/.pdf shows its readable
-# text, not raw binary bytes.
+# Rich document types we extract text from on demand, so a linked .docx/.pdf
+# shows its readable text in the dock, not raw binary bytes.
 _SOURCE_DOC_EXTS = {
     ".pdf",
     ".docx",
@@ -128,8 +124,7 @@ _SOURCE_DOC_EXTS = {
 _SOURCE_MARKDOWN_EXTS = {".md", ".markdown", ".mdx"}
 _SOURCE_MAX_BYTES = 25 * 1024 * 1024  # skip extraction for very large files
 # Text is rendered unvirtualized client-side (pre / CSV grid / notebook), so
-# cap what the JSON branch will inline. Indexed folders can hold huge CSVs/logs
-# (the indexer samples them instead of reading whole), and a citation click
+# cap what the JSON branch will inline: a click on a link to a huge CSV or log
 # must not freeze the tab.
 _SOURCE_TEXT_MAX_BYTES = 5 * 1024 * 1024
 
@@ -140,14 +135,13 @@ _SOURCE_TEXT_MAX_BYTES = 5 * 1024 * 1024
 async def ws_source_file(path: str = "", raw: bool = False):
     """Content for a chat 'source' link opened in the right dock.
 
-    Unlike /file (workspace-relative only), this accepts the absolute paths that
-    grounded-index citations use and resolves them against the indexed folders,
-    then returns *readable* content: extracted text for documents, raw text for
+    Unlike /file (workspace-relative only), this accepts an absolute path inside
+    a known root (_resolve_source_file), then returns *readable* content: extracted text for documents, raw text for
     code/markdown, and an inline URL (via raw=true) for images."""
-    full = _resolve_indexed_file(path)
+    full = _resolve_source_file(path)
     if not full:
         return Response(
-            content=json.dumps({"error": "File not found in the workspace or indexed folders."}),
+            content=json.dumps({"error": "File not found in the workspace."}),
             status_code=404,
             media_type="application/json",
         )
@@ -156,8 +150,7 @@ async def ws_source_file(path: str = "", raw: bool = False):
 
     # Raw byte stream, <img>/<embed> src and the rich viewers' fetch target.
     # FileResponse streams from a threadpool: no whole-file read into memory,
-    # no event-loop stall on a large cited file (indexed folders can hold
-    # spreadsheets far bigger than anything a workspace tab would open).
+    # no event-loop stall on a large linked file.
     if raw:
         import mimetypes
 

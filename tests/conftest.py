@@ -3,6 +3,7 @@ do `from server.security.command_validator import ...` without packaging, and
 keeps the suite from writing into the running checkout's real app databases.
 """
 
+import functools
 import importlib
 import os
 import shutil
@@ -19,7 +20,6 @@ if ROOT not in sys.path:
 # They all point at the same ``<storage_root()>/sessions.db``.
 _DB_MODULES = (
     "server.infrastructure.sessions",
-    "server.infrastructure.grounding_store",
     "server.tasks.registry",
     "server.attachment_store",
     "server.costs.tracker",
@@ -29,8 +29,46 @@ _DB_MODULES = (
 )
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _isolate_index_removal(tmp_path_factory):
+    """Keep migration 036 (it deletes files) away from real data for the
+    whole session: the template database below runs every migration, and so
+    does any test that calls the runner, often with WHISPER_HOME unset (the
+    checkout itself). The runner gets a wrapper that runs the migration with
+    every root pinned to a tmp dir; the LaunchAgents folder and launchctl are
+    replaced. A test of the migration itself unwraps it (inspect.unwrap)."""
+    m036 = importlib.import_module("server.migrations.036_remove_index")
+    original = m036.migrate
+    saved = (original, m036.LAUNCH_AGENTS_DIR, m036._launchctl)
+    roots = tmp_path_factory.mktemp("index-removal")
+    pinned = {
+        "WHISPER_HOME": str(roots / "home"),
+        "WHISPER_USER_DIR": str(roots / "user"),
+        "WHISPER_DATA_DIR": str(roots / "data"),
+    }
+
+    @functools.wraps(original)
+    def _pinned_migrate(conn):
+        before = {name: os.environ.get(name) for name in pinned}
+        os.environ.update(pinned)
+        try:
+            original(conn)
+        finally:
+            for name, value in before.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+
+    m036.migrate = _pinned_migrate
+    m036.LAUNCH_AGENTS_DIR = str(roots / "LaunchAgents")
+    m036._launchctl = lambda *args: None
+    yield
+    m036.migrate, m036.LAUNCH_AGENTS_DIR, m036._launchctl = saved
+
+
 @pytest.fixture(scope="session")
-def _db_template(tmp_path_factory):
+def _db_template(tmp_path_factory, _isolate_index_removal):
     """One migrated, empty sessions.db, built once and copied per test.
 
     Tests used to inherit the developer's already-migrated database, so any

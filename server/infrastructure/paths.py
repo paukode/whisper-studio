@@ -61,12 +61,12 @@ def user_root() -> str:
 
 
 def models_root() -> str:
-    """Downloaded model weights (GGUF, mlx-whisper, GLiNER, embedders, …)."""
+    """Downloaded model weights (GGUF, MLX, mlx-whisper, speech models)."""
     return os.path.join(user_root(), "models")
 
 
 def storage_root() -> str:
-    """SQLite stores (sessions.db and friends) and the per-workspace indexes.
+    """SQLite stores (sessions.db and friends).
     Deliberately under app_home(), not user_root(): the session history is the
     one thing a hand-edit or rm in ~/.whisper must never be able to destroy."""
     return os.path.join(app_home(), "storage")

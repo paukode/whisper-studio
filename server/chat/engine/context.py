@@ -3,7 +3,7 @@
 ``TurnContext`` is everything a turn needs, assembled by the caller (the chat
 routes, the agent runtime, cron, headless runs) and handed to
 runner.run_turn. The engine reads it and never builds one: no request
-parsing, grounding or prompt building happens in the loop.
+parsing or prompt building happens in the loop.
 
 Pure data: nothing here imports the runner or a provider adapter.
 """
@@ -18,7 +18,7 @@ from .policy import TurnPolicy
 @dataclass
 class TurnContext:
     """Everything a turn needs, pre-assembled by the route (or agent/cron
-    caller). The engine does no request parsing, grounding, or prompt
+    caller). The engine does no request parsing or prompt
     building: it runs the loop."""
 
     session_id: str

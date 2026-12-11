@@ -13,26 +13,17 @@ def test_current_mode_default_and_coercion():
 
 
 def test_resolve_backend_cloud():
-    cfg = {"model_mode": "cloud"}
-    assert mm.resolve_backend("embed", cfg) == "cohere"
-    assert mm.resolve_backend("rerank", cfg) == "cohere"
-    assert mm.resolve_backend("ner", cfg) == "haiku"
-    assert mm.resolve_backend("index_llm", cfg) == "haiku"
+    assert mm.resolve_backend("index_llm", {"model_mode": "cloud"}) == "haiku"
 
 
 def test_resolve_backend_local():
-    cfg = {"model_mode": "local"}
-    assert mm.resolve_backend("embed", cfg) == "qwen3"
-    assert mm.resolve_backend("rerank", cfg) == "qwen3"
-    assert mm.resolve_backend("ner", cfg) == "gliner"
-    assert mm.resolve_backend("index_llm", cfg) == "local"
+    assert mm.resolve_backend("index_llm", {"model_mode": "local"}) == "local"
 
 
 def test_resolve_backend_hybrid_uses_overrides_then_cloud_default():
-    cfg = {"model_mode": "hybrid", "backends": {"embed": "qwen3", "ner": "gliner"}}
-    assert mm.resolve_backend("embed", cfg) == "qwen3"  # override
-    assert mm.resolve_backend("ner", cfg) == "gliner"  # override
-    assert mm.resolve_backend("rerank", cfg) == "cohere"  # unset -> cloud default
+    cfg = {"model_mode": "hybrid", "backends": {"index_llm": "local"}}
+    assert mm.resolve_backend("index_llm", cfg) == "local"  # override
+    cfg = {"model_mode": "hybrid", "backends": {}}
     assert mm.resolve_backend("index_llm", cfg) == "haiku"  # unset -> cloud default
 
 
@@ -41,6 +32,8 @@ def test_resolve_backend_rejects_unknown_capability():
 
     with pytest.raises(ValueError):
         mm.resolve_backend("speech", {"model_mode": "cloud"})
+    with pytest.raises(ValueError):
+        mm.resolve_backend("embed", {"model_mode": "cloud"})
 
 
 def test_visibility_cloud_hides_local_models():

@@ -203,69 +203,6 @@ def get_workspace_tools() -> list[dict]:
                 "required": ["pattern"],
             },
         },
-        {
-            "name": "SemanticSearch",
-            "description": (
-                "Semantic search over the indexed workspace by meaning, not keywords. "
-                "Covers ALL indexed files (code, PDFs, Word docs, spreadsheets, and scanned/"
-                "image documents OCR'd at index time), so it sees content Grep cannot. "
-                "Embeds your natural-language query and returns the most relevant passages "
-                "(file paths + line ranges + snippets) plus passages linked through shared "
-                "entities (a knowledge-graph hop). PREFER THIS for any question about what the "
-                "workspace's files or documents say, or when you don't know the exact term to "
-                "grep for. ALWAYS cite the source files it returns, copying the markdown "
-                "[path:lines](#wsfile=...&L=start-end) links from the results exactly so the "
-                "user can open them at the cited lines in the side panel, and end your answer "
-                "with a 'Sources' section listing those links. "
-                "Requires the workspace to be indexed; returns a notice if it isn't."
-            ),
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "query": {
-                        "type": "string",
-                        "description": "Natural-language description of what you're looking for, e.g. 'where are uploads cancelled' or 'retry/backoff logic'",
-                    },
-                    "limit": {
-                        "type": "integer",
-                        "description": "Max matches to return (default 8, max 25).",
-                    },
-                },
-                "required": ["query"],
-            },
-        },
-        {
-            "name": "GraphQuery",
-            "description": (
-                "Look up TYPED RELATIONSHIPS about a specific entity (person, "
-                "organization, project, product…) in the indexed knowledge graph: who they "
-                "work with, what they own or contributed to, where they are located, and so "
-                "on, aggregated across all indexed files with a confidence and source "
-                "citation for each fact. PREFER THIS over semantic search for direct "
-                "relationship questions ('who works at X', 'what does Y depend on', 'who are "
-                "the parties to Z'). Cite the [path:lines](#wsfile=...&L=start-end) links it "
-                "returns exactly and end with a 'Sources' section. Requires the workspace to "
-                "be indexed with typed relations enabled; returns a notice otherwise."
-            ),
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "entity": {
-                        "type": "string",
-                        "description": "The entity to look up, e.g. a person or organization name.",
-                    },
-                    "predicate": {
-                        "type": "string",
-                        "description": "Optional: restrict to one relationship type, e.g. works_at, owns, located_in.",
-                    },
-                    "limit": {
-                        "type": "integer",
-                        "description": "Max facts to return (default 15, max 40).",
-                    },
-                },
-                "required": ["entity"],
-            },
-        },
     ]
     return read_tools + get_workspace_write_tools() + _run_command_tool()
 

@@ -2,7 +2,7 @@
 is already streaming gets queued into the running turn (server.chat.engine.
 midturn_inbox) instead of erroring or racing it as an independent second
 turn — the slot is claimed synchronously at the very top of chat_endpoint,
-before the turn's own setup (condensation/grounding/hooks) runs, which is
+before the turn's own setup (condensation/hooks) runs, which is
 what makes the queuing decision race-free; the slot is timestamped so an
 abandoned stream goes stale and is reclaimed instead of queued forever; the
 /reset endpoint clears a wedged session; the slot clears on every stream exit
@@ -88,7 +88,7 @@ def test_second_new_turn_queued_into_running_turn_while_streaming(monkeypatch):
 
 def test_slot_is_claimed_synchronously_before_the_turns_own_setup_runs():
     """The real bug this guarded against: the slot used to be claimed deep
-    inside _build_turn, AFTER condensation/grounding/hook setup that can take
+    inside _build_turn, AFTER condensation/hook setup that can take
     real seconds — so a message sent during that setup window found the slot
     still looking free and started its own independent turn instead of
     queuing, racing and interleaving with the one already running. The claim

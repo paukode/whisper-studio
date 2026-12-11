@@ -2,7 +2,7 @@
 
 Every side call the assistant makes on the user's behalf (the goal
 evaluator, title generation, the auto-mode classifier, the permission
-explainer, query rewriting, compaction summaries, CI diagnosis) used to hard-code ``chat_models.get("haiku")`` at its
+explainer, compaction summaries, CI diagnosis) used to hard-code ``chat_models.get("haiku")`` at its
 own call site. One config map now names the model per task::
 
     "auxiliary_models": {
@@ -10,7 +10,6 @@ own call site. One config map now names the model per task::
         "title": "haiku",
         "auto_mode_classifier": "haiku",
         "permission_explainer": "haiku",
-        "query_rewrite": "haiku",
         "compaction": "main"
     }
 
@@ -29,7 +28,7 @@ Local mode: no side task reaches the cloud (server/infrastructure/cloud_guard.py
 ``aux_model_id`` resolves no model at all, and every Bedrock-only call site
 returns before building a client when it gets None: title generation keeps the
 default title, the auto-mode classifier asks, and the permission explainer
-and query rewriting return nothing. ``aux_one_shot`` runs an on-device key or
+returns nothing. ``aux_one_shot`` runs an on-device key or
 raises the guard's refusal for a cloud one.
 """
 
@@ -46,7 +45,6 @@ TASKS: tuple[str, ...] = (
     "title",
     "auto_mode_classifier",
     "permission_explainer",
-    "query_rewrite",
     "compaction",
 )
 
@@ -140,7 +138,6 @@ _TASK_NAMES = {
     "title": "Title generation",
     "auto_mode_classifier": "The auto-mode classifier",
     "permission_explainer": "The permission explainer",
-    "query_rewrite": "Query rewriting",
     "compaction": "Context compaction",
 }
 
@@ -155,7 +152,6 @@ TASK_SOURCES = {
     "title": "title",
     "auto_mode_classifier": "classifier",
     "permission_explainer": "explainer",
-    "query_rewrite": "query_rewrite",
     "compaction": "compaction",
 }
 

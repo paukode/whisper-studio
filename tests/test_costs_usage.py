@@ -202,7 +202,7 @@ def test_session_rows_outlive_their_session():
         )
     _row(session="s-live", inp=10)
     _row(session="s-gone", inp=10)
-    _row(session="", inp=10, source="index")
+    _row(session="", inp=10, source="ocr")
     rows = {r["key"]: r for r in _report("2026-09-10", "2026-09-10", split="session")["rows"]}
     assert (rows["s-live"]["label"], rows["s-live"]["deleted"]) == ("Quarterly numbers", False)
     assert (rows["s-gone"]["label"], rows["s-gone"]["deleted"]) == ("Deleted session", True)

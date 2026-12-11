@@ -1,10 +1,8 @@
-"""/api/workspace/source-file backs the chat 'source' links opened in the dock.
+"""/api/workspace/source-file backs the chat file links opened in the dock.
 
-Grounded-index answers cite files by *absolute* path, and those files live in
-indexed folders that may not be the connected workspace (or there may be no
-workspace connected at all). Unlike /file, this endpoint resolves such paths
-against the indexed folders and returns readable content, while still refusing
-to read anything outside a workspace/indexed root.
+Unlike /file, this endpoint accepts an absolute path inside a known root
+(os_integration.allowed_roots) and returns readable content, while still
+refusing to read anything outside every root.
 """
 
 import pytest
@@ -22,25 +20,28 @@ def _client():
 
 @pytest.fixture(autouse=True)
 def _isolate(monkeypatch):
-    # Default: no connected workspace and no indexed folders — each test opts in.
+    # Default: no root at all, each test opts in.
     monkeypatch.setattr("server.workspace.routes.file_ops.get_workspace_path", lambda: None)
-    import server.index.store as store
-
-    monkeypatch.setattr(store, "list_indexed_workspaces", lambda: [])
-
-
-def _index(monkeypatch, *roots):
-    import server.index.store as store
-
-    monkeypatch.setattr(store, "list_indexed_workspaces", lambda: [str(r) for r in roots])
+    monkeypatch.setattr(
+        "server.workspace.routes.os_integration.allowed_roots",
+        lambda *, include_save_locations: [],
+    )
 
 
-def test_reads_indexed_file_outside_workspace(tmp_path, monkeypatch):
-    # The reported bug: a citation into an indexed folder with NO workspace
-    # connected. The absolute path must still resolve and return content.
+def _root(monkeypatch, *roots):
+    import os
+
+    monkeypatch.setattr(
+        "server.workspace.routes.os_integration.allowed_roots",
+        lambda *, include_save_locations: [os.path.realpath(r) for r in roots],
+    )
+
+
+def test_reads_an_absolute_path_inside_a_known_root(tmp_path, monkeypatch):
+    # The absolute path must resolve and return content.
     f = tmp_path / "notes.md"
     f.write_text("# Heading\n\nbody text")
-    _index(monkeypatch, tmp_path)
+    _root(monkeypatch, tmp_path)
 
     r = _client().get("/api/workspace/source-file", params={"path": str(f)})
     assert r.status_code == 200
@@ -53,34 +54,34 @@ def test_reads_indexed_file_outside_workspace(tmp_path, monkeypatch):
 def test_code_file_is_plain_text(tmp_path, monkeypatch):
     f = tmp_path / "main.py"
     f.write_text("print('hi')\n")
-    _index(monkeypatch, tmp_path)
+    _root(monkeypatch, tmp_path)
 
     data = _client().get("/api/workspace/source-file", params={"path": str(f)}).json()
     assert data["kind"] == "text"
     assert data["content"] == "print('hi')\n"
 
 
-def test_rejects_path_outside_indexed_and_workspace_roots(tmp_path, monkeypatch):
-    # A real file that lives in NO indexed/workspace root must not be readable —
+def test_rejects_path_outside_every_root(tmp_path, monkeypatch):
+    # A real file that lives in NO root must not be readable:
     # the endpoint is not an arbitrary-file reader.
     outside = tmp_path / "secret.txt"
     outside.write_text("nope")
-    indexed = tmp_path / "indexed"
-    indexed.mkdir()
-    _index(monkeypatch, indexed)
+    root_dir = tmp_path / "root_dir"
+    root_dir.mkdir()
+    _root(monkeypatch, root_dir)
 
     r = _client().get("/api/workspace/source-file", params={"path": str(outside)})
     assert r.status_code == 404
 
 
 def test_rejects_traversal_escape(tmp_path, monkeypatch):
-    # `..` that resolves outside the indexed root is blocked by realpath.
-    indexed = tmp_path / "indexed"
-    indexed.mkdir()
+    # `..` that resolves outside the root is blocked by realpath.
+    root_dir = tmp_path / "root_dir"
+    root_dir.mkdir()
     (tmp_path / "secret.txt").write_text("nope")
-    _index(monkeypatch, indexed)
+    _root(monkeypatch, root_dir)
 
-    escape = str(indexed / ".." / "secret.txt")
+    escape = str(root_dir / ".." / "secret.txt")
     r = _client().get("/api/workspace/source-file", params={"path": escape})
     assert r.status_code == 404
 
@@ -88,7 +89,7 @@ def test_rejects_traversal_escape(tmp_path, monkeypatch):
 def test_unsupported_binary_gets_friendly_message(tmp_path, monkeypatch):
     f = tmp_path / "clip.mp4"
     f.write_bytes(b"\x00\x00\x00\x18ftyp")
-    _index(monkeypatch, tmp_path)
+    _root(monkeypatch, tmp_path)
 
     data = _client().get("/api/workspace/source-file", params={"path": str(f)}).json()
     assert data["kind"] == "unsupported"
@@ -103,7 +104,7 @@ def test_image_kind_and_raw_stream(tmp_path, monkeypatch):
     )
     f = tmp_path / "pic.png"
     f.write_bytes(png)
-    _index(monkeypatch, tmp_path)
+    _root(monkeypatch, tmp_path)
     c = _client()
 
     meta = c.get("/api/workspace/source-file", params={"path": str(f)}).json()
@@ -122,7 +123,7 @@ def test_head_raw_reports_size_without_body(tmp_path, monkeypatch):
     # content-length and no body.
     f = tmp_path / "big.xlsx"
     f.write_bytes(b"x" * 12345)
-    _index(monkeypatch, tmp_path)
+    _root(monkeypatch, tmp_path)
 
     r = _client().head(f"/api/workspace/source-file?path={f}&raw=true")
     assert r.status_code == 200
@@ -137,7 +138,7 @@ def test_oversized_text_returns_unsupported(tmp_path, monkeypatch):
 
     f = tmp_path / "huge.log"
     f.write_text("x" * 1024)
-    _index(monkeypatch, tmp_path)
+    _root(monkeypatch, tmp_path)
     monkeypatch.setattr(routes, "_SOURCE_TEXT_MAX_BYTES", 100)
 
     data = _client().get("/api/workspace/source-file", params={"path": str(f)}).json()

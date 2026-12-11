@@ -29,9 +29,9 @@ import threading
 from collections import OrderedDict
 from collections.abc import Iterable
 
-from server.index.chunker import chunk_text
 from server.infrastructure.config import load_config
 from server.infrastructure.oneshot import OFF, one_shot, resolve_local_key, resolve_map_engine
+from server.summarize.chunker import chunk_text
 
 # The frontend re-sends the whole transcript with every chat turn, and the raw
 # transcript is injected into the prompt on every turn (not just summary turns),
@@ -77,7 +77,7 @@ _DEFAULTS = {
 _PROMPT_OVERHEAD_TOKENS = 20_000
 _TRANSCRIPT_SHARE = 0.6
 # When the turn is measured: held back from the budget for what the
-# measurement cannot see yet (grounding passages, injected task completions)
+# measurement cannot see yet (injected task completions)
 # and for the tool rounds the turn may still run.
 _TURN_RESERVE_FRACTION = 0.125
 _TURN_RESERVE_MIN_TOKENS = 2_048
@@ -501,8 +501,8 @@ def _engine(cfg: dict) -> str:
 
 
 def _chunk(text: str, chunk_chars: int, overlap_chars: int, max_chunks: int) -> list[str]:
-    """Split ``text`` into overlapping chunks sized in characters. Reuses the
-    index chunker (line-anchored, structure-aware). If the split exceeds
+    """Split ``text`` into overlapping chunks sized in characters with the
+    line-anchored, structure-aware chunker. If the split exceeds
     ``max_chunks``, re-chunk coarsely so the whole transcript is still covered
     rather than dropping its tail; a hard cap is the last resort."""
 

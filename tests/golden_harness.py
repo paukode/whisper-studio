@@ -289,8 +289,7 @@ def run_chat_turn(monkeypatch, fake_client, body):
         "transcript": "",
         "history": [],
         "session_id": "golden-session",
-        # Deterministic: no index grounding, no attachments, cloud model.
-        "selected_search_indexes": [],
+        # Deterministic: no attachments, cloud model.
         "attachment_ids": [],
         "model": "opus5.5",
         **body,

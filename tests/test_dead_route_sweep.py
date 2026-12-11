@@ -27,14 +27,15 @@ def test_flags_registry_holds_only_live_flags():
         "preview_tools",
         # The verify-on-stop nudge is gone: the Code tools switch offers the checks.
         "verify_on_stop",
+        # The folder index and its retrieval are gone.
+        "rag_hybrid_search",
+        "rag_reranker",
+        "rag_query_rewrite",
     }
     live = {
         "git_context",
         "prompt_caching",
         "progressive_tools",
-        "rag_hybrid_search",
-        "rag_reranker",
-        "rag_query_rewrite",
         "goal_loop",
         "cron_verify",
         # Hermes adoptions: each is read by is_enabled/_flag_on at its call site.

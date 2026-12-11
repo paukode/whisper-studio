@@ -1,5 +1,5 @@
-"""The hybrid `backends` map accepts specific on-device model keys for the two
-LLM capabilities (ner, index_llm), not just the haiku/local/gliner sentinels."""
+"""The hybrid `backends` map accepts a specific on-device model key for
+index_llm, not just the haiku/local sentinels."""
 
 import pytest
 
@@ -50,53 +50,3 @@ def test_one_shot_runs_on_the_picked_local_model(monkeypatch):
     )
     assert out == "condensed"
     assert seen["key"] == "local_qwen35_9b"  # not the caller's local_model_key
-
-
-def test_extract_entities_routes_to_local_llm(monkeypatch):
-    from server.index import extractor
-
-    _fake_registry(monkeypatch)
-    monkeypatch.setattr(rt, "is_downloaded", lambda key: True)
-    seen = {}
-
-    def fake_complete(key, system, user, max_tokens=800):
-        seen["key"] = key
-        return '[{"name": "Acme", "label": "Company"}]'
-
-    monkeypatch.setattr(rt, "complete", fake_complete)
-    monkeypatch.setattr(extractor, "_ner_backend", lambda: "local_qwen35_9b")
-    out = extractor.extract_entities("Acme hired Bob.", labels=["Company", "Person"])
-    assert out == [{"name": "Acme", "label": "Company", "score": 0.8}]
-    assert seen["key"] == "local_qwen35_9b"
-
-
-def test_extract_entities_local_llm_skips_when_model_missing(monkeypatch):
-    """A missing model skips LLM NER (never downloads, never falls back to cloud)."""
-    from server.index import extractor
-
-    _fake_registry(monkeypatch)
-    monkeypatch.setattr(rt, "is_downloaded", lambda key: False)
-
-    def boom(*a, **k):
-        raise AssertionError("complete() must not be called when the model is missing")
-
-    monkeypatch.setattr(rt, "complete", boom)
-    monkeypatch.setattr(extractor, "_ner_backend", lambda: "local_qwen35_9b")
-    out = extractor.extract_entities("Acme hired Bob.", labels=["Company", "Person"])
-    assert out == []
-
-
-def test_extract_entities_refuses_an_uninstalled_engine(monkeypatch):
-    """An NER engine that names no installed model fails the call instead of
-    silently running GLiNER."""
-    from server.index import extractor
-
-    monkeypatch.setattr(reg, "local_models", lambda: {})
-
-    def boom():
-        raise AssertionError("GLiNER must not load for an unknown engine")
-
-    monkeypatch.setattr(extractor, "_load", boom)
-    monkeypatch.setattr(extractor, "_ner_backend", lambda: "local_gone")
-    with pytest.raises(RuntimeError, match="not an installed on-device model"):
-        extractor.extract_entities("Acme hired Bob.", labels=["Company"])

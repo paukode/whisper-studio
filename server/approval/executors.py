@@ -174,7 +174,7 @@ async def _do_write(payload: dict, *, create: bool = False) -> ApprovalOutcome:
                 ),
             )
         return ApprovalOutcome(ok=False, error=f"Write failed: {e}")
-    from server.index.citations import created_file_link
+    from server.workspace.file_links import created_file_link
 
     link = created_file_link(path, full)
     # What the model reads back: the path and the size of the change, never
@@ -444,7 +444,7 @@ async def _do_save_to_path(payload: dict) -> ApprovalOutcome:
     except OSError:
         pass
     record_save_location(os.path.dirname(real_dest))
-    from server.index.citations import created_file_link
+    from server.workspace.file_links import created_file_link
     from server.workspace.state import REVISION_HINT
 
     link = created_file_link(os.path.basename(real_dest), real_dest)

@@ -31,10 +31,6 @@ FALLBACK_SIZES: dict[str, int] = {
     # GitHub-hosted (torch.hub), so the HF size API never resolves it and
     # this fallback is the permanent estimate: repo snapshot + b2 checkpoint.
     "redimnet_speaker": 18_500_000,
-    "qwen3_embed": 1_207_490_483,
-    "qwen3_rerank": 1_207_489_987,
-    "gliner": 3_687_509_485,
-    "gliner2": 1_961_370_346,
     "local_gemma": 6_975_879_296,
     "local_gemma_coder": 7_381_381_664,
     "local_qwen35_9b": 5_680_522_464,

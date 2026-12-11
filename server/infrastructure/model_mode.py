@@ -1,42 +1,27 @@
 """Model mode + per-capability backend resolution.
 
-A single ``model_mode`` decides where each indexing/RAG capability runs:
+A single ``model_mode`` decides where each capability runs:
 
-  - ``"cloud"``: all Amazon Bedrock (embed=cohere, rerank=cohere, ner=haiku,
-    index_llm=haiku)
-  - ``"local"``: all on-device (embed=qwen3, rerank=qwen3, ner=gliner,
-    index_llm=local)
+  - ``"cloud"``: Amazon Bedrock (index_llm=haiku)
+  - ``"local"``: on-device (index_llm=local)
   - ``"hybrid"``: per-capability, read from the config ``backends`` map; any
     capability left unset falls back to the cloud backend.
 
 Chat-model routing follows a model's own ``provider`` marker. The mode decides
 which chat models are offered (``visible_chat_keys``) and, in local mode, which
 may run at all (``turn_model_refusal``). The per-capability resolution covers
-the four index/RAG capabilities.
-
-The per-capability resolution here is the single source of truth the
-embedder/reranker/NER factories read. Each embed backend keeps its own index DB
-(server/index/paths.py), so a mode flip never mixes vectors from two embedders.
+``index_llm``, the writer of the summarize map step
+(``oneshot.resolve_map_engine``).
 """
 
 from __future__ import annotations
 
 MODES = ("cloud", "hybrid", "local")
-CAPABILITIES = ("embed", "rerank", "ner", "index_llm")
+CAPABILITIES = ("index_llm",)
 
 # Canonical backend per capability for the two pure modes.
-_CLOUD: dict[str, str] = {
-    "embed": "cohere",
-    "rerank": "cohere",
-    "ner": "haiku",
-    "index_llm": "haiku",
-}
-_LOCAL: dict[str, str] = {
-    "embed": "qwen3",
-    "rerank": "qwen3",
-    "ner": "gliner",
-    "index_llm": "local",
-}
+_CLOUD: dict[str, str] = {"index_llm": "haiku"}
+_LOCAL: dict[str, str] = {"index_llm": "local"}
 
 DEFAULT_MODE = "cloud"
 

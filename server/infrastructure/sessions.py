@@ -1003,7 +1003,6 @@ def _delete_session_sync(session_id: str) -> None:
         # Costs tab and the budget caps read, and a deleted session's calls
         # were still billed. They show as "Deleted session" there.
         conn.execute("DELETE FROM attachments WHERE session_id = ?", (session_id,))
-        conn.execute("DELETE FROM grounding WHERE session_id = ?", (session_id,))
 
     # The texts the assistant's writes kept for the diff dialog
     # (server/workspace/edits.py) are part of the session too: those of the

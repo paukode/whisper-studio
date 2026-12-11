@@ -35,8 +35,6 @@ from server.doctor import router as doctor_router
 from server.git.router import router as git_router
 from server.goals.routes import router as goals_router
 from server.hooks.routes import router as hooks_router
-from server.index import init_index_scheduler
-from server.index import router as index_router
 from server.infrastructure.async_tasks import spawn
 from server.infrastructure.config import router as config_router
 from server.infrastructure.config_raw_routes import router as config_raw_router
@@ -93,9 +91,8 @@ load_login_shell_env()
 
 
 class _QuietPollAccessLog(logging.Filter):
-    """Drop uvicorn access-log lines for high-frequency UI poll endpoints so an
-    in-progress index (the dialog polls index status every 2s) doesn't bury the
-    terminal. Only these pure-polling GETs are hidden; every other request —
+    """Drop uvicorn access-log lines for high-frequency UI poll endpoints so
+    they don't bury the terminal. Only these pure-polling GETs are hidden; every other request —
     builds, connects, removes, errors — still logs normally."""
 
     # GET paths, with or without a query string. Status-qualified so a
@@ -103,7 +100,6 @@ class _QuietPollAccessLog(logging.Filter):
     # 221K-line backend.log before it was quieted here and slowed in
     # useDockLiveWatcher.
     _NOISY = (
-        "/api/workspace/index/status",
         "/api/preview/sessions",
         "/api/workspace/status",
         "/api/notifications/unread-count",
@@ -216,7 +212,6 @@ _EXECUTOR_MODULES = (
     "server.prompt_tools",  # VerifyChange / Artifact.build / ActionsSetup
     "server.executors.preview",  # metadata-only — dispatch is in tool_router.py
     "server.search",  # Grep / Glob
-    "server.index",  # SemanticSearch
     "server.rules_tools",  # Remember (the user's rules under ~/.whisper)
     "server.agent_tools.skill_tools",  # Skill.list, for tool scripts (chat uses tool_router.py)
 )
@@ -234,10 +229,9 @@ def _warm_transcription_models() -> None:
     it here makes the first mic/record click instant, and the speaker encoder
     labels every recorded sentence. Every other model stays lazy and loads on
     first real use: Whisper (only used for file transcription, and not the default
-    engine) downloads/loads on demand, and the chat/index models load when a turn
-    or a build needs them. Keeping startup to one GPU model also avoids the MPS
-    memory contention that could OOM an index build (the speaker encoder runs
-    on the CPU).
+    engine) downloads/loads on demand, and the chat models load when a turn
+    needs them. Keeping startup to one GPU model also avoids MPS memory
+    contention (the speaker encoder runs on the CPU).
 
     Both are warmed only when Parakeet is the active record engine; if the
     user has switched the engine to Whisper, nothing is eager-loaded at startup
@@ -392,7 +386,7 @@ async def lifespan(app):
     logging.getLogger("uvicorn.access").addFilter(_QuietPollAccessLog())
     # Quiet a cosmetic third-party flood: pdfminer (via MarkItDown) logs a
     # FontBBox warning for every malformed font descriptor while extracting
-    # scanned/older PDFs during folder indexing. Harmless; keep ERROR+ only.
+    # scanned/older PDFs. Harmless; keep ERROR+ only.
     logging.getLogger("pdfminer").setLevel(logging.ERROR)
     run_migrations()
     # Migration 028 moved every transcript out of the database: give the
@@ -479,17 +473,7 @@ async def lifespan(app):
 
     _notifications_gc()
     await init_scheduler()
-    await init_index_scheduler()
-    # Record our PID so the background index-refresh agent (launchd) knows the
-    # app is running and stays idle, avoiding a double refresh of the same index.
-    from server.index import agent as index_agent
-
-    index_agent.mark_app_running()
-    # If the app moved or was updated since the agent was registered, the plist
-    # bakes stale paths (interpreter, code dir, log path) — re-register it.
-    index_agent.heal_if_stale()
     yield
-    index_agent.mark_app_stopped()
     git_watcher.stop()
     workspace_watcher.stop()
     # Stop the on-device model server before the loop tears down; an orphaned
@@ -558,7 +542,6 @@ app.include_router(models_manager_router)
 # under /api/models/browse/*, a distinct sub-path from the manager's /{key}
 # routes above, so the two never collide.
 app.include_router(model_browser_router)
-app.include_router(index_router)
 app.include_router(plugins_router)
 app.include_router(code_tools_router)
 app.include_router(code_checks_router)
@@ -604,12 +587,13 @@ class _CachedStatic(StaticFiles):
 app.mount("/static", _CachedStatic(directory=os.path.join(BASE_DIR, "static")), name="static")
 
 # The bundled documentation site (docs/ in the repo, staged next to server/ in
-# the packaged app). Served for the in-app docs panel and the @docs references;
-# every install ships it, so a missing site stops the boot.
-from server.docs_qa import docs_dir as _docs_dir  # noqa: E402
-
-_docs = _docs_dir()
-if not _docs:
+# the packaged app; WHISPER_DOCS_DIR overrides). Served for the in-app docs
+# panel; every install ships it, so a missing site stops the boot.
+_docs_env = os.environ.get("WHISPER_DOCS_DIR", "").strip()
+_docs = (
+    os.path.abspath(os.path.expanduser(_docs_env)) if _docs_env else os.path.join(BASE_DIR, "docs")
+)
+if not os.path.isfile(os.path.join(_docs, "index.html")):
     raise RuntimeError(
         "The documentation site (docs/index.html) is missing: the install is incomplete."
     )

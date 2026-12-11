@@ -95,7 +95,7 @@ def _blocks(content) -> list:
 def resume_with_message(messages: list, skipped: list[str], paused: dict | None) -> list:
     """The paused turn, with the cards in ``skipped`` closed and the new user
     message (the last entry of ``messages``, already built with its
-    attachments, images and grounding) joined to the same user turn.
+    attachments and images) joined to the same user turn.
 
     ``messages`` is the fresh turn's list: the client's history plus that new
     message. With paused state the stashed messages replace the history; a

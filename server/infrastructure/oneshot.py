@@ -156,7 +156,7 @@ def one_shot(
 
 
 def _local_one_shot(key: str, system: str, user: str, *, max_tokens: int) -> str:
-    """Keep local finish metadata until validated, unlike runtime.complete's text API."""
+    """Keep local finish metadata until validated."""
     import httpx
 
     from server.local import llama_server, serving

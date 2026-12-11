@@ -159,8 +159,8 @@ for arg in "$@"; do
             echo "The only weights this script fetches are the always-on speech models the"
             echo "Mac app ships inside its bundle (language ID and the speaker encoders)."
             echo "Everything else behaves like the Mac app's first launch: transcription"
-            echo "models download on your first recording, index models on your first index"
-            echo "build, and chat models are installed on demand from Settings > Models > Discover."
+            echo "models download on your first recording, and chat models are installed on"
+            echo "demand from Settings > Models > Discover."
             echo "A fresh install starts in Local mode, the Mac app's first-run default:"
             echo "nothing leaves the machine until you switch to Hybrid or Cloud in"
             echo "Settings > Model mode."
@@ -203,17 +203,9 @@ fi
 # ── Python ─────────────────────────────────────────────────────────────────
 # The venv is built from Homebrew's Python 3.13, called by its full path (the
 # Mac app ships CPython 3.13, and the user's default python3 and shell files
-# are never changed). It must be an arm64 build (the mlx wheels are arm64 only)
-# and its sqlite3 must load extensions, because the index stores its vectors
-# with sqlite-vec. A kept venv gets the same checks on every run.
+# are never changed). It must be an arm64 build (the mlx wheels are arm64 only).
+# A kept venv gets the same checks on every run.
 BREW_PYTHON="$(brew --prefix)/opt/python@3.13/bin/python3.13"
-
-_python_loads_extensions() {
-    "$1" - >/dev/null 2>&1 <<'PYEOF'
-import sqlite3
-sqlite3.connect(":memory:").enable_load_extension(True)
-PYEOF
-}
 
 # $2 is the advice printed with the error.
 _require_venv_python() {
@@ -224,10 +216,6 @@ _require_venv_python() {
     fi
     if ! "$py" -c 'import sys; sys.exit(sys.version_info[:2] != (3, 13))' >/dev/null 2>&1; then
         echo "ERROR: $py is not Python 3.13. $advice" >&2
-        exit 1
-    fi
-    if ! _python_loads_extensions "$py"; then
-        echo "ERROR: $py cannot load SQLite extensions, which the index needs (sqlite-vec). $advice" >&2
         exit 1
     fi
 }
@@ -468,14 +456,11 @@ _ensure_redimnet_files()
 # ./models (idempotent, resumable):
 #   * transcription engines, on your first recording (or pre-pull them from
 #     Settings > Models > Transcription),
-#   * on-device index weights (Qwen3 embed/rerank, GLiNER), on your first index
-#     build in hybrid/local mode,
 #   * on-device chat models, installed from Settings > Models > Discover
 #     (the app ships with none).
 echo ""
 echo "Other model weights download on demand: transcription engines on your"
-echo "  first recording, index models on your first index build, and chat"
-echo "  models from Settings > Models > Discover."
+echo "  first recording, and chat models from Settings > Models > Discover."
 
 echo ""
 echo "Setup complete. Starting server..."

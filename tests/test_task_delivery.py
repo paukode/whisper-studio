@@ -229,7 +229,6 @@ def _wake(client, task_ids: list[str]):
         "question": "",
         "history": [],
         "session_id": SID,
-        "selected_search_indexes": [],
         "attachment_ids": [],
         "runtime_wake": {"task_ids": task_ids},
     }

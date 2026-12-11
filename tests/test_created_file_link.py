@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 
 from server import workspace
 from server.approval.bootstrap import _do_write
+from server.workspace.file_links import created_file_link
 from server.workspace.routes import os_integration  # noqa: F401 — registers routes
 
 
@@ -25,13 +26,25 @@ def test_do_write_output_includes_a_ready_made_open_os_link(tmp_path, monkeypatc
 
     assert outcome.ok is True
     # Percent-encoding details are covered by test_created_file_link_encoding
-    # (tests/test_index.py); here just confirm the link is present, points at
+    # below; here just confirm the link is present, points at
     # the absolute path, and carries the open-externally marker.
     assert "(#wsfile=" in outcome.output
     href = outcome.output.split("(#wsfile=", 1)[1].rstrip(")")
     path_part, _, params = href.partition("&")
     assert unquote(path_part) == str(tmp_path / "report.md")
     assert params == "open=os"
+
+
+def test_created_file_link_encoding():
+    # An explicit &open=os marker, so the client opens the file with the OS
+    # default app; a literal & in the path is percent-encoded.
+    assert (
+        created_file_link("report.md", "/w/report.md")
+        == "[report.md](#wsfile=/w/report.md&open=os)"
+    )
+    assert created_file_link("a & b.md", "/w/a & b.md") == (
+        "[a & b.md](#wsfile=/w/a%20%26%20b.md&open=os)"
+    )
 
 
 def test_do_write_link_has_no_line_range_unlike_a_citation(tmp_path, monkeypatch):
@@ -49,11 +62,8 @@ def _client() -> TestClient:
 
 
 def test_open_with_accepts_absolute_path_in_the_connected_workspace(tmp_path, monkeypatch):
-    # The created-file link is always absolute (server.index.citations); the
-    # route used to only os.path.join a path onto the workspace root, which
-    # happens to work for an absolute path too (os.path.join discards the
-    # first argument), but never checked it against ANY indexed root the way
-    # /reveal already does — this pins the /reveal-equivalent behavior.
+    # The created-file link is always absolute; /open-with checks it against
+    # the same roots /reveal does.
     f = tmp_path / "report.md"
     f.write_text("hi")
     monkeypatch.setattr(os_integration, "get_workspace_path", lambda: str(tmp_path))
@@ -66,33 +76,12 @@ def test_open_with_accepts_absolute_path_in_the_connected_workspace(tmp_path, mo
     popen.assert_called_once_with(["open", str(f)])
 
 
-def test_open_with_accepts_absolute_path_in_a_different_indexed_workspace(tmp_path, monkeypatch):
-    # The user has since connected a different workspace, but the link points
-    # at a file created in a PREVIOUSLY connected (still indexed) one — must
-    # still open, mirroring /reveal's "any known indexed root" acceptance.
-    other_ws = tmp_path / "other-workspace"
-    other_ws.mkdir()
-    f = other_ws / "report.md"
-    f.write_text("hi")
-    current_ws = tmp_path / "current-workspace"
-    current_ws.mkdir()
-    monkeypatch.setattr(os_integration, "get_workspace_path", lambda: str(current_ws))
-    monkeypatch.setattr("server.index.store.list_indexed_workspaces", lambda: [str(other_ws)])
-
-    with patch("server.workspace.routes.os_integration.subprocess.Popen") as popen:
-        resp = _client().post("/api/workspace/open-with", json={"path": str(f)})
-
-    assert resp.status_code == 200
-    popen.assert_called_once_with(["open", str(f)])
-
-
-def test_open_with_rejects_absolute_path_outside_any_indexed_workspace(tmp_path, monkeypatch):
+def test_open_with_rejects_absolute_path_outside_every_root(tmp_path, monkeypatch):
     outside = tmp_path / "not-a-workspace"
     outside.mkdir()
     f = outside / "secret.md"
     f.write_text("hi")
     monkeypatch.setattr(os_integration, "get_workspace_path", lambda: str(tmp_path / "ws"))
-    monkeypatch.setattr("server.index.store.list_indexed_workspaces", lambda: [])
 
     resp = _client().post("/api/workspace/open-with", json={"path": str(f)})
 

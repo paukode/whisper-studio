@@ -56,15 +56,6 @@ def _reserved_companion_bytes() -> int:
     backend is actually configured (dictation can run while chatting), plus
     the small speaker-diarization model used during the same transcription.
 
-    The workspace-index models (embed/GLiNER/GLiNER2/rerank) are deliberately
-    NOT counted: they lazy-load only for the duration of one indexing pass and
-    are explicitly unloaded the moment it finishes (see pipeline.build's
-    ``finally`` block), so they are not steady-state competitors for a chat
-    model's memory. Reserving their full on-disk size (which can exceed 10 GB
-    across all four) as if permanently resident was the original bug, it
-    could shrink the usable budget so far that even a 2-3 GB quant, or an
-    already-installed and working local model, was graded "won't fit".
-
     Only ONE ASR backend is ever loaded (``transcription_backend`` picks one),
     so only that one's directory is measured, never both. Measured on every
     call (a walk of two or three folders), so a model downloaded or a backend
@@ -335,7 +326,7 @@ def install_recommended(key: str) -> dict:
 
 def _finalize_install(key: str, entry: dict) -> dict:
     """Write the config entry, enqueue the download, and (on the user's first
-    local install) adopt the on-device model for the index LLM. Shared by the
+    local install) adopt the on-device model for index_llm. Shared by the
     searched-install and recommended-install paths.
 
     Held under the disk-sync lock: between the config write and the download
@@ -367,7 +358,7 @@ def _finalize_install_locked(key: str, entry: dict) -> dict:
         start = "already_installed"
         log.info("Install %s: %s", key, e)
 
-    # Fresh installs default the index LLM to cloud (no local model shipped);
+    # Fresh installs default index_llm to cloud (no local model shipped);
     # installing the first local chat model flips it to follow the on-device model.
     adopted_index_llm = install.adopt_local_index_llm()
 

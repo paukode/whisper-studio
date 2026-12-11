@@ -1,7 +1,7 @@
 """The managed-model catalog: every downloadable model, with live disk state.
 
-One entry per model the app can download on demand, ASR/diarization weights,
-the workspace-index models, and the on-device chat GGUFs. Each entry records
+One entry per model the app can download on demand: ASR/diarization weights
+and the on-device chat GGUFs. Each entry records
 where the model lives under ``models_root()`` and which file marks it as
 installed, REUSING the layout the owning module's ensure_* function checks
 (same directory, same sentinel file) rather than inventing a parallel check.
@@ -30,7 +30,6 @@ from server.infrastructure.paths import models_root
 log = logging.getLogger("whisper-studio")
 
 GROUP_TRANSCRIPTION = "transcription"
-GROUP_INDEXING = "indexing"
 GROUP_LOCAL_CHAT = "local-chat"
 
 
@@ -38,7 +37,7 @@ GROUP_LOCAL_CHAT = "local-chat"
 class ModelEntry:
     key: str
     label: str
-    group: str  # transcription | indexing | local-chat
+    group: str  # transcription | local-chat
     repo_id: str
     dir_name: str  # directory under models_root()
     sentinel_rel: str  # file (relative to the dir) whose existence == installed
@@ -56,7 +55,7 @@ class ModelEntry:
 
 @lru_cache(maxsize=1)
 def _static_entries() -> tuple[ModelEntry, ...]:
-    """Transcription + indexing entries, derived from the owning modules.
+    """Transcription entries, derived from the owning modules.
 
     ``dir_name``/``sentinel_rel`` are computed from the modules' own path
     constants (relative to their MODELS_DIR) so the catalog checks exactly the
@@ -67,7 +66,6 @@ def _static_entries() -> tuple[ModelEntry, ...]:
     """
     from server.asr import canary_translator, parakeet_backend, whisper_backend
     from server.diarization import embedder as speaker_embedder
-    from server.index import config as ic
 
     def rel(path: str, root: str) -> str:
         return os.path.relpath(path, root)
@@ -168,49 +166,6 @@ def _static_entries() -> tuple[ModelEntry, ...]:
             ensure_module="server.diarization.embedder",
             ensure_func="_ensure_ecapa_files",
             note="Speaker encoder used when speaker_embedder is set to ecapa.",
-        ),
-        ModelEntry(
-            key="qwen3_embed",
-            label="Qwen3 Embedding 0.6B",
-            group=GROUP_INDEXING,
-            repo_id=ic.EMBED_MODEL,
-            dir_name=rel(ic.EMBED_MODEL_DIR, ic.MODELS_DIR),
-            sentinel_rel=rel(ic.EMBED_SENTINEL, ic.EMBED_MODEL_DIR),
-            ensure_module="server.index.embedder",
-            ensure_func="ensure_embed_model",
-        ),
-        ModelEntry(
-            key="qwen3_rerank",
-            label="Qwen3 Reranker 0.6B",
-            group=GROUP_INDEXING,
-            repo_id=ic.RERANK_MODEL,
-            dir_name=rel(ic.RERANK_MODEL_DIR, ic.MODELS_DIR),
-            sentinel_rel=rel(ic.RERANK_SENTINEL, ic.RERANK_MODEL_DIR),
-            ensure_module="server.index.reranker",
-            ensure_func="ensure_rerank_model",
-        ),
-        ModelEntry(
-            key="gliner",
-            label="GLiNER Large v2.5",
-            group=GROUP_INDEXING,
-            repo_id=ic.GLINER_MODEL,
-            dir_name=rel(ic.GLINER_MODEL_DIR, ic.MODELS_DIR),
-            sentinel_rel=rel(ic.GLINER_SENTINEL, ic.GLINER_MODEL_DIR),
-            # ensure_gliner_model also pre-caches the backbone tokenizer, so
-            # the first extraction after a download works offline. Do not swap
-            # this for a bare snapshot_download.
-            ensure_module="server.index.extractor",
-            ensure_func="ensure_gliner_model",
-        ),
-        ModelEntry(
-            key="gliner2",
-            label="GLiNER2 Large v1",
-            group=GROUP_INDEXING,
-            repo_id=ic.GLINER2_MODEL,
-            dir_name=rel(ic.GLINER2_MODEL_DIR, ic.MODELS_DIR),
-            sentinel_rel=rel(ic.GLINER2_SENTINEL, ic.GLINER2_MODEL_DIR),
-            ensure_module="server.index.extractor",
-            ensure_func="ensure_gliner2_model",
         ),
     )
 

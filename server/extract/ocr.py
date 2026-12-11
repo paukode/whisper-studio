@@ -13,7 +13,7 @@ Vision has had a chance, and never in Local mode (server/infrastructure/
 cloud_guard.py): there an image Apple Vision cannot read stays unread, and
 ``local_mode_note`` gives the chat context a line saying so while the mode
 lasts (server/chat/attachment_context.py renders it; it is never stored as the
-image's text). This covers chat images, indexed images and scanned PDFs alike,
+image's text). This covers chat images and scanned PDFs alike,
 since all of them come through ``ocr_pages``.
 """
 

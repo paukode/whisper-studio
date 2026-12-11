@@ -26,15 +26,14 @@ def test_every_cloud_model_is_priced():
         assert get_model_pricing(key) is not None, f"no pricing entry for {key!r}"
 
 
-def test_the_index_cost_rows_are_priced():
-    # Cohere Embed logs under its model id and has a Price List rate, so its
-    # billed calls never show as $0.
-    from server.index.config import COHERE_EMBED_MODEL_ID
-
-    rates = get_model_pricing(COHERE_EMBED_MODEL_ID)
+@pytest.mark.parametrize("model_id", ["cohere.embed-v4:0", "global.cohere.embed-v4:0"])
+def test_the_cost_rows_of_the_removed_index_keep_their_price(model_id):
+    # The folder index logged Cohere Embed under its model id. Rows are priced
+    # when read, so the rate stays for the rows already in the log.
+    rates = get_model_pricing(model_id)
     assert rates is not None
     assert rates["input"] > 0
-    assert estimate_cost(COHERE_EMBED_MODEL_ID, 1_000_000, 0) == pytest.approx(rates["input"])
+    assert estimate_cost(model_id, 1_000_000, 0) == pytest.approx(rates["input"])
 
 
 def test_no_fallback_for_unknown_or_legacy_key():

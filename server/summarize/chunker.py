@@ -1,49 +1,22 @@
-"""Split a file's text into overlapping, line-anchored, structure-aware chunks.
+"""Split text into overlapping, line-anchored, structure-aware chunks.
 
-Pure functions — no model, no IO — so they're cheap to unit-test. Chunks are
-built on line boundaries (never mid-line) so each maps back to a real
-``start_line``/``end_line`` range the UI and the model can cite.
+Pure functions (no model, no IO), so they are cheap to unit-test. Chunks are
+built on line boundaries (never mid-line).
 
 Two refinements over a blind character window:
-  - **token-budgeted**: sized by an estimated token count (~4 chars/token) so a
-    chunk stays under the embedder's 512-token window and isn't truncated.
+  - **token-budgeted**: sized by an estimated token count (~4 chars/token).
   - **structure-aware**: when the budget is hit, the chunk is cut at the nearest
     preceding *block boundary* (a markdown heading, a code definition, or a
-    paragraph break) instead of mid-block — so a function or section tends to
-    land whole in one chunk. A clean boundary cut starts the next chunk exactly
-    at the boundary; only a forced mid-block cut carries an overlap.
+    paragraph break) instead of mid-block, so a section tends to land whole in
+    one chunk. A clean boundary cut starts the next chunk exactly at the
+    boundary; only a forced mid-block cut carries an overlap.
 """
 
 from __future__ import annotations
 
 import re
 
-from .config import CHUNK_MAX_TOKENS, CHUNK_OVERLAP_TOKENS
-
 _HEADING_RE = re.compile(r"^#{1,6}\s")
-_HEADING_TITLE_RE = re.compile(r"^(#{1,6})\s+(.*\S)")
-
-
-def section_path(text: str, start_line: int) -> str:
-    """The markdown heading breadcrumb in effect at ``start_line`` (1-based), e.g.
-    ``"Overview > Q3 results"``. Includes the chunk's own heading when it starts on
-    one, and its ancestor headings. Empty when no heading precedes the line.
-
-    Used only to enrich a chunk's *embedding input* (so a section's meaning carries
-    its document context); it never changes the stored chunk text or line anchors.
-    Call only for heading-structured docs — a Python "# comment" would match too."""
-    stack: dict[int, str] = {}
-    for i, ln in enumerate(text.splitlines(), 1):
-        if i > start_line:
-            break
-        m = _HEADING_TITLE_RE.match(ln)
-        if m:
-            level = len(m.group(1))
-            for deeper in [k for k in stack if k > level]:
-                del stack[deeper]
-            stack[level] = m.group(2).strip()
-    return " > ".join(stack[k] for k in sorted(stack))
-
 
 # Lines that look like the start of a code definition/declaration. Deliberately
 # broad and language-agnostic; a false positive in prose is harmless (it only
@@ -70,9 +43,7 @@ def _is_break(lines: list[str], i: int) -> bool:
     return bool(_HEADING_RE.match(line) or _CODE_DEF_RE.match(line))
 
 
-def chunk_text(
-    text: str, max_tokens: int = CHUNK_MAX_TOKENS, overlap_tokens: int = CHUNK_OVERLAP_TOKENS
-) -> list[dict]:
+def chunk_text(text: str, *, max_tokens: int, overlap_tokens: int) -> list[dict]:
     """Return ``[{start_line, end_line, text}]`` (1-based, inclusive lines)."""
     if not text or not text.strip():
         return []
@@ -109,7 +80,7 @@ def chunk_text(
             break
 
         if boundary_cut:
-            start = cut  # clean seam at the boundary — no overlap needed
+            start = cut  # clean seam at the boundary, no overlap needed
         else:
             # Forced mid-block cut: rewind ~overlap_tokens for context overlap.
             back = 0

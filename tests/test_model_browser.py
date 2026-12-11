@@ -198,11 +198,7 @@ def test_fit_verdict_none_when_a_size_is_unknown(size_bytes, total_mem_bytes):
 # ── service: runtime memory measurement + companion reservation ─────────────
 #
 # Only the ACTIVE transcription backend (never both) plus the small speaker
-# model are reserved. The workspace-index models (embed/GLiNER/GLiNER2/rerank)
-# unload right after each indexing pass and are NOT counted — reserving their
-# full on-disk size as if permanently resident was the reported bug: it could
-# shrink the budget so far that a 6 GB model the machine easily runs, or even
-# an already-installed working model, was graded "won't fit".
+# model are reserved.
 def test_reserved_companion_bytes_zero_when_no_companion_dirs_exist(tmp_path, monkeypatch):
     missing = str(tmp_path / "does-not-exist")
     monkeypatch.setattr(cfg, "load_config", lambda: {"transcription_backend": "whisper"})
@@ -237,27 +233,6 @@ def test_reserved_companion_bytes_counts_only_the_active_asr_backend(tmp_path, m
 
     monkeypatch.setattr(cfg, "load_config", lambda: {"transcription_backend": "whisper"})
     assert service._reserved_companion_bytes() == 9000  # whisper only
-
-
-def test_reserved_companion_bytes_never_counts_index_models(tmp_path, monkeypatch):
-    """embed/GLiNER/GLiNER2/rerank unload after each indexing pass and must
-    never be added to the reservation, no matter how large they are on disk."""
-    missing = str(tmp_path / "does-not-exist")
-    monkeypatch.setattr(cfg, "load_config", lambda: {"transcription_backend": "whisper"})
-    monkeypatch.setattr("server.asr.whisper_backend.WHISPER_MODEL_DIR", missing)
-    monkeypatch.setattr("server.diarization.embedder.ECAPA_MODEL_DIR", missing)
-    monkeypatch.setattr("server.diarization.embedder.REDIMNET_CACHE_DIR", missing)
-    big_index_model = tmp_path / "huge-index-model"
-    big_index_model.mkdir()
-    (big_index_model / "weights.bin").write_bytes(b"z" * 20_000)
-    for target in (
-        "server.index.config.EMBED_MODEL_DIR",
-        "server.index.config.GLINER_MODEL_DIR",
-        "server.index.config.GLINER2_MODEL_DIR",
-        "server.index.config.RERANK_MODEL_DIR",
-    ):
-        monkeypatch.setattr(target, str(big_index_model))
-    assert service._reserved_companion_bytes() == 0
 
 
 # ── search: arch filtering, dedup, ranking ───────────────────────────
@@ -461,7 +436,7 @@ def _stub_hf_and_queue(monkeypatch, arch="qwen3", ctx=40960):
 
     # get_entry is stubbed to (a) prove the registry picked the entry up and
     # (b) hand start_download a lightweight object instead of building the heavy
-    # real catalog (which imports the ASR/index stacks).
+    # real catalog (which imports the ASR stacks).
     from server.local import registry
 
     class _Entry:
@@ -727,9 +702,6 @@ def test_install_recommended_adopts_index_llm_on_a_fresh_local_install(isolated_
     data = json.loads((isolated_home / "config.user.json").read_text())
     # Dormant under local mode, but correct the moment the user picks hybrid.
     assert data["backends"]["index_llm"] == "local"
-    # The other capabilities keep the seed's choices.
-    assert data["backends"]["embed"] == seed["backends"]["embed"]
-    assert data["backends"]["ner"] == seed["backends"]["ner"]
 
 
 def test_install_recommended_keeps_haiku_in_cloud_mode(isolated_home, monkeypatch):

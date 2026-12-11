@@ -328,7 +328,7 @@ def prompt_tokens_for(
 
 # The current session_costs shape. Migrations 001, 021 and 022 build it on a
 # database the app owns; this bootstrap creates it where no migration ran yet
-# (tests, a fresh file), the same split as grounding_store._ensure_table.
+# (tests, a fresh file).
 _TABLE_DDL = """
     CREATE TABLE IF NOT EXISTS session_costs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
