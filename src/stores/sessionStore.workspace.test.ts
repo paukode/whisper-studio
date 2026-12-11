@@ -27,7 +27,7 @@ vi.mock('@/services/workspaceConnection', async (importOriginal) => ({
 import * as sessionsApi from '@/api/sessions';
 import { showSessionFolder } from '@/services/workspaceConnection';
 import { dropRuntime, getChatStore, useRuntimeIndex } from './sessionRuntimes';
-import { adoptConnectedFolder, useSessionStore } from './sessionStore';
+import { adoptConnectedFolder, openFolder, useSessionStore } from './sessionStore';
 import { useUIStore } from './uiStore';
 
 function live(id: string): Session {
@@ -140,5 +140,30 @@ describe('connecting a folder from the composer', () => {
     expect(current).not.toBe('s2');
     expect(workspaceOf(current)).toBe('/Users/me/code/quiz');
     expect(workspaceOf('s2')).toBe('/Users/me/code/other');
+  });
+});
+
+describe('Open workspace on a folder', () => {
+  it('shows the folder and opens the panel when the session in view is already there', () => {
+    useSessionStore.setState({ currentSessionId: 's2' });
+    useUIStore.getState().collapseWorkspacePanel();
+    openFolder('/Users/me/code/other');
+    expect(useSessionStore.getState().currentSessionId).toBe('s2');
+    expect(showSessionFolder).toHaveBeenLastCalledWith('/Users/me/code/other');
+    expect(useUIStore.getState().workspacePanelCollapsed).toBe(false);
+  });
+
+  it("brings the folder's session into view from another folder", async () => {
+    openFolder('/Users/me/code/other');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useSessionStore.getState().currentSessionId).toBe('s2');
+    expect(showSessionFolder).toHaveBeenLastCalledWith('/Users/me/code/other');
+  });
+
+  it('starts a session in a folder that has none open', () => {
+    openFolder('/Users/me/code/quiz');
+    const current = useSessionStore.getState().currentSessionId!;
+    expect(current).not.toBe('s1');
+    expect(workspaceOf(current)).toBe('/Users/me/code/quiz');
   });
 });

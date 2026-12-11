@@ -229,6 +229,24 @@ export async function adoptConnectedFolder(folder: string): Promise<void> {
   else store.createSession(folder);
 }
 
+/**
+ * Open workspace on a folder in the sessions pane: the workspace panel shows
+ * the folder and opens if it was collapsed. The session in view stays when it
+ * belongs to the folder; otherwise the folder's newest open session comes into
+ * view, or a new session starts there when the folder has none.
+ */
+export function openFolder(folder: string): void {
+  const store = useSessionStore.getState();
+  useUIStore.getState().expandWorkspacePanel();
+  if (sessionFolder(store.currentSessionId) === folder) {
+    void showSessionFolder(folder);
+    return;
+  }
+  const newest = store.sessions.find((s) => s.workspacePath === folder && !s.archived);
+  if (newest) void store.switchSession(newest.id);
+  else store.createSession(folder);
+}
+
 /** The folder of a session ('' for none or an unknown session). */
 export function sessionFolder(id: string | null): string {
   if (!id) return '';

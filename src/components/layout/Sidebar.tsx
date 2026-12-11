@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useSessionStore } from '@/stores/sessionStore';
+import { openFolder, useSessionStore } from '@/stores/sessionStore';
 import { useSessionActivity } from '@/stores/sessionRuntimes';
 import { useCronUnreadStore, useCronUnreadFor } from '@/stores/cronUnreadStore';
 import { useUIStore, dialogConfirm } from '@/stores/uiStore';
@@ -361,17 +361,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
       });
     },
     [addToast],
-  );
-
-  // Open workspace: the folder's newest open session (its folder shows in
-  // the workspace panel), or a new session there when it has none.
-  const handleOpenFolder = useCallback(
-    (path: string) => {
-      const newest = useSessionStore.getState().sessions.find((s) => s.workspacePath === path && !s.archived);
-      if (newest) void switchSession(newest.id);
-      else createSession(path);
-    },
-    [switchSession, createSession],
   );
 
   // Remove from list: the pane forgets the folder; its sessions stay on disk
@@ -945,7 +934,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
             sessions.some((s) => s.workspacePath === folderMenu.path && s.folderMissing),
             {
               newSession: () => createSession(folderMenu.path),
-              openWorkspace: () => handleOpenFolder(folderMenu.path),
+              openWorkspace: () => openFolder(folderMenu.path),
               openIn: (app) => handleOpenFolderIn(folderMenu.path, app),
               remove: () => handleRemoveFolder(folderMenu.path),
             },
