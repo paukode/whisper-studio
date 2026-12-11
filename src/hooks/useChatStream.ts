@@ -20,7 +20,7 @@ import {
   getChatStore,
   getTranscriptionStore,
 } from '@/stores/sessionRuntimes';
-import { reloadHistory, useSessionStore } from '@/stores/sessionStore';
+import { reloadHistory, sessionFolder, useSessionStore } from '@/stores/sessionStore';
 import { awaitRecovery } from '@/stores/reconnectRecovery';
 import { newRowId } from '@/stores/chatStore';
 import { refreshSessionUsage } from '@/stores/sessionUsage';
@@ -368,6 +368,9 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
     ...settingsForTurn,
     force_skill: opts?.forceSkill ?? null,
     session_id: activeSessionId,
+    // The folder the session was started in: the server makes the home of a
+    // session it has not stored yet there (server/chat/routes.py).
+    session_folder: sessionFolder(activeSessionId),
     // Local thinking and tools have no per-turn client flags: the backend
     // keys both on the model registry's capability flags. The CTX slider value DOES ride on every turn: it is the source of
     // truth for the llama-server context size, so a lazy server start after

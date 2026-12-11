@@ -214,8 +214,6 @@ function attachRuntimeSubscriptions(sid: string, entry: RuntimeEntry): void {
   let prevMsgCount = entry.chat.getState().messages.length;
   entry.unsubs.push(
     entry.chat.subscribe((s) => {
-      // Stream start: note the connected folder (see syncChatHistory).
-      if (!wasStreaming && s.isStreaming) useSessionStore.getState().noteStreamStart(sid);
       // Stream end → full sync (counts, sort, debounced save).
       if (wasStreaming && !s.isStreaming && s.messages.length > 0) {
         setTimeout(() => {

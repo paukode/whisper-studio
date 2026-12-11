@@ -33,7 +33,6 @@ function themeSwatch(key: ThemeKey, light: string, dark: string): string {
 }
 
 export const Header: React.FC = () => {
-  const createSession = useSessionStore((s) => s.createSession);
   const currentSessionId = useSessionStore((s) => s.currentSessionId);
   const sessions = useSessionStore((s) => s.sessions);
   const switchSession = useSessionStore((s) => s.switchSession);
@@ -83,7 +82,6 @@ export const Header: React.FC = () => {
   const handleTogglePicker = useCallback(() => setPickerOpen((p) => !p), []);
   const handleSelectTheme = useCallback((key: ThemeKey) => { setTheme(key); setPickerOpen(false); }, [setTheme]);
   const handleMoreThemes = useCallback(() => { setPickerOpen(false); openSettings('appearance'); }, [openSettings]);
-  const handleNewSession = useCallback(() => createSession(), [createSession]);
   const handleToggleSidebar = useCallback(() => toggleSidebar(), [toggleSidebar]);
   const handleOpenSettings = useCallback(() => openSettings(), [openSettings]);
 
@@ -124,16 +122,6 @@ export const Header: React.FC = () => {
         <h1 className="app-title">
           <span className="app-title-mark">W</span>hisper Studio
         </h1>
-        <button
-          className="new-session-btn"
-          id="newSessionBtn"
-          title="New conversation"
-          aria-label="New conversation"
-          onClick={handleNewSession}
-          type="button"
-        >
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M8 3v10M3 8h10"/></svg>
-        </button>
       </div>
 
       <div className="header-center">

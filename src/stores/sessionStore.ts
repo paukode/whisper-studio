@@ -23,6 +23,8 @@ import { useComposerDraftStore } from '@/stores/composerDraftStore';
 import { useCronUnreadStore } from './cronUnreadStore';
 import { refreshSessionUsage } from './sessionUsage';
 import { toError } from '@/utils/toError';
+import { showSessionFolder } from '@/services/workspaceConnection';
+import { useHiddenFoldersStore } from './hiddenFoldersStore';
 
 /** Sessions whose save failure is already in the notification bell. A lasting
  *  failure is retried every 30 s; only the first one of a run is persisted,
@@ -62,7 +64,10 @@ interface SessionSummary {
   date: string;
   segmentCount: number;
   chatCount: number;
+  /** The folder the session belongs to and works in ('' for none). */
   workspacePath: string;
+  /** The folder is no longer on disk. */
+  folderMissing?: boolean;
   pinned: boolean;
   archived: boolean;
 }
@@ -77,8 +82,12 @@ export interface SessionState {
 
   /* Actions */
   loadSessions: () => Promise<void>;
-  createSession: () => string;
+  /** Start a session in ``folder`` ('' for no folder). With no argument the
+   *  session starts in the folder the workspace panel shows. */
+  createSession: (folder?: string) => string;
   switchSession: (id: string) => Promise<void>;
+  /** Move a session to ``folder`` ('' for no folder) with all of its files. */
+  moveSession: (id: string, folder: string) => Promise<void>;
   deleteSession: (id: string) => Promise<void>;
   bulkDeleteSessions: (ids: string[]) => Promise<void>;
   /** Sidebar multi-select 'Export': zip many sessions' portable JSONL
@@ -109,7 +118,6 @@ export interface SessionState {
   syncChatHistory: (id: string, messages: ChatMessage[]) => void;
   /** A stream started in this session: note the folder connected now, so
    *  the stream's end copies it to the row only if it stayed connected. */
-  noteStreamStart: (id: string) => void;
   dropLiveSession: (id: string) => void;
   clearChat: (id: string) => void;
 }
@@ -195,14 +203,36 @@ function noteSavedRevs(id: string, sent: ChatMessage[], revs: Record<string, num
 const savesInFlight = new Map<string, { promise: Promise<unknown>; sources: SaveSources }>();
 const queuedSaves = new Map<string, Promise<{ ok: boolean }>>();
 
-/** The folder connected when each session's current stream started (see
- *  noteStreamStart and syncChatHistory). */
-const streamStartFolders = new Map<string, string>();
-
 /** The folder the workspace panel has connected, or '' for none. */
 function connectedFolder(): string {
   const { wsConnected, wsPath } = useUIStore.getState();
   return wsConnected ? wsPath : '';
+}
+
+/**
+ * The user connected ``folder`` from the composer or the connect dialog. A
+ * session works in its own folder, so the folder goes with a session: the
+ * session in view moves there while it holds nothing yet, and otherwise a
+ * new session starts in the folder. With no session in view, the next new
+ * session starts there (createSession).
+ */
+export async function adoptConnectedFolder(folder: string): Promise<void> {
+  const store = useSessionStore.getState();
+  const id = store.currentSessionId;
+  const summary = id ? store.sessions.find((s) => s.id === id) : undefined;
+  if (!id || !summary || summary.workspacePath === folder) return;
+  const empty =
+    summary.chatCount === 0 &&
+    summary.segmentCount === 0 &&
+    getRuntime(id).chat.getState().messages.length === 0;
+  if (empty) await store.moveSession(id, folder);
+  else store.createSession(folder);
+}
+
+/** The folder of a session ('' for none or an unknown session). */
+export function sessionFolder(id: string | null): string {
+  if (!id) return '';
+  return useSessionStore.getState().sessions.find((s) => s.id === id)?.workspacePath ?? '';
 }
 
 function saveSources(id: string): SaveSources | null {
@@ -461,6 +491,7 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
         segmentCount: s.segmentCount,
         chatCount: s.chatCount,
         workspacePath: s.workspacePath,
+        folderMissing: s.folderMissing,
         pinned: s.pinned,
         archived: s.archived,
       }));
@@ -482,7 +513,8 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
     }
   },
 
-  createSession: () => {
+  createSession: (chosen?: string) => {
+    const folder = chosen ?? connectedFolder();
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
     const newSession: Session = {
@@ -495,6 +527,8 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
       segments: [],
       chatHistory: [],
       speakerNames: {},
+      // The first save makes the session's home in this folder.
+      workspacePath: folder,
     };
 
     const summary: SessionSummary = {
@@ -503,7 +537,7 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
       date: now,
       segmentCount: 0,
       chatCount: 0,
-      workspacePath: '',
+      workspacePath: folder,
       pinned: false,
       archived: false,
     };
@@ -522,6 +556,11 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
       currentSessionId: id,
       liveSessions: { ...state.liveSessions, [id]: newSession },
     }));
+
+    // The pane shows the folder again if it was removed from the list, and
+    // the workspace panel shows the new session's folder.
+    if (folder) useHiddenFoldersStore.getState().show(folder);
+    void showSessionFolder(folder);
 
     // Save to backend; once it lands, the server holds the empty session.
     const created = saveSources(id);
@@ -562,6 +601,9 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
 
     // UI rebinds to the target runtime instantly; content follows.
     set({ currentSessionId: id });
+    // The workspace panel shows the session's own folder (none for a session
+    // with no folder): the session works there whatever was shown before.
+    void showSessionFolder(sessionFolder(id));
     // Opening a session clears its unread cron badge.
     useCronUnreadStore.getState().markSeen(id);
 
@@ -604,6 +646,27 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
     await entry.hydrating;
 
     maybeEvictIdle();
+  },
+
+  moveSession: async (id: string, folder: string) => {
+    try {
+      const res = await sessionsApi.moveSession(id, folder);
+      set((state) => ({
+        sessions: state.sessions.map((s) =>
+          s.id === id ? { ...s, workspacePath: res.workspacePath, folderMissing: false } : s,
+        ),
+      }));
+      if (res.workspacePath) useHiddenFoldersStore.getState().show(res.workspacePath);
+      if (get().currentSessionId === id) void showSessionFolder(res.workspacePath);
+      const where = res.workspacePath ? res.workspacePath.split('/').pop() : 'No folder';
+      useUIStore.getState().addToast({ type: 'success', message: `Moved to ${where}`, duration: 2500 });
+    } catch (err) {
+      useUIStore.getState().addToast({
+        type: 'error',
+        message: `Could not move the session: ${toError(err).message}`,
+        duration: 5000,
+      });
+    }
   },
 
   deleteSession: async (id: string) => {
@@ -847,21 +910,16 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
   syncChatHistory: (id: string, messages: ChatMessage[]) => {
     const live = get().liveSessions[id];
     if (!live) return;
-    // The server records the folder a turn ran in as its stream closes, read
-    // through the turn's workspace latch, so a turn whose folder was switched
-    // mid-turn (from this chat or another) records nothing, and a turn with
-    // none connected keeps the last one. Copy it so the row offers "Open
-    // workspace in" without a reload, but only a folder that stayed
-    // connected for the whole stream.
-    const folder = connectedFolder();
-    const started = streamStartFolders.get(id);
-    streamStartFolders.delete(id);
-    const workspace = folder && folder === started ? { workspacePath: folder } : {};
+    // A turn that opened a folder (OpenFolder) moved its session into it as
+    // the turn ended (server/chat/routes.py): the list shows where it is now.
+    if (id === get().currentSessionId && connectedFolder() !== sessionFolder(id)) {
+      void get().loadSessions();
+    }
 
     set((state) => {
       const now = new Date().toISOString();
       const updated = state.sessions.map((s) =>
-        s.id === id ? { ...s, chatCount: messages.length, date: now, ...workspace } : s,
+        s.id === id ? { ...s, chatCount: messages.length, date: now } : s,
       );
       updated.sort((a, b) => {
         if (!a.date && !b.date) return 0;
@@ -962,17 +1020,12 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
     );
   },
 
-  noteStreamStart: (id: string) => {
-    streamStartFolders.set(id, connectedFolder());
-  },
-
   dropLiveSession: (id: string) => {
     historyReads.delete(id);
     serverCopies.delete(id);
     savedRows.delete(id);
     savesInFlight.delete(id);
     queuedSaves.delete(id);
-    streamStartFolders.delete(id);
     set((state) => {
       if (!(id in state.liveSessions)) return state;
       const next = { ...state.liveSessions };

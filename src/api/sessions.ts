@@ -182,6 +182,12 @@ export function getAnswerSources(
   );
 }
 
+/** Move a session to ``folder`` ('' for no folder) with all of its files.
+ *  Refused (409) while a turn, a card or a job of the session is open. */
+export function moveSession(id: string, folder: string): Promise<{ ok: boolean; workspacePath: string }> {
+  return post(`/api/sessions/${encodeURIComponent(id)}/move`, { path: folder });
+}
+
 export type WorkspaceApp = 'vscode' | 'kiro' | 'finder';
 
 export function openSessionWorkspace(id: string, app: WorkspaceApp): Promise<{ ok: boolean }> {

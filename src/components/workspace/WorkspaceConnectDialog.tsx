@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { adoptConnectedFolder } from '@/stores/sessionStore';
 import { useUIStore, dialogConfirm } from '@/stores/uiStore';
 import { toError } from '@/utils/toError';
 
@@ -453,6 +454,7 @@ export const WorkspaceConnectDialog: React.FC = () => {
           ws.closeTab(tab.path);
         }
         useUIStore.getState().setWsConnected(true, connectedPath);
+        await adoptConnectedFolder(connectedPath);
         // Kick off indexing in the background if requested; it continues
         // server-side after the dialog closes.
         if (indexOnConnect) {

@@ -23,6 +23,7 @@ const row = {
   segmentCount: 3,
   chatCount: 4,
   workspacePath: '/Users/demo/proj',
+  folderMissing: true,
   pinned: true,
   archived: false,
 };

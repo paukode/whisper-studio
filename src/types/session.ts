@@ -11,6 +11,9 @@ export interface Session {
   segments: TranscriptSegment[];
   chatHistory: ChatMessage[];
   speakerNames: Record<string, string>;
+  /** The folder the session belongs to ('' for none). The first save makes
+   *  the session's home there; later saves cannot move it. */
+  workspacePath?: string;
   /** The version count of the chat history (server history_rev). Every save
    *  sends it: the server ignores the chat history of a save whose count is
    *  older than the stored one, so a save sent before a versions operation

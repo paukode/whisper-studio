@@ -2,7 +2,7 @@ import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react'
 import { DRAFT_SESSION, useActiveChatStore, getChatStore } from '@/stores/sessionRuntimes';
 import { useComposerDraftStore } from '@/stores/composerDraftStore';
 import { useComposerAttachmentsStore } from '@/stores/composerAttachmentsStore';
-import { useSessionStore } from '@/stores/sessionStore';
+import { adoptConnectedFolder, useSessionStore } from '@/stores/sessionStore';
 import { connectedPrompts, connectedResources, useMcpStore } from '@/stores/mcpStore';
 import { chatModelBlockReason, useSettingsStore } from '@/stores/settingsStore';
 import { useUIStore } from '@/stores/uiStore';
@@ -110,6 +110,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
       const connectedPath = data.path;
       useUIStore.getState().setWsConnected(true, connectedPath);
       reportConnectWarnings(data.warnings);
+      await adoptConnectedFolder(connectedPath);
       setWorkOpen(false);
       const name = connectedPath.split('/').pop();
       if (data.writable === false) {

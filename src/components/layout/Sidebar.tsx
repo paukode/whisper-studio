@@ -13,6 +13,12 @@ import { stripMarkdownTitle } from '@/utils/stripMarkdownTitle';
 import { downloadFile, downloadUrl } from '@/utils/downloadFile';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { trackSheen } from '@/utils/sheen';
+import { useHiddenFoldersStore } from '@/stores/hiddenFoldersStore';
+import { pickFolder } from '@/services/workspaceConnection';
+import { groupSessions, knownFolders } from './sessionGroups';
+import { NewSessionButton } from './NewSessionButton';
+import { SessionFolderHeader, folderMenuItems, moveToItems } from './SessionFolderHeader';
+import { SessionIcon, VerticalDots } from './SessionIcon';
 
 type ExportFormat = 'conversation-txt' | 'transcript-txt' | 'combined-md';
 
@@ -49,47 +55,6 @@ function formatSessionTime(dateStr: string): string {
   // Older: "Apr 21, 2024"
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
-
-export type SessionBucket = 'Today' | 'Yesterday' | 'Last week' | 'Last month' | 'Older';
-
-/** Date bucket for grouping the session list. Rolling windows measured in
- *  local calendar days (not raw milliseconds) so a session from six days
- *  ago stays in "Last week" for the whole day, regardless of time of day.
- *  ``now`` is injectable for tests. */
-export function bucketFor(dateStr: string, now: Date = new Date()): SessionBucket {
-  const d = new Date(dateStr);
-  if (isNaN(d.getTime())) return 'Older';
-  const sameDay = (a: Date, b: Date) =>
-    a.getDate() === b.getDate() && a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear();
-  if (sameDay(d, now)) return 'Today';
-  const yesterday = new Date(now);
-  yesterday.setDate(yesterday.getDate() - 1);
-  if (sameDay(d, yesterday)) return 'Yesterday';
-  const startOfDay = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate());
-  const days = Math.floor(
-    (startOfDay(now).getTime() - startOfDay(d).getTime()) / 86400000,
-  );
-  if (days <= 7) return 'Last week';
-  if (days <= 30) return 'Last month';
-  return 'Older';
-}
-
-type SessionGroup = SessionBucket | 'Pinned' | 'Archived';
-
-/** Flags outrank dates: archived sessions live in their own trailing
- *  group regardless of age, pinned ones float above everything. */
-export function bucketForSession(
-  s: { date: string; pinned?: boolean; archived?: boolean },
-  now?: Date,
-): SessionGroup {
-  if (s.archived) return 'Archived';
-  if (s.pinned) return 'Pinned';
-  return bucketFor(s.date, now);
-}
-
-const BUCKET_ORDER: SessionGroup[] = [
-  'Pinned', 'Today', 'Yesterday', 'Last week', 'Last month', 'Older', 'Archived',
-];
 
 /** Live-activity badge for one session row: red pulse while it owns the
  *  recording, spinner while its chat streams in the background, amber
@@ -161,6 +126,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
   const branchSession = useSessionStore((s) => s.branchSession);
   const importSession = useSessionStore((s) => s.importSession);
   const importSessions = useSessionStore((s) => s.importSessions);
+  const createSession = useSessionStore((s) => s.createSession);
+  const moveSession = useSessionStore((s) => s.moveSession);
+  const hiddenFolders = useHiddenFoldersStore((s) => s.hidden);
+  const hideFolder = useHiddenFoldersStore((s) => s.hide);
   const addToast = useUIStore((s) => s.addToast);
   const groupsCollapsed = useUIStore((s) => s.sessionGroupsCollapsed);
   const setSessionGroupCollapsed = useUIStore((s) => s.setSessionGroupCollapsed);
@@ -226,8 +195,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
-  // Kebab menu: which row is open + where to render the popup.
+  // Row menu: the session (id) or folder (path) whose menu is open, and
+  // where to render the popup.
   const [menuFor, setMenuFor] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [folderMenu, setFolderMenu] = useState<{ path: string; x: number; y: number } | null>(null);
 
   const handleSwitchSession = useCallback(
     (id: string) => {
@@ -367,20 +338,63 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
   const openMenu = useCallback((e: React.MouseEvent, id: string) => {
     e.stopPropagation();
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setFolderMenu(null);
     setMenuFor({ id, x: rect.right - 4, y: rect.bottom + 4 });
   }, []);
 
-  // Open the session's workspace folder in an external app. The server
-  // resolves the path from the DB; failures (app not installed, workspace
+  const openFolderMenu = useCallback((e: React.MouseEvent, path: string) => {
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setMenuFor(null);
+    setFolderMenu((open) => (open?.path === path ? null : { path, x: rect.right - 4, y: rect.bottom + 4 }));
+  }, []);
+
+  // Open a folder in an external app, through one of its sessions: the
+  // server resolves the path from the index; failures (app not installed,
   // folder moved) come back as a message we surface verbatim.
-  const handleOpenWorkspace = useCallback(
-    (id: string, app: sessionsApi.WorkspaceApp) => {
-      void sessionsApi.openSessionWorkspace(id, app).catch((err: unknown) => {
-        const message = err instanceof Error && err.message ? err.message : 'Could not open workspace';
+  const handleOpenFolderIn = useCallback(
+    (path: string, app: sessionsApi.WorkspaceApp) => {
+      const owner = useSessionStore.getState().sessions.find((s) => s.workspacePath === path);
+      if (!owner) return;
+      void sessionsApi.openSessionWorkspace(owner.id, app).catch((err: unknown) => {
+        const message = err instanceof Error && err.message ? err.message : 'Could not open the folder';
         addToast({ type: 'error', message, duration: 3000 });
       });
     },
     [addToast],
+  );
+
+  // Open workspace: the folder's newest open session (its folder shows in
+  // the workspace panel), or a new session there when it has none.
+  const handleOpenFolder = useCallback(
+    (path: string) => {
+      const newest = useSessionStore.getState().sessions.find((s) => s.workspacePath === path && !s.archived);
+      if (newest) void switchSession(newest.id);
+      else createSession(path);
+    },
+    [switchSession, createSession],
+  );
+
+  // Remove from list: the pane forgets the folder; its sessions stay on disk
+  // and come back when a session starts in the folder again.
+  const handleRemoveFolder = useCallback(
+    (path: string) => {
+      hideFolder(path);
+      const name = path.split('/').pop() || path;
+      addToast({
+        type: 'info',
+        message: `${name} removed from the list. Its sessions stay on disk: choose the folder again to bring them back.`,
+        duration: 5000,
+      });
+    },
+    [hideFolder, addToast],
+  );
+
+  const handleMoveToChosen = useCallback(
+    async (id: string) => {
+      const folder = await pickFolder();
+      if (folder) await moveSession(id, folder);
+    },
+    [moveSession],
   );
 
   // ── Multi-select delete ──
@@ -520,9 +534,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
   // mirroring how the DB persists both together. The submenu shows even
   // when there's no transcript yet: combined-md falls back to just the
   // conversation, and transcript-only no-ops with a toast if empty.
+  const paneFolders = useMemo(
+    () => knownFolders(sessions, new Set(hiddenFolders)),
+    [sessions, hiddenFolders],
+  );
   const exportItem: MenuItem = menuSession
     ? {
         label: 'Export',
+        icon: <SessionIcon name="download" />,
         children: [
           {
             label: 'Conversation + transcript (.md)',
@@ -557,34 +576,39 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
     ? [
         {
           label: menuSession.pinned ? 'Unpin' : 'Pin',
+          icon: <SessionIcon name="pin" />,
           onClick: () => setSessionFlags(menuSession.id, { pinned: !menuSession.pinned }),
         },
         {
           label: 'Rename',
+          icon: <SessionIcon name="pencil" />,
           onClick: () => startRename(menuSession.id, menuSession.title),
         },
         {
           label: 'Branch',
+          icon: <SessionIcon name="branch" />,
           onClick: () => void branchSession(menuSession.id),
         },
+        {
+          label: 'Move to',
+          icon: <SessionIcon name="move" />,
+          children: moveToItems(
+            menuSession.workspacePath,
+            paneFolders,
+            (folder) => void moveSession(menuSession.id, folder),
+            () => void handleMoveToChosen(menuSession.id),
+          ),
+        },
         exportItem,
-        ...(menuSession.workspacePath
-          ? [{
-              label: 'Open workspace in',
-              children: [
-                { label: 'VS Code', onClick: () => handleOpenWorkspace(menuSession.id, 'vscode') },
-                { label: 'Kiro', onClick: () => handleOpenWorkspace(menuSession.id, 'kiro') },
-                { label: 'Finder', onClick: () => handleOpenWorkspace(menuSession.id, 'finder') },
-              ],
-            } satisfies MenuItem]
-          : []),
         { separator: true, label: '' },
         {
           label: menuSession.archived ? 'Unarchive' : 'Archive',
+          icon: <SessionIcon name="archive" />,
           onClick: () => setSessionFlags(menuSession.id, { archived: !menuSession.archived }),
         },
         {
           label: 'Delete',
+          icon: <SessionIcon name="trash" />,
           danger: true,
           onClick: () => handleDelete(menuSession.id, menuSession.title),
         },
@@ -607,6 +631,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
           <h2>Conversations</h2>
         </div>
       </div>
+      <NewSessionButton />
 
       {/* Hidden regardless of mode — Import lives in the toolbar below so
           it's grouped with Export/Delete instead of stranded up here. */}
@@ -763,12 +788,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
             );
           }
 
-          const renderRow = (session: typeof sessions[number]) => (
+          const renderRow = (session: typeof sessions[number], inFolder = false) => (
             <div
               key={session.id}
-              className={`session-item${session.id === currentSessionId ? ' active' : ''}${
-                selectMode && selected.has(session.id) ? ' selected' : ''
-              }`}
+              className={`session-item${inFolder ? ' in-folder' : ''}${session.archived ? ' archived' : ''}${
+                session.id === currentSessionId ? ' active' : ''
+              }${selectMode && selected.has(session.id) ? ' selected' : ''}`}
               onClick={() =>
                 selectMode ? toggleSelected(session.id) : handleSwitchSession(session.id)
               }
@@ -834,48 +859,72 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
                   aria-haspopup="menu"
                   aria-expanded={menuFor?.id === session.id}
                 >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                    <circle cx="12" cy="5" r="2" />
-                    <circle cx="12" cy="12" r="2" />
-                    <circle cx="12" cy="19" r="2" />
-                  </svg>
+                  <VerticalDots />
                 </button>
               )}
             </div>
           );
 
-          // Group into Pinned / date windows / Archived, preserving the
-          // store's newest-first order within each bucket. A search query
-          // force-expands every group so matches can never hide behind a
-          // collapsed header. Archived defaults collapsed (out of the way
-          // until asked for); an explicit toggle persists either way.
-          return BUCKET_ORDER.map((bucket) => {
-            const rows = filtered.filter((s) => bucketForSession(s) === bucket);
-            if (rows.length === 0) return null;
-            const isCollapsed = !q && (groupsCollapsed[bucket] ?? bucket === 'Archived');
-            return (
-              <div key={bucket} className="session-group">
-                <button
-                  type="button"
-                  className={`session-group-header${isCollapsed ? ' collapsed' : ''}`}
-                  onClick={() => setSessionGroupCollapsed(bucket, !isCollapsed)}
-                  aria-expanded={!isCollapsed}
-                >
-                  <svg
-                    className="session-group-chevron"
-                    width="10" height="10" viewBox="0 0 24 24" fill="none"
-                    stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"
-                    strokeLinejoin="round" aria-hidden="true"
-                  >
-                    <polyline points="6 9 12 15 18 9" />
-                  </svg>
-                  <span>{bucket}</span>
-                  <span className="session-group-count">{rows.length}</span>
-                </button>
-                {!isCollapsed && rows.map(renderRow)}
-              </div>
-            );
-          });
+          // Sessions with no folder first, with no header; then one group
+          // per folder, the folder with the newest session first, and inside
+          // it Pinned / date windows / Archived in the store's newest-first
+          // order. A search query force-expands every group so matches can
+          // never hide behind a collapsed header. Archived defaults collapsed
+          // (out of the way until asked for); an explicit toggle persists.
+          const groups = groupSessions(filtered, new Set(hiddenFolders));
+          const current = sessions.find((s) => s.id === currentSessionId);
+          return (
+            <>
+              {groups.loose.map((s) => renderRow(s))}
+              {groups.loose.length > 0 && groups.folders.length > 0 && <div className="session-folders-divider" />}
+              {groups.folders.map((folder) => {
+                const folderKey = `folder:${folder.path}`;
+                const folderCollapsed = !q && (groupsCollapsed[folderKey] ?? false);
+                return (
+                  <div key={folder.path} className="session-folder-group">
+                    <SessionFolderHeader
+                      name={folder.name}
+                      path={folder.path}
+                      count={folder.count}
+                      missing={folder.missing}
+                      collapsed={folderCollapsed}
+                      active={current?.workspacePath === folder.path}
+                      menuOpen={folderMenu?.path === folder.path}
+                      onToggle={() => setSessionGroupCollapsed(folderKey, !folderCollapsed)}
+                      onNewSession={() => createSession(folder.path)}
+                      onMenu={(e) => openFolderMenu(e, folder.path)}
+                    />
+                    {!folderCollapsed && folder.buckets.map(({ bucket, rows }) => {
+                      const key = `${folder.path}\u0000${bucket}`;
+                      const isCollapsed = !q && (groupsCollapsed[key] ?? bucket === 'Archived');
+                      return (
+                        <div key={bucket} className="session-group in-folder">
+                          <button
+                            type="button"
+                            className={`session-group-header${isCollapsed ? ' collapsed' : ''}`}
+                            onClick={() => setSessionGroupCollapsed(key, !isCollapsed)}
+                            aria-expanded={!isCollapsed}
+                          >
+                            <svg
+                              className="session-group-chevron"
+                              width="10" height="10" viewBox="0 0 24 24" fill="none"
+                              stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"
+                              strokeLinejoin="round" aria-hidden="true"
+                            >
+                              <polyline points="6 9 12 15 18 9" />
+                            </svg>
+                            <span>{bucket}</span>
+                            <span className="session-group-count">{rows.length}</span>
+                          </button>
+                          {!isCollapsed && rows.map((s) => renderRow(s, true))}
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            </>
+          );
         })()}
       </div>
 
@@ -885,8 +934,25 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
           items={menuItems}
           position={{ x: menuFor.x, y: menuFor.y }}
           onClose={() => setMenuFor(null)}
-          className="ws-context-menu--compact"
+          className="ws-context-menu--compact ws-context-menu--icons"
           letterShortcuts
+        />
+      )}
+
+      {folderMenu && (
+        <ContextMenu
+          items={folderMenuItems(
+            sessions.some((s) => s.workspacePath === folderMenu.path && s.folderMissing),
+            {
+              newSession: () => createSession(folderMenu.path),
+              openWorkspace: () => handleOpenFolder(folderMenu.path),
+              openIn: (app) => handleOpenFolderIn(folderMenu.path, app),
+              remove: () => handleRemoveFolder(folderMenu.path),
+            },
+          )}
+          position={{ x: folderMenu.x, y: folderMenu.y }}
+          onClose={() => setFolderMenu(null)}
+          className="ws-context-menu--compact ws-context-menu--icons"
         />
       )}
 
