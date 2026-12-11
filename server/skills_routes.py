@@ -573,14 +573,30 @@ async def delete_skill(name: str):
 # --- WHISPER.md API ---
 
 
-@whisper_md_router.get("")
-async def get_whisper_md():
-    """Get the connected project's WHISPER.md (in the project's folder under the data root)."""
-    from server.workspace import get_workspace_path
+def _project_folder(folder: str) -> str:
+    """The session's project folder for a WHISPER.md request ("" when it names
+    no existing folder). A session works in its own folder, so the editor
+    names it: the folder the workspace panel shows can differ."""
+    from server.infrastructure.session_paths import folder_from_client
 
-    ws = get_workspace_path()
+    return folder_from_client(folder)
+
+
+def _no_folder() -> Response:
+    return Response(
+        content=json.dumps({"error": "Choose a session in a project folder"}),
+        status_code=400,
+        media_type="application/json",
+    )
+
+
+@whisper_md_router.get("")
+async def get_whisper_md(folder: str = ""):
+    """Get the WHISPER.md of a session's project folder (it is stored under
+    ~/.whisper/rules/<project>/, not inside the folder)."""
+    ws = _project_folder(folder)
     if not ws:
-        return {"content": "", "exists": False}
+        return _no_folder()
     from server.prompts.rules import project_profile_path
 
     path = project_profile_path(ws)
@@ -602,17 +618,11 @@ async def get_whisper_md():
 
 @whisper_md_router.put("")
 async def save_whisper_md(request: Request):
-    """Save the connected project's WHISPER.md (in the project's folder under the data root)."""
-    from server.workspace import get_workspace_path
-
-    ws = get_workspace_path()
-    if not ws:
-        return Response(
-            content=json.dumps({"error": "No workspace connected"}),
-            status_code=400,
-            media_type="application/json",
-        )
+    """Save the WHISPER.md of a session's project folder."""
     body = await request.json()
+    ws = _project_folder(body.get("folder", ""))
+    if not ws:
+        return _no_folder()
     content = body.get("content", "")
     from server.prompts.rules import project_profile_path
 
@@ -626,23 +636,3 @@ async def save_whisper_md(request: Request):
         return Response(
             content=json.dumps({"error": str(e)}), status_code=500, media_type="application/json"
         )
-
-
-@whisper_md_router.delete("")
-async def delete_whisper_md():
-    """Delete the connected project's WHISPER.md (in the project's folder under the data root)."""
-    from server.workspace import get_workspace_path
-
-    ws = get_workspace_path()
-    if not ws:
-        return Response(
-            content=json.dumps({"error": "No workspace connected"}),
-            status_code=400,
-            media_type="application/json",
-        )
-    from server.prompts.rules import project_profile_path
-
-    path = project_profile_path(ws)
-    if os.path.isfile(path):
-        os.remove(path)
-    return {"deleted": True}

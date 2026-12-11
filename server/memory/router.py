@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, Request
 
+from server.infrastructure.session_paths import folder_from_client
 from server.memory.memdir import (
     ENTRYPOINT_NAME,
     SCOPE_GLOBAL,
@@ -28,21 +29,22 @@ from server.memory.memdir import WRITE_LOCK as _WRITE_LOCK
 from server.memory.memdir import atomic_write as _atomic_write
 from server.memory.scan import scan_memory_files
 from server.memory.secret_scanner import check_and_block
-from server.workspace import get_workspace_path
 
 log = logging.getLogger("whisper-studio")
 
 memory_router = APIRouter(prefix="/api/memory", tags=["memory"])
 
 
-def _tier_dir(scope: str) -> str:
-    """Resolve a scope to its directory or raise a client error."""
+def _tier_dir(scope: str, folder: str = "") -> str:
+    """Resolve a scope to its directory or raise a client error. The project
+    tier is the memory of the session's own folder, which the client names
+    (the folder the workspace panel shows can differ)."""
     if scope == SCOPE_GLOBAL:
         return get_global_memory_dir()
     if scope == SCOPE_PROJECT:
-        ws = get_workspace_path()
+        ws = folder_from_client(folder)
         if not ws:
-            raise HTTPException(status_code=400, detail="No workspace connected")
+            raise HTTPException(status_code=400, detail="This session has no project folder")
         return get_memory_dir(ws)
     raise HTTPException(status_code=400, detail=f"Unknown scope: {scope}")
 
@@ -80,19 +82,19 @@ def _list_tier(scope: str, memory_dir: str) -> dict:
 
 
 @memory_router.get("")
-async def list_memory():
-    """Both tiers: file manifests + index content. Project tier only when a
-    workspace is open."""
+async def list_memory(folder: str = ""):
+    """Both tiers: file manifests + index content. The project tier only for
+    a session in a project folder."""
     tiers = [_list_tier(SCOPE_GLOBAL, get_global_memory_dir())]
-    ws = get_workspace_path()
+    ws = folder_from_client(folder)
     if ws:
         tiers.append(_list_tier(SCOPE_PROJECT, get_memory_dir(ws)))
-    return {"tiers": tiers, "workspace_connected": bool(ws)}
+    return {"tiers": tiers, "has_project": bool(ws)}
 
 
 @memory_router.get("/file")
-async def read_memory_file(scope: str, filename: str):
-    memory_dir = _tier_dir(scope)
+async def read_memory_file(scope: str, filename: str, folder: str = ""):
+    memory_dir = _tier_dir(scope, folder)
     abs_path = _safe_path(memory_dir, filename)
     if not os.path.isfile(abs_path):
         raise HTTPException(status_code=404, detail=f"Not found: {filename}")
@@ -136,7 +138,7 @@ async def save_memory_file(request: Request):
         raise HTTPException(status_code=400, detail=err)
 
     _guard_index_file(filename)
-    memory_dir = _tier_dir(scope)
+    memory_dir = _tier_dir(scope, body.get("folder", ""))
     abs_path = _safe_path(memory_dir, filename)
 
     is_clean, findings = check_and_block(content)
@@ -156,9 +158,9 @@ async def save_memory_file(request: Request):
 
 
 @memory_router.delete("/file")
-async def delete_memory_file(scope: str, filename: str):
+async def delete_memory_file(scope: str, filename: str, folder: str = ""):
     _guard_index_file(filename)
-    memory_dir = _tier_dir(scope)
+    memory_dir = _tier_dir(scope, folder)
     abs_path = _safe_path(memory_dir, filename)
     if not os.path.isfile(abs_path):
         raise HTTPException(status_code=404, detail=f"Not found: {filename}")
@@ -183,7 +185,7 @@ async def promote_memory_file(request: Request):
     filename = body.get("filename", "")
 
     _guard_index_file(filename)
-    project_dir = _tier_dir(SCOPE_PROJECT)
+    project_dir = _tier_dir(SCOPE_PROJECT, body.get("folder", ""))
     global_dir = get_global_memory_dir()
     src = _safe_path(project_dir, filename)
     dst = _safe_path(global_dir, filename)
