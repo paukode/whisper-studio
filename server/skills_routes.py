@@ -592,8 +592,8 @@ def _no_folder() -> Response:
 
 @whisper_md_router.get("")
 async def get_whisper_md(folder: str = ""):
-    """Get the WHISPER.md of a session's project folder (it is stored under
-    ~/.whisper/rules/<project>/, not inside the folder)."""
+    """Get the WHISPER.md of a session's project folder (it is stored in the
+    project's folder under the data root, never inside the folder itself)."""
     ws = _project_folder(folder)
     if not ws:
         return _no_folder()

@@ -23,8 +23,8 @@ const errorText = (err: unknown): string => (err instanceof ApiError ? err.messa
 
 /**
  * Project memory: the WHISPER.md of the session's own folder. The file lives
- * in ~/.whisper/rules/<project>/WHISPER.md (never inside the folder) and the
- * assistant reads it on every turn there. A session with no folder has none,
+ * in the project's folder under the data root (never inside the folder), as
+ * GET /api/whisper-md names it, and the assistant reads it on every turn there. A session with no folder has none,
  * so the editor opens only for a session in a folder.
  */
 export const MemoryEditorModal: React.FC<MemoryEditorModalProps> = ({ isOpen, onClose }) => {
@@ -67,7 +67,7 @@ const ProjectMemoryDialog: React.FC<{ folder: string; onClose: () => void }> = (
           <span className="pm-folder">{name}</span>
           <button className="btn-icon settings-close" id="memoryClose" aria-label="Close" onClick={requestClose} type="button">×</button>
         </div>
-        <div className="pm-path">{data?.path ?? `~/.whisper/rules/${name}/WHISPER.md`} · read on every turn in {name}</div>
+        <div className="pm-path">{data?.path ? `${data.path} · ` : ''}read on every turn in {name}</div>
         {isLoading ? (
           <div className="pm-doc" aria-busy="true">
             <span className="skeleton skeleton-text" style={{ width: '90%' }} />

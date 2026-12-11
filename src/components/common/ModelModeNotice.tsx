@@ -31,9 +31,8 @@ const MODES: { mode: ModelMode; name: string; desc: string }[] = [
     mode: 'hybrid',
     name: 'Hybrid',
     desc:
-      'On-device where it is cheap and private (embeddings, entity extraction), ' +
-      'cloud models where they are strongest (chat, summaries). Needs AWS ' +
-      'credentials for the cloud side.',
+      'Chat offers every model, cloud and on-device. You pick where the writer ' +
+      'of long summaries runs. Needs AWS credentials for the cloud side.',
   },
   {
     mode: 'cloud',
