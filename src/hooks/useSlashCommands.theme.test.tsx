@@ -26,7 +26,6 @@ function makeOpts(overrides: Partial<UseSlashCommandsOptions> = {}): UseSlashCom
     openSettings: vi.fn(),
     addToast: vi.fn(),
     sessionId: null,
-    handleNativeBrowse: vi.fn(),
     handlePlanToggle: vi.fn(),
     chatStream: {} as UseSlashCommandsOptions['chatStream'],
     slashCommands: [],

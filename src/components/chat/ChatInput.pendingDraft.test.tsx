@@ -44,7 +44,7 @@ beforeEach(() => {
   h.sendMidTurn.mockReset();
   h.stop.mockClear();
   vi.mocked(awaitRecovery).mockReset().mockResolvedValue(true);
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ indexes: [] }));
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}));
   useSessionStore.setState({ currentSessionId: A, liveSessions: {}, sessions: [] });
   useSettingsStore.setState({ models: [{ key: 'm', name: 'Model' }], selectedModel: 'm', needsLocalModel: false });
   getChatStore(A).getState().finishStream();
@@ -147,7 +147,7 @@ describe('a composer submit that waits', () => {
 
   it('waits for its own upload and ignores files added later or in another chat', async () => {
     const upload = deferred<Response>();
-    vi.mocked(fetch).mockImplementation(async (url) => url === '/api/upload' ? upload.promise : Response.json({ indexes: [] }));
+    vi.mocked(fetch).mockImplementation(async (url) => url === '/api/upload' ? upload.promise : Response.json({}));
     const { container } = renderComposer();
     fireEvent.change(container.querySelector('#fileInput')!, { target: { files: [new File(['A'], original.filename)] } });
     typeInto('read this');

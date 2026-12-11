@@ -7,7 +7,7 @@ vi.mock('@/api/client', () => ({ get: vi.fn(), put: vi.fn(() => Promise.resolve(
 // are about the rows around it.
 vi.mock('./LocalContextWindowSlider', () => ({ LocalContextWindowSlider: () => null }));
 
-import { PermissionGroup, ThinkGroup, WorkspaceGroup } from './ComposerGroups';
+import { PermissionGroup, ThinkGroup } from './ComposerGroups';
 import { put } from '@/api/client';
 import { getActiveChatStore } from '@/stores/sessionRuntimes';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -57,21 +57,6 @@ function renderPerm(props: Partial<React.ComponentProps<typeof PermissionGroup>>
   );
 }
 
-function renderWorkspace(props: Partial<React.ComponentProps<typeof WorkspaceGroup>> = {}) {
-  return render(
-    <WorkspaceGroup
-      open
-      onToggle={vi.fn()}
-      onClose={vi.fn()}
-      connected
-      wsPath="/Users/me/code/whisper-studio"
-      recentPaths={['/Users/me/code/whisper-studio', '/Users/me/code/other']}
-      onBrowse={vi.fn()}
-      onConnect={vi.fn()}
-      {...props}
-    />,
-  );
-}
 
 describe('ThinkGroup capsule', () => {
   beforeEach(() => setCloudModel());
@@ -283,28 +268,5 @@ describe('PermissionGroup', () => {
     fireEvent.click(screen.getByTestId('mode-option-plan'));
     expect(onSelectMode).toHaveBeenCalledWith('plan');
     expect(onSelectMode).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('WorkspaceGroup', () => {
-  it('shows the workspace folder name', () => {
-    renderWorkspace({ open: false });
-    expect(screen.getByTitle('/Users/me/code/whisper-studio')).toHaveTextContent('whisper-studio');
-  });
-
-  it('says so when no workspace is connected', () => {
-    renderWorkspace({ open: false, connected: false, wsPath: '' });
-    expect(screen.getByTitle('No workspace connected')).toHaveTextContent('No workspace');
-  });
-
-  it('offers Browse and the other recent folders, not the connected one', () => {
-    const onConnect = vi.fn();
-    const onBrowse = vi.fn();
-    renderWorkspace({ onConnect, onBrowse });
-    expect(screen.queryByTestId('workspace-option-/Users/me/code/whisper-studio')).toBeNull();
-    fireEvent.click(screen.getByTestId('workspace-option-/Users/me/code/other'));
-    expect(onConnect).toHaveBeenCalledWith('/Users/me/code/other');
-    fireEvent.click(screen.getByTestId('workspace-option-browse'));
-    expect(onBrowse).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { AppConfig, IndexCapability, ModelEntry, ModelsResponse } from '@/types/settings';
+import type { AppConfig, BackendCapability, ModelEntry, ModelsResponse } from '@/types/settings';
 import { get, put } from '@/api/client';
 import { putPermissionMode } from '@/api/settings';
 import {
@@ -206,10 +206,10 @@ export interface SettingsState {
    *  failure with the store unchanged. */
   setPermissionMode: (mode: string) => Promise<void>;
   setMemoryOn: (on: boolean) => void;
-  /** Set the index/RAG model mode (cloud | hybrid | local), persisting to config. */
+  /** Set the model mode (cloud | hybrid | local), persisting to config. */
   setModelMode: (mode: AppConfig['modelMode']) => void;
   /** Set a hybrid-mode per-capability backend override, persisting to config. */
-  setBackend: (capability: IndexCapability, backend: string) => void;
+  setBackend: (capability: BackendCapability, backend: string) => void;
   setLocalContextWindow: (size: number) => void;
   /** Dismiss the first-run model-mode notice, persisting to config so it
    *  never re-shows on later launches (any install, any origin). */

@@ -168,8 +168,8 @@ export const Header: React.FC = () => {
           </button>
         )}
 
-        {/* Documentation: the bundled manual in the right dock — the same
-          * pane that @docs answer references open. */}
+        {/* Documentation: the bundled manual in the right dock, the same
+          * pane that #docspage= links in chat answers open. */}
         <button
           className="btn-icon docs-toggle-btn"
           id="docsBtn"

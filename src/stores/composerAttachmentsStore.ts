@@ -8,12 +8,11 @@ import type { ComposerAttachment } from '@/hooks/useComposerAttachments';
  * switch (see the rationale comment in AppShell), so unkeyed component-local
  * state carries over: a file attached in one session would show up, still
  * mid-upload, in another session's composer. Keying the chips by session id
- * here isolates them, the same pattern indexSearchStore uses for its
- * per-session selection.
+ * here isolates them.
  *
  * In-memory only (not persisted). Chips reference attachment records the
  * backend just created for this session; surviving a reload is neither
- * expected nor safe, so unlike indexSearchStore there is no localStorage.
+ * expected nor safe, so there is no localStorage.
  */
 type Updater =
   | ComposerAttachment[]

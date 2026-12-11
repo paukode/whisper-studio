@@ -43,10 +43,10 @@ const CATALOG = {
       error: null,
     },
     {
-      key: 'gliner',
-      label: 'GLiNER Large v2.5',
-      group: 'indexing',
-      repo_id: 'gliner-community/gliner_large-v2.5',
+      key: 'canary',
+      label: 'Canary 1B Flash',
+      group: 'transcription',
+      repo_id: 'nvidia/canary-1b-flash',
       installed: false,
       size_bytes_estimate: 3_687_509_485,
       bytes_on_disk: 0,
@@ -56,10 +56,10 @@ const CATALOG = {
       error: null,
     },
     {
-      key: 'gliner2',
-      label: 'GLiNER2 Large v1',
-      group: 'indexing',
-      repo_id: 'fastino/gliner2-large-v1',
+      key: 'redimnet_speaker',
+      label: 'ReDimNet2 speaker',
+      group: 'transcription',
+      repo_id: 'idrnd/redimnet2',
       installed: false,
       size_bytes_estimate: 2_147_483_648,
       bytes_on_disk: 0,
@@ -118,12 +118,11 @@ function renderPanel() {
 }
 
 describe('ModelsPanel', () => {
-  it('renders the three groups with status chips and the right actions', async () => {
+  it('renders the two groups with status chips and the right actions', async () => {
     renderPanel();
 
     // Group headers appear once the catalog resolves.
     expect(await screen.findByText('Transcription')).toBeInTheDocument();
-    expect(screen.getByText('Indexing')).toBeInTheDocument();
     expect(screen.getByText('Local chat')).toBeInTheDocument();
 
     // Installed row: chip + Delete.
@@ -165,30 +164,30 @@ describe('ModelsPanel', () => {
     await screen.findByText('Queued (2nd)');
 
     const cancels = screen.getAllByRole('button', { name: 'Cancel' });
-    // Rows render in group order: the queued GLiNER2 (indexing) comes before
-    // the downloading Gemma (local-chat).
+    // Rows render in group order: the queued ReDimNet2 (transcription) comes
+    // before the downloading Gemma (local-chat).
     fireEvent.click(cancels[0]);
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/models/gliner2/cancel'));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/models/redimnet_speaker/cancel'));
   });
 
   it('shows an info toast (not an error) when a download gets queued', async () => {
     api.post.mockResolvedValue({
       started: false,
       queued: true,
-      key: 'gliner',
+      key: 'canary',
       state: 'queued',
       queue_position: 2,
     });
     renderPanel();
-    await screen.findByText('GLiNER Large v2.5');
+    await screen.findByText('Canary 1B Flash');
 
-    // Both Download buttons: parakeet (transcription) then gliner (indexing).
+    // Both Download buttons: parakeet then canary (both transcription).
     fireEvent.click(screen.getAllByRole('button', { name: 'Download' })[1]);
     await waitFor(() => {
       const toasts = useUIStore.getState().toasts;
       expect(toasts).toHaveLength(1);
       // 1 already downloading + 1 ahead in the queue = behind 2 downloads.
-      expect(toasts[0].message).toBe('GLiNER Large v2.5 queued behind 2 downloads');
+      expect(toasts[0].message).toBe('Canary 1B Flash queued behind 2 downloads');
       expect(toasts[0].type).toBe('info');
     });
   });

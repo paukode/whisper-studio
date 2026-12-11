@@ -27,8 +27,6 @@ vi.mock('@/components/common/ToastContainer', () => ({ ToastContainer: () => <di
 vi.mock('@/components/common/ModelLoadingBanner', () => ({ ModelLoadingBanner: () => <div /> }));
 vi.mock('@/components/common/UpdateNotice', () => ({ UpdateNotice: () => null }));
 vi.mock('@/components/settings/SettingsModal', () => ({ SettingsModal: () => <div /> }));
-vi.mock('@/components/workspace/WorkspaceConnectDialog', () => ({ WorkspaceConnectDialog: () => <div /> }));
-vi.mock('@/components/workspace/explorer/IndexExplorer', () => ({ IndexExplorer: () => <div /> }));
 vi.mock('@/components/common/BuddyWidget', () => ({ BuddyWidget: () => <div /> }));
 vi.mock('@/components/settings/MemoryEditorModal', () => ({ MemoryEditorModal: () => <div /> }));
 vi.mock('@/components/settings/MemoryViewerModal', () => ({ MemoryViewerModal: () => <div /> }));

@@ -4,8 +4,8 @@ import { useUIStore } from '@/stores/uiStore';
 
 export interface ImageViewerProps {
   filePath: string;
-  /** Override the raw-bytes URL (e.g. sourceFileRawUrl for indexed-folder
-   *  citations). Defaults to the workspace-relative rawFileUrl. */
+  /** Override the raw-bytes URL (e.g. sourceFileRawUrl for a chat
+   *  file link). Defaults to the workspace-relative rawFileUrl. */
   rawUrl?: string;
 }
 

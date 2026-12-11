@@ -11,8 +11,8 @@ export interface WordViewerProps {
   /** Opens the document in its default app (Word or Pages). The app has no
    *  editor for a .docx: its text editor would save plain text over it. */
   onOpenInDefaultApp?: () => void;
-  /** Override the raw-bytes URL (e.g. sourceFileRawUrl for indexed-folder
-   *  citations). Defaults to the workspace-relative rawFileUrl. */
+  /** Override the raw-bytes URL (e.g. sourceFileRawUrl for a chat
+   *  file link). Defaults to the workspace-relative rawFileUrl. */
   rawUrl?: string;
 }
 

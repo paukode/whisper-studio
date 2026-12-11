@@ -6,7 +6,7 @@
  * prompts of connected MCP servers (`/server:prompt`). `@` lists workspace
  * files and folders (attached as chips, never inserted as text), agent types
  * (`@agent-<type>`), other sessions (`@<session>`), MCP resources
- * (`@server:uri`), `@index` and `@docs`. The server resolves the @ text
+ * (`@server:uri`). The server resolves the @ text
  * (server/chat/mentions.py). */
 
 import type { IconName } from '@/components/chat/activityIcons';
@@ -27,7 +27,6 @@ export type ACKind =
   | 'agent'
   | 'session'
   | 'resource'
-  | 'source'
   | 'hint';
 
 /* ── Autocomplete item type ── */
@@ -132,11 +131,6 @@ export function slashItems(
   return [...commands, ...skills, ...prompts];
 }
 
-const SOURCES: ACItem[] = [
-  { icon: 'search', name: '@index', desc: 'Search your indexed folders for this message', insert: '@index', kind: 'source' },
-  { icon: 'book', name: '@docs', desc: 'Ask the app documentation (answers cite pages)', insert: '@docs', kind: 'source' },
-];
-
 /** With nothing typed after the `@`, the menu shows this many sessions and
  *  resources (typing narrows them to every match). */
 const UNFILTERED_SESSIONS = 10;
@@ -166,11 +160,10 @@ export function atItems(
     .filter((r) => !q || includes(r.mention, q) || includes(r.name, q))
     .slice(0, q ? undefined : UNFILTERED_RESOURCES)
     .map((r) => ({ icon: 'link', name: '@' + r.mention, desc: r.description || r.name, insert: '@' + r.mention, kind: 'resource' }));
-  const sources = SOURCES.filter((s) => includes(s.name, q));
   const hint: ACItem[] = ctx.workspace && !q
     ? [{ icon: 'folder', name: 'Type to search files and folders', desc: `Attach ${SUPPORTED_ATTACHMENT_SUMMARY}`, insert: '', kind: 'hint' }]
     : [];
-  return [...hint, ...agents, ...sessions, ...resources, ...sources];
+  return [...hint, ...agents, ...sessions, ...resources];
 }
 
 /** Workspace search results as `@` menu rows: a pick attaches the path as a

@@ -30,7 +30,6 @@ function mount(selected: ModelEntry, addToast = vi.fn()) {
     openSettings: vi.fn(),
     addToast,
     sessionId: null,
-    handleNativeBrowse: vi.fn(),
     handlePlanToggle: vi.fn(),
     chatStream: {} as UseSlashCommandsOptions['chatStream'],
     slashCommands: [],

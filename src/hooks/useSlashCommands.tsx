@@ -38,7 +38,6 @@ export interface UseSlashCommandsOptions {
   openSettings: UIState['openSettings'];
   addToast: UIState['addToast'];
   sessionId: string | null;
-  handleNativeBrowse: () => Promise<void> | void;
   handlePlanToggle: () => Promise<void> | void;
   chatStream: UseChatStreamReturn;
   /** Already-hydrated slash command list. */
@@ -68,7 +67,6 @@ export function useSlashCommands(opts: UseSlashCommandsOptions): UseSlashCommand
     openSettings,
     addToast,
     sessionId,
-    handleNativeBrowse,
     handlePlanToggle,
     chatStream,
     slashCommands: SLASH_COMMANDS,
@@ -473,10 +471,6 @@ export function useSlashCommands(opts: UseSlashCommandsOptions): UseSlashCommand
         openSettings('general');
         return true;
       }
-      case 'workspace': {
-        void handleNativeBrowse();
-        return true;
-      }
       case 'notify': {
         if (!('Notification' in window)) {
           addToast({ type: 'warning', message: 'Notifications not supported in this browser', duration: 3000 });
@@ -499,7 +493,7 @@ export function useSlashCommands(opts: UseSlashCommandsOptions): UseSlashCommand
       default:
         return false;
     }
-  }, [setEffortLevel, setTheme, openSettings, addToast, selectedModel, memoryOn, setMemoryOn, sessionId, handleNativeBrowse, handlePlanToggle, chatStream, SLASH_COMMANDS, models]);
+  }, [setEffortLevel, setTheme, openSettings, addToast, selectedModel, memoryOn, setMemoryOn, sessionId, handlePlanToggle, chatStream, SLASH_COMMANDS, models]);
 
   return { handleSlashCommand };
 }

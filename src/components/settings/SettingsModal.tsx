@@ -155,7 +155,6 @@ const RAIL_GROUPS: RailGroup[] = [
           { id: 'models', label: 'Chat', render: () => <ModelsPanel section="chat" /> },
           { id: 'models-discover', label: 'Discover', render: () => <ModelsPanel section="discover" /> },
           { id: 'models-transcription', label: 'Transcription', render: () => <ModelsPanel section="transcription" /> },
-          { id: 'models-indexing', label: 'Indexing', render: () => <ModelsPanel section="indexing" /> },
         ],
       },
     ],

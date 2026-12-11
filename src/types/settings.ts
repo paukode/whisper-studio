@@ -1,6 +1,9 @@
 
 export type ModelMode = 'cloud' | 'hybrid' | 'local';
-export type IndexCapability = 'embed' | 'rerank' | 'ner' | 'index_llm';
+/** The capabilities a hybrid-mode user picks a backend for: `index_llm` is
+ *  the one-shot writer that condenses a long transcript before a summary
+ *  (server/infrastructure/oneshot.py resolve_map_engine). */
+export type BackendCapability = 'index_llm';
 
 export interface AppConfig {
   chatModels: Record<string, string>;
@@ -15,10 +18,10 @@ export interface AppConfig {
   /** Target language for translation lines (ISO 639-1, default 'en'). */
   translateTarget: string;
 
-  /** Where indexing/RAG runs: cloud (Bedrock) | hybrid | local (on-device). */
+  /** Where models run: cloud (Bedrock) | hybrid | local (on-device). */
   modelMode: ModelMode;
   /** Per-capability backend overrides, consulted only in hybrid mode. */
-  backends: Partial<Record<IndexCapability, string>>;
+  backends: Partial<Record<BackendCapability, string>>;
   /** First-run model-mode notice dismissed. Config-backed (not localStorage)
    *  so it survives the Mac app's per-launch localhost origin changes. */
   modeNoticeSeen: boolean;

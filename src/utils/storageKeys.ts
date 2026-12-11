@@ -13,8 +13,6 @@ export const STORAGE_KEYS = {
   PALETTE_CSS: 'whisper_palette_css',
   /** Sidebar collapsed boolean */
   SIDEBAR_COLLAPSED: 'whisper_sidebar_collapsed',
-  /** Workspace connect dialog size + position (resizable popup) */
-  WS_DIALOG_GEOMETRY: 'whisper_ws_dialog_geometry',
   /** Git diff viewer size + position (resizable popup) */
   GIT_DIFF_GEOMETRY: 'whisper_git_diff_geometry',
   /** Settings dialog size + position (resizable popup) */
@@ -23,8 +21,6 @@ export const STORAGE_KEYS = {
   SETTINGS_RAIL_COLLAPSED: 'whisper_settings_rail_collapsed',
   /** Git diff viewer layout: 'split' or 'unified' */
   GIT_DIFF_LAYOUT: 'whisper_git_diff_layout',
-  /** Index explorer first-run note dismissed */
-  EXPLORER_COACH_DISMISSED: 'whisper_explorer_coach_dismissed',
   /** Settings > Costs: last range, granularity and split */
   COSTS_VIEW: 'whisper_costs_view',
   /** Agent reports this viewer has opened: a JSON list of the most recent

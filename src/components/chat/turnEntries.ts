@@ -126,10 +126,9 @@ export function turnKey(entry: TurnEntry): string {
 }
 
 
-/** Something a row draws above its tool traces: the thinking block or the
- *  grounding chip. */
+/** Something a row draws above its tool traces: the thinking block. */
 function drawsBeforeTraces(m: ChatMessage): boolean {
-  return !!m._thinkingText || !!(m.grounding && m.grounding.searched > 0);
+  return !!m._thinkingText;
 }
 
 /** Something a row draws below its tool traces, apart from agent rows: the

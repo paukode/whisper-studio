@@ -66,14 +66,12 @@ describe('the @ menu', () => {
     workspace: true,
   };
 
-  it('offers agents, sessions, resources and the search sources, with a file hint first', () => {
+  it('offers agents, sessions and resources, with a file hint first', () => {
     expect(atItems('', ctx).map((i) => [i.name, i.insert, i.kind])).toEqual([
       ['Type to search files and folders', '', 'hint'],
       ['@agent-explore', '@agent-explore', 'agent'],
       ['@Release plan', '@release_plan', 'session'],
       ['@github:issue://12', '@github:issue://12', 'resource'],
-      ['@index', '@index', 'source'],
-      ['@docs', '@docs', 'source'],
     ]);
   });
 

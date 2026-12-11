@@ -7,7 +7,7 @@ import { useDockStore } from '@/stores/dockStore';
  *
  * These kinds are intercepted so they land in the right-side dock instead of
  * navigating away or opening a browser tab:
- *  - Index / semantic-search "source" links use the `#wsfile=<url-encoded path>`
+ *  - File links the server writes use the `#wsfile=<url-encoded path>`
  *    fragment scheme (chosen because the fragment survives HTML sanitization).
  *    A plain click opens the file in the dock; a modifier-click (Cmd/Alt)
  *    reveals it in Finder.
@@ -22,7 +22,7 @@ import { useDockStore } from '@/stores/dockStore';
  * Returns a cleanup function.
  */
 const PREFIX = '#wsfile=';
-// Documentation references from @docs answers: `#docspage=<url-encoded page>`
+// Documentation references in chat answers: `#docspage=<url-encoded page>`
 // with an optional `&h=<heading id>`. Opens the bundled docs site in the dock.
 const DOCS_PREFIX = '#docspage=';
 // Pages are flat filenames inside docs/; anything else (path separators,
@@ -76,8 +76,8 @@ export interface WsFileTarget {
   startLine?: number;
   endLine?: number;
   /** `os` when the link explicitly asks to open with the OS default app
-   * (server.index.citations.created_file_link — a just-written deliverable,
-   * not a citation into an existing file) rather than the in-app dock. */
+   * (server/workspace/file_links.py created_file_link: a just-written
+   * deliverable, not a link into an existing file) rather than the in-app dock. */
   openMode?: 'os';
 }
 

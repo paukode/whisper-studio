@@ -15,14 +15,6 @@ const DEFAULT_TIMEOUTS: Record<ToastPriority, number> = {
 
 const MAX_VISIBLE_TOASTS = 5;
 
-/** Which page the index explorer opens on. Entry points deep-link: the file
- * tree's "Show connections" lands on that file's page, entity chips land on
- * an entity page, everything else starts at the overview. */
-export type ExplorerTarget =
-  | { kind: 'overview' }
-  | { kind: 'entity'; name: string; label?: string }
-  | { kind: 'file'; file: string };
-
 /** What the shared model load/download banner shows (ModelLoadingBanner).
  * The progress bar fills to `progress` (0..1); stage 'ready' hides itself
  * after a short beat and stage 'error' renders the failure (detail carries
@@ -132,19 +124,6 @@ export interface UIState {
   /* Transcript panel visibility */
   transcriptVisible: boolean;
 
-  /* Workspace connect dialog */
-  workspaceConnectOpen: boolean;
-
-  /* Index explorer overlay: the workspace being explored plus the page it
-   * opens on (overview, one entity, or one file), or null when closed. Every
-   * entry point deep-links here — the connect dialog and the workspace-panel
-   * button open the overview, the file tree's "Show connections" opens that
-   * file's page. `seq` increments per open call so the dialog remounts (and
-   * re-anchors its navigation stack) even when re-opened on the same page. */
-  indexExplorer: { path: string; target: ExplorerTarget; seq: number } | null;
-  openIndexExplorer: (path: string, target?: ExplorerTarget) => void;
-  closeIndexExplorer: () => void;
-
   /* Workspace connected state */
   wsConnected: boolean;
   wsPath: string;
@@ -202,9 +181,6 @@ export interface UIState {
 
   showTranscript: () => void;
   toggleTranscript: () => void;
-
-  openWorkspaceConnect: () => void;
-  closeWorkspaceConnect: () => void;
 
   setWsConnected: (connected: boolean, path?: string) => void;
 
@@ -294,8 +270,6 @@ export const useUIStore = create<UIState>()((set, get) => ({
   toasts: [],
   toastQueue: [],
   transcriptVisible: false,
-  workspaceConnectOpen: false,
-  indexExplorer: null,
   wsConnected: false,
   wsPath: '',
   wsEpoch: 0,
@@ -440,29 +414,6 @@ export const useUIStore = create<UIState>()((set, get) => ({
 
   toggleTranscript: () => {
     set((state) => ({ transcriptVisible: !state.transcriptVisible }));
-  },
-
-  openWorkspaceConnect: () => {
-    set({ workspaceConnectOpen: true });
-  },
-
-  closeWorkspaceConnect: () => {
-    set({ workspaceConnectOpen: false });
-  },
-
-  openIndexExplorer: (path: string, target?: ExplorerTarget) => {
-    set((s) => ({
-      indexExplorer: {
-        path,
-        target: target ?? { kind: 'overview' },
-        seq: (s.indexExplorer?.seq ?? 0) + 1,
-      },
-      workspaceConnectOpen: false,
-    }));
-  },
-
-  closeIndexExplorer: () => {
-    set({ indexExplorer: null });
   },
 
   setWsConnected: (connected, path) => {

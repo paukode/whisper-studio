@@ -144,10 +144,6 @@ export async function readSSEStream(
    *  transcript, so callers must not treat an empty `fullResponse` as "the
    *  model said nothing" and synthesize the empty-answer fallback over it. */
   flushedSegments: number;
-  /** Index-grounding summary for this turn (folders searched / passages
-   *  injected, plus the persisted answer-sources id when passages exist),
-   *  from the `grounding` SSE event. Undefined on resume turns. */
-  grounding?: { searched: number; passages: number; id?: string };
   /** The most recent program_artifact event from this round, captured but
    *  intentionally NOT added as its own assistant message. The caller
    *  attaches it to the final assistant message so the artifact card
@@ -183,7 +179,6 @@ export async function readSSEStream(
   let firstTextReceived = false;
   let hasPendingApprovals = false;
   let hasUserQuestion = false;
-  let grounding: { searched: number; passages: number; id?: string } | undefined;
   let pendingArtifact: { title: string; html: string; description: string } | null = null;
   const pendingVisuals: VizArtifact[] = [];
   let pendingPlan: { id: string; title: string; summary: string } | null = null;
@@ -313,11 +308,6 @@ export async function readSSEStream(
           _sseEventLog.push(parsed);
           if (_sseEventLog.length > 200) _sseEventLog.shift();
           store().incrementSseCount();
-
-          // ── grounding (index-search summary for this turn) ──
-          if (parsed.grounding) {
-            grounding = parsed.grounding;
-          }
 
           // ── skill (tool trace start) ──
           if (parsed.skill) {
@@ -982,7 +972,6 @@ export async function readSSEStream(
     hasPendingApprovals,
     hasUserQuestion,
     flushedSegments,
-    grounding,
     pendingArtifact,
     pendingVisuals,
     pendingPlan,

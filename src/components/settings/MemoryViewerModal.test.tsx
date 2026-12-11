@@ -2,9 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryViewerModal } from './MemoryViewerModal';
+import { useSessionStore } from '@/stores/sessionStore';
+
+type SessionRow = ReturnType<typeof useSessionStore.getState>['sessions'][number];
 
 const LISTING = {
-  workspace_connected: true,
+  has_project: true,
   tiers: [
     {
       scope: 'global',
@@ -41,7 +44,7 @@ const LISTING = {
 
 vi.mock('@/api/client', () => ({
   get: vi.fn((url: string) => {
-    if (url === '/api/memory') return Promise.resolve(LISTING);
+    if (url.startsWith('/api/memory?')) return Promise.resolve(LISTING);
     return Promise.resolve({ content: '---\nname: X\n---\n\nbody' });
   }),
   put: vi.fn(() => Promise.resolve({ saved: true })),
@@ -60,6 +63,18 @@ function renderModal(props: Partial<React.ComponentProps<typeof MemoryViewerModa
 
 describe('MemoryViewerModal — two-tier browser', () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it("asks for the memory of the session's folder", async () => {
+    const { get } = await import('@/api/client');
+    useSessionStore.setState({
+      currentSessionId: 's1',
+      sessions: [{ id: 's1', title: 'quiz', workspacePath: '/Users/me/code/quiz' } as SessionRow],
+    });
+    renderModal();
+    await waitFor(() => expect(screen.getByText('User Role')).toBeTruthy());
+    expect(get).toHaveBeenCalledWith('/api/memory?folder=%2FUsers%2Fme%2Fcode%2Fquiz');
+    useSessionStore.setState({ currentSessionId: null, sessions: [] });
+  });
 
   it('renders nothing when closed', () => {
     const qc = new QueryClient();
@@ -117,11 +132,11 @@ describe('MemoryViewerModal — two-tier browser', () => {
     expect(screen.queryByRole('button', { name: /back to list/i })).toBeNull();
   });
 
-  it('disables the project tab when no workspace is connected', async () => {
+  it('disables the project tab for a session with no folder', async () => {
     const { get } = await import('@/api/client');
     (get as ReturnType<typeof vi.fn>).mockImplementation((url: string) => {
-      if (url === '/api/memory') {
-        return Promise.resolve({ workspace_connected: false, tiers: [LISTING.tiers[0]] });
+      if (url.startsWith('/api/memory?')) {
+        return Promise.resolve({ has_project: false, tiers: [LISTING.tiers[0]] });
       }
       return Promise.resolve({ content: '' });
     });

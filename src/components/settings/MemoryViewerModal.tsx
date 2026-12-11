@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { get, put, post, del as apiDel } from '@/api/client';
 import { ApiError } from '@/types/api';
 import { useUIStore } from '@/stores/uiStore';
+import { sessionFolder, useSessionStore } from '@/stores/sessionStore';
 import { toError } from '@/utils/toError';
 import { useBackdropDismiss } from '@/hooks/useBackdropDismiss';
 
@@ -24,7 +25,7 @@ interface MemoryTier {
 
 interface MemoryListing {
   tiers: MemoryTier[];
-  workspace_connected: boolean;
+  has_project: boolean;
 }
 
 interface MemoryViewerModalProps {
@@ -41,6 +42,9 @@ interface MemoryViewerModalProps {
  */
 export const MemoryViewerModal: React.FC<MemoryViewerModalProps> = ({ isOpen, onClose }) => {
   const [tab, setTab] = useState<'global' | 'project'>('global');
+  // The project tier is the memory of the session in view: its own folder.
+  const folder = useSessionStore((s) => sessionFolder(s.currentSessionId));
+  const inFolder = `&folder=${encodeURIComponent(folder)}`;
   const [selected, setSelected] = useState<string | null>(null);
   const [editContent, setEditContent] = useState('');
   const [status, setStatus] = useState('');
@@ -48,8 +52,8 @@ export const MemoryViewerModal: React.FC<MemoryViewerModalProps> = ({ isOpen, on
   const queryClient = useQueryClient();
 
   const { data: listing, isLoading, isError, error: listingError } = useQuery({
-    queryKey: ['memory-listing'],
-    queryFn: () => get<MemoryListing>('/api/memory'),
+    queryKey: ['memory-listing', folder],
+    queryFn: () => get<MemoryListing>(`/api/memory?folder=${encodeURIComponent(folder)}`),
     enabled: isOpen,
     staleTime: 0,
   });
@@ -65,10 +69,10 @@ export const MemoryViewerModal: React.FC<MemoryViewerModalProps> = ({ isOpen, on
     isError: fileError,
     dataUpdatedAt,
   } = useQuery({
-    queryKey: ['memory-file', tab, selected],
+    queryKey: ['memory-file', tab, selected, folder],
     queryFn: () =>
       get<{ content: string }>(
-        `/api/memory/file?scope=${tab}&filename=${encodeURIComponent(selected ?? '')}`,
+        `/api/memory/file?scope=${tab}&filename=${encodeURIComponent(selected ?? '')}${inFolder}`,
       ),
     enabled: isOpen && !!selected,
     staleTime: 0,
@@ -110,20 +114,20 @@ export const MemoryViewerModal: React.FC<MemoryViewerModalProps> = ({ isOpen, on
   const handleSave = useCallback(async () => {
     if (!selected) return;
     try {
-      await put('/api/memory/file', { scope: tab, filename: selected, content: editContent });
+      await put('/api/memory/file', { scope: tab, filename: selected, content: editContent, folder });
       setStatus('Saved');
       setTimeout(() => setStatus(''), 2500);
       refresh();
     } catch (err) {
       setStatus(`Save failed: ${err instanceof ApiError ? err.message : 'unknown error'}`);
     }
-  }, [selected, tab, editContent, refresh]);
+  }, [selected, tab, editContent, refresh, folder]);
 
   const handleDelete = useCallback(
     async (filename: string) => {
       if (!confirm(`Delete memory file ${filename}?`)) return;
       try {
-        await apiDel(`/api/memory/file?scope=${tab}&filename=${encodeURIComponent(filename)}`);
+        await apiDel(`/api/memory/file?scope=${tab}&filename=${encodeURIComponent(filename)}${inFolder}`);
         if (selected === filename) closeFile();
         refresh();
       } catch (err) {
@@ -133,13 +137,13 @@ export const MemoryViewerModal: React.FC<MemoryViewerModalProps> = ({ isOpen, on
         });
       }
     },
-    [tab, selected, closeFile, refresh, addToast],
+    [tab, selected, closeFile, refresh, addToast, inFolder],
   );
 
   const handlePromote = useCallback(
     async (filename: string) => {
       try {
-        await post('/api/memory/promote', { filename });
+        await post('/api/memory/promote', { filename, folder });
         addToast({ type: 'success', message: `${filename} promoted to global memory` });
         if (selected === filename) closeFile();
         refresh();
@@ -150,7 +154,7 @@ export const MemoryViewerModal: React.FC<MemoryViewerModalProps> = ({ isOpen, on
         });
       }
     },
-    [selected, closeFile, refresh, addToast],
+    [selected, closeFile, refresh, addToast, folder],
   );
 
   // Dismiss only on a genuine backdrop press (mousedown AND click both land on
@@ -172,7 +176,7 @@ export const MemoryViewerModal: React.FC<MemoryViewerModalProps> = ({ isOpen, on
 
   if (!isOpen) return null;
 
-  const projectAvailable = listing?.workspace_connected ?? false;
+  const projectAvailable = listing?.has_project ?? false;
 
   return (
     <div className="settings-overlay" id="memoryViewerOverlay" {...backdrop}>
@@ -190,7 +194,7 @@ export const MemoryViewerModal: React.FC<MemoryViewerModalProps> = ({ isOpen, on
         <div className="settings-body" style={{ padding: 16 }}>
           <p style={{ color: 'var(--text-muted)', fontSize: '0.85em', marginBottom: 12 }}>
             What the assistant remembers. Global persists across every chat and project;
-            Project stays with the open workspace. The assistant writes these files itself,
+            Project belongs to the session's folder. The assistant writes these files itself,
             one fact for each file, when you tell it to remember something or correct it.
           </p>
 
@@ -203,7 +207,7 @@ export const MemoryViewerModal: React.FC<MemoryViewerModalProps> = ({ isOpen, on
                 disabled={scope === 'project' && !projectAvailable}
                 title={
                   scope === 'project' && !projectAvailable
-                    ? 'Open a workspace to see project memory'
+                    ? 'This session has no folder, so it has no project memory'
                     : undefined
                 }
                 onClick={() => {
@@ -324,7 +328,7 @@ export const MemoryViewerModal: React.FC<MemoryViewerModalProps> = ({ isOpen, on
               ) : (
                 <p style={{ color: 'var(--text-muted)' }}>
                   No {tab} memories yet. They accumulate automatically as you chat
-                  {tab === 'global' ? ' (no workspace needed)' : ' in this workspace'}.
+                  {tab === 'global' ? ' (in every session)' : " in this session's folder"}.
                 </p>
               )}
             </div>

@@ -114,8 +114,6 @@ export const TOOL_ICON: Record<string, React.ReactNode> = {
   // Search and code intelligence
   Grep: ICON.search,
   Glob: ICON.layers,
-  SemanticSearch: ICON.search,
-  GraphQuery: ICON.graph,
   ToolSearch: ICON.search,
   Diagnostics: ICON.alert,
 

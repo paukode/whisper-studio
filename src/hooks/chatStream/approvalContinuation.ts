@@ -226,7 +226,6 @@ export async function sendApprovalContinuation(
         _thinkingMs: result.thinkingMs > 0 ? Math.round(result.thinkingMs) : undefined,
         _thinkingText: result.thinkingText || undefined,
         _usage: result.usage,
-        grounding: result.grounding,
       }, leg);
     }
 

@@ -24,11 +24,6 @@ const GROUPS: { id: ManagedModelGroup; label: string; hint: string }[] = [
     hint: 'Speech-to-text and speaker ID.',
   },
   {
-    id: 'indexing',
-    label: 'Indexing',
-    hint: 'Embedding, reranking, and entity extraction for the workspace index.',
-  },
-  {
     id: 'local-chat',
     label: 'Local chat',
     hint: 'On-device chat weights (GGUF or MLX).',
@@ -141,7 +136,7 @@ const StatusChip: React.FC<{ model: ManagedModel }> = ({ model }) => {
 /** Which slice of the Models rail item to render. The Settings dialog mounts
  *  one ModelsPanel per sub-tab and gates it to a single section; passing no
  *  section renders the combined view (all groups + Discover + visibility). */
-export type ModelSection = 'chat' | 'discover' | 'transcription' | 'indexing';
+export type ModelSection = 'chat' | 'discover' | 'transcription';
 
 /**
  * Settings > Models: browse every downloadable model, download with progress,
@@ -154,7 +149,7 @@ export type ModelSection = 'chat' | 'discover' | 'transcription' | 'indexing';
  *
  * The Settings rail splits this into focused sub-tabs via `section`: Chat
  * (local chat weights + chat-model visibility), Discover (the ModelBrowser),
- * Transcription, and Indexing. Each section reuses the exact same catalog
+ * and Transcription. Each section reuses the exact same catalog
  * rendering and shared download/queue/delete logic; only which groups show is
  * gated. With no `section` prop it renders everything in one scroll (the
  * pre-restructure layout), which is what the panel's own tests exercise.
@@ -269,14 +264,12 @@ export const ModelsPanel: React.FC<{ section?: ModelSection }> = ({ section }) =
   // + visibility). Otherwise each sub-tab is one focused section.
   const showGroups: ManagedModelGroup[] =
     section === undefined
-      ? ['transcription', 'indexing', 'local-chat']
+      ? ['transcription', 'local-chat']
       : section === 'chat'
         ? ['local-chat']
         : section === 'transcription'
           ? ['transcription']
-          : section === 'indexing'
-            ? ['indexing']
-            : []; // discover shows the browser only
+          : []; // discover shows the browser only
   const showCatalog = showGroups.length > 0;
   const showBrowser = section === undefined || section === 'discover';
   const showVisibility = section === undefined || section === 'chat';

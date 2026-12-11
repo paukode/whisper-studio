@@ -1,94 +1,88 @@
 import { describe, expect, it, beforeEach, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen } from '@testing-library/react';
 
 // settingsStore actions PUT via the api client; stub it so rendering is inert.
-// The engines catalog resolves with one local model so the LLM pickers render
-// their dynamic options without a live backend.
 vi.mock('@/api/client', () => ({
-  get: vi.fn().mockResolvedValue({
-    engines: [
-      { key: 'haiku', label: 'Claude Haiku', local: false, downloaded: true },
-      { key: 'local_qwen35_9b', label: 'Qwen3.5 9B (Local)', local: true, downloaded: true },
-    ],
-  }),
-  put: vi.fn(),
+  get: vi.fn().mockResolvedValue({}),
+  put: vi.fn().mockResolvedValue({}),
   post: vi.fn(),
   del: vi.fn(),
 }));
 
 import { ModelModePanel } from './ModelModePanel';
-import { get } from '@/api/client';
+import { put } from '@/api/client';
 import { useSettingsStore } from '@/stores/settingsStore';
+import type { ModelEntry } from '@/types/settings';
 
-function renderPanel() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={qc}>
-      <ModelModePanel />
-    </QueryClientProvider>,
-  );
+const WRITER = 'One-shot writer (long summaries)';
+
+const MODELS: ModelEntry[] = [
+  { key: 'sonnet', name: 'Claude Sonnet' },
+  { key: 'local_qwen35_9b', name: 'Qwen3.5 9B (Local)', is_local: true },
+];
+
+function setMode(mode: 'cloud' | 'hybrid' | 'local', backends: Record<string, string> = {}) {
+  useSettingsStore.setState((s) => ({ models: MODELS, config: { ...s.config, modelMode: mode, backends } }));
 }
 
-function setMode(mode: 'cloud' | 'hybrid' | 'local') {
-  useSettingsStore.setState((s) => ({ config: { ...s.config, modelMode: mode, backends: {} } }));
-}
+const optionTexts = (select: HTMLSelectElement) => Array.from(select.options).map((o) => o.text);
 
 describe('ModelModePanel', () => {
-  beforeEach(() => setMode('cloud'));
-
-  it('shows the mode select but no capability pickers in cloud mode', () => {
+  beforeEach(() => {
+    vi.mocked(put).mockClear();
     setMode('cloud');
-    renderPanel();
+  });
+
+  it('shows the mode select but no writer picker in cloud mode', () => {
+    render(<ModelModePanel />);
     expect((screen.getByLabelText('Mode') as HTMLSelectElement).value).toBe('cloud');
-    expect(screen.queryByLabelText('Embeddings (search index)')).toBeNull();
+    expect(screen.queryByLabelText(WRITER)).toBeNull();
   });
 
-  it('reveals the four per-capability pickers in hybrid mode', async () => {
-    setMode('hybrid');
-    renderPanel();
-    expect(await screen.findByLabelText('Embeddings (search index)')).toBeTruthy();
-    expect(screen.getByLabelText('Reranker')).toBeTruthy();
-    expect(screen.getByLabelText('Entity extraction')).toBeTruthy();
-    expect(screen.getByLabelText('One-shot writer (summaries)')).toBeTruthy();
-    // Unset capabilities default to the cloud backend.
-    expect((screen.getByLabelText('Embeddings (search index)') as HTMLSelectElement).value).toBe('cohere');
-  });
-
-  it('lists every local model from the engines catalog in the LLM pickers', async () => {
-    setMode('hybrid');
-    renderPanel();
-    // The catalog query resolves async; the Qwen option appears in both the
-    // entity-extraction and one-shot-writer selects once it lands.
-    const options = await screen.findAllByRole('option', { name: 'Qwen3.5 9B (Local)' });
-    expect(options.length).toBe(2);
-    const ner = screen.getByLabelText('Entity extraction') as HTMLSelectElement;
-    const texts = Array.from(ner.options).map((o) => o.text);
-    expect(texts).toContain('GLiNER (on-device extractor)');
-    expect(texts).toContain('Claude Haiku (Bedrock)');
-  });
-
-  it('offers no made-up engine when the catalog fails: it says why instead', async () => {
-    vi.mocked(get).mockRejectedValueOnce(new Error('index engines unavailable'));
-    setMode('hybrid');
-    renderPanel();
-    expect((await screen.findByRole('alert')).textContent).toBe(
-      'Could not load the model list: index engines unavailable',
-    );
-    expect(screen.queryByLabelText('Entity extraction')).toBeNull();
-  });
-
-  it('hides the capability pickers in local mode', () => {
+  it('hides the writer picker in local mode', () => {
     setMode('local');
-    renderPanel();
-    expect(screen.queryByLabelText('Embeddings (search index)')).toBeNull();
+    render(<ModelModePanel />);
+    expect(screen.queryByLabelText(WRITER)).toBeNull();
+  });
+
+  it('offers only the one-shot writer in hybrid mode, defaulting to the cloud backend', () => {
+    setMode('hybrid');
+    render(<ModelModePanel />);
+    const writer = screen.getByLabelText(WRITER) as HTMLSelectElement;
+    expect(writer.value).toBe('haiku');
+    expect(screen.getAllByRole('combobox')).toHaveLength(2);
+  });
+
+  it('lists every installed on-device model and no cloud chat model', () => {
+    setMode('hybrid');
+    render(<ModelModePanel />);
+    const texts = optionTexts(screen.getByLabelText(WRITER) as HTMLSelectElement);
+    expect(texts).toContain('Qwen3.5 9B (Local)');
+    expect(texts).not.toContain('Claude Sonnet');
+    expect(texts).toContain('Off');
+  });
+
+  it('shows a stored writer that is no longer installed instead of a different one', () => {
+    setMode('hybrid', { index_llm: 'local_gone' });
+    render(<ModelModePanel />);
+    const writer = screen.getByLabelText(WRITER) as HTMLSelectElement;
+    expect(writer.value).toBe('local_gone');
+    expect(writer.selectedOptions[0].text).toBe('local_gone (not installed)');
+  });
+
+  it('saves the picked writer under index_llm', () => {
+    setMode('hybrid');
+    render(<ModelModePanel />);
+    fireEvent.change(screen.getByLabelText(WRITER), { target: { value: 'none' } });
+    expect(useSettingsStore.getState().config.backends.index_llm).toBe('none');
+    expect(put).toHaveBeenCalledWith('/api/config', { backends: { index_llm: 'none' } });
   });
 
   it('says the mode decides the chat picker and where on-device models come from', () => {
-    renderPanel();
+    render(<ModelModePanel />);
     const text = document.body.textContent ?? '';
     expect(text).toMatch(/decides which chat models/);
     expect(text).toMatch(/Settings > Models > Discover/);
-    expect(text).not.toMatch(/selection is separate/);
+    expect(text).not.toMatch(/index/i);
   });
 });

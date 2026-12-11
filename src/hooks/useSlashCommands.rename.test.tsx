@@ -20,7 +20,6 @@ function makeOpts(addToast: ReturnType<typeof vi.fn>): UseSlashCommandsOptions {
     openSettings: vi.fn(),
     addToast,
     sessionId: 'rename-sess',
-    handleNativeBrowse: vi.fn(),
     handlePlanToggle: vi.fn(),
     chatStream: { send: vi.fn(), sendMidTurn: vi.fn(), abort: vi.fn() },
     slashCommands: [],

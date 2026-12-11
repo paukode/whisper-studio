@@ -26,7 +26,6 @@ import { newRowId } from '@/stores/chatStore';
 import { refreshSessionUsage } from '@/stores/sessionUsage';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useUIStore } from '@/stores/uiStore';
-import { useIndexSearchStore } from '@/stores/indexSearchStore';
 import type { ChatMessage, ToolUseEvent } from '@/types/chat';
 import { toError } from '@/utils/toError';
 import { ensureRetentionEnabled } from '@/components/chat/dataRetentionConsent';
@@ -381,15 +380,6 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
     session_approvals: store().sessionApprovals,
     approved_tool_result: opts?.approvedToolResult ?? null,
     ...(skippedCards.length > 0 ? { skipped_cards: skippedCards } : {}),
-    // Indexes the user selected for this session. Send the stored
-    // selection verbatim; when there's no entry yet (a brand-new session whose
-    // id was just minted here, so ChatInput's seeding effect hasn't run), send
-    // `undefined` — JSON.stringify drops the key, and the backend treats an
-    // ABSENT field as "all indexed folders" so the first question still grounds.
-    // An explicit empty array (user deselected all) is preserved and means
-    // "search nothing".
-    selected_search_indexes:
-      useIndexSearchStore.getState().selectionBySession[activeSessionId],
     ...(opts?.runtimeWake ? { runtime_wake: opts.runtimeWake } : {}),
   };
   // MCP servers are resolved by the backend from each server's persisted
@@ -551,7 +541,6 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
           _thinkingText: result.thinkingText || undefined,
           _thinkingOpen: (result.thinkingText && store().thinkingOpen) || undefined,
           _usage: result.usage,
-          grounding: result.grounding,
         }
       : undefined;
     store().finishStream(assistantMsg, leg);

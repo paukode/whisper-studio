@@ -162,14 +162,6 @@ export interface ChatMessage {
    *  session. */
   _thinkingOpen?: boolean;
   _usage?: MessageUsage;
-  /** Index-grounding summary for this turn: how many indexed folders were
-   *  searched and how many passages were injected. `searched: 0` renders as
-   *  "no index searched", so a silent no-grounding can't masquerade as the
-   *  model failing to find data. Set from the `grounding` SSE event. `id`
-   *  keys the persisted passages behind this answer
-   *  (GET /api/sessions/{sid}/grounding/{id}) — when present, the chip is a
-   *  button that opens them. */
-  grounding?: { searched: number; passages: number; id?: string };
   /** Set when the user cut this turn short (Stop button or ESC). The
    *  content ends in "(Stopped)" and any toolUse entry that was still
    *  running carries status 'stopped'. */
@@ -682,10 +674,6 @@ export interface SSEEventData {
 
   // Session
   error?: string;
-  /** Emitted once at the head of a turn: how many indexed folders were searched
-   *  and how many passages were injected as grounding for this question, plus
-   *  the persisted answer-sources id when passages were injected. */
-  grounding?: { searched: number; passages: number; id?: string };
   /** Emitted at the head of a turn that is NOT running what the composer
    *  shows: a budget fallback swapped the model, the resolved model could not
    *  honour the requested effort, and/or the turn asked for Ultracode and the

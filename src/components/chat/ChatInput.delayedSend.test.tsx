@@ -56,7 +56,7 @@ beforeEach(() => {
     }
     if (url === '/api/upload') return upload(((init?.body as FormData).get('files') as File).name);
     if (url === `/api/sessions/${A}` && (!init?.method || init.method === 'GET')) return Response.json(session(A));
-    return Response.json({ ok: true, indexes: [], agents: [] });
+    return Response.json({ ok: true, agents: [] });
   });
 });
 afterEach(() => { _resetRecoveries(); vi.restoreAllMocks(); });

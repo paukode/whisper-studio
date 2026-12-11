@@ -45,7 +45,7 @@ beforeEach(() => {
       requests.push(JSON.parse(String(init?.body)));
       return Response.json({ queued_into_running_turn: true });
     }
-    return Response.json({ indexes: [] });
+    return Response.json({});
   });
   useSessionStore.setState({ currentSessionId: A, liveSessions: {}, sessions: [] });
   useSettingsStore.setState({ models: [{ key: 'm', name: 'Model' }], selectedModel: 'm', needsLocalModel: false });

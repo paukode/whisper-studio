@@ -124,7 +124,7 @@ const ToolCapabilityNote: React.FC<{ minParamsB?: number | null }> = ({ minParam
 );
 
 /** The success toast for an install, shared by search and recommended installs.
- *  Mentions index-LLM adoption when the first local install flipped it. */
+ *  Says so when the first local install made it the one-shot writer. */
 function installToast(res: InstallResult) {
   const base =
     res.download === 'queued'
@@ -132,7 +132,7 @@ function installToast(res: InstallResult) {
       : res.download === 'already_installed'
         ? `${res.label} is already downloaded and now in your models.`
         : `${res.label} added and downloading. Track it under Models > Chat.`;
-  const suffix = res.adopted_index_llm ? ' Indexing will now use your on-device model.' : '';
+  const suffix = res.adopted_index_llm ? ' Long transcript summaries will now use your on-device model.' : '';
   // State the capability the install actually chose. Without this the first
   // clue that a small model is chat-only would be a turn that never uses a tool.
   const tools = res.supports_tools

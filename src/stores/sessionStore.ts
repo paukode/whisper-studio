@@ -17,7 +17,6 @@ import { persistedSegments } from './transcriptionStore';
 import { useRecordingStore } from './recordingStore';
 import { useWorkspaceStore } from './workspaceStore';
 import { useUIStore } from './uiStore';
-import { useIndexSearchStore } from './indexSearchStore';
 import { useComposerAttachmentsStore } from './composerAttachmentsStore';
 import { useComposerDraftStore } from '@/stores/composerDraftStore';
 import { useCronUnreadStore } from './cronUnreadStore';
@@ -705,7 +704,6 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
     saveTimeouts.delete(id);
     dropRuntime(id);
     get().dropLiveSession(id);
-    useIndexSearchStore.getState().clearSession(id);
     useComposerAttachmentsStore.getState().clearSession(id);
     useComposerDraftStore.getState().clearSession(id);
 
@@ -749,7 +747,6 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
       saveTimeouts.delete(sid);
       dropRuntime(sid);
       get().dropLiveSession(sid);
-      useIndexSearchStore.getState().clearSession(sid);
       useComposerAttachmentsStore.getState().clearSession(sid);
       useComposerDraftStore.getState().clearSession(sid);
     }

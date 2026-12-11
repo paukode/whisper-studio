@@ -2,7 +2,7 @@ import React, { useCallback, useRef, useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { useUIStore } from '@/stores/uiStore';
-import { indexStatus, openInDefaultApp, searchWorkspaceFiles } from '@/api/workspace';
+import { openInDefaultApp, searchWorkspaceFiles } from '@/api/workspace';
 import { CSV_EXTS, MARKDOWN_EXTS, getExtension } from '@/services/workspaceFiles';
 import { openFileTab, rereadOpenTabs } from '@/stores/workspaceTabReads';
 import { FileTree } from './FileTree';
@@ -104,18 +104,6 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({ onCollapse }) =>
   // null = no active search (show the tree); array = results (possibly empty).
   // While a search is pending (data still undefined) keep showing the tree.
   const searchResults: Array<{ path: string }> | null = debouncedQuery ? (searchData ?? null) : null;
-
-  // The Explore button only makes sense once this folder has an index. While a
-  // build is running, poll until it lands so the button appears without a
-  // reload; otherwise refresh on the panel regaining focus (react-query default).
-  const { data: wsIndexStatus } = useQuery({
-    queryKey: ['index-status', wsPath],
-    queryFn: () => indexStatus(wsPath),
-    enabled: !!wsPath,
-    staleTime: 15_000,
-    refetchInterval: (q) => (q.state.data?.building ? 2_000 : false),
-  });
-  const wsIndexed = !!wsIndexStatus?.indexed;
 
   /** File open handler (stores/workspaceTabReads.ts routes the file to its viewer). */
   const handleFileSelect = useCallback((path: string) => openFileTab(path), []);
@@ -355,26 +343,6 @@ export const WorkspacePanel: React.FC<WorkspacePanelProps> = ({ onCollapse }) =>
           Workspace
         </h2>
         <div className="panel-header-actions">
-          {wsIndexed && (
-            <button
-              className="btn btn-sm"
-              id="wsExploreBtn"
-              onClick={() => useUIStore.getState().openIndexExplorer(useUIStore.getState().wsPath)}
-              title="Explore index: the people, topics, and file connections in this folder"
-              aria-label="Explore index"
-              type="button"
-            >
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="12" cy="12" r="3"/>
-                <circle cx="5" cy="5" r="2"/>
-                <circle cx="19" cy="5" r="2"/>
-                <circle cx="12" cy="20" r="2"/>
-                <line x1="10" y1="10" x2="6.5" y2="6.5"/>
-                <line x1="14" y1="10" x2="17.5" y2="6.5"/>
-                <line x1="12" y1="15" x2="12" y2="18"/>
-              </svg>
-            </button>
-          )}
           <button
             className="btn btn-sm"
             id="wsRefreshBtn"
