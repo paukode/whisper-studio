@@ -51,10 +51,10 @@ export const ModelModePanel: React.FC = () => {
     setPendingReload(true);
   };
 
-  const writer = backends.index_llm ?? WRITER_DEFAULT;
+  const writer = backends.summary_llm ?? WRITER_DEFAULT;
   const changeWriter = (backend: string) => {
     if (writer === backend) return;
-    setBackend('index_llm', backend);
+    setBackend('summary_llm', backend);
   };
 
   return (
@@ -104,9 +104,9 @@ export const ModelModePanel: React.FC = () => {
       {mode === 'hybrid' && (
         <div className="settings-list" style={{ marginTop: 8 }}>
           <div className="settings-form" style={{ marginBottom: 10 }}>
-            <label htmlFor="backend-index_llm">One-shot writer (long summaries)</label>
+            <label htmlFor="backend-summary_llm">One-shot writer (long summaries)</label>
             <select
-              id="backend-index_llm"
+              id="backend-summary_llm"
               className="settings-input"
               value={writer}
               onChange={(e) => changeWriter(e.target.value)}

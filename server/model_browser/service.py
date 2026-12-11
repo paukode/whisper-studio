@@ -326,7 +326,7 @@ def install_recommended(key: str) -> dict:
 
 def _finalize_install(key: str, entry: dict) -> dict:
     """Write the config entry, enqueue the download, and (on the user's first
-    local install) adopt the on-device model for index_llm. Shared by the
+    local install) adopt the on-device model for summary_llm. Shared by the
     searched-install and recommended-install paths.
 
     Held under the disk-sync lock: between the config write and the download
@@ -358,9 +358,9 @@ def _finalize_install_locked(key: str, entry: dict) -> dict:
         start = "already_installed"
         log.info("Install %s: %s", key, e)
 
-    # Fresh installs default index_llm to cloud (no local model shipped);
+    # Fresh installs default summary_llm to cloud (no local model shipped);
     # installing the first local chat model flips it to follow the on-device model.
-    adopted_index_llm = install.adopt_local_index_llm()
+    adopted_summary_llm = install.adopt_local_summary_llm()
 
     return {
         "key": key,
@@ -369,7 +369,7 @@ def _finalize_install_locked(key: str, entry: dict) -> dict:
         "ctx": entry["ctx"],
         "supports_tools": entry["supports_tools"],
         "download": start,
-        "adopted_index_llm": adopted_index_llm,
+        "adopted_summary_llm": adopted_summary_llm,
     }
 
 

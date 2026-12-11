@@ -1,5 +1,5 @@
 """The hybrid `backends` map accepts a specific on-device model key for
-index_llm, not just the haiku/local sentinels."""
+summary_llm, not just the haiku/local sentinels."""
 
 import pytest
 
@@ -15,14 +15,14 @@ def test_resolve_map_engine_passes_local_model_keys(monkeypatch):
     from server.infrastructure.oneshot import resolve_map_engine
 
     _fake_registry(monkeypatch)
-    cfg = {"model_mode": "hybrid", "backends": {"index_llm": "local_qwen35_9b"}}
+    cfg = {"model_mode": "hybrid", "backends": {"summary_llm": "local_qwen35_9b"}}
     assert resolve_map_engine(cfg) == "local_qwen35_9b"
     # An unknown value is refused, never sent to the cloud writer instead.
-    cfg["backends"]["index_llm"] = "bogus"
+    cfg["backends"]["summary_llm"] = "bogus"
     with pytest.raises(RuntimeError, match="bogus"):
         resolve_map_engine(cfg)
     # The sentinels are untouched.
-    cfg["backends"]["index_llm"] = "local"
+    cfg["backends"]["summary_llm"] = "local"
     assert resolve_map_engine(cfg) == "local"
 
 

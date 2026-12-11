@@ -69,14 +69,14 @@
 
     <h3 id="hybrid">Hybrid (select the writer)</h3>
     <p>In Hybrid mode, chat can use cloud and on-device models. You also select the one-shot writer.
-      The <code>backends</code> config key stores this choice in its <code>index_llm</code> key:</p>
+      The <code>backends</code> config key stores this choice in its <code>summary_llm</code> key:</p>
     <ul>
       <li><code>haiku</code>: Claude Haiku on Bedrock.</li>
       <li>The key of an installed on-device chat model.</li>
       <li><code>local</code>: the active on-device model.</li>
       <li><code>none</code>: no writer. The app cuts the transcript to fit the chat model.</li>
     </ul>
-    <p>If <code>index_llm</code> has no value, the app uses the cloud backend.</p>
+    <p>If <code>summary_llm</code> has no value, the app uses the cloud backend.</p>
 
     <h3 id="local">Local (fully on-device)</h3>
     <p>Chat and the one-shot writer run on your Mac. No call goes to Bedrock. A new install starts in
@@ -141,7 +141,7 @@
       budget that the model does not use. Thus a model that fits also stays in the budget during a
       long chat. If the model does not fit, the size of the prompt cache is 0.</p>
     <p>The installation of an on-device chat model can also change one setting. In Local mode and
-      Hybrid mode, if <code>backends.index_llm</code> is <code>haiku</code>, the app sets it to
+      Hybrid mode, if <code>backends.summary_llm</code> is <code>haiku</code>, the app sets it to
       <code>local</code>. Then the one-shot writer uses your on-device model, not Haiku. You can change the value again in the Model mode tab.</p>
     <p>An installed model has a <b>Local</b> badge in the picker. The menu of a model row has
       <b>Delete downloaded files</b> and <b>Remove from list</b>. The first item deletes the weights
@@ -229,7 +229,7 @@
       <code>"model_mode": "cloud"</code>. That file is the lower SYSTEM layer. The first-run value
       <code>local</code> in your user config has priority. Second, the <code>backends</code> map in
       your user config has no effect in Local mode. It applies when you change to Hybrid mode. For this
-      reason, the first-run value of <code>index_llm</code> is Haiku, because you do not have an
+      reason, the first-run value of <code>summary_llm</code> is Haiku, because you do not have an
       on-device model yet.</p>
 
     <h2 id="which-mode">Which mode to select</h2>
@@ -263,7 +263,7 @@
       checkout.</p>
     <div class="spec">
       <dt><code class="path">model_mode</code></dt><dd><code>cloud</code>, <code>hybrid</code>, or <code>local</code>. A new install writes <code>local</code>. The shipped <code class="path">config.example.json</code> has <code>cloud</code> as the lower SYSTEM-layer value. <code class="path">server/infrastructure/model_mode.py</code> reads the value. The mode also sets which chat models the picker shows: Cloud hides on-device models, Local hides cloud models, and Hybrid shows all. In Local mode without an on-device model, the picker is empty and shows an install hint.</dd>
-      <dt><code class="path">backends</code></dt><dd>Only Hybrid mode uses this key. It is a map with one key, <code>index_llm</code>: the one-shot writer. If the key has no value, the app uses the cloud backend.</dd>
+      <dt><code class="path">backends</code></dt><dd>Only Hybrid mode uses this key. It is a map with one key, <code>summary_llm</code>: the one-shot writer. If the key has no value, the app uses the cloud backend.</dd>
     </div>
     <p>For how the app reads these settings and selects the backend, see
       <a href="arch-backends.html">Model backends &amp; modes</a>.</p>

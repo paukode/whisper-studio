@@ -63,19 +63,19 @@ describe('ModelModePanel', () => {
   });
 
   it('shows a stored writer that is no longer installed instead of a different one', () => {
-    setMode('hybrid', { index_llm: 'local_gone' });
+    setMode('hybrid', { summary_llm: 'local_gone' });
     render(<ModelModePanel />);
     const writer = screen.getByLabelText(WRITER) as HTMLSelectElement;
     expect(writer.value).toBe('local_gone');
     expect(writer.selectedOptions[0].text).toBe('local_gone (not installed)');
   });
 
-  it('saves the picked writer under index_llm', () => {
+  it('saves the picked writer under summary_llm', () => {
     setMode('hybrid');
     render(<ModelModePanel />);
     fireEvent.change(screen.getByLabelText(WRITER), { target: { value: 'none' } });
-    expect(useSettingsStore.getState().config.backends.index_llm).toBe('none');
-    expect(put).toHaveBeenCalledWith('/api/config', { backends: { index_llm: 'none' } });
+    expect(useSettingsStore.getState().config.backends.summary_llm).toBe('none');
+    expect(put).toHaveBeenCalledWith('/api/config', { backends: { summary_llm: 'none' } });
   });
 
   it('says the mode decides the chat picker and where on-device models come from', () => {

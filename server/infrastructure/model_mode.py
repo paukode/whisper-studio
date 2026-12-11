@@ -2,26 +2,26 @@
 
 A single ``model_mode`` decides where each capability runs:
 
-  - ``"cloud"``: Amazon Bedrock (index_llm=haiku)
-  - ``"local"``: on-device (index_llm=local)
+  - ``"cloud"``: Amazon Bedrock (summary_llm=haiku)
+  - ``"local"``: on-device (summary_llm=local)
   - ``"hybrid"``: per-capability, read from the config ``backends`` map; any
     capability left unset falls back to the cloud backend.
 
 Chat-model routing follows a model's own ``provider`` marker. The mode decides
 which chat models are offered (``visible_chat_keys``) and, in local mode, which
 may run at all (``turn_model_refusal``). The per-capability resolution covers
-``index_llm``, the writer of the summarize map step
+``summary_llm``, the writer of the summarize map step
 (``oneshot.resolve_map_engine``).
 """
 
 from __future__ import annotations
 
 MODES = ("cloud", "hybrid", "local")
-CAPABILITIES = ("index_llm",)
+CAPABILITIES = ("summary_llm",)
 
 # Canonical backend per capability for the two pure modes.
-_CLOUD: dict[str, str] = {"index_llm": "haiku"}
-_LOCAL: dict[str, str] = {"index_llm": "local"}
+_CLOUD: dict[str, str] = {"summary_llm": "haiku"}
+_LOCAL: dict[str, str] = {"summary_llm": "local"}
 
 DEFAULT_MODE = "cloud"
 

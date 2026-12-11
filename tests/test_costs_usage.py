@@ -187,8 +187,8 @@ def test_an_unpriced_model_says_why_it_shows_zero():
 def test_unpriced_calls_count_billed_models_only():
     # On-device calls are free by design; a billed model with no rate is not.
     _row(model="local_qwen3", inp=500, out=10)
-    _row(model="cohere.rerank-v3-5:0", inp=300)
-    _row(model="cohere.rerank-v3-5:0", inp=200)
+    _row(model="example.unpriced-v1:0", inp=300)
+    _row(model="example.unpriced-v1:0", inp=200)
     _row(model="opus5.5", inp=100, out=5)
     totals = _report("2026-09-10", "2026-09-10")["totals"]
     assert (totals["calls"], totals["unpriced_calls"]) == (4, 2)

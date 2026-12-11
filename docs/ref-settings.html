@@ -96,7 +96,7 @@
           <td><b>One-shot writer (long summaries)</b></td>
           <td>Model mode</td>
           <td>Shown only in Hybrid mode. Selects the model that condenses a transcript that is too
-            long for the chat model. Writes <code>backends.index_llm</code>.</td>
+            long for the chat model. Writes <code>backends.summary_llm</code>.</td>
         </tr>
         <tr>
           <td><b>Models &gt; Chat</b></td>
@@ -118,7 +118,7 @@
             has sufficient memory for the model. The calculation uses the file size, the KV cache of
             the model at the context window of the install, and the compute buffers. Refer to
             <a href="tut-model-modes.html#fit-grade">Memory fit</a>. When you install a local chat
-            model in Local or Hybrid mode while <code>backends.index_llm</code> is still
+            model in Local or Hybrid mode while <code>backends.summary_llm</code> is still
             <code>"haiku"</code>, the install sets it to <code>"local"</code> (follow the active
             on-device model); any other value stays as it is. Removing a local model deletes its weights; removing a
             cloud (Bedrock) model just tombstones it in the picker.</td>
@@ -241,7 +241,7 @@
         <tr><td><code>chat_models</code></td><td>object</td><td>the catalog in <code class="path">config.example.json</code></td><td>Models &gt; Discover adds an entry for each installed on-device model; edit others in config.user.json (the catalog behind the picker)</td></tr>
         <tr><td><code>chat_models_disabled</code></td><td>array</td><td><code>[]</code></td><td>Models &gt; Chat visibility toggles (hides shipped models without deleting them)</td></tr>
         <tr><td><code>model_mode</code></td><td>string</td><td><code>"cloud"</code> in code and in the shipped file; a fresh install is seeded <code>"local"</code></td><td>Model mode &gt; Mode</td></tr>
-        <tr><td><code>backends</code></td><td>object</td><td><code>{}</code>; a fresh install is seeded <code>{"index_llm":"haiku"}</code></td><td>Model mode (hybrid only)</td></tr>
+        <tr><td><code>backends</code></td><td>object</td><td><code>{}</code>; a fresh install is seeded <code>{"summary_llm":"haiku"}</code></td><td>Model mode (hybrid only)</td></tr>
         <tr><td><code>effort_level</code></td><td>string</td><td><code>"medium"</code></td><td>No field. The Thinking row of a cloud model starts from it. When you change the level in the composer, the app writes your choice here, so it stays after a restart or an update. The app refuses a value that is not a thinking level. In a project settings file, the app ignores such a value and shows a notice</td></tr>
         <tr><td><code>ultracode</code></td><td>boolean</td><td><code>false</code></td><td>No field. The Ultracode row of the composer starts from it. When you change the switch in the composer, the app writes the value here. A project file cannot set this key</td></tr>
         <tr><td><code>auxiliary_models</code></td><td>object</td><td><code>{}</code></td><td>No field. See <a href="#auxiliary">Auxiliary models</a></td></tr>
@@ -302,7 +302,7 @@
     <h2 id="model-selection">Model mode and backends</h2>
     <p><code>model_mode</code> selects which chat models the picker shows and where the one-shot
       writer runs. The app reads the <code>backends</code> object <em>only</em> in
-      <code>"hybrid"</code> mode. Its one key, <code>index_llm</code>, selects the one-shot writer. If
+      <code>"hybrid"</code> mode. Its one key, <code>summary_llm</code>, selects the one-shot writer. If
       the key has no value, the app uses the cloud backend.</p>
 
     <div class="callout">
@@ -321,7 +321,7 @@
         afterwards.</p></div>
     </div>
     <div class="spec">
-      <dt><code class="path">backends.index_llm</code></dt><dd><code>haiku</code>, an on-device model key, <code>local</code> (follow whichever local model is currently active), or <code>none</code> (Off): the <b>One-shot writer (long summaries)</b>, which runs one-shot map calls such as transcript condensation. Installing a local chat model in Local or Hybrid mode changes a still-seeded <code>"haiku"</code> to <code>"local"</code>.</dd>
+      <dt><code class="path">backends.summary_llm</code></dt><dd><code>haiku</code>, an on-device model key, <code>local</code> (follow whichever local model is currently active), or <code>none</code> (Off): the <b>One-shot writer (long summaries)</b>, which runs one-shot map calls such as transcript condensation. Installing a local chat model in Local or Hybrid mode changes a still-seeded <code>"haiku"</code> to <code>"local"</code>.</dd>
     </div>
     <p>See <a href="arch-backends.html">Model backends &amp; modes</a> for how the app uses the
       backend.</p>
@@ -414,7 +414,7 @@
         <tr><td><code>max_chunks</code></td><td><code>40</code></td><td>Cap on the number of chunks; the splitter re-chunks coarser before hitting it.</td></tr>
         <tr><td><code>max_output_chars</code></td><td><code>480000</code></td><td>Cap on the aggregate condensed output for a cloud map engine (about 120k tokens), used when the reading model is unknown. A known reading model is capped by its own limit.</td></tr>
         <tr><td><code>local_max_output_chars</code></td><td><code>24000</code></td><td>The same cap for an on-device map engine, used when the reading model is unknown.</td></tr>
-        <tr><td><code>engine</code></td><td><code>"auto"</code></td><td>Which model runs the map step. <code>"auto"</code> follows the one-shot writer (<code>backends.index_llm</code> in Hybrid mode, Haiku in Cloud mode, the on-device model in Local mode); when that is Off, the transcript is cut to what the reading model can take, with a note that says why. Force <code>"haiku"</code> or <code>"local"</code> to override; Local mode never uses <code>"haiku"</code> and maps on-device instead.</td></tr>
+        <tr><td><code>engine</code></td><td><code>"auto"</code></td><td>Which model runs the map step. <code>"auto"</code> follows the one-shot writer (<code>backends.summary_llm</code> in Hybrid mode, Haiku in Cloud mode, the on-device model in Local mode); when that is Off, the transcript is cut to what the reading model can take, with a note that says why. Force <code>"haiku"</code> or <code>"local"</code> to override; Local mode never uses <code>"haiku"</code> and maps on-device instead.</td></tr>
       </tbody>
     </table></div>
     <p>See <a href="arch-summarization.html#config">Transcript summarization</a> for how the map-reduce
@@ -545,7 +545,7 @@
       Mac app, the checkout root for a source install. <code>WHISPER_USER_DIR</code> overrides the
       folder. Only your own actions write this file: a save or toggle in Settings, the
       config.user.json editor, a model install from Discover (which can set
-      <code>backends.index_llm</code>, see above), or a <code>Config.set</code> call that the
+      <code>backends.summary_llm</code>, see above), or a <code>Config.set</code> call that the
       permission mode allows. Startup does not change it, with one exception: migration 033
       converts a saved <code>effort_level</code> of <code>"ultracode"</code> one time (see
       <a href="arch-persistence.html#migrations">Persistence</a>). On a

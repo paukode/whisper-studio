@@ -96,7 +96,7 @@ def test_one_shot_local_engine_still_runs_in_local_mode(set_mode, cloud_clients,
 def test_one_shot_writer_off_runs_no_model(set_mode, cloud_clients, monkeypatch):
     from server.local import runtime as local_rt
 
-    cfg = set_mode("hybrid", backends={"index_llm": oneshot.OFF})
+    cfg = set_mode("hybrid", backends={"summary_llm": oneshot.OFF})
     assert oneshot.resolve_map_engine(cfg) == oneshot.OFF
 
     def no_local(*a, **k):
@@ -109,7 +109,7 @@ def test_one_shot_writer_off_runs_no_model(set_mode, cloud_clients, monkeypatch)
 
 
 def test_a_removed_on_device_writer_is_refused_not_sent_to_the_cloud(set_mode, cloud_clients):
-    cfg = set_mode("hybrid", backends={"index_llm": "local_removed_model"})
+    cfg = set_mode("hybrid", backends={"summary_llm": "local_removed_model"})
     with pytest.raises(RuntimeError, match="local_removed_model"):
         oneshot.resolve_map_engine(cfg)
     assert cloud_clients == []

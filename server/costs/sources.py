@@ -5,16 +5,13 @@ and nothing lands in the log unlabelled. Some sources only label old rows and
 take no new ones: ``unattributed`` for rows written before sources were
 recorded (migration 021), ``activity_label`` for the model-written activity
 captions, which no longer exist (the activity rows are named by fixed text,
-with no model call), and ``query_rewrite`` and ``index`` for the retrieval
-query rewrite and the folder index, which were removed.
+with no model call).
 """
 
 from __future__ import annotations
 
 # Sources that only label rows already in the log; no writer may use them.
-HISTORY_ONLY: frozenset[str] = frozenset(
-    {"unattributed", "activity_label", "query_rewrite", "index"}
-)
+HISTORY_ONLY: frozenset[str] = frozenset({"unattributed", "activity_label"})
 
 SOURCE_LABELS: dict[str, str] = {
     "chat": "Chat",
@@ -26,14 +23,12 @@ SOURCE_LABELS: dict[str, str] = {
     "memory": "Memory",
     "compaction": "Compaction",
     "title": "Titles",
-    "query_rewrite": "Query rewrite",
     "classifier": "Auto-mode classifier",
     "explainer": "Permission explainer",
     "evaluator": "Goal evaluator",
     "activity_label": "Activity labels",
     "condensation": "Transcript condensation",
     "ocr": "OCR",
-    "index": "Workspace index",
     "buddy": "Buddy",
     "doctor": "Doctor checks",
     "unattributed": "Unattributed (recorded before sources)",

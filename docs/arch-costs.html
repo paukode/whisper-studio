@@ -88,14 +88,6 @@
     <p>There is deliberately <b>no fallback bucket</b>. An unknown model key bills $0 and logs an error
       (once per key) rather than silently inheriting another model's rate, and the Costs tab says so
       on that row. On-device (<code>local_*</code>) models are expected to be free and log at debug.</p>
-    <div class="callout callout--warn">
-      <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg></span>
-      <div class="callout__body"><p><b>Old rows of the folder index.</b> The app no longer calls
-        Cohere, because the app no longer has the folder index. The two Cohere Embed 4 rows stay in the table,
-        so the cost rows that the index wrote keep their price. Old Cohere Rerank 3.5 rows bill per
-        search unit ($0.002 each), not per token. Thus they have no rate, and the Costs tab shows them
-        at $0 with the unpriced-model note.</p></div>
-    </div>
 
     <div class="table-wrap"><table>
       <thead><tr><th>Model key</th><th>Input</th><th>Output</th><th>Cache read</th><th>Cache write</th></tr></thead>
@@ -108,8 +100,6 @@
         <tr><td><code>gpt6.2-sol</code></td><td>$2.20</td><td>$11.00</td><td>$0.11</td><td>$2.75</td></tr>
         <tr><td><code>gpt6.1-terra</code></td><td>$1.10</td><td>$5.50</td><td>$0.055</td><td>$1.375</td></tr>
         <tr><td><code>gpt6-luna</code></td><td>$0.11</td><td>$0.55</td><td>$0.011</td><td>$0.1375</td></tr>
-        <tr><td><code>cohere.embed-v4:0</code></td><td>$0.12</td><td>n/a</td><td>n/a</td><td>n/a</td></tr>
-        <tr><td><code>global.cohere.embed-v4:0</code></td><td>$0.12</td><td>n/a</td><td>n/a</td><td>n/a</td></tr>
       </tbody>
     </table></div>
     <p>The table lists only the models in the catalog. A model that leaves the catalog leaves
@@ -213,7 +203,6 @@
         <tr><td><code>compaction</code>, <code>title</code>, <code>classifier</code>, <code>explainer</code>, <code>evaluator</code>,  <code>condensation</code>, <code>ocr</code>, <code>buddy</code>, <code>doctor</code></td><td>Side tasks that call Bedrock directly, logged by <code class="path">calls.py</code> in the thread that made the call (so a call its caller timed out on is still logged).</td></tr>
         <tr><td><code>unattributed</code></td><td>Rows written before sources were recorded.</td></tr>
         <tr><td><code>activity_label</code></td><td>Rows from the activity captions that a model wrote in earlier versions. No call writes this source now.</td></tr>
-        <tr><td><code>query_rewrite</code>, <code>index</code></td><td>Rows from the retrieval query rewrite and the folder index of earlier versions. No call writes these sources now.</td></tr>
       </tbody>
     </table></div>
 

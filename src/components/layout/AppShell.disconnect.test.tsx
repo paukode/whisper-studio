@@ -41,9 +41,6 @@ vi.mock('@/components/workspace/FileTree', () => ({ FileTree: () => <div data-te
 vi.mock('@/components/git/GitChangesPanel', () => ({ GitChangesPanel: () => <div /> }));
 vi.mock('@/components/workspace/EditorTabs', () => ({ EditorTabs: () => null }));
 vi.mock('@/components/workspace/MonacoEditor', () => ({ MonacoEditor: () => null }));
-vi.mock('@/api/workspace', () => ({
-  indexStatus: vi.fn().mockResolvedValue({ indexed: false, building: false }),
-}));
 
 // The real TerminalPanel, with the xterm tab and the APIs stubbed.
 vi.mock('@/components/terminal/TerminalTab', async () => {

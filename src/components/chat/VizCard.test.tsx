@@ -17,8 +17,8 @@ import type { VizArtifact } from '@/types/chat';
 function viz(over: Partial<VizArtifact> = {}): VizArtifact {
   return {
     kind: 'svg',
-    title: 'Indexing flow',
-    description: 'how a file becomes searchable',
+    title: 'Upload flow',
+    description: 'how a file reaches the chat',
     source: '<svg viewBox="0 0 680 100"><rect class="c-1"/><text class="th">hi</text></svg>',
     ...over,
   };
@@ -56,8 +56,8 @@ describe('VizCard: SVG diagrams', () => {
 
   it('shows the title and description', () => {
     const { getByText } = render(<VizCard viz={viz()} />);
-    expect(getByText('Indexing flow')).toBeTruthy();
-    expect(getByText('how a file becomes searchable')).toBeTruthy();
+    expect(getByText('Upload flow')).toBeTruthy();
+    expect(getByText('how a file reaches the chat')).toBeTruthy();
   });
 });
 

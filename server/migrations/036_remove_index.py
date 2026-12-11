@@ -5,7 +5,10 @@ The folder index (semantic search, the knowledge graph, "Answer sources",
 what it stored:
 
 - the ``grounding`` table of sessions.db (the passages behind each grounded
-  answer);
+  answer; migration 018 that made it is deleted too);
+- the cost sources of the index: rows from the folder index (``index``) and
+  its query rewrite (``query_rewrite``) become ``unattributed``, as migration
+  026 did for voice, so no row names a source the app no longer has;
 - ``<storage>/index/`` (one index database per folder),
   ``<storage>/index_pending_settings.json``, ``<storage>/.server.pid`` (the
   file that told the refresh agent the app was running) and the agent's log,
@@ -122,6 +125,16 @@ def _remove_launch_agent() -> None:
 
 def migrate(conn: sqlite3.Connection) -> None:
     conn.execute("DROP TABLE IF EXISTS grounding")
+    tables = {
+        r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+    }
+    if "session_costs" in tables:
+        columns = [r[1] for r in conn.execute("PRAGMA table_info(session_costs)").fetchall()]
+        if "source" in columns:
+            conn.execute(
+                "UPDATE session_costs SET source = 'unattributed'"
+                " WHERE source IN ('index', 'query_rewrite')"
+            )
 
     storage = storage_root()
     paths = [

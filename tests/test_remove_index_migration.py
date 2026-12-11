@@ -19,7 +19,6 @@ m036 = importlib.import_module("server.migrations.036_remove_index")
 # The suite runs the runner's copy with its roots pinned (conftest); these
 # tests pin their own roots and run the migration itself.
 migrate = inspect.unwrap(m036.migrate)
-m018 = importlib.import_module("server.migrations.018_add_grounding")
 
 LABEL = "com.whisperstudio.indexrefresh"
 MODEL_DIRS = (
@@ -58,7 +57,7 @@ def _plist(roots, workdir) -> str:
 
 def _db(tmp_path) -> sqlite3.Connection:
     conn = sqlite3.connect(tmp_path / "sessions.db")
-    m018.migrate(conn)
+    conn.execute("CREATE TABLE grounding (id TEXT PRIMARY KEY, session_id TEXT, created_at TEXT)")
     conn.execute("INSERT INTO grounding (id, session_id, created_at) VALUES ('g', 's', 'now')")
     return conn
 
@@ -178,3 +177,13 @@ def test_the_runner_applies_it(roots):
         assert "grounding" not in _tables(conn)
         versions = {r[0] for r in conn.execute("SELECT version FROM schema_version")}
     assert m036.VERSION in versions
+
+
+def test_index_cost_rows_become_unattributed(tmp_path, roots):
+    conn = _db(tmp_path)
+    conn.execute("CREATE TABLE session_costs (id INTEGER PRIMARY KEY, source TEXT)")
+    for source in ("index", "query_rewrite", "chat"):
+        conn.execute("INSERT INTO session_costs (source) VALUES (?)", (source,))
+    migrate(conn)
+    sources = [r[0] for r in conn.execute("SELECT source FROM session_costs ORDER BY id")]
+    assert sources == ["unattributed", "unattributed", "chat"]

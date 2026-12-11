@@ -13,18 +13,18 @@ def test_current_mode_default_and_coercion():
 
 
 def test_resolve_backend_cloud():
-    assert mm.resolve_backend("index_llm", {"model_mode": "cloud"}) == "haiku"
+    assert mm.resolve_backend("summary_llm", {"model_mode": "cloud"}) == "haiku"
 
 
 def test_resolve_backend_local():
-    assert mm.resolve_backend("index_llm", {"model_mode": "local"}) == "local"
+    assert mm.resolve_backend("summary_llm", {"model_mode": "local"}) == "local"
 
 
 def test_resolve_backend_hybrid_uses_overrides_then_cloud_default():
-    cfg = {"model_mode": "hybrid", "backends": {"index_llm": "local"}}
-    assert mm.resolve_backend("index_llm", cfg) == "local"  # override
+    cfg = {"model_mode": "hybrid", "backends": {"summary_llm": "local"}}
+    assert mm.resolve_backend("summary_llm", cfg) == "local"  # override
     cfg = {"model_mode": "hybrid", "backends": {}}
-    assert mm.resolve_backend("index_llm", cfg) == "haiku"  # unset -> cloud default
+    assert mm.resolve_backend("summary_llm", cfg) == "haiku"  # unset -> cloud default
 
 
 def test_resolve_backend_rejects_unknown_capability():

@@ -190,7 +190,7 @@ DEFAULTS = {
     # chat models the picker shows (cloud hides on-device models, and vice versa).
     "model_mode": "cloud",
     # Per-capability backend overrides, consulted ONLY in "hybrid" mode.
-    # Key: index_llm, the summarize map writer (haiku, an on-device model
+    # Key: summary_llm, the summarize map writer (haiku, an on-device model
     # key, "local" to follow the active local model, or none). Unset
     # capabilities fall back to the cloud backend.
     "backends": {},
@@ -693,13 +693,13 @@ def _write_config_text(text: str) -> None:
 # bundled); chat needs a local model from Settings > Models > Discover, which
 # the notice points at. The ``backends`` map below is dormant in local mode
 # and takes effect when the user switches to hybrid: the one-shot writer
-# (``index_llm``) on cloud Haiku, since the app ships NO local chat model, so
-# a local index_llm key would point at a missing model. Once the user installs
-# a local chat model from Discover, the install flips index_llm to it
+# (``summary_llm``) on cloud Haiku, since the app ships NO local chat model, so
+# a local summary_llm key would point at a missing model. Once the user installs
+# a local chat model from Discover, the install flips summary_llm to it
 # (server/model_browser/install.py).
 FIRST_RUN_USER_CONFIG = {
     "model_mode": "local",
-    "backends": {"index_llm": "haiku"},
+    "backends": {"summary_llm": "haiku"},
 }
 
 

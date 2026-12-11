@@ -198,12 +198,12 @@ def build_recommended_entry(key: str) -> tuple[str, dict]:
 
 
 @config_mod.edits_user_config
-def adopt_local_index_llm() -> bool:
-    """After the user installs their first local chat model, point index_llm
+def adopt_local_summary_llm() -> bool:
+    """After the user installs their first local chat model, point summary_llm
     at the active on-device model, but only while they are still on the untouched
-    ``backends.index_llm`` == "haiku" default a fresh install ships.
+    ``backends.summary_llm`` == "haiku" default a fresh install ships.
 
-    A fresh install seeds ``model_mode`` "local" with that cloud index_llm
+    A fresh install seeds ``model_mode`` "local" with that cloud summary_llm
     (``FIRST_RUN_USER_CONFIG`` in server/infrastructure/config.py): the app ships
     no local chat model, so a "local" key would point at nothing. The entry lies
     dormant while the mode is local (``resolve_backend`` hardwires the on-device
@@ -221,12 +221,12 @@ def adopt_local_index_llm() -> bool:
         return False
     raw = config_mod._load_user_config()
     backends = raw.get("backends")
-    if not isinstance(backends, dict) or backends.get("index_llm") != "haiku":
+    if not isinstance(backends, dict) or backends.get("summary_llm") != "haiku":
         return False
-    backends["index_llm"] = "local"
+    backends["summary_llm"] = "local"
     raw["backends"] = backends
     config_mod.save_config(raw)
-    log.info("First local install: index_llm adopted -> 'local' (follow on-device model).")
+    log.info("First local install: summary_llm adopted -> 'local' (follow on-device model).")
     return True
 
 

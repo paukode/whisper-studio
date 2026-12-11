@@ -108,8 +108,8 @@ export interface InstallResult {
   /** models-manager start result: "started" | "queued" | "already_installed" | … */
   download: string;
   /** True when this (first) local install made the one-shot writer follow
-   *  the on-device model (fresh installs default index_llm to cloud Haiku). */
-  adopted_index_llm?: boolean;
+   *  the on-device model (fresh installs default summary_llm to cloud Haiku). */
+  adopted_summary_llm?: boolean;
 }
 
 /** A curated on-device model the Discover tab recommends for one-click install.

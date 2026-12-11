@@ -372,31 +372,31 @@ describe('CostsPanel: how it draws the report', () => {
   });
 
   it('never calls a billed but unpriced call free like an on-device one', async () => {
-    // A day of Cohere Rerank calls only: counted, no rate in the table.
+    // A day of calls to a model with no rate only: counted, no rate in the table.
     const UNPRICED = 'No rate for this model in the pricing table, so its spend shows as $0.';
     getMock.mockImplementation((url: string) => {
       if (!url.startsWith('/api/costs/usage')) return Promise.resolve({});
       const report = usageFor(url);
       const local = report.rows.find((r) => r.key === LOCAL)!;
-      const rerank = { ...local, key: 'cohere.rerank-v3-5:0', label: 'cohere.rerank-v3-5:0', estimated_calls: 0, note: UNPRICED };
-      report.rows = [{ ...rerank, share: 0 }];
+      const unpriced = { ...local, key: 'example.unpriced-v1:0', label: 'example.unpriced-v1:0', estimated_calls: 0, note: UNPRICED };
+      report.rows = [{ ...unpriced, share: 0 }];
       report.buckets = report.buckets.map((b) => ({ ...b, cost_usd: 0, by_key: {} }));
       report.totals = {
         cost_usd: 0,
-        prompt_tokens: rerank.prompt_tokens,
+        prompt_tokens: unpriced.prompt_tokens,
         cache_read_tokens: 0,
         cache_write_tokens: 0,
         output_tokens: 0,
-        calls: rerank.calls,
+        calls: unpriced.calls,
         estimated_calls: 0,
-        unpriced_calls: rerank.calls,
+        unpriced_calls: unpriced.calls,
         cache_hit_rate: 0,
         cache_savings_usd: 0,
       };
       return Promise.resolve(report);
     });
     const { container } = renderPanel();
-    await waitFor(() => expect(rowKeys(container)).toEqual(['cohere.rerank-v3-5:0']));
+    await waitFor(() => expect(rowKeys(container)).toEqual(['example.unpriced-v1:0']));
     const empty = container.querySelector('.usage-chart-empty')!;
     expect(empty).toHaveTextContent('no rate in the pricing table');
     expect(empty).not.toHaveTextContent('on-device');

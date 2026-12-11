@@ -132,7 +132,7 @@ function installToast(res: InstallResult) {
       : res.download === 'already_installed'
         ? `${res.label} is already downloaded and now in your models.`
         : `${res.label} added and downloading. Track it under Models > Chat.`;
-  const suffix = res.adopted_index_llm ? ' Long transcript summaries will now use your on-device model.' : '';
+  const suffix = res.adopted_summary_llm ? ' Long transcript summaries will now use your on-device model.' : '';
   // State the capability the install actually chose. Without this the first
   // clue that a small model is chat-only would be a turn that never uses a tool.
   const tools = res.supports_tools

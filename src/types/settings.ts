@@ -1,9 +1,9 @@
 
 export type ModelMode = 'cloud' | 'hybrid' | 'local';
-/** The capabilities a hybrid-mode user picks a backend for: `index_llm` is
+/** The capabilities a hybrid-mode user picks a backend for: `summary_llm` is
  *  the one-shot writer that condenses a long transcript before a summary
  *  (server/infrastructure/oneshot.py resolve_map_engine). */
-export type BackendCapability = 'index_llm';
+export type BackendCapability = 'summary_llm';
 
 export interface AppConfig {
   chatModels: Record<string, string>;

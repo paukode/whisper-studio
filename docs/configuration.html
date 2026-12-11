@@ -97,7 +97,7 @@
     <div class="code-block"><pre><code>{
   "model_mode": "local",
   "backends": {
-    "index_llm": "haiku"
+    "summary_llm": "haiku"
   }
 }</code></pre></div>
     <p>So a new install starts in <b>local</b> mode: none of your data leaves the machine until you
@@ -291,7 +291,7 @@ source ~/.zshrc</code></pre></div>
     <ul>
       <li><b>Model Mode</b> changes which chat models the picker shows and where the one-shot writer
         runs. A change shows a reload banner, so the app starts again in the new mode. In
-        <code>hybrid</code>, you also select the one-shot writer (<code>index_llm</code>). If it has
+        <code>hybrid</code>, you also select the one-shot writer (<code>summary_llm</code>). If it has
         no value, the app uses the cloud backend. See <a href="tut-model-modes.html">Model modes</a>.</li>
       <li><b>Feature Flags</b> toggle features such as prompt caching and the loop guard without editing <code class="path">config.user.json</code>. A toggle is written
         surgically (only that one boolean changes) and persists immediately, so aligned formatting and
