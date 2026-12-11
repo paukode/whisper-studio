@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { Markdown } from '@tiptap/markdown';
+import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table';
 import { ApiError } from '@/types/api';
 
 /** A question that takes the place of the footer until it is answered. */
@@ -39,6 +40,24 @@ export interface RichMarkdownEditorProps {
 const errorText = (err: unknown): string => (err instanceof ApiError ? err.message : 'unknown error');
 
 /**
+ * The editor's markdown in a stable form: no run of more than one blank line
+ * outside code blocks and no trailing blank lines. The table extension adds
+ * blank lines after a table when the cursor enters it, which would mark an
+ * unchanged file as changed and leave stray blank lines in the saved file.
+ */
+export function tidyMarkdown(markdown: string): string {
+  const out: string[] = [];
+  let fence = false;
+  for (const line of markdown.split('\n')) {
+    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
+    if (!fence && line.trim() === '' && (out.length === 0 || out[out.length - 1].trim() === '')) continue;
+    out.push(line);
+  }
+  while (out.length && out[out.length - 1].trim() === '') out.pop();
+  return out.join('\n');
+}
+
+/**
  * The rich text editor: formatted text on screen, markdown on disk. Toolbar,
  * document, and a footer with the save status, Cancel and Save. Save is on
  * only while something changed; the baseline is the editor's own first
@@ -53,19 +72,22 @@ export const RichMarkdownEditor: React.FC<RichMarkdownEditorProps> = ({
   const [saving, setSaving] = useState(false);
 
   const editor = useEditor({
-    extensions: [StarterKit, Markdown],
+    // Tables are GitHub markdown tables on disk; without the extension a
+    // table in the file would be dropped on the first save.
+    extensions: [StarterKit, Markdown, Table.configure({ resizable: false }), TableRow, TableHeader, TableCell],
     content: initial,
     contentType: 'markdown',
     editorProps: { attributes: { class: 'pm-prose', 'aria-label': ariaLabel } },
-    onCreate: ({ editor: e }) => setSaved(e.getMarkdown()),
+    onCreate: ({ editor: e }) => setSaved(tidyMarkdown(e.getMarkdown())),
   });
 
   const state = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
-      markdown: e?.getMarkdown() ?? '',
+      markdown: e ? tidyMarkdown(e.getMarkdown()) : '',
       canUndo: e?.can().undo() ?? false,
       canRedo: e?.can().redo() ?? false,
+      inTable: e?.isActive('table') ?? false,
     }),
   });
   const bodyDirty = saved !== null && state !== null && state.markdown !== saved;
@@ -74,7 +96,7 @@ export const RichMarkdownEditor: React.FC<RichMarkdownEditorProps> = ({
 
   const save = useCallback(async () => {
     if (!editor) return;
-    const markdown = editor.getMarkdown();
+    const markdown = tidyMarkdown(editor.getMarkdown());
     setSaving(true);
     setStatus('');
     try {
@@ -90,7 +112,7 @@ export const RichMarkdownEditor: React.FC<RichMarkdownEditorProps> = ({
 
   return (
     <>
-      <Toolbar editor={editor} canUndo={state?.canUndo ?? false} canRedo={state?.canRedo ?? false} />
+      <Toolbar editor={editor} canUndo={state?.canUndo ?? false} canRedo={state?.canRedo ?? false} inTable={state?.inTable ?? false} />
       <div className="pm-doc" onClick={() => editor?.commands.focus()}>
         <EditorContent editor={editor} />
       </div>
@@ -122,8 +144,26 @@ const TOOLS: { key: string; label: string; icon: React.ReactNode; run: (e: Edito
   { key: 'i', label: 'Italic', icon: <i>I</i>, run: (e) => e.chain().focus().toggleItalic().run(), active: (e) => e.isActive('italic') },
   { key: 'ul', label: 'Bulleted list', icon: <ListIcon />, run: (e) => e.chain().focus().toggleBulletList().run(), active: (e) => e.isActive('bulletList') },
   { key: 'ol', label: 'Numbered list', icon: <span className="pm-ol">1.</span>, run: (e) => e.chain().focus().toggleOrderedList().run(), active: (e) => e.isActive('orderedList') },
+  { key: 'table', label: 'Table', icon: <TableIcon />, run: (e) => e.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(), active: (e) => e.isActive('table') },
   { key: 'code', label: 'Code', icon: <span className="pm-code">{'</>'}</span>, run: (e) => e.chain().focus().toggleCode().run(), active: (e) => e.isActive('code') },
 ];
+
+// Shown only while the cursor is in a table.
+const TABLE_TOOLS: { key: string; label: string; text: string; run: (e: Editor) => void }[] = [
+  { key: 'row+', label: 'Add row below', text: '+ Row', run: (e) => e.chain().focus().addRowAfter().run() },
+  { key: 'col+', label: 'Add column right', text: '+ Col', run: (e) => e.chain().focus().addColumnAfter().run() },
+  { key: 'row-', label: 'Delete row', text: '- Row', run: (e) => e.chain().focus().deleteRow().run() },
+  { key: 'col-', label: 'Delete column', text: '- Col', run: (e) => e.chain().focus().deleteColumn().run() },
+  { key: 'tbl-', label: 'Delete table', text: 'Delete table', run: (e) => e.chain().focus().deleteTable().run() },
+];
+
+function TableIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 10h18M3 15h18M9 4v16M15 4v16" />
+    </svg>
+  );
+}
 
 function ListIcon() {
   return (
@@ -133,7 +173,7 @@ function ListIcon() {
   );
 }
 
-const Toolbar: React.FC<{ editor: Editor | null; canUndo: boolean; canRedo: boolean }> = ({ editor, canUndo, canRedo }) => (
+const Toolbar: React.FC<{ editor: Editor | null; canUndo: boolean; canRedo: boolean; inTable: boolean }> = ({ editor, canUndo, canRedo, inTable }) => (
   <div className="pm-toolbar" role="toolbar" aria-label="Formatting">
     {TOOLS.map((t) => (
       <button
@@ -148,6 +188,24 @@ const Toolbar: React.FC<{ editor: Editor | null; canUndo: boolean; canRedo: bool
         {t.icon}
       </button>
     ))}
+    {inTable && (
+      <>
+        <span className="pm-sep" />
+        {TABLE_TOOLS.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            className="pm-tool pm-tool-text"
+            title={t.label}
+            aria-label={t.label}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => editor && t.run(editor)}
+          >
+            {t.text}
+          </button>
+        ))}
+      </>
+    )}
     <span className="pm-sep" />
     <button type="button" className="pm-tool" title="Undo (Cmd+Z)" aria-label="Undo" disabled={!canUndo} onClick={() => editor?.chain().focus().undo().run()}>
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg>

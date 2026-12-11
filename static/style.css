@@ -5820,7 +5820,7 @@ button.ws-git-status-badge:hover {
 .pm-head .settings-close { margin-left: auto; }
 .pm-path { font-family: var(--font-mono); font-size: var(--fs-caption); color: var(--text-muted); margin: 4px 0 12px; overflow-wrap: anywhere; }
 .pm-toolbar {
-    display: flex; align-items: center; gap: 2px; padding: 4px; margin-bottom: 8px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 4px; margin-bottom: 8px;
     border: 1px solid var(--border); border-radius: 6px; background: var(--bg-secondary);
 }
 .pm-tool {
@@ -5833,7 +5833,7 @@ button.ws-git-status-badge:hover {
 .pm-tool:disabled { opacity: .4; cursor: default; }
 .pm-ol, .pm-code { font-family: var(--font-mono); font-size: 11px; }
 .pm-sep { width: 1px; height: 16px; background: var(--border); margin: 0 4px; }
-.pm-hint { margin-left: auto; padding-right: 6px; font-family: var(--font-mono); font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--text-muted); }
+.pm-hint { margin-left: auto; padding-right: 6px; white-space: nowrap; font-family: var(--font-mono); font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--text-muted); }
 .pm-doc {
     height: 340px; overflow: auto; padding: 12px 16px; cursor: text;
     border: 1px solid var(--border); border-radius: 6px; background: var(--bg-secondary);
@@ -5850,6 +5850,12 @@ button.ws-git-status-badge:hover {
 .pm-prose code { font-family: var(--font-mono); font-size: .88em; padding: 1px 5px; border-radius: 4px; background: var(--bg-hover); }
 .pm-prose pre { font-family: var(--font-mono); font-size: .88em; padding: 10px 12px; border-radius: 6px; background: var(--bg-hover); overflow-x: auto; }
 .pm-prose blockquote { margin: 6px 0; padding-left: 12px; border-left: 3px solid var(--accent); color: var(--text-secondary); }
+.pm-prose table { border-collapse: collapse; margin: 8px 0; width: 100%; table-layout: fixed; }
+.pm-prose th, .pm-prose td { border: 1px solid var(--border); padding: 5px 8px; vertical-align: top; text-align: left; }
+.pm-prose th { background: var(--bg-hover); font-weight: 500; color: var(--text-heading); }
+.pm-prose th p, .pm-prose td p { margin: 0; }
+.pm-prose .selectedCell { background: var(--accent-dim); }
+.pm-tool.pm-tool-text { padding: 0 7px; font-family: var(--font-mono); font-size: 11px; white-space: nowrap; }
 .pm-foot { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
 .pm-status { margin-right: auto; font-size: var(--fs-caption); color: var(--text-muted); }
 .pm-status.pm-ask { color: var(--text-primary); }
