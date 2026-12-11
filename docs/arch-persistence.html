@@ -59,11 +59,17 @@ projects/
     <p>The name of a project folder is the name of the workspace folder and 8 characters from a
       hash of its full path. Thus two workspaces with the same folder name do not share a project
       folder. The rules folder of a workspace has the same name.</p>
-    <p>A session stays in one home. The home is the project folder of the workspace that was
-      connected when the app first stored the session. With no workspace connected, the home is
-      <code class="path">sessions/</code>. A subsequent change of workspace does not move the
-      session. The home is on disk (the
-      folder or the file of the session), so no database row says where a session is.</p>
+    <p>A session stays in one home. The home is the project folder of the folder that the user
+      selected when the session started. A session with no folder has its home in
+      <code class="path">sessions/</code>. A change of the connected workspace does not move the
+      session. Only a move ("Move to" in the sidebar, or <code>OpenFolder</code> in a turn) moves
+      the file and the folder of the session to a different home. The memory and the rules stay
+      with the project. The home is on disk, so no database row says where a session is.</p>
+    <p>Each turn of a session uses the folder of its home as its workspace. The chat route, the
+      cron runner and the headless runner bind this folder for the turn
+      (<code>bind_session_folder()</code> in <code class="path">server/workspace/state.py</code>).
+      Thus a session in the background continues in its own folder when the user connects a
+      different folder in the UI.</p>
     <div class="spec">
       <dt><code class="path">&lt;session-id&gt;.jsonl</code></dt><dd>The session: its metadata, its transcript segments and its chat history. See <a href="#session-file">The session file</a>.</dd>
       <dt><code class="path">&lt;session-id&gt;/scratch/</code></dt><dd>The scratch folder of the session, where the file tools work when no workspace is connected.</dd>
@@ -155,7 +161,7 @@ projects/
       <dt><code class="path">id</code></dt><dd>Primary key. A UUID for user sessions, or the fixed sentinel <code>__cron_inbox__</code> for the pinned Scheduled Reports inbox.</dd>
       <dt><code class="path">title</code>, <code class="path">custom_title</code>, <code class="path">generated_title</code></dt><dd>The display title plus two flags recording whether the user renamed it or the app auto-generated it.</dd>
       <dt><code class="path">created_at</code>, <code class="path">updated_at</code></dt><dd>ISO-8601 UTC timestamps. The list query sorts by <code>updated_at DESC</code>, and an index backs that sort.</dd>
-      <dt><code class="path">workspace_path</code></dt><dd>The folder this session's latest chat turn ran in, recorded by the server as the turn's stream closes (<code>record_session_workspace()</code>), and empty until a turn runs with a workspace connected. It is read through the turn's workspace latch, so a folder the turn connected itself counts, while a turn whose folder the user let go of mid-turn records nothing. A turn with none connected keeps the last one, and client saves never write it. The sidebar's "Open workspace in" opens it, reading the path from the server, never the client. This path does not decide the project folder of the session.</dd>
+      <dt><code class="path">workspace_path</code></dt><dd>The folder of the session. The server reads it from the home of the session (<code>session_paths.folder_of_home()</code>), and an empty value means no folder. A client save sets it only on the first save, which makes the home. After that, only <code>POST /api/sessions/&lt;id&gt;/move</code> changes it. The sidebar groups the sessions by this folder. The list also gives <code>folderMissing</code>, which is true when the folder is not on disk.</dd>
       <dt><code class="path">pinned</code>, <code class="path">archived</code></dt><dd>Sidebar flags. Pinned floats to the top; archived hides from the default list.</dd>
       <dt><code class="path">segment_count</code>, <code class="path">chat_count</code></dt><dd>The number of transcript segments and of chat rows in the file, for the session list.</dd>
     </dl>
@@ -334,6 +340,7 @@ projects/
         <tr><td>032</td><td><code class="path">032_job_vocabulary.py</code></td><td>Changes the stored jobs and agent records to the one job vocabulary. A task row with the status <code>stopped</code> or <code>interrupted</code> gets the status <code>killed</code>. The agent journals and the saved agent reports get the new stop reasons. The migration reads all the records of a file before it writes the file. If one record is not valid JSON, the migration writes the path of the file to the log and does not change the file. The later migrations do not change that file. The migration continues with the other files.</td></tr>
         <tr><td>033</td><td><code class="path">033_split_ultracode_switch.py</code></td><td>Converts the stored values of the versions in which <code>ultracode</code> was a thinking level. A saved <code>effort_level</code> of <code>"ultracode"</code> becomes <code>"max"</code>, and the Ultracode switch becomes on. The migration changes <code class="path">config.user.json</code>, the <code>effort_label</code> of the workflow run rows, and the stored turn settings of each session file and each versions file. Each other stored turn settings object gets <code>ultracode: false</code>. A second run changes nothing. This migration is the one exception to the rule that startup does not write <code class="path">config.user.json</code>.</td></tr>
         <tr><td>034</td><td><code class="path">034_repair_stored_history.py</code></td><td>Repairs stored history after migrations 031 and 032. It gives an id to each stored chat row that has no id. An install that ran a development build has such rows, because that build used the number 031 for a different migration. It also gives the new stop reasons to the agent reports in each versions file and in the journal of a versions operation that did not finish. A row that has an id keeps it. A file that the migration cannot read stays as it is. A second run changes nothing.</td></tr>
+        <tr><td>035</td><td><code class="path">035_session_folder_from_home.py</code></td><td>Sets the folder of each indexed session to the folder of its home. Before this change, the row kept the folder of the last turn, which was not always the home. A second run changes nothing.</td></tr>
       </tbody>
     </table></div>
     <p>Two of these carry an instructive pattern. Migrations 014, 015 and 016 each widen a table whose

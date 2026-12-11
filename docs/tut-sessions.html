@@ -225,7 +225,9 @@
       <dt><code class="path">server/infrastructure/sessions_routes.py</code></dt><dd>The six routes above, and the JSONL line function of the two export routes.</dd>
       <dt><code class="path">server/infrastructure/claude_code_import.py</code></dt><dd>Reads a Claude Code transcript into a chat history for the two import routes.</dd>
       <dt><code class="path">server/infrastructure/session_fts.py</code></dt><dd>The full-text index of the sidebar search and of the <code>SessionSearch</code> tool.</dd>
-      <dt><code class="path">src/components/layout/Sidebar.tsx</code></dt><dd>The row menu (Pin or Unpin, Rename, Branch, Export, Open workspace in, Archive or Unarchive, Delete), the search box, select mode, and the Import and Select toolbar. "Open workspace in" (VS Code, Kiro, Finder) shows only for a session that ran in a workspace.</dd>
+      <dt><code class="path">POST /api/sessions/&lt;id&gt;/move</code></dt><dd>Moves a session and all its files to a different folder, or to no folder. The server does not permit the move while a turn, a paused turn or a task of the session runs.</dd>
+      <dt><code class="path">src/components/layout/Sidebar.tsx</code></dt><dd>The session list. Sessions with no folder are at the top. Below them, each folder has a row and its sessions in date groups. The row menu has Pin or Unpin, Rename, Branch, Move to, Export, Archive or Unarchive, and Delete. The folder menu has New session here, Open workspace, Show in Finder, Open in VS Code, Open in Kiro, and Remove from list. Remove from list does not delete the folder or its sessions. They return to the list when the user opens the folder again.</dd>
+      <dt><code class="path">src/components/layout/NewSessionButton.tsx</code></dt><dd>The "New session" button at the top of the list. The main part starts a session with no folder. The arrow shows the folders and "Choose folder…".</dd>
     </div>
 
     <div class="callout callout--tip">
