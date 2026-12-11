@@ -262,6 +262,12 @@ body {
 /* ================================================================
    HEADER
    ================================================================ */
+/* The Mac app's title bar is transparent (macapp/shell/TitleBar.swift):
+   the sessions pane and the header reach up behind the window buttons, each
+   in its own color, with the bar's height kept empty for dragging. Full
+   screen has no title bar. */
+html.mac-shell:not(.mac-fullscreen) .sidebar { padding-top: var(--titlebar-h, 28px); }
+html.mac-shell:not(.mac-fullscreen) .header { padding-top: calc(10px + var(--titlebar-h, 28px)); }
 
 .header {
     display: flex; align-items: center; justify-content: space-between;

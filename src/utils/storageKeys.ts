@@ -11,6 +11,9 @@ export const STORAGE_KEYS = {
   /** The selected palette's stylesheet, so index.html can apply it before
    *  the first paint. Empty for the default palette. */
   PALETTE_CSS: 'whisper_palette_css',
+  /** The Mac app's last page zoom, written by the shell (macapp/shell/TitleBar.swift),
+   *  so a reload keeps the title bar strip right after a zoom change */
+  MAC_PAGE_ZOOM: 'whisper_mac_page_zoom',
   /** Sidebar collapsed boolean */
   SIDEBAR_COLLAPSED: 'whisper_sidebar_collapsed',
   /** Git diff viewer size + position (resizable popup) */

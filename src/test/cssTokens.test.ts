@@ -23,6 +23,8 @@ const RUNTIME_DEFINED = new Set<string>([
   // How far a moving or focused table divider's line runs below the header
   // (src/utils/tableResize.ts).
   '--md-col-line',
+  // The Mac app's title bar height (src/services/macShellTitleBar.ts).
+  '--titlebar-h',
 ]);
 
 // static/dist is deliberately excluded — it's the built bundle.
