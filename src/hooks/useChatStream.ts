@@ -19,12 +19,15 @@ import {
   countActiveSessions,
   getChatStore,
   getTranscriptionStore,
+  sessionHydration,
 } from '@/stores/sessionRuntimes';
 import { reloadHistory, sessionFolder, useSessionStore } from '@/stores/sessionStore';
 import { awaitRecovery } from '@/stores/reconnectRecovery';
 import { newRowId } from '@/stores/chatStore';
 import { refreshSessionUsage } from '@/stores/sessionUsage';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { fillModelSettings, sessionModelView } from '@/stores/sessionModelSettings';
+import { modelSettingsRecord } from '@/stores/modelSettingsResolve';
 import { useUIStore } from '@/stores/uiStore';
 import type { ChatMessage, ToolUseEvent } from '@/types/chat';
 import { toError } from '@/utils/toError';
@@ -207,6 +210,18 @@ function refuseSend(sessionId: string | null | undefined, leg: number | undefine
   return false;
 }
 
+/** Whether the session's metadata (and with it its own model settings) is
+ *  loaded, after the load still in flight for it (a session opened from the
+ *  sidebar or restored at startup). Without it a turn would run on the
+ *  latest pick of another session, and the server never reads the session's
+ *  stored settings because the body names them. */
+async function sessionMetaLoaded(sessionId: string): Promise<boolean> {
+  const loaded = () => !!useSessionStore.getState().liveSessions[sessionId];
+  if (loaded()) return true;
+  await sessionHydration(sessionId);
+  return loaded();
+}
+
 /**
  * Send one chat turn and stream its answer into the owning session (the one
  * active at call time, or `opts.sessionId`). Everything after the call is
@@ -226,19 +241,35 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
   if (!opts?.approvedToolResult && !opts?.runtimeWake && !(await awaitRecovery(boundSessionId))) {
     return refuseSend(boundSessionId, opts?.leg);
   }
+  // The turn runs on the bound session's own settings: a session still
+  // loading is waited for, and one that did not load is not sent into.
+  if (boundSessionId && !(await sessionMetaLoaded(boundSessionId))) {
+    if (!opts?.runtimeWake) {
+      useUIStore.getState().addToast({
+        type: 'error',
+        message: 'Not sent: this chat has not loaded. Open it again from the sidebar, then send.',
+        duration: 5000,
+        key: 'send-unloaded',
+        source: 'chat',
+      });
+    }
+    return refuseSend(boundSessionId, opts?.leg);
+  }
   const settings = useSettingsStore.getState();
 
-  // Model + effort + response length. Resolved once: the body carries them,
-  // and any card this turn pauses on keeps the same values so the resumed
-  // half can never finish on different settings than it started. An answer
-  // to a question or folder prompt IS such a resumed half: it runs on the
-  // settings recorded with its card, not on what the window-wide picker
-  // shows now (another session may have changed it while the card waited).
+  // Model + effort + Ultracode of the BOUND session (the welcome composer:
+  // the latest pick, which the session it creates stores as its own).
+  // Resolved once: the body carries them, and any card this turn pauses on
+  // keeps the same values so the resumed half can never finish on different
+  // settings than it started. An answer to a question or folder prompt IS
+  // such a resumed half: it runs on the settings recorded with its card, not
+  // on what the session's picker shows now.
+  const sessionRecord = modelSettingsRecord(sessionModelView(boundSessionId));
   const answered = opts?.approvedToolResult;
   const settingsForTurn = (answered && boundSessionId && pausedTurnSettings(
     getChatStore(boundSessionId).getState().messages,
     (Array.isArray(answered) ? answered : [answered]).map((a) => a.tool_use_id),
-  )) || turnModelSettings();
+  )) || turnModelSettings(boundSessionId);
 
   // Gate Mythos-class models (e.g. Fable 5) behind data-retention consent.
   // The gate tests the model this turn runs on: an answered card resumes on
@@ -249,11 +280,11 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
   if (turnModel?.requires_data_retention && !settings.dataRetentionEnabled) {
     // A wake asks nothing of the user: without consent it does not run.
     if (opts?.runtimeWake) return false;
-    const ok = await ensureRetentionEnabled();
+    const ok = await ensureRetentionEnabled(turnModel.name ?? turnModel.key);
     if (!ok) return refuseSend(boundSessionId, opts?.leg);
   }
 
-  const activeSessionId = boundSessionId ?? sessionStore().createSession();
+  const activeSessionId = boundSessionId ?? sessionStore().createSession(undefined, sessionRecord);
 
   // The idle claim: synchronous from here to the claim below (abort, close
   // the waiting cards, start the turn), so nothing can start in between.
@@ -331,6 +362,10 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
     // The offer was about the turn before this one.
     store().setCodeChecksOffer(null);
   }
+
+  // A session saved before sessions owned their settings stores what this
+  // turn shows at its first turn (fill only: a stored key stays).
+  fillModelSettings(activeSessionId, sessionRecord);
 
   const leg = store().startTurn('streaming');
 

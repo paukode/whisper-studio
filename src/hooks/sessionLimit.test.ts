@@ -3,6 +3,7 @@ import { dropRuntime, getChatStore, useRuntimeIndex } from '@/stores/sessionRunt
 import { useSessionStore } from '@/stores/sessionStore';
 import { useUIStore } from '@/stores/uiStore';
 import { MAX_ACTIVE_SESSIONS, sendChatTurn } from './useChatStream';
+import { loadedSessions } from '@/test/loadedSessions';
 
 function sseDone(): Response {
   return new Response(new ReadableStream<Uint8Array>({
@@ -21,7 +22,7 @@ const limitToast = () => useUIStore.getState().toasts.find((t) => t.key === 'par
 
 beforeEach(() => {
   for (const id of useRuntimeIndex.getState().liveIds) dropRuntime(id);
-  useSessionStore.setState({ currentSessionId: 'next', liveSessions: {}, sessions: [] });
+  useSessionStore.setState({ currentSessionId: 'next', liveSessions: loadedSessions('next'), sessions: [] });
   useUIStore.setState({ toasts: [] });
   vi.spyOn(globalThis, 'fetch').mockImplementation(async () => sseDone());
 });

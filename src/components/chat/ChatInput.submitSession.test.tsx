@@ -6,6 +6,7 @@ import { getChatStore } from '@/stores/sessionRuntimes';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { pressKey, typeInto } from '@/test/composer';
+import { loadedSessions } from '@/test/loadedSessions';
 import { sendChatTurn } from '@/hooks/useChatStream';
 import { awaitRecovery } from '@/stores/reconnectRecovery';
 import { setSessionGoal } from '@/api/goals';
@@ -47,7 +48,7 @@ beforeEach(() => {
     }
     return Response.json({});
   });
-  useSessionStore.setState({ currentSessionId: A, liveSessions: {}, sessions: [] });
+  useSessionStore.setState({ currentSessionId: A, liveSessions: loadedSessions(A, B), sessions: [] });
   useSettingsStore.setState({ models: [{ key: 'm', name: 'Model' }], selectedModel: 'm', needsLocalModel: false });
   for (const id of [A, B]) {
     getChatStore(id).getState().finishStream();

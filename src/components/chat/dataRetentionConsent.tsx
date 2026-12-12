@@ -15,10 +15,16 @@
  * Both screens are chrome-less split-panel dialogs (kind 'open' + title:false —
  * no default header/footer). Styles live in static/modules/dialog.css under
  * `.wd-split`. EVERY model change in the app must route through
- * requestModelChange — never call setSelectedModel directly from UI code.
+ * requestModelChange, never through setSelectedModel or setSessionModel
+ * directly from UI code. It changes the model of ONE session (the one whose
+ * composer, palette or command asked), bound when the request starts.
  */
 import { put } from '@/api/client';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { sessionModelView, setSessionModel } from '@/stores/sessionModelSettings';
+import { bindModelChange } from '@/stores/modelSettingsResolve';
+import { useSessionStore } from '@/stores/sessionStore';
+import { isSessionBusy } from '@/stores/sessionRuntimes';
 import { useUIStore } from '@/stores/uiStore';
 import { DataRetentionResponseSchema } from '@/types/schemas';
 
@@ -266,15 +272,15 @@ function showRetentionDialog(variant: 'enable' | 'turnoff', modelLabel: string):
 
 /**
  * Ensure retention is on for a model that requires it (send-time safety net).
- * Silent if already on; otherwise shows the consent screen and enables on
- * confirm. Returns true only if the model may now be used.
+ * Silent if already on; otherwise shows the consent screen, naming the model
+ * the turn runs on, and enables on confirm. Returns true only if the model may
+ * now be used.
  */
-export async function ensureRetentionEnabled(): Promise<boolean> {
+export async function ensureRetentionEnabled(modelLabel: string): Promise<boolean> {
   const settings = useSettingsStore.getState();
   if (settings.dataRetentionEnabled) return true;
 
-  const selected = settings.models.find((m) => m.key === settings.selectedModel);
-  const ok = await showRetentionDialog('enable', selected?.name ?? settings.selectedModel);
+  const ok = await showRetentionDialog('enable', modelLabel);
   if (!ok) return false;
 
   const enabled = await applyRetention(true);
@@ -288,21 +294,43 @@ export async function ensureRetentionEnabled(): Promise<boolean> {
   return enabled;
 }
 
-/** Commit a model switch: select the target, then free the previous on-device
- *  model's weights when leaving one. Called only at the points where the switch
- *  is certain, so a declined consent screen (or a failed retention change) never
+/** Whether a turn still runs on the resident on-device model `key`: in the
+ *  session that is switching (its turn keeps the model it started on, its
+ *  `previous` one), or in any other session whose own model it is. */
+function residentModelInUse(key: string, sessionId: string | null, previous: string): boolean {
+  if (sessionId && previous === key && isSessionBusy(sessionId)) return true;
+  return Object.keys(useSessionStore.getState().liveSessions).some((sid) =>
+    sid !== sessionId && isSessionBusy(sid) && sessionModelView(sid).selectedModel === key);
+}
+
+/** Commit a model switch: select the target for the session, then free the
+ *  previous on-device model's weights when the resident model is the one this
+ *  session leaves (resident weights can be another session's model), unless a
+ *  turn still runs on them. Called only at the points where the switch is
+ *  certain, so a declined consent screen (or a failed retention change) never
  *  unloads the local model the selection stays on. */
-async function commitSwitch(targetKey: string, leavingLocal: boolean): Promise<void> {
-  useSettingsStore.getState().setSelectedModel(targetKey);
-  if (leavingLocal) {
+async function commitSwitch(
+  sessionId: string | null,
+  targetKey: string,
+  previous: string,
+  leavingLocal: boolean,
+): Promise<void> {
+  setSessionModel(sessionId, targetKey);
+  const resident = useSettingsStore.getState().loadedLocalModel;
+  if (leavingLocal && resident === previous && !residentModelInUse(resident, sessionId, previous)) {
     const { unloadLocalModel } = await import('@/api/localModel');
     void unloadLocalModel();
   }
 }
 
 /**
- * Handle ANY model change in the UI (picker, slash command, future surfaces),
- * gating on data retention as needed. Returns whether the switch happened.
+ * Handle ANY model change in the UI (picker, slash command, future surfaces)
+ * for the session `sessionId` (null: the welcome composer, which changes the
+ * latest pick only), gating on data retention as needed. The session is bound
+ * here: a switch to another session while a dialog or a load waits never
+ * moves the change there. A welcome composer that becomes a session while the
+ * change waits (a send during an on-device load) gives the change to that
+ * session. Returns whether the switch happened.
  *
  *  - target requires retention → ALWAYS show the consent screen (explicit
  *    acknowledgement on every switch, even when retention is already on);
@@ -312,9 +340,24 @@ async function commitSwitch(targetKey: string, leavingLocal: boolean): Promise<v
  *    matching turn-off screen.
  *  - otherwise → switch directly.
  */
-export async function requestModelChange(targetKey: string): Promise<boolean> {
+export async function requestModelChange(sessionId: string | null, targetKey: string): Promise<boolean> {
+  const binding = bindModelChange(sessionId);
+  try {
+    return await changeModel(sessionId, binding.target, targetKey);
+  } finally {
+    binding.release();
+  }
+}
+
+/** requestModelChange for a bound composer: `target` is the session the
+ *  change commits to. */
+async function changeModel(
+  sessionId: string | null,
+  target: () => string | null,
+  targetKey: string,
+): Promise<boolean> {
   const settings = useSettingsStore.getState();
-  const current = settings.selectedModel;
+  const current = sessionModelView(sessionId).selectedModel;
   const targetModel = settings.models.find((m) => m.key === targetKey);
   const currentModel = settings.models.find((m) => m.key === current);
   // Re-selecting the current model is normally a no-op — EXCEPT an on-device
@@ -333,7 +376,7 @@ export async function requestModelChange(targetKey: string): Promise<boolean> {
     // Load at the user's chosen context window so first load matches the slider.
     const ok = await loadLocalModel(targetKey, targetModel.name ?? targetKey, settings.localContextWindow);
     if (!ok) return false; // load failed — leave selection unchanged
-    useSettingsStore.getState().setSelectedModel(targetKey);
+    setSessionModel(target(), targetKey);
     return true;
   }
   const leavingLocal = !!currentModel?.is_local;
@@ -354,12 +397,12 @@ export async function requestModelChange(targetKey: string): Promise<boolean> {
         duration: 3000,
       });
     }
-    await commitSwitch(targetKey, leavingLocal);
+    await commitSwitch(target(), targetKey, current, leavingLocal);
     return true;
   }
 
   if (currentNeeds && settings.dataRetentionEnabled) {
-    await commitSwitch(targetKey, leavingLocal); // the switch itself proceeds
+    await commitSwitch(target(), targetKey, current, leavingLocal); // the switch itself proceeds
     const turnOff = await showRetentionDialog('turnoff', currentModel?.name ?? current);
     if (turnOff) {
       const ok = await applyRetention(false);
@@ -374,6 +417,6 @@ export async function requestModelChange(targetKey: string): Promise<boolean> {
     return true;
   }
 
-  await commitSwitch(targetKey, leavingLocal);
+  await commitSwitch(target(), targetKey, current, leavingLocal);
   return true;
 }

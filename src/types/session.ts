@@ -21,6 +21,25 @@ export interface Session {
   historyRev?: number;
   /** GET only: the version switchers of the active path. */
   forks?: ForksIndex;
+  /** The session's own model choices (meta key `modelSettings`). A missing
+   *  key is unset: the session shows the latest pick for it until its next
+   *  turn or picker change stores one (stores/sessionModelSettings). */
+  modelSettings?: ModelSettings;
+}
+
+/** One session's model, levels and Ultracode switch. Every key is optional;
+ *  a stored key is never rewritten by a model-list load, only by a picker
+ *  change in that session. */
+export interface ModelSettings {
+  /** The chat model key (non-empty). */
+  model?: string;
+  /** The cloud effort level. */
+  effortLevel?: string;
+  /** The on-device thinking level: none, low, medium, high or max. */
+  localThinkingLevel?: string;
+  /** The Ultracode switch as set; a model that cannot orchestrate gates it
+   *  at read time. */
+  ultracode?: boolean;
 }
 
 export interface TranscriptSegment {

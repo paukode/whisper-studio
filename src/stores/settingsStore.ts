@@ -10,8 +10,9 @@ import {
   SkillsResponseSchema,
 } from '@/types/schemas';
 import { useUIStore } from './uiStore';
-import { clampEffort, normalizeEffort, DEFAULT_EFFORT } from '@/utils/effort';
+import { normalizeEffort, DEFAULT_EFFORT } from '@/utils/effort';
 import { toError } from '@/utils/toError';
+import { LOCAL_THINKING_LEVELS, reconcileLevels } from './modelSettingsResolve';
 
 /** Local-model context-window bounds (tokens). 32K is the floor AND the default:
  *  the full tool pool is always advertised and its prompt alone is ~12K tokens,
@@ -61,7 +62,6 @@ function persistSelectedModel(model: string): void {
  *  level so switching between a cloud and a local model changes neither.
  *  Medium is the default on a fresh install; persisted like the context window. */
 const LOCAL_THINKING_KEY = 'whisper.localThinkingLevel';
-const LOCAL_THINKING_LEVELS = ['none', 'low', 'medium', 'high', 'max'];
 const LOCAL_THINKING_DEFAULT = 'medium';
 
 function readLocalThinkingLevel(): string {
@@ -81,23 +81,10 @@ function persistLocalThinkingLevel(v: string): void {
   }
 }
 
-/** The level a model choice reconciles: the local thinking level for an
- *  on-device model, the cloud effort level for the rest. Models with no
- *  levels leave both untouched so they restore when switching back. */
-function reconcileLevels(
-  model: ModelEntry | undefined,
-  effortLevel: string,
-  localThinkingLevel: string,
-): { effortLevel?: string; localThinkingLevel?: string } {
-  const allowed = model?.effort_levels ?? [];
-  if (allowed.length === 0) return {};
-  if (model?.is_local) return { localThinkingLevel: clampEffort(localThinkingLevel, allowed) };
-  return { effortLevel: clampEffort(effortLevel, allowed) };
-}
-
 /** The level a run on the selected model uses: the local thinking level for
  *  an on-device model, the cloud effort level otherwise. Every surface that
- *  sends a level (a turn, a workflow launch) reads it here. */
+ *  sends a level (a turn, a workflow launch) reads it here, on a session's
+ *  resolved settings (stores/sessionModelSettings). */
 export function activeEffortLevel(s: {
   models: ModelEntry[];
   selectedModel: string;
@@ -114,7 +101,8 @@ export function modelCanOrchestrate(model: ModelEntry | undefined): boolean {
   return !!model && !model.is_local && model.supports_ultracode === true;
 }
 
-/** Whether Ultracode is on for a run on the selected model: the stored switch
+/** Whether Ultracode is on for a run on the selected model (of a session's
+ *  resolved settings, see stores/sessionModelSettings): the stored switch
  *  AND a model that can orchestrate. The stored switch is never changed by a
  *  model choice, so it comes back on a capable model. The gate is here, at
  *  read time, because loadConfig and loadModels race at startup: a value
@@ -151,7 +139,11 @@ export interface SettingsState {
 
   /* Models */
   models: ModelEntry[];
-  /** '' when nothing is selectable (Local mode with no on-device model). */
+  /** The LATEST PICK of the model: the last one the user chose in any
+   *  session. It seeds a new session and stands in for a session that has not
+   *  stored a model yet; a session's own choice is Session.modelSettings, read
+   *  through stores/sessionModelSettings. '' when nothing is selectable
+   *  (Local mode with no on-device model). */
   selectedModel: string;
   /** Local mode with no on-device chat model installed (GET /api/models): the
    *  picker shows the install hint and the composer refuses to send. */
@@ -174,13 +166,15 @@ export interface SettingsState {
   /* Skills */
   skills: SkillEntry[];
 
-  /* Effort & brief */
+  /* Effort & brief: the latest picks, like selectedModel. */
+  /** The latest cloud effort level (the config key `effort_level`). */
   effortLevel: string;
-  /** The Ultracode switch as the user set it (the config key `ultracode`):
-   *  workflow orchestration at whatever thinking level is selected. This is
-   *  the stored choice; read activeUltracode for what a run uses. */
+  /** The latest Ultracode switch (the config key `ultracode`): workflow
+   *  orchestration at whatever thinking level is selected. This is the
+   *  stored choice; read activeUltracode for what a run uses. */
   ultracode: boolean;
-  /** Thinking level for on-device models (none | low | medium | high | max). */
+  /** The latest thinking level for on-device models (none | low | medium |
+   *  high | max). */
   localThinkingLevel: string;
   /** The memory switch of the composer (the config key `memory`): on puts
    *  the memory instructions and the memory indexes in the prompt. */
@@ -196,6 +190,8 @@ export interface SettingsState {
   setDataRetentionEnabled: (on: boolean) => void;
   loadSkills: () => Promise<void>;
   updateConfig: (partial: Partial<AppConfig>) => void;
+  /** These four set the LATEST PICK only. UI code changes a session's
+   *  settings through stores/sessionModelSettings, which also calls them. */
   setSelectedModel: (model: string) => void;
   setLoadedLocalModel: (model: string | null) => void;
   setEffortLevel: (level: string) => void;
@@ -349,6 +345,8 @@ export const useSettingsStore = create<SettingsState>()((set, _get) => ({
         // (removed/disabled/mode-hidden) falls back, exactly like initial
         // selection does. The first load keeps the historical pick order:
         // persisted choice, then an on-device model, then the backend default.
+        // Only the latest pick moves here: a session's stored choice is never
+        // rewritten, it is resolved against the new list at read time.
         const isRefresh = state.models.length > 0;
         const chosen =
           isRefresh && models.some((m) => m.key === state.selectedModel)

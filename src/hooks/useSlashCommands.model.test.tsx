@@ -11,8 +11,6 @@ import { useSettingsStore, type ModelEntry } from '@/stores/settingsStore';
 function makeOpts(models: ModelEntry[], addToast = vi.fn()): UseSlashCommandsOptions {
   return {
     models,
-    setEffortLevel: vi.fn(),
-    selectedModel: models[0]?.key ?? '',
     memoryOn: false,
     setMemoryOn: vi.fn(),
     openSettings: vi.fn(),

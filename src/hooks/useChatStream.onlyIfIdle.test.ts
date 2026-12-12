@@ -9,6 +9,7 @@ import { registerStreamController, releaseStreamController } from './chatStream/
 import { dropRuntime, getChatStore, useRuntimeIndex } from '@/stores/sessionRuntimes';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { loadedSessions } from '@/test/loadedSessions';
 
 const ensureRetentionEnabled = vi.hoisted(() => vi.fn(async () => true));
 vi.mock('@/components/chat/dataRetentionConsent', () => ({ ensureRetentionEnabled }));
@@ -31,7 +32,7 @@ describe('a send that claims only an idle session', () => {
   beforeEach(() => {
     settings = useSettingsStore.getState();
     for (const id of useRuntimeIndex.getState().liveIds) dropRuntime(id);
-    useSessionStore.setState({ currentSessionId: SID, liveSessions: {}, sessions: [] });
+    useSessionStore.setState({ currentSessionId: SID, liveSessions: loadedSessions(SID), sessions: [] });
     bodies = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
       if (String(url).includes('/api/chat')) bodies.push(JSON.parse(String(init?.body ?? '{}')));

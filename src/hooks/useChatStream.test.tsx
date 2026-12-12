@@ -19,6 +19,7 @@ import { useSessionStore } from '@/stores/sessionStore';
 import { useUIStore } from '@/stores/uiStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { registerStreamController } from './chatStream/streamControl';
+import { loadedSessions } from '@/test/loadedSessions';
 
 // The consent prompt for a model that requires data retention; true unless a
 // test says the user declined.
@@ -98,7 +99,7 @@ describe('useChatStream', () => {
       // /file shows the turn as starting while it uploads, then sends. The
       // send asked for consent and the user declined: the session used to
       // stay "streaming" with nothing running, and Reset did not clear it.
-      useSessionStore.setState({ currentSessionId: 'consent-sess', liveSessions: {}, sessions: [] });
+      useSessionStore.setState({ currentSessionId: 'consent-sess', liveSessions: loadedSessions('consent-sess'), sessions: [] });
       const settings = useSettingsStore.getState();
       useSettingsStore.setState({
         models: [{ key: 'needs-retention', requires_data_retention: true }],
@@ -122,7 +123,7 @@ describe('useChatStream', () => {
     });
 
     it('a declined consent never ends a starting leg the send does not own', async () => {
-      useSessionStore.setState({ currentSessionId: 'consent-other', liveSessions: {}, sessions: [] });
+      useSessionStore.setState({ currentSessionId: 'consent-other', liveSessions: loadedSessions('consent-other'), sessions: [] });
       const settings = useSettingsStore.getState();
       useSettingsStore.setState({
         models: [{ key: 'needs-retention', requires_data_retention: true }],
@@ -150,7 +151,7 @@ describe('useChatStream', () => {
     });
 
     it('a turn still starting refuses a mid-turn message and says why', async () => {
-      useSessionStore.setState({ currentSessionId: 'prep-sess', liveSessions: {}, sessions: [] });
+      useSessionStore.setState({ currentSessionId: 'prep-sess', liveSessions: loadedSessions('prep-sess'), sessions: [] });
       const fetchSpy = vi.spyOn(globalThis, 'fetch');
       getChatStore('prep-sess').getState().startTurn('starting');
       const addToast = vi.spyOn(useUIStore.getState(), 'addToast');
@@ -171,7 +172,7 @@ describe('useChatStream', () => {
 
   describe('sendMidTurn', () => {
     it('confirmed delivery: holds the message for the running turn and resolves true, without touching isStreaming', async () => {
-      useSessionStore.setState({ currentSessionId: 'mid-turn-sess', liveSessions: {}, sessions: [] });
+      useSessionStore.setState({ currentSessionId: 'mid-turn-sess', liveSessions: loadedSessions('mid-turn-sess'), sessions: [] });
       vi.spyOn(globalThis, 'fetch').mockResolvedValue(
         new Response(JSON.stringify({ queued_into_running_turn: true }), {
           status: 200,
@@ -198,7 +199,7 @@ describe('useChatStream', () => {
     });
 
     it('carries the chat revision, and a refusal as stale is not delivered and says why', async () => {
-      useSessionStore.setState({ currentSessionId: 'stale-sess', liveSessions: {}, sessions: [] });
+      useSessionStore.setState({ currentSessionId: 'stale-sess', liveSessions: loadedSessions('stale-sess'), sessions: [] });
       const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
         new Response(
           JSON.stringify({
@@ -231,7 +232,7 @@ describe('useChatStream', () => {
     });
 
     it('not delivered: shows nothing, resolves false, and closes the stray response', async () => {
-      useSessionStore.setState({ currentSessionId: 'race-sess', liveSessions: {}, sessions: [] });
+      useSessionStore.setState({ currentSessionId: 'race-sess', liveSessions: loadedSessions('race-sess'), sessions: [] });
       const cancel = vi.fn();
       vi.spyOn(globalThis, 'fetch').mockResolvedValue({
         ok: true,
@@ -256,7 +257,7 @@ describe('useChatStream', () => {
     });
 
     it('a JSON 200 that does not confirm the queue is not delivered', async () => {
-      useSessionStore.setState({ currentSessionId: 'unconfirmed-sess', liveSessions: {}, sessions: [] });
+      useSessionStore.setState({ currentSessionId: 'unconfirmed-sess', liveSessions: loadedSessions('unconfirmed-sess'), sessions: [] });
       vi.spyOn(globalThis, 'fetch').mockResolvedValue(
         new Response(JSON.stringify({ queued_into_running_turn: false }), {
           status: 200,
@@ -279,7 +280,7 @@ describe('useChatStream', () => {
       // Reported as "not sent, then it showed up five times": the server
       // answered late, every extra Enter posted the text again, and each copy
       // was queued. Presses while the first delivery is open send nothing.
-      useSessionStore.setState({ currentSessionId: 'slow-sess', liveSessions: {}, sessions: [] });
+      useSessionStore.setState({ currentSessionId: 'slow-sess', liveSessions: loadedSessions('slow-sess'), sessions: [] });
       useUIStore.setState({ toasts: [] });
       let answer: (r: Response) => void = () => {};
       const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(
@@ -363,7 +364,7 @@ describe('useChatStream', () => {
     }
 
     it('a reply queued into the running turn keeps the bubble and says where it went', async () => {
-      useSessionStore.setState({ currentSessionId: 'queued-sess', liveSessions: {}, sessions: [] });
+      useSessionStore.setState({ currentSessionId: 'queued-sess', liveSessions: loadedSessions('queued-sess'), sessions: [] });
       useUIStore.setState({ toasts: [] });
       chatJson(200, { queued_into_running_turn: true });
 
@@ -384,7 +385,7 @@ describe('useChatStream', () => {
     // session's own reply first, and the server, which frees that turn's slot
     // only once it notices the disconnect, queues the text into it.
     it('a reply queued into the turn this send just replaced is not reported as delivered', async () => {
-      useSessionStore.setState({ currentSessionId: 'replace-sess', liveSessions: {}, sessions: [] });
+      useSessionStore.setState({ currentSessionId: 'replace-sess', liveSessions: loadedSessions('replace-sess'), sessions: [] });
       useUIStore.setState({ toasts: [] });
       const liveReply = new AbortController();
       registerStreamController('replace-sess', liveReply);
@@ -409,7 +410,7 @@ describe('useChatStream', () => {
     });
 
     it('a JSON refusal shows the server reason instead of going silent', async () => {
-      useSessionStore.setState({ currentSessionId: 'refused-sess', liveSessions: {}, sessions: [] });
+      useSessionStore.setState({ currentSessionId: 'refused-sess', liveSessions: loadedSessions('refused-sess'), sessions: [] });
       chatJson(400, { error: 'This model is not available in Local mode.' });
 
       const { result } = renderHook(() => useChatStream());
@@ -425,7 +426,7 @@ describe('useChatStream', () => {
     });
 
     it('a 200 JSON body that is not a queue confirmation is reported, not swallowed', async () => {
-      useSessionStore.setState({ currentSessionId: 'odd-sess', liveSessions: {}, sessions: [] });
+      useSessionStore.setState({ currentSessionId: 'odd-sess', liveSessions: loadedSessions('odd-sess'), sessions: [] });
       useUIStore.setState({ toasts: [] });
       chatJson(200, { queued_into_running_turn: false });
 
@@ -624,7 +625,7 @@ describe('useChatStream', () => {
       ['a question', { user_question: { question: 'Which DB?', options: ['sqlite', 'pg'], tool_use_id: 'tu_card' } }],
       ['a folder prompt', { ws_workspace_prompt: { reason: 'no_workspace', suggested: '', recent: [], tool_use_id: 'tu_card' } }],
     ])('%s', async (_label, frame) => {
-      useSessionStore.setState({ currentSessionId: 'card-sess', liveSessions: {}, sessions: [] });
+      useSessionStore.setState({ currentSessionId: 'card-sess', liveSessions: loadedSessions('card-sess'), sessions: [] });
       useSettingsStore.setState({ selectedModel: 'cloud-opus', effortLevel: 'high' });
       chatStreamOf([frame]);
       const { result } = renderHook(() => useChatStream());
@@ -652,7 +653,7 @@ describe('useChatStream', () => {
       ['a folder prompt, switch on then off', true, { ws_workspace_prompt: { reason: 'no_workspace', suggested: '', recent: [], tool_use_id: 'tu_card' } }],
       ['a folder prompt, switch off then on', false, { ws_workspace_prompt: { reason: 'no_workspace', suggested: '', recent: [], tool_use_id: 'tu_card' } }],
     ])('%s', async (_label, ultracode, frame) => {
-      useSessionStore.setState({ currentSessionId: 'card-uc-sess', liveSessions: {}, sessions: [] });
+      useSessionStore.setState({ currentSessionId: 'card-uc-sess', liveSessions: loadedSessions('card-uc-sess'), sessions: [] });
       const restore = primeOrchestratingModels(ultracode);
       chatStreamOf([frame]);
       const { result } = renderHook(() => useChatStream());

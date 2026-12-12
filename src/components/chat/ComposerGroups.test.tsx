@@ -2,7 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 
 // settingsStore imports the api client; stub so rendering is inert.
-vi.mock('@/api/client', () => ({ get: vi.fn(), put: vi.fn(() => Promise.resolve({})), post: vi.fn(), del: vi.fn() }));
+vi.mock('@/api/client', () => ({
+  get: vi.fn(), put: vi.fn(() => Promise.resolve({})), post: vi.fn(), del: vi.fn(),
+  patch: vi.fn(() => Promise.resolve({ ok: true })),
+}));
 // The Context row of an on-device model needs the theme provider; these tests
 // are about the rows around it.
 vi.mock('./LocalContextWindowSlider', () => ({ LocalContextWindowSlider: () => null }));
@@ -11,6 +14,8 @@ import { PermissionGroup, ThinkGroup } from './ComposerGroups';
 import { put } from '@/api/client';
 import { getActiveChatStore } from '@/stores/sessionRuntimes';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { useSessionStore } from '@/stores/sessionStore';
+import type { ModelSettings, Session } from '@/types/session';
 import type { ModelEntry } from '@/types/settings';
 import { turnModelSettings } from '@/hooks/chatStream/turnSettings';
 import { EFFORT_NOTES, ULTRACODE_NOTE, ULTRACODE_UNAVAILABLE_NOTE } from '@/utils/effortNotes';
@@ -34,6 +39,7 @@ function setCloudModel(effortLevel = 'max', tiers: string[] = CLOUD_TIERS) {
 function renderThink(open = true) {
   return render(
     <ThinkGroup
+      sessionId={null}
       open={open}
       onToggle={vi.fn()}
       onClose={vi.fn()}
@@ -88,7 +94,7 @@ describe('ThinkGroup capsule', () => {
     const { rerender } = renderThink(false);
     const capsule = () => screen.getByRole('button', { name: /^How it thinks:/ });
     const again = () => rerender(
-      <ThinkGroup open={false} onToggle={vi.fn()} onClose={vi.fn()} modelOpen={false} onToggleModel={vi.fn()} onSelectModel={vi.fn()} />,
+      <ThinkGroup sessionId={null} open={false} onToggle={vi.fn()} onClose={vi.fn()} modelOpen={false} onToggleModel={vi.fn()} onSelectModel={vi.fn()} />,
     );
     expect(screen.queryByTestId('ultracode-chip')).toBeNull();
     expect(capsule().getAttribute('aria-label')).not.toMatch(/Ultracode/);
@@ -154,11 +160,11 @@ describe('ThinkGroup Ultracode switch', () => {
       fireEvent.click(screen.getByTestId(`effort-option-${level}`));
       expect(useSettingsStore.getState().ultracode, level).toBe(true);
       // The turn carries the selected level and the switch, at every level.
-      expect(turnModelSettings(), level).toEqual({ model: LUNA.key, effort_level: level, ultracode: true });
+      expect(turnModelSettings(null), level).toEqual({ model: LUNA.key, effort_level: level, ultracode: true });
     }
     fireEvent.click(ultracodeSwitch());
     expect(useSettingsStore.getState().effortLevel).toBe(CLOUD_TIERS[CLOUD_TIERS.length - 1]);
-    expect(turnModelSettings().ultracode).toBe(false);
+    expect(turnModelSettings(null).ultracode).toBe(false);
   });
 
   it.each([
@@ -172,7 +178,7 @@ describe('ThinkGroup Ultracode switch', () => {
     expect(ultracodeSwitch()).not.toBeChecked();
     expect(screen.getByTestId('ultracode-note')).toHaveTextContent(ULTRACODE_UNAVAILABLE_NOTE);
     // The turn sends false, the stored choice is kept.
-    expect(turnModelSettings().ultracode).toBe(false);
+    expect(turnModelSettings(null).ultracode).toBe(false);
     expect(useSettingsStore.getState().ultracode).toBe(true);
     expect(vi.mocked(put)).not.toHaveBeenCalled();
   });
@@ -181,7 +187,7 @@ describe('ThinkGroup Ultracode switch', () => {
     useSettingsStore.setState({ ultracode: true });
     const { rerender } = renderThink();
     const again = () => rerender(
-      <ThinkGroup open onToggle={vi.fn()} onClose={vi.fn()} modelOpen={false} onToggleModel={vi.fn()} onSelectModel={vi.fn()} />,
+      <ThinkGroup sessionId={null} open onToggle={vi.fn()} onClose={vi.fn()} modelOpen={false} onToggleModel={vi.fn()} onSelectModel={vi.fn()} />,
     );
     useSettingsStore.getState().setSelectedModel(HAIKU.key);
     again();
@@ -190,7 +196,7 @@ describe('ThinkGroup Ultracode switch', () => {
     again();
     expect(ultracodeSwitch()).toBeChecked();
     expect(ultracodeSwitch()).toBeEnabled();
-    expect(turnModelSettings().ultracode).toBe(true);
+    expect(turnModelSettings(null).ultracode).toBe(true);
   });
 });
 
@@ -235,6 +241,64 @@ describe('ThinkGroup usage', () => {
     getActiveChatStore().setState({ sessionInputTokens: 0, sessionOutputTokens: 0, sessionCost: 0 });
     renderThink();
     expect(screen.getByTestId('think-panel').querySelector('.token-counter')).toBeNull();
+  });
+});
+
+describe('ThinkGroup in a session', () => {
+  const session = (id: string, modelSettings?: ModelSettings): Session => ({
+    id, title: id, customTitle: false, generatedTitle: false, createdAt: '', updatedAt: 'then',
+    segments: [], chatHistory: [], speakerNames: {}, ...(modelSettings ? { modelSettings } : {}),
+  });
+  const think = (sessionId: string | null) => (
+    <ThinkGroup sessionId={sessionId} open onToggle={vi.fn()} onClose={vi.fn()} modelOpen={false} onToggleModel={vi.fn()} onSelectModel={vi.fn()} />
+  );
+  const shown = () => ({
+    model: screen.getByTitle(/^Model:/).textContent,
+    level: screen.getByRole('radio', { checked: true }).textContent,
+    ultracode: (screen.getByRole('switch', { name: 'Ultracode' }) as HTMLInputElement).checked,
+  });
+
+  beforeEach(() => {
+    setCloudModel('medium');
+    useSettingsStore.setState({ localThinkingLevel: 'medium' });
+    useSessionStore.setState({
+      liveSessions: {
+        A: session('A', { model: 'luna', effortLevel: 'max', localThinkingLevel: 'low', ultracode: true }),
+        B: session('B', { model: 'haiku', effortLevel: 'low', localThinkingLevel: 'low', ultracode: false }),
+        OLD: session('OLD'),
+      },
+    });
+  });
+
+  it('shows each session its own model, level and Ultracode switch', () => {
+    const { rerender } = render(think('A'));
+    expect(shown()).toEqual({ model: 'GPT-6 Luna', level: 'Max', ultracode: true });
+    rerender(think('B'));
+    expect(shown()).toEqual({ model: 'Haiku', level: 'Low', ultracode: false });
+    rerender(think('A'));
+    expect(shown()).toEqual({ model: 'GPT-6 Luna', level: 'Max', ultracode: true });
+  });
+
+  it('a change in one session leaves the other as it was', () => {
+    const { rerender } = render(think('A'));
+    fireEvent.click(screen.getByTestId('effort-option-low'));
+    fireEvent.click(screen.getByRole('switch', { name: 'Ultracode' }));
+    expect(shown()).toEqual({ model: 'GPT-6 Luna', level: 'Low', ultracode: false });
+    rerender(think('B'));
+    expect(shown()).toEqual({ model: 'Haiku', level: 'Low', ultracode: false });
+    expect(useSessionStore.getState().liveSessions.B.modelSettings).toEqual(
+      { model: 'haiku', effortLevel: 'low', localThinkingLevel: 'low', ultracode: false });
+  });
+
+  it('a session with no stored settings shows the latest pick, and its first change stores the full record', () => {
+    useSettingsStore.setState({ ultracode: true });
+    render(think('OLD'));
+    expect(shown()).toEqual({ model: 'GPT-6 Luna', level: 'Medium', ultracode: true });
+    fireEvent.click(screen.getByTestId('effort-option-high'));
+    expect(useSessionStore.getState().liveSessions.OLD.modelSettings).toEqual(
+      { model: 'luna', effortLevel: 'high', localThinkingLevel: 'medium', ultracode: true });
+    // The settings change does not reorder the session list.
+    expect(useSessionStore.getState().liveSessions.OLD.updatedAt).toBe('then');
   });
 });
 

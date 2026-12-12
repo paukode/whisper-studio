@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { get, put } from '@/api/client';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { useSessionStore } from '@/stores/sessionStore';
+import { sessionModelView } from '@/stores/sessionModelSettings';
 import { useUIStore } from '@/stores/uiStore';
 
 /** One row of GET/PUT /api/config/models-disabled: a chat-catalog model with
@@ -49,8 +51,12 @@ export const ChatModelVisibility: React.FC = () => {
 
   const onToggle = async (row: ModelVisibilityRow) => {
     const next = row.disabled ? disabled.filter((k) => k !== row.key) : [...disabled, row.key];
-    // Read the selection BEFORE the picker store refreshes and may fall back.
-    const selected = useSettingsStore.getState().selectedModel;
+    // Read the selections BEFORE the picker store refreshes and may fall back:
+    // the model of the chat in view and the latest pick (a new chat's model).
+    const selected = new Set([
+      sessionModelView(useSessionStore.getState().currentSessionId).selectedModel,
+      useSettingsStore.getState().selectedModel,
+    ]);
     setBusyKey(row.key);
     try {
       const res = await saveModelsDisabled(next);
@@ -59,15 +65,16 @@ export const ChatModelVisibility: React.FC = () => {
         disabled: res.disabled,
         models: res.models,
       });
-      if (!row.disabled && row.key === selected) {
+      if (!row.disabled && selected.has(row.key)) {
         addToast({
           type: 'info',
-          message: `${row.label} was your selected chat model. The picker fell back to another model.`,
+          message: `${row.label} was a selected chat model. While it is hidden, chats that chose it use another model, and they get it back when you show it again.`,
           duration: 6000,
         });
       }
       // Update the composer picker live; loadModels keeps a still-valid
-      // selection and falls back the same way initial selection does.
+      // latest pick and falls back the same way initial selection does. A
+      // chat's stored model is never rewritten: it resolves at read time.
       await useSettingsStore.getState().loadModels();
     } catch (e) {
       addToast({

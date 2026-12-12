@@ -1,5 +1,6 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { sessionModelView, useSessionModelSettings } from '@/stores/sessionModelSettings';
 import { useUIStore, dialogConfirm } from '@/stores/uiStore';
 import { useDismiss } from '@/hooks/useDismiss';
 import { useTheme } from '@/providers/ThemeProvider';
@@ -102,10 +103,12 @@ const ContextWarningBody: React.FC<{ ctx: number }> = ({ ctx }) => (
  * llama.cpp fixes n_ctx at load time, committing a different size RELOADS the
  * model at that size behind the shared "loading model" banner. Above 32K, a
  * confirmation dialog (with the memory requirements) gates the reload. Hidden
- * for cloud models. The chosen value is persisted (localStorage) by the store.
+ * for cloud models (of the composer's session). The chosen value is persisted
+ * (localStorage) by the store.
  */
-export const LocalContextWindowSlider: React.FC = () => {
-  const model = useSettingsStore((s) => s.models.find((m) => m.key === s.selectedModel));
+export const LocalContextWindowSlider: React.FC<{ sessionId: string | null }> = ({ sessionId }) => {
+  const view = useSessionModelSettings(sessionId);
+  const model = view.models.find((m) => m.key === view.selectedModel);
   const ctx = useSettingsStore((s) => s.localContextWindow);
   const setCtx = useSettingsStore((s) => s.setLocalContextWindow);
   const modelLoading = useUIStore((s) => s.modelLoading);
@@ -130,7 +133,8 @@ export const LocalContextWindowSlider: React.FC = () => {
   const commit = async () => {
     setOpen(false);
     const st = useSettingsStore.getState();
-    const m = st.models.find((x) => x.key === st.selectedModel);
+    const own = sessionModelView(sessionId);
+    const m = own.models.find((x) => x.key === own.selectedModel);
     const liveCtx = st.localContextWindow;
     if (!m?.is_local || liveCtx === appliedRef.current) return;
 

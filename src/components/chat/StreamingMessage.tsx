@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { getActiveChatStore, useActiveChatStore } from '@/stores/sessionRuntimes';
-import { useSettingsStore } from '@/stores/settingsStore';
+import { useSessionStore } from '@/stores/sessionStore';
+import { useSessionModelSettings } from '@/stores/sessionModelSettings';
 import { StreamingMarkdown } from '@/components/markdown/StreamingMarkdown';
 import { AgentCard, groupAgentTools, groupForActivity, isActivityEntry, ACTIVITY_MIN_RUN } from '@/components/chat/AgentCard';
 import { isTaskTool } from '@/components/chat/TaskCard';
@@ -54,7 +55,10 @@ export const StreamingMessage: React.FC<StreamingMessageProps> = ({ content, isS
   const liveTeamReports = useActiveChatStore((s) => s.liveTeamReports);
   // On an on-device model the wait before the first token, with no thinking
   // text yet, is generation warm-up, so it reads "Generating…", not "Thinking…".
-  const isLocalModel = useSettingsStore((s) => s.models.find((m) => m.key === s.selectedModel)?.is_local ?? false);
+  // The model is the one of the session in view.
+  const sessionId = useSessionStore((s) => s.currentSessionId);
+  const ownModel = useSessionModelSettings(sessionId);
+  const isLocalModel = ownModel.models.find((m) => m.key === ownModel.selectedModel)?.is_local ?? false;
 
   // Live timer
   const [elapsed, setElapsed] = useState(0);

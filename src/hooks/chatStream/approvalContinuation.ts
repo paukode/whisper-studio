@@ -126,8 +126,8 @@ export async function sendApprovalContinuation(
     // turn; without the effort the post-approval half of the turn silently
     // dropped to the config defaults; without the switch the second half
     // could gain or lose the Workflow tools. Read off the approval, not the
-    // picker: the picker is window-wide, so a model chosen in another session
-    // while this card waited must not take over this turn.
+    // session's picker: a model chosen in this session while the card waited
+    // applies to its next turn, never to the half of this one.
     ...approval.turnSettings,
     // The conversation so far. Normally unused (the backend restores the
     // stashed paused messages and ignores this), but it is the ONLY context the

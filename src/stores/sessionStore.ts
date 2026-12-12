@@ -1,7 +1,7 @@
 import { hashKey } from '@tanstack/react-query';
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import type { Session, TranscriptSegment } from '@/types/session';
+import type { ModelSettings, Session, TranscriptSegment } from '@/types/session';
 import type { ChatMessage } from '@/types/chat';
 import * as sessionsApi from '@/api/sessions';
 import { SessionListResponseSchema } from '@/types/schemas';
@@ -24,6 +24,14 @@ import { refreshSessionUsage } from './sessionUsage';
 import { toError } from '@/utils/toError';
 import { followSessionFolder, showSessionFolder } from '@/services/workspaceConnection';
 import { useHiddenFoldersStore } from './hiddenFoldersStore';
+import {
+  cleanModelSettings,
+  dropPendingModelSettings,
+  latestPickRecord,
+  noteWelcomeBecame,
+  notePendingModelSettings,
+  takePendingModelSettings,
+} from './modelSettingsResolve';
 
 /** Sessions whose save failure is already in the notification bell. A lasting
  *  failure is retried every 30 s; only the first one of a run is persisted,
@@ -82,8 +90,9 @@ export interface SessionState {
   /* Actions */
   loadSessions: () => Promise<void>;
   /** Start a session in ``folder`` ('' for no folder). With no argument the
-   *  session starts in the folder the workspace panel shows. */
-  createSession: (folder?: string) => string;
+   *  session starts in the folder the workspace panel shows. The session
+   *  stores `modelSettings` (default: the latest pick, full record). */
+  createSession: (folder?: string, modelSettings?: ModelSettings) => string;
   switchSession: (id: string) => Promise<void>;
   /** Move a session to ``folder`` ('' for no folder) with all of its files. */
   moveSession: (id: string, folder: string) => Promise<void>;
@@ -473,6 +482,45 @@ function normalizeSession(session: Session): Session {
     segments: session.segments ?? [],
     chatHistory: session.chatHistory ?? [],
     speakerNames: session.speakerNames ?? {},
+    ...modelSettingsOf(session),
+  };
+}
+
+function modelSettingsOf(session: Session): Pick<Session, 'modelSettings'> {
+  const modelSettings = cleanModelSettings(session.modelSettings);
+  return modelSettings ? { modelSettings } : {};
+}
+
+/** Sessions whose first PUT (createSession) has not been answered yet. */
+const creating = new Map<string, Promise<unknown>>();
+
+/** The create request of a session still in flight, if any: a settings PATCH
+ *  that found no session file waits for it and tries once more. */
+export function sessionCreating(id: string): Promise<unknown> | undefined {
+  return creating.get(id);
+}
+
+/**
+ * Put a picker change into the session's own settings. The session's
+ * updatedAt does not move (a settings change does not reorder the list). A
+ * session whose metadata is still loading keeps the change until the load
+ * lands (switchSession merges it). Returns a call that marks the change as
+ * held by the server once its PATCH succeeded, so no PUT repeats it; null
+ * when there was no metadata to change yet.
+ */
+export function changeModelSettings(id: string, change: ModelSettings): (() => void) | null {
+  const prev = useSessionStore.getState().liveSessions[id];
+  if (!prev) {
+    notePendingModelSettings(id, change);
+    return null;
+  }
+  const next: Session = { ...prev, modelSettings: { ...prev.modelSettings, ...change } };
+  useSessionStore.setState((state) => ({ liveSessions: { ...state.liveSessions, [id]: next } }));
+  return () => {
+    const held = serverCopies.get(id);
+    if (held?.live === prev && useSessionStore.getState().liveSessions[id] === next) {
+      serverCopies.set(id, { ...held, live: next });
+    }
   };
 }
 
@@ -530,10 +578,13 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
     }
   },
 
-  createSession: (chosen?: string) => {
+  createSession: (chosen?: string, modelSettings?: ModelSettings) => {
     const folder = chosen ?? connectedFolder();
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
+    // A new session starts on the latest pick: the last model, levels and
+    // Ultracode switch the user chose in any session.
+    const seed = modelSettings ?? latestPickRecord();
     const newSession: Session = {
       id,
       title: 'New Session',
@@ -546,6 +597,7 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
       speakerNames: {},
       // The first save makes the session's home in this folder.
       workspacePath: folder,
+      ...(seed ? { modelSettings: seed } : {}),
     };
 
     const summary: SessionSummary = {
@@ -567,6 +619,8 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
     // Text and files left on the welcome composer belong to the new chat.
     useComposerDraftStore.getState().adopt(DRAFT_SESSION, id);
     useComposerAttachmentsStore.getState().adopt(DRAFT_SESSION, id);
+    // So does a model change the welcome composer asked that has not committed.
+    noteWelcomeBecame(id);
 
     set((state) => ({
       sessions: [summary, ...state.sessions],
@@ -581,13 +635,17 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
 
     // Save to backend; once it lands, the server holds the empty session.
     const created = saveSources(id);
-    sessionsApi.createSession(newSession).then(
+    const request = sessionsApi.createSession(newSession).then(
       () => {
         reportedSaveFailures.delete(id);
         if (created && get().liveSessions[id]) serverCopies.set(id, created);
       },
       (err) => reportSaveFailure(id, 'create', err),
     );
+    creating.set(id, request);
+    void request.finally(() => {
+      if (creating.get(id) === request) creating.delete(id);
+    });
 
     // Note: a live recording deliberately SURVIVES new-session creation
     // now — it is bound to its owning session's store, so the fresh
@@ -628,7 +686,10 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
       entry.hydrating = (async () => {
         try {
           const session = await sessionsApi.getSession(id);
-          const normalized = normalizeSession(session);
+          const loaded = normalizeSession(session);
+          // A picker change made while this load ran is newer than its read.
+          const modelSettings = takePendingModelSettings(id, loaded.modelSettings);
+          const normalized = modelSettings ? { ...loaded, modelSettings } : loaded;
           set((state) => ({
             liveSessions: { ...state.liveSessions, [id]: normalized },
           }));
@@ -1038,6 +1099,7 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
 
   dropLiveSession: (id: string) => {
     historyReads.delete(id);
+    dropPendingModelSettings(id);
     serverCopies.delete(id);
     savedRows.delete(id);
     savesInFlight.delete(id);

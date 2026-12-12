@@ -192,6 +192,12 @@ export function hasHydratedRuntime(sessionId: string): boolean {
   return runtimes.get(sessionId)?.hydrated === true;
 }
 
+/** The load of this session's server copy still in flight (switchSession),
+ *  or null when none runs. Creates no runtime. */
+export function sessionHydration(sessionId: string): Promise<void> | null {
+  return runtimes.get(sessionId)?.hydrating ?? null;
+}
+
 /** ACTIVE = a busy chat (see isChatBusy) or owning the recording. The user's
  *  3-session ceiling counts these; viewing idle sessions is never capped. */
 export function countActiveSessions(excluding?: string): number {

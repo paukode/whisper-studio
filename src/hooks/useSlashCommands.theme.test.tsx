@@ -19,8 +19,6 @@ import { useSlashCommands, type UseSlashCommandsOptions } from './useSlashComman
 function makeOpts(overrides: Partial<UseSlashCommandsOptions> = {}): UseSlashCommandsOptions {
   const opts = {
     models: [],
-    setEffortLevel: vi.fn(),
-    selectedModel: '',
     memoryOn: false,
     setMemoryOn: vi.fn(),
     openSettings: vi.fn(),

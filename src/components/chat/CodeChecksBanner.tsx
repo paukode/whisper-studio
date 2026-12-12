@@ -64,7 +64,9 @@ export function CodeChecksBanner() {
         return;
       }
       chat.getState().setCodeChecksOffer(null);
-      await sendChatTurn(res.report);
+      // Bound to the session that owns the findings: it runs on that
+      // session's own model settings.
+      await sendChatTurn(res.report, { sessionId });
     } catch (err) {
       toast({
         type: 'error',

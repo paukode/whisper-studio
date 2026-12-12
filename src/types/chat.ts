@@ -53,8 +53,8 @@ export interface SessionMessagePayload {
   timestamp: string;
 }
 
-/** The per-turn model settings every /api/chat body carries (see
- *  hooks/chatStream/turnSettings). */
+/** The per-turn model settings every /api/chat body carries: those of the
+ *  session the turn runs in (see hooks/chatStream/turnSettings). */
 export interface TurnModelSettings {
   model: string;
   effort_level: string;
@@ -214,7 +214,7 @@ export interface ChatMessage {
   }>;
   /** On the message that carries a question card or a workspace-folder
    *  prompt: the settings of the turn that paused on it. The answer resumes
-   *  that turn on exactly these, whatever the window-wide picker shows by
+   *  that turn on exactly these, whatever the session's own picker shows by
    *  the time the user answers. */
   turnSettings?: TurnModelSettings;
   /** Diagrams and charts from Visual.diagram / Visual.chart. A list: one

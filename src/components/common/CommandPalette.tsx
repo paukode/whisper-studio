@@ -1,6 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useUIStore } from '@/stores/uiStore';
 import { activeUltracode, modelCanOrchestrate, useSettingsStore } from '@/stores/settingsStore';
+import {
+  setSessionEffortLevel,
+  setSessionLocalThinkingLevel,
+  setSessionUltracode,
+  useSessionModelSettings,
+} from '@/stores/sessionModelSettings';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useTheme } from '@/providers/ThemeProvider';
 import { useDismiss } from '@/hooks/useDismiss';
@@ -18,7 +24,9 @@ import { toError } from '@/utils/toError';
  *
  * Purely additive: opens from a uiStore flag, runs existing store actions,
  * and dismisses via the shared useDismiss hook. Model switches route through
- * requestModelChange so the Fable-5 retention gate still applies.
+ * requestModelChange so the Fable-5 retention gate still applies. Model,
+ * level and Ultracode entries act on the session in view (the latest pick on
+ * the welcome screen), bound when the palette lists them.
  */
 
 interface Command {
@@ -32,9 +40,10 @@ interface Command {
 export const CommandPalette: React.FC = () => {
   const open = useUIStore((s) => s.commandPaletteOpen);
   const close = useUIStore((s) => s.closeCommandPalette);
-  const models = useSettingsStore((s) => s.models);
-  const selectedModel = useSettingsStore((s) => s.selectedModel);
-  const ultracodeOn = useSettingsStore(activeUltracode);
+  const sessionId = useSessionStore((s) => s.currentSessionId);
+  const view = useSessionModelSettings(sessionId);
+  const { models, selectedModel } = view;
+  const ultracodeOn = activeUltracode(view);
   const { themes, setTheme } = useTheme();
 
   const panelRef = useRef<HTMLDivElement>(null);
@@ -75,7 +84,7 @@ export const CommandPalette: React.FC = () => {
     // Models — routed through the retention gate.
     for (const m of models) {
       list.push({ id: `model-${m.key}`, group: 'Model', title: `Switch model: ${m.name}`, keywords: 'llm',
-        run: run(() => { void requestModelChange(m.key); }) });
+        run: run(() => { void requestModelChange(sessionId, m.key); }) });
     }
 
     // Permission modes. Same write path as ChatInput's Mode dropdown: the
@@ -97,10 +106,10 @@ export const CommandPalette: React.FC = () => {
     for (const lvl of effortLevels) {
       if (picked?.is_local) {
         list.push({ id: `effort-${lvl}`, group: 'Thinking', title: `Set thinking: ${thinkingLabel(lvl)}`, keywords: 'effort reasoning depth',
-          run: run(() => settings.setLocalThinkingLevel(lvl)) });
+          run: run(() => setSessionLocalThinkingLevel(sessionId, lvl)) });
       } else {
         list.push({ id: `effort-${lvl}`, group: 'Effort', title: `Set effort: ${effortLabel(lvl)}`, keywords: 'thinking depth',
-          run: run(() => settings.setEffortLevel(lvl)) });
+          run: run(() => setSessionEffortLevel(sessionId, lvl)) });
       }
     }
 
@@ -109,7 +118,7 @@ export const CommandPalette: React.FC = () => {
     if (modelCanOrchestrate(picked)) {
       list.push({ id: 'ultracode', group: 'Ultracode', title: ultracodeOn ? 'Ultracode: turn off' : 'Ultracode: turn on',
         keywords: 'workflow orchestration parallel agents',
-        run: run(() => settings.setUltracode(!ultracodeOn)) });
+        run: run(() => setSessionUltracode(sessionId, !ultracodeOn)) });
     }
 
     // Themes: keep keywords generic ("appearance") so the distinguishing
@@ -121,7 +130,7 @@ export const CommandPalette: React.FC = () => {
     }
 
     return list;
-  }, [models, selectedModel, ultracodeOn, themes, setTheme, close]);
+  }, [sessionId, models, selectedModel, ultracodeOn, themes, setTheme, close]);
 
   const filtered = useMemo(() => {
     const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);

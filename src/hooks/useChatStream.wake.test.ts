@@ -10,6 +10,7 @@ import { sendChatTurn } from './useChatStream';
 import { dropRuntime, getChatStore, useRuntimeIndex } from '@/stores/sessionRuntimes';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useUIStore } from '@/stores/uiStore';
+import { loadedSessions } from '@/test/loadedSessions';
 
 function emptySSEResponse(): Response {
   const stream = new ReadableStream<Uint8Array>({
@@ -33,7 +34,7 @@ const REPORT = {
 describe('sendChatTurn for a wake', () => {
   beforeEach(() => {
     for (const id of useRuntimeIndex.getState().liveIds) dropRuntime(id);
-    useSessionStore.setState({ currentSessionId: 'on-screen', liveSessions: {}, sessions: [] });
+    useSessionStore.setState({ currentSessionId: 'on-screen', liveSessions: loadedSessions('on-screen', 'woken'), sessions: [] });
   });
   afterEach(() => vi.restoreAllMocks());
 

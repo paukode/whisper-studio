@@ -17,6 +17,7 @@ import { registerStreamController, releaseStreamController } from './chatStream/
 import { dropRuntime, getChatStore, useRuntimeIndex } from '@/stores/sessionRuntimes';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useUIStore } from '@/stores/uiStore';
+import { loadedSessions } from '@/test/loadedSessions';
 
 const SID = 'sess-init-resend';
 const PATH = '/data/projects/northwind-1a2b3c4d/WHISPER.md';
@@ -46,7 +47,7 @@ describe('/init sent, then sent again', () => {
     for (const id of useRuntimeIndex.getState().liveIds) dropRuntime(id);
     useSessionStore.setState({
       currentSessionId: SID,
-      liveSessions: {},
+      liveSessions: loadedSessions(SID),
       sessions: [{ id: SID, title: 'n', workspacePath: '/Users/me/code/northwind' } as ReturnType<typeof useSessionStore.getState>['sessions'][number]],
     });
     getMock.mockReset();

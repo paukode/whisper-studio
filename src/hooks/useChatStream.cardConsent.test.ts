@@ -11,6 +11,7 @@ import { dropRuntime, getChatStore, useRuntimeIndex } from '@/stores/sessionRunt
 import { useSessionStore } from '@/stores/sessionStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import type { ChatMessage, TurnModelSettings } from '@/types/chat';
+import { loadedSessions } from '@/test/loadedSessions';
 
 const ensureRetentionEnabled = vi.hoisted(() => vi.fn(async () => true));
 vi.mock('@/components/chat/dataRetentionConsent', () => ({ ensureRetentionEnabled }));
@@ -57,7 +58,7 @@ describe('an answered card and the data-retention consent', () => {
   beforeEach(() => {
     settings = useSettingsStore.getState();
     for (const id of useRuntimeIndex.getState().liveIds) dropRuntime(id);
-    useSessionStore.setState({ currentSessionId: 'card-sess', liveSessions: {}, sessions: [] });
+    useSessionStore.setState({ currentSessionId: 'card-sess', liveSessions: loadedSessions('card-sess'), sessions: [] });
     ensureRetentionEnabled.mockClear();
   });
   afterEach(() => {

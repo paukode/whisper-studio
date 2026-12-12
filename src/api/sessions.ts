@@ -1,5 +1,5 @@
 import { get, post, put, del, patch, readErrorBody } from './client';
-import type { Session } from '@/types/session';
+import type { ModelSettings, Session } from '@/types/session';
 import type { VersionOp, VersionsOpBody, VersionsOpResult, VersionsPreview } from '@/types/versions';
 import {
   SessionSearchResponseSchema,
@@ -44,6 +44,13 @@ export interface SaveAnswer {
 
 export function updateSession(id: string, data: Partial<Session>): Promise<SaveAnswer> {
   return put<SaveAnswer>(`/api/sessions/${encodeURIComponent(id)}`, data);
+}
+
+/** Merge the given keys into the session's stored model settings. The
+ *  server validates them (400 with a reason), never moves the session's
+ *  updated time, and answers 404 when the session file does not exist yet. */
+export function patchSessionSettings(id: string, change: ModelSettings): Promise<unknown> {
+  return patch<unknown>(`/api/sessions/${encodeURIComponent(id)}/settings`, change);
 }
 
 /** End the server side of a session's turn: its stream slot, the paused turn

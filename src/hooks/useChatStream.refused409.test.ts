@@ -24,6 +24,7 @@ import { dropRuntime, getRuntime, useRuntimeIndex } from '@/stores/sessionRuntim
 import { useSessionStore } from '@/stores/sessionStore';
 import { useUIStore } from '@/stores/uiStore';
 import { resetStuckSession } from './chatStream/clearConversation';
+import { loadedSessions } from '@/test/loadedSessions';
 
 function refuse(body: Record<string, unknown>) {
   vi.spyOn(globalThis, 'fetch').mockResolvedValue(
@@ -42,7 +43,7 @@ const LOADED: ChatMessage[] = [
 describe('a fresh send refused with 409', () => {
   beforeEach(() => {
     for (const id of useRuntimeIndex.getState().liveIds) dropRuntime(id);
-    useSessionStore.setState({ currentSessionId: SID, sessions: [], liveSessions: {} });
+    useSessionStore.setState({ currentSessionId: SID, sessions: [], liveSessions: loadedSessions(SID) });
     useUIStore.setState({ toasts: [], toastQueue: [] });
     const entry = getRuntime(SID);
     entry.chat.getState().setHistory(LOADED, {}, 2);

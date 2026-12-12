@@ -1,6 +1,12 @@
 import React, { useMemo, useRef } from 'react';
 import { HelpTip } from '@/components/common/HelpTip';
 import { activeUltracode, modelCanOrchestrate, useSettingsStore } from '@/stores/settingsStore';
+import {
+  setSessionEffortLevel,
+  setSessionLocalThinkingLevel,
+  setSessionUltracode,
+  useSessionModelSettings,
+} from '@/stores/sessionModelSettings';
 import { useDismiss } from '@/hooks/useDismiss';
 import { usePanelRoom } from '@/hooks/usePanelRoom';
 import { effortLabel, thinkingLabel } from '@/utils/effort';
@@ -44,6 +50,9 @@ const modeTone = (mode: string): string => {
 };
 
 interface ThinkGroupProps {
+  /** The session this composer sends into (null: the welcome composer, which
+   *  shows and sets the latest pick). */
+  sessionId: string | null;
   open: boolean;
   onToggle: () => void;
   onClose: () => void;
@@ -53,19 +62,20 @@ interface ThinkGroupProps {
 }
 
 export const ThinkGroup: React.FC<ThinkGroupProps> = ({
-  open, onToggle, onClose, modelOpen, onToggleModel, onSelectModel,
+  sessionId, open, onToggle, onClose, modelOpen, onToggleModel, onSelectModel,
 }) => {
-  const models = useSettingsStore((s) => s.models);
-  const selectedModel = useSettingsStore((s) => s.selectedModel);
+  // The composer's session's own settings (the latest pick for a key it has
+  // not stored). The same resolver feeds turnModelSettings and the status strip.
+  const view = useSessionModelSettings(sessionId);
+  const { models, selectedModel } = view;
   const loadedLocalModel = useSettingsStore((s) => s.loadedLocalModel);
-  const cloudLevel = useSettingsStore((s) => s.effortLevel);
-  const setCloudLevel = useSettingsStore((s) => s.setEffortLevel);
-  const localLevel = useSettingsStore((s) => s.localThinkingLevel);
-  const setLocalLevel = useSettingsStore((s) => s.setLocalThinkingLevel);
-  // What a turn on the selected model sends: the stored switch, gated on the
-  // model. The same selector feeds turnModelSettings and the status strip.
-  const ultracodeOn = useSettingsStore(activeUltracode);
-  const setUltracode = useSettingsStore((s) => s.setUltracode);
+  const cloudLevel = view.effortLevel;
+  const localLevel = view.localThinkingLevel;
+  const setCloudLevel = (lv: string) => setSessionEffortLevel(sessionId, lv);
+  const setLocalLevel = (lv: string) => setSessionLocalThinkingLevel(sessionId, lv);
+  // What a turn on the session's model sends: the stored switch, gated on the model.
+  const ultracodeOn = activeUltracode(view);
+  const setUltracode = (on: boolean) => setSessionUltracode(sessionId, on);
   const ref = useRef<HTMLDivElement>(null);
   useDismiss(ref, onClose, { enabled: open });
 
@@ -169,7 +179,7 @@ export const ThinkGroup: React.FC<ThinkGroupProps> = ({
           {local && (
             <div className="cg-row">
               <div className="cg-row-label"><b>Context</b><HelpTip text="How much of this chat the on-device model reads each turn. More context uses more memory." /></div>
-              <LocalContextWindowSlider />
+              <LocalContextWindowSlider sessionId={sessionId} />
             </div>
           )}
           {/* This chat's tokens, context and cost (renders nothing before the

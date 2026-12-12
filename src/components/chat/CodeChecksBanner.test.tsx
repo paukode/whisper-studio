@@ -66,7 +66,7 @@ describe('CodeChecksBanner', () => {
     });
     render(<CodeChecksBanner />);
     fireEvent.click(screen.getByRole('button', { name: 'Run checks' }));
-    await waitFor(() => expect(sendChatTurn).toHaveBeenCalledWith(report));
+    await waitFor(() => expect(sendChatTurn).toHaveBeenCalledWith(report, { sessionId: SID }));
     expect(offer()).toBeNull();
   });
 

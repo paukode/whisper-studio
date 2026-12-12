@@ -75,8 +75,8 @@ export interface PendingApproval {
   alwaysAsks: boolean;
   sessionId: string;
   /** Model, effort and Ultracode switch of the turn that paused here. The
-   *  continuation resumes on exactly these, whatever the (window-wide)
-   *  picker shows by the time the user answers. */
+   *  continuation resumes on exactly these, whatever the session's own picker
+   *  shows by the time the user answers. */
   turnSettings: TurnModelSettings;
 }
 

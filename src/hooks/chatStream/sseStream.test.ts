@@ -458,9 +458,8 @@ describe('sendApprovalContinuation', () => {
   });
 
   it('resumes on the settings the paused turn ran on, not on the picker', async () => {
-    // The picker is window-wide: another session picked a local model and a
-    // lower effort and switched Ultracode off while this card waited. The
-    // resumed half must not follow.
+    // While this card waited, the latest pick moved: a local model, a lower
+    // effort and Ultracode off. The resumed half must not follow.
     useSettingsStore.setState({
       selectedModel: 'local_gemma',
       effortLevel: 'low',

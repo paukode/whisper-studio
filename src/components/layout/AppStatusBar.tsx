@@ -1,5 +1,7 @@
 import React from 'react';
 import { activeEffortLevel, activeUltracode, useSettingsStore } from '@/stores/settingsStore';
+import { useSessionStore } from '@/stores/sessionStore';
+import { useSessionModelSettings } from '@/stores/sessionModelSettings';
 import { useUIStore } from '@/stores/uiStore';
 import { useBackgroundTaskStore } from '@/stores/backgroundTaskStore';
 import { useGitStatusBar } from '@/hooks/useGitStatusBar';
@@ -15,17 +17,19 @@ import { permissionModeLabel } from '@/utils/permissionModes';
  * composer's TokenCounter, which is where the eye already is while typing.
  *
  * Every datum is read from an existing store (no new plumbing): the model
- * from settingsStore, git from the shared /api/git status + events, tasks
+ * settings of the session in view (the latest pick on the welcome screen),
+ * git from the shared /api/git status + events, tasks
  * from the background-task store. Primitive selects only (zustand v5 safe).
  */
 export const AppStatusBar: React.FC = () => {
-  const selectedModel = useSettingsStore((s) => s.selectedModel);
-  const models = useSettingsStore((s) => s.models);
-  // The level the selected model runs at: Thinking on an on-device model.
-  const effortLevel = useSettingsStore(activeEffortLevel);
-  const isLocal = useSettingsStore((s) => !!s.models.find((m) => m.key === s.selectedModel)?.is_local);
-  // The switch as a turn on the selected model would send it.
-  const ultracodeOn = useSettingsStore(activeUltracode);
+  const sessionId = useSessionStore((s) => s.currentSessionId);
+  const view = useSessionModelSettings(sessionId);
+  const { selectedModel, models } = view;
+  // The level the session's model runs at: Thinking on an on-device model.
+  const effortLevel = activeEffortLevel(view);
+  const isLocal = !!models.find((m) => m.key === selectedModel)?.is_local;
+  // The switch as a turn in this session would send it.
+  const ultracodeOn = activeUltracode(view);
   const permissionMode = useSettingsStore((s) => s.config.permissionMode);
   const wsConnected = useUIStore((s) => s.wsConnected);
 

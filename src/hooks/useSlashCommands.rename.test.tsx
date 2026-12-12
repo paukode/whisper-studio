@@ -13,8 +13,6 @@ import { useSessionStore } from '@/stores/sessionStore';
 function makeOpts(addToast: ReturnType<typeof vi.fn>): UseSlashCommandsOptions {
   return {
     models: [],
-    setEffortLevel: vi.fn(),
-    selectedModel: '',
     memoryOn: false,
     setMemoryOn: vi.fn(),
     openSettings: vi.fn(),

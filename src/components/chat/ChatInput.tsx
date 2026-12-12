@@ -5,6 +5,7 @@ import { useComposerAttachmentsStore } from '@/stores/composerAttachmentsStore';
 import { sessionFolder, useSessionStore } from '@/stores/sessionStore';
 import { connectedPrompts, connectedResources, useMcpStore } from '@/stores/mcpStore';
 import { chatModelBlockReason, useSettingsStore } from '@/stores/settingsStore';
+import { sessionModelView } from '@/stores/sessionModelSettings';
 import { useUIStore } from '@/stores/uiStore';
 import { ICON } from '@/components/chat/activityIcons';
 import { useChatStream } from '@/hooks/useChatStream';
@@ -202,7 +203,6 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
   );
 
   const models = useSettingsStore((s) => s.models);
-  const selectedModel = useSettingsStore((s) => s.selectedModel);
 
   // Hydrate the slash-command list with the live model keys so /model
   // autocompletes against whatever's defined in the config.
@@ -218,7 +218,6 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
       ),
     [models],
   );
-  const setEffortLevel = useSettingsStore((s) => s.setEffortLevel);
   const setPermissionMode = useSettingsStore((s) => s.setPermissionMode);
   // Live permission mode for the Mode dropdown's current-state badge.
   // Falls back to 'default' to match the backend's initial value.
@@ -293,8 +292,6 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
   // Slash-command dispatcher (/effort, /model, /doctor, /help, …).
   const { handleSlashCommand } = useSlashCommands({
     models,
-    setEffortLevel,
-    selectedModel,
     memoryOn,
     setMemoryOn,
     openSettings,
@@ -322,9 +319,11 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
       // resident, load it (behind the banner) before sending so the first turn
       // shows progress instead of a silent multi-second freeze. Abort the send
       // (keeping the typed text) if the load fails. Cloud models skip this.
+      // The model is the one of the session the message goes to.
       {
         const s = useSettingsStore.getState();
-        const sel = s.models.find((m) => m.key === s.selectedModel);
+        const own = sessionModelView(owner);
+        const sel = own.models.find((m) => m.key === own.selectedModel);
         if (sel?.is_local && s.loadedLocalModel !== sel.key) {
           const { loadLocalModel } = await import('@/api/localModel');
           const ready = await loadLocalModel(sel.key, sel.name, s.localContextWindow);
@@ -447,7 +446,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
     }
     const midTurn = sessionId !== null && getChatStore(sessionId).getState().isStreaming;
     if (!midTurn) {
-      const blocked = chatModelBlockReason(useSettingsStore.getState());
+      const blocked = chatModelBlockReason(sessionModelView(sessionId));
       if (blocked) {
         useUIStore.getState().addToast({ type: 'error', message: blocked, duration: 6000 });
         return;
@@ -696,6 +695,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
            *  opens its labeled panel), left-aligned on one row. */}
           <div className="chat-toolbar" id="chatToolbar">
             <ThinkGroup
+              sessionId={sessionId}
               open={thinkOpen}
               onToggle={() => {
                 setThinkOpen((p) => !p);
@@ -704,7 +704,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
               onClose={() => { setThinkOpen(false); setModelOpen(false); }}
               modelOpen={modelOpen}
               onToggleModel={() => setModelOpen((p) => !p)}
-              onSelectModel={(key) => { setModelOpen(false); void requestModelChange(key); }}
+              onSelectModel={(key) => { setModelOpen(false); void requestModelChange(sessionId, key); }}
             />
 
             <PermissionGroup
