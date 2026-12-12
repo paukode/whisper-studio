@@ -38,7 +38,7 @@ EFFORT_TIERS = {
     # bedrock-mantle rejects reasoning.effort "none" for them with
     # unsupported_value (verified live 2026-11-24; accepted values are
     # low/medium/high/xhigh/max). Every GPT id gets this ladder; "none" was
-    # never probed on GPT-6.1 Terra or GPT-6 Luna.
+    # never probed on GPT-6.3 Astra, GPT-6.1 Terra or GPT-6 Luna.
     "openai6": ["low", "medium", "high", "max"],
     "none": [],
 }

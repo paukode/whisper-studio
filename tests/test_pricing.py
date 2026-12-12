@@ -205,10 +205,16 @@ def test_claude_cache_write_is_the_rate_of_the_ttl_the_app_sends():
 
 
 # The cached read as a share of input, where a model's card prices it other
-# than 10%: the Price List has GPT-6.2 Astra at $0.44 on $8.80 input and
+# than 10%: GPT-6.3 Astra's card and the Price List have it at $0.44 on
+# $8.80 input (2026-12-12), the Price List has GPT-6.2 Astra at the same and
 # GPT-6.2 Sol at $0.11 on $2.20 (2026-11-24), and GPT-6.1 Terra's card prices
 # it at $0.055 on $1.10 (2026-11-13).
-_CACHE_READ_SHARE = {"gpt6.2-astra": 0.05, "gpt6.2-sol": 0.05, "gpt6.1-terra": 0.05}
+_CACHE_READ_SHARE = {
+    "gpt6.3-astra": 0.05,
+    "gpt6.2-astra": 0.05,
+    "gpt6.2-sol": 0.05,
+    "gpt6.1-terra": 0.05,
+}
 
 
 def test_gpt_cache_rates_follow_the_bedrock_cards():

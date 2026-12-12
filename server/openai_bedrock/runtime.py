@@ -88,11 +88,15 @@ def region_for(model_key: str) -> str:
 # Where bedrock-mantle serves each OpenAI model, measured with one call per
 # model and region (us-east-1, us-east-2 and us-west-2): GPT-6 Luna on
 # 2026-09-29, GPT-6.1 Terra on 2026-11-13, GPT-6.2 Astra and Sol on
-# 2026-11-24. Every EU region answered 404 for the GPT models on 2026-09-28.
+# 2026-11-24, GPT-6.3 Astra on 2026-12-12 (us-east-1 answered 429 for an
+# account quota, which is not a 404, and the model card lists bedrock-mantle
+# in us-east-1 only). Every EU region answered 404 for the GPT models on
+# 2026-09-28.
 # Read only to explain a failure (a 404, /doctor): a call always goes to the
 # configured region and is never rerouted. A model missing here was never
 # measured, so nothing is claimed about where it runs.
 _SERVED_IN = {
+    "openai.gpt-6.3-astra": ("us-east-1",),
     "openai.gpt-6.2-astra": ("us-east-1",),
     "openai.gpt-6.2-sol": ("us-east-1",),
     "openai.gpt-6.1-terra": ("us-east-1",),
