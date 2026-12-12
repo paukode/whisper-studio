@@ -54,6 +54,9 @@ class Session:
     # (server/infrastructure/session_versions.py). A client save that carries
     # a lower number was sent before that change: its chat history is stale.
     history_rev: int = 0
+    # The session's own model settings (server/infrastructure/session_settings.py):
+    # model, effortLevel, localThinkingLevel, ultracode. A missing key is unset.
+    model_settings: dict = field(default_factory=dict)
     segments: list = field(default_factory=list)
     chat_history: list = field(default_factory=list)
 
@@ -72,6 +75,7 @@ class Session:
             "archived": self.archived,
             "speakerNames": self.speaker_names,
             "historyRev": self.history_rev,
+            "modelSettings": self.model_settings,
         }
 
 
@@ -91,6 +95,30 @@ def locked(session_id: str):
         lock = _locks.setdefault(session_paths.safe_id(session_id), threading.RLock())
     with lock:
         yield
+
+
+# The keys of "modelSettings" and the type of each. A value of another type
+# is dropped as unset: the labels themselves are checked where a client sends
+# them (server/infrastructure/session_settings.py).
+MODEL_SETTINGS_TYPES = {
+    "model": str,
+    "effortLevel": str,
+    "localThinkingLevel": str,
+    "ultracode": bool,
+}
+
+
+def model_settings_of(value) -> dict:
+    """The keys of ``value`` that have the type of a model setting, a string
+    one not empty. Anything else is unset."""
+    if not isinstance(value, dict):
+        return {}
+    out = {}
+    for key, kind in MODEL_SETTINGS_TYPES.items():
+        item = value.get(key)
+        if type(item) is kind and (kind is bool or item):
+            out[key] = item
+    return out
 
 
 def _from_meta(meta: dict, fallback_id: str) -> Session:
@@ -116,6 +144,7 @@ def _from_meta(meta: dict, fallback_id: str) -> Session:
         archived=bool(meta.get("archived")),
         speaker_names=table("speakerNames"),
         history_rev=rev if isinstance(rev, int) and not isinstance(rev, bool) else 0,
+        model_settings=model_settings_of(meta.get("modelSettings")),
     )
 
 
@@ -180,10 +209,11 @@ def load(session_id: str) -> Session | None:
         return None
 
 
-def stored_history_rev(session_id: str) -> int | None:
-    """The history_rev of the stored session, read from the metadata line
-    only (the first line of the file), or None when there is no session.
-    Call under ``locked`` to read it in one step with what depends on it."""
+def stored_meta(session_id: str) -> Session | None:
+    """The stored session read from its metadata line only (the first line
+    of the file), with no segments and no chat history, or None when there
+    is no session. Call under ``locked`` to read it in one step with what
+    depends on it."""
     if not exists(session_id):
         return None
     try:
@@ -200,7 +230,14 @@ def stored_history_rev(session_id: str) -> int | None:
         raise SessionFileError(f"{session_id}: the session line is not valid JSON ({e}).") from e
     if not isinstance(row, dict) or row.get("type") != META:
         raise SessionFileError(f"{session_id}: the file has no session line first.")
-    return _from_meta(row, session_id).history_rev
+    return _from_meta(row, session_id)
+
+
+def stored_history_rev(session_id: str) -> int | None:
+    """The history_rev of the stored session (stored_meta), or None when
+    there is no session."""
+    meta = stored_meta(session_id)
+    return None if meta is None else meta.history_rev
 
 
 def _lines(session: Session) -> Iterator[str]:

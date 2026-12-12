@@ -939,6 +939,11 @@ async def chat_endpoint(request: Request):
         # default just because it is newer than the session.
         session_config = latch_session(session_id, workspace_path=ws_path)
         chat_models, _turn_meta = _turn_catalog(session_config, ws_path)
+        # The session's own model settings: what the body leaves out comes
+        # from them before the latched config (session_settings.requested_*).
+        from server.infrastructure import session_settings
+
+        _own = await asyncio.to_thread(session_settings.stored, session_id)
         from server.infrastructure.model_mode import (
             current_mode,
             mode_default_model,
@@ -958,7 +963,7 @@ async def chat_endpoint(request: Request):
         # No model named means the mode's default. A named model this catalog
         # does not know (removed, or never installed) is refused with a reason
         # below, never swapped for the default behind the user's back.
-        model_key = body.get("model") or default_model
+        model_key = session_settings.requested_model(body, _own, default_model)
         _requested_model_key = model_key
         model_id = ""
         _refusal, _refusal_code = None, ""
@@ -1042,22 +1047,27 @@ async def chat_endpoint(request: Request):
         _model_meta = _turn_meta.get(model_key) or {}
         _allowed_effort = effort_levels_for(_model_meta, model_key)
         _requested_effort = normalize_effort(
-            body.get("effort_level")
-            or session_config.get("effort_level")
-            or default_effort_for(_model_meta, model_key)
+            session_settings.requested_level(
+                body,
+                _own,
+                on_device=_runs_on_device(model_key),
+                latched=session_config.get("effort_level"),
+                default=default_effort_for(_model_meta, model_key),
+            )
         )
         effort_label = clamp_effort(_requested_effort, _allowed_effort)  # None ⇒ no effort
 
         # The Ultracode switch. A key in the body wins, an explicit false
         # included (never "body or config": false would fall through to a true
-        # in config); with no key the latched config value applies. Only the
-        # JSON value true is on. The switch then holds only for a model that
-        # can orchestrate, checked on the model the turn really runs on (after
-        # the budget fallback above): this is the one place the turn decides,
-        # and TurnContext.ultracode carries it to the engine.
-        _ultracode_requested = (
-            body.get("ultracode") if "ultracode" in body else session_config.get("ultracode")
-        ) is True
+        # in config); with no key the session's switch, then the latched config
+        # value applies. Only the JSON value true is on. The switch then holds
+        # only for a model that can orchestrate, checked on the model the turn
+        # really runs on (after the budget fallback above): this is the one
+        # place the turn decides, and TurnContext.ultracode carries it to the
+        # engine.
+        _ultracode_requested = session_settings.requested_ultracode(
+            body, _own, session_config.get("ultracode")
+        )
         ultracode_active = _ultracode_requested and can_orchestrate(_model_meta, model_key)
 
         # A budget fallback swaps the model BEFORE effort is resolved, so the

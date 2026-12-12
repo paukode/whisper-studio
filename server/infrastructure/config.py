@@ -239,7 +239,9 @@ DEFAULTS = {
 }
 
 # Fields that are latched (frozen) per session to prevent mid-session
-# prompt cache invalidation or behavioral drift.
+# prompt cache invalidation or behavioral drift. effort_level and ultracode
+# are the latest pick: they seed a new session's own model settings and are
+# the last fallback of a turn (server/infrastructure/session_settings.py).
 LATCHED_FIELDS = frozenset(
     {
         "bedrock_region",

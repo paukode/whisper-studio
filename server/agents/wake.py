@@ -12,7 +12,10 @@ wakes nobody: its reports are kept as a row the next message reads
   mid-turn inbox, framed as agent output (never as something the user said).
   A turn that ends before another round reads them hands them back here
   (``deliver_unread``), and they get a wake turn like any other;
-- no turn is running: a synthesis turn starts on the session's model, with
+- no turn is running: a synthesis turn starts on the session's model and
+  thinking level (its own model settings, server/infrastructure/
+  session_settings.py; with no stored model the catalog offers, the model
+  the reporting agents ran on), with
   the original request and the reports as its prompt, and its answer is
   persisted as an ``agent_answer`` row (backend-owned, shown as an assistant
   bubble, read back by the model as its own previous message);
@@ -241,10 +244,10 @@ def _agent_model_ids(payload: dict) -> list[str]:
 
 
 def _model_key_for(model_ids: list[str]) -> str | None:
-    """The chat model key the agents ran on, so the answer comes from the
-    model the user chose. Resolved through the whole chat catalog, which
-    includes downloaded on-device models that config chat_models never lists.
-    None falls back to the default chat model."""
+    """The chat model key the agents ran on. Resolved through the whole chat
+    catalog, which includes downloaded on-device models that config
+    chat_models never lists. The wake uses it when the session stores no
+    model the catalog offers; None falls back to the default chat model."""
     if not model_ids:
         return None
     from server.chat.infra import _get_chat_models
@@ -255,15 +258,31 @@ def _model_key_for(model_ids: list[str]) -> str | None:
     return None
 
 
-def _why_no_wake_turn(model_ids: list[str]) -> str | None:
+def _offered_model(key: str | None) -> str | None:
+    """The session's stored model key when the chat catalog still offers it,
+    else None. A model the user hid in Settings (``chat_models_disabled``) or
+    removed is unset, as in the composer (src/stores/modelSettingsResolve.ts):
+    the wake then takes the agents' model or the default. The catalog
+    includes downloaded on-device models, so an on-device session model is
+    kept and keeps the wake off the cloud (``_why_no_wake_turn``)."""
+    if not key:
+        return None
+    from server.chat.infra import _get_chat_models
+
+    return key if key in _get_chat_models() else None
+
+
+def _why_no_wake_turn(model_ids: list[str], model_key: str | None = None) -> str | None:
     """Why the synthesis turn cannot run for this session, or None when it can.
     It never falls back to another model: the reports stay in the chat.
 
     Decided from the journaled model ids themselves, not from a catalog
     lookup: a downloaded on-device model has no config entry, and a lookup
-    that missed it sent the on-device agents' work to the cloud default."""
+    that missed it sent the on-device agents' work to the cloud default.
+    ``model_key`` is the model the wake would run on: the session's own
+    model, when it is on-device, keeps the wake off the cloud too."""
     from server.infrastructure.model_mode import current_mode
-    from server.local.runtime import is_local_model_id
+    from server.local.runtime import is_local_model, is_local_model_id
 
     if current_mode(load_config()) == "local":
         return (
@@ -273,6 +292,11 @@ def _why_no_wake_turn(model_ids: list[str]) -> str | None:
     if any(is_local_model_id(m) for m in model_ids):
         return (
             "The agents ran on the on-device model, and the automatic answer to "
+            "agent reports runs on a cloud model."
+        )
+    if is_local_model(model_key):
+        return (
+            "This chat uses an on-device model, and the automatic answer to "
             "agent reports runs on a cloud model."
         )
     return None
@@ -321,7 +345,15 @@ async def _wake(session_id: str, payload: dict, previous_answer: str = "") -> No
             )
             return
         model_ids = _agent_model_ids(payload)
-        why_not = _why_no_wake_turn(model_ids)
+        # The session's own settings, not the latest pick of another session:
+        # the session's model (when the catalog still offers it), else the
+        # model the agents ran on, and the session's level. Ultracode stays
+        # off: a wake starts no workflow.
+        from server.infrastructure import session_settings
+
+        settings = await asyncio.to_thread(session_settings.stored, session_id)
+        model_key = _offered_model(settings.get("model")) or _model_key_for(model_ids)
+        why_not = _why_no_wake_turn(model_ids, model_key)
         if why_not:
             record_notification(
                 session_id=session_id,
@@ -333,7 +365,6 @@ async def _wake(session_id: str, payload: dict, previous_answer: str = "") -> No
             return
         from server.exec.headless import run_headless_turn
 
-        model_key = _model_key_for(model_ids)
         prompt = build_prompt(session_id, payload, previous_answer)
         text_parts: list[str] = []
         errors: list[str] = []
@@ -347,6 +378,9 @@ async def _wake(session_id: str, payload: dict, previous_answer: str = "") -> No
             system_hint=SYSTEM_HINT,
             scope_id=f"wake:{session_id}",
             cost_source="wake",
+            # A wake runs on a cloud model only (_why_no_wake_turn), so the
+            # session's cloud level; None takes the configured level.
+            effort_level=session_settings.level_for(settings, on_device=False),
         ):
             kind = ev.get("type")
             if kind == "text":

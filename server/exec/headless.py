@@ -148,6 +148,7 @@ async def run_headless_turn(
     system_hint: str | None = None,
     scope_id: str | None = None,
     cost_source: str = "headless",
+    effort_level: str | None = None,
 ) -> AsyncIterator[dict]:
     """Run one full agentic turn headlessly and yield progress/result events.
 
@@ -190,6 +191,9 @@ async def run_headless_turn(
             f"exec:{session_id}".
         cost_source: The ``source`` recorded on this run's cost rows
             (server.costs.sources): the agent-report wake passes "wake".
+        effort_level: The thinking level to run at, clamped to the model's
+            ladder. None takes the configured ``effort_level``. The
+            agent-report wake passes the level of its session.
 
     Yields:
         Event dicts per the vocabulary documented in this module's docstring.
@@ -371,12 +375,13 @@ async def run_headless_turn(
         # server/chat/routes.py and agents/runtime.py both use. ─────────────
         loop = asyncio.get_event_loop()
         _provider = _get_chat_model_meta().get(resolved_model_key, {}).get("provider", "anthropic")
-        # Same rule as cron: a headless turn reasons at the configured effort,
-        # clamped to its model. None here meant no ``thinking`` block at all,
-        # so headless work was quietly shallower than the same prompt in chat.
+        # Same rule as cron: a headless turn reasons at the configured effort
+        # (or the caller's level), clamped to its model. None here meant no
+        # ``thinking`` block at all, so headless work was quietly shallower
+        # than the same prompt in chat.
         from server.chat.infra import effort_for_model
 
-        _effort_label = effort_for_model(resolved_model_key)
+        _effort_label = effort_for_model(resolved_model_key, effort_level)
         if _provider == "openai_bedrock":
             from server.chat.engine.openai import OpenAIResponsesAdapter
 

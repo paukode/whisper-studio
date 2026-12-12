@@ -8,7 +8,7 @@ from typing import NamedTuple
 
 from fastapi import APIRouter
 
-from server.infrastructure import session_paths, session_store
+from server.infrastructure import session_paths, session_settings, session_store
 from server.infrastructure.paths import storage_root
 from server.infrastructure.session_store import Session
 
@@ -251,6 +251,7 @@ def session_to_dict(session: Session) -> dict:
         "speakerNames": session.speaker_names,
         "workspacePath": session.workspace_path,
         "historyRev": session.history_rev,
+        "modelSettings": dict(session.model_settings),
     }
 
 
@@ -875,6 +876,7 @@ def _upsert_session(
     speaker_names: dict,
     history_rev: int = 0,
     folder: str = "",
+    model_settings: dict | None = None,
 ) -> SaveResult:
     """Store a client save, merging backend-owned UI-only chat_history rows
     (e.g. cron_event entries appended by the cron daemon) into the
@@ -890,6 +892,9 @@ def _upsert_session(
     timer, on switch, eviction and unload), so storing it unconditionally
     moved an untouched old session into Today just for being opened. A save
     that changes nothing writes nothing.
+
+    ``model_settings`` only fills the keys the stored session lacks
+    (session_settings.filled), and a fill alone never moves ``updated_at``.
 
     ``history_rev`` is the version count of the chat history the client
     held when it sent the save. A lower count than the stored one means the
@@ -954,18 +959,23 @@ def _upsert_session(
             "chat_history": merged_history,
             "speaker_names": speaker_names,
         }
+        settings = session_settings.filled(stored.model_settings if stored else {}, model_settings)
+        edited = stored is None or any(getattr(stored, n) != v for n, v in written.items())
+        if not edited and settings is None:
+            return SaveResult(stale, revs)
         if stored is None:
             # The first save makes the session's home: the folder the client
             # started it in ("" for none). Later saves never move it.
             session = new_session(session_id, now=created_at)
             session.workspace_path = folder
-        elif all(getattr(stored, name) == value for name, value in written.items()):
-            return SaveResult(stale, revs)
         else:
             session = stored
-        for name, value in written.items():
-            setattr(session, name, value)
-        session.updated_at = updated_at
+        if edited:
+            for name, value in written.items():
+                setattr(session, name, value)
+            session.updated_at = updated_at
+        if settings is not None:
+            session.model_settings = settings
         store_session(session)
         return SaveResult(stale, revs)
 
