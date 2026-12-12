@@ -36,7 +36,8 @@ def test_both_installs_provide_node_and_ruff_on_path():
     build = _read("macapp/build_app.sh")
     setup = _read("setup.sh")
     assert '"$NODE_DIR/node" "$RES_DIR/bin/"' in build
-    assert 'ln -s ../python/bin/ruff "$RES_DIR/bin/ruff"' in build
+    assert "for tool in ruff rg; do" in build
+    assert 'ln -s "../python/bin/$tool" "$RES_DIR/bin/$tool"' in build
     assert "nodeenv --python-virtualenv" in setup
 
 
@@ -76,3 +77,17 @@ def test_the_code_tools_are_pinned_and_cover_what_the_server_runs():
     lock = json.loads(_read(os.path.join("code-tools", "package-lock.json")))
     assert lock["packages"][""]["dependencies"] == deps
 
+
+def test_both_installs_prune_what_requirements_txt_dropped():
+    build = _read("macapp/build_app.sh")
+    setup = _read("setup.sh")
+    assert '"$PY_BIN" "$MACAPP_DIR/prune_packages.py" "$REPO_ROOT/requirements.txt"' in build
+    assert "python macapp/prune_packages.py requirements.txt" in setup
+
+
+def test_a_source_install_puts_the_pinned_binaries_first_on_path():
+    # The Mac app prepends Resources/bin (llama-server, ffmpeg, ffprobe, node,
+    # ruff, rg); setup.sh prepends the same pinned copies.
+    setup = _read("setup.sh")
+    assert 'export PATH="$PWD/$FFMPEG_HOME:$PWD/$LLAMA_HOME/bin:$PATH"' in setup
+    assert setup.index('export PATH="$PWD/$FFMPEG_HOME') < setup.index("python -m server.main &")

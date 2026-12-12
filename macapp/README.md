@@ -301,7 +301,8 @@ git checkout the build stops.
   code editor's TypeScript language server, which is always the bundled one.
   ruff and pylsp run from the bundled Python (`python -P -m ruff`,
   `python -P -m pylsp`, so a project module never shadows them), and
-  `bin/ruff` links to the bundled ruff so the assistant's shell finds it too.
+  `bin/ruff` and `bin/rg` link to the bundled copies so the assistant's shell
+  finds them too.
 - `gh` and `git` tooling is not bundled; those features need Command Line
   Tools / Homebrew installs on the host.
 - Chrome-tab capture stays in the browser: use "Open in Browser" from the

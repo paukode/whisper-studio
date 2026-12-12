@@ -3,9 +3,12 @@ set -e
 
 # Installs and starts Whisper Studio from this checkout, with the same pieces
 # the Mac app bundles (macapp/build_app.sh): Python 3.13 with requirements.txt,
-# the Playwright browser, llama-server, ffmpeg/ffprobe, Node and the always-on
-# speech models. The app opens in your default browser. Every step either
-# works or stops the script with an error; nothing is skipped with a warning.
+# the Playwright browser, llama-server, ffmpeg/ffprobe, Node, the JS/TS code
+# tools (code-tools/) and the always-on speech models, plus the capture helper
+# the Mac app's shell provides. The app opens in your default browser. Only the
+# parts of the Mac app's own window (Apple translation, the title bar) are not
+# here. Every step either works or stops the script with an error; nothing is
+# skipped with a warning.
 
 VENV_DIR="venv"
 NODE_MODULES_DIR="node_modules"
@@ -243,6 +246,11 @@ else
     run_quiet "Installing Python dependencies" pip install -r requirements.txt
     echo "$REQ_SHA" > "$REQ_STAMP"
 fi
+# pip never removes a package that requirements.txt dropped. Remove them, so a
+# kept venv holds what a fresh one holds (macapp/build_app.sh prunes its cached
+# runtime with the same script).
+run_quiet "Removing packages requirements.txt no longer needs" \
+    python macapp/prune_packages.py requirements.txt
 
 # Live-preview browser: the Playwright pip package does not bundle the browser
 # binary, so fetch the Chromium build the pinned version expects. Runs every
@@ -516,6 +524,12 @@ fi
 export WHISPER_FFMPEG_PATH="$PWD/$FFMPEG_HOME/ffmpeg"
 export WHISPER_FFPROBE_PATH="$PWD/$FFMPEG_HOME/ffprobe"
 export WHISPER_NODE_PATH="$PWD/$VENV_DIR/bin/node"
+# The Mac app puts its bin/ (llama-server, ffmpeg, ffprobe, node, ruff) first on
+# PATH. Do the same with these copies: a library that runs a bare "ffmpeg"
+# (mlx_whisper reading an audio or video file) and the assistant's commands
+# then find the pinned builds. node and ruff are in the venv's bin/, already
+# first on PATH.
+export PATH="$PWD/$FFMPEG_HOME:$PWD/$LLAMA_HOME/bin:$PATH"
 
 # Only the packaged macOS shell owns the backend parent-watchdog contract.
 # A dev server launched from an app terminal can inherit its outer shell's

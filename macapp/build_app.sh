@@ -228,6 +228,12 @@ else
     [[ "$pip_ok" == "1" ]] || die "pip install failed after 6 attempts (network); rerun the build"
     echo "$REQ_SHA" > "$REQ_STAMP"
 fi
+# pip never removes a package that requirements.txt dropped, and this runtime
+# is cached across builds. Remove them, so the bundle holds what a fresh
+# install holds (setup.sh prunes its venv with the same script).
+substep "removing packages requirements.txt no longer needs"
+"$PY_BIN" "$MACAPP_DIR/prune_packages.py" "$REPO_ROOT/requirements.txt" \
+    || die "could not remove the packages requirements.txt no longer needs"
 
 # ---------------------------------------------------------------------------
 # Stage b2: Playwright browsers (Live Preview)
@@ -523,15 +529,17 @@ cp "$FFMPEG_DIR/ffmpeg" "$FFMPEG_DIR/ffprobe" "$NODE_DIR/node" "$RES_DIR/bin/"
 chmod +x "$RES_DIR/bin/llama-server" "$RES_DIR/bin/ffmpeg" \
          "$RES_DIR/bin/ffprobe" "$RES_DIR/bin/node"
 
-# ruff on the app's PATH (Resources/bin is prepended to it), so a `ruff check`
-# the assistant runs in the workspace shell finds the same bundled ruff its
-# diagnostics use (setup.sh parity: venv/bin/ruff is on PATH in a source
-# install). A relative link keeps one copy of the binary, signed in place under
-# python/bin by the loop below.
-substep "linking bin/ruff to the bundled python/bin/ruff"
-[[ -x "$RES_DIR/python/bin/ruff" ]] \
-    || die "python/bin/ruff missing from the bundled runtime (requirements.txt pins ruff)"
-ln -s ../python/bin/ruff "$RES_DIR/bin/ruff"
+# ruff and rg on the app's PATH (Resources/bin is prepended to it), so a
+# `ruff check` or an `rg` search the assistant runs in its shell finds the same
+# bundled copies the app uses (setup.sh parity: the venv's bin/, with ruff and
+# rg, is on PATH in a source install). A relative link keeps one copy of each
+# binary, signed in place under python/bin by the loop below.
+for tool in ruff rg; do
+    substep "linking bin/$tool to the bundled python/bin/$tool"
+    [[ -x "$RES_DIR/python/bin/$tool" ]] \
+        || die "python/bin/$tool missing from the bundled runtime (requirements.txt pins it)"
+    ln -s "../python/bin/$tool" "$RES_DIR/bin/$tool"
+done
 
 # ---------------------------------------------------------------------------
 # Stage g: code signing
