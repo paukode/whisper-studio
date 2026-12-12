@@ -151,8 +151,8 @@ def test_a_saved_region_pin_stands_when_read_back():
     assert meta["gpt6.2-sol"]["openai_region"] == "us-west-2"
 
 
-@pytest.mark.parametrize("key", ["gpt6.2-astra", "gpt6.2-sol"])
-def test_the_gpt_6_2_models_run_in_us_east_1_on_the_gpt_6_ladder(key):
+@pytest.mark.parametrize("key", ["gpt6.3-astra", "gpt6.2-astra", "gpt6.2-sol"])
+def test_the_newest_gpt_models_run_in_us_east_1_on_the_gpt_6_ladder(key):
     model_id = _meta(key)["id"]
     assert model_id == f"openai.gpt-{key.removeprefix('gpt')}"
     assert oai.gpt_serving_regions(model_id) == ("us-east-1",)

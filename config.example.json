@@ -29,6 +29,12 @@
       "context_window": 1000000,
       "supports_ultracode": false
     },
+    "gpt6.3-astra": {
+      "id": "openai.gpt-6.3-astra",
+      "label": "GPT-6.3 Astra",
+      "context_window": 278528,
+      "provider": "openai_bedrock"
+    },
     "gpt6.2-astra": {
       "id": "openai.gpt-6.2-astra",
       "label": "GPT-6.2 Astra",

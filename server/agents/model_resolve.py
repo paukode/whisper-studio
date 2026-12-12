@@ -46,7 +46,7 @@ def resolve_model_override(
         # ("gpt6.2-astra" and "gpt6.2-sol" are both version 6.2) go to the
         # FIRST one listed: the catalog lists each family's flagship first, so
         # a tie never goes to whichever smaller sibling was added last. A newer
-        # version wins outright: "gpt6" means GPT-6.2 Astra, not GPT-6 Luna.
+        # version wins outright: "gpt6" means GPT-6.3 Astra, not GPT-6 Luna.
         family = [k for k in models if k.lower().startswith(key.lower())]
         if family:
             key = max(family, key=_version_sort_key)
