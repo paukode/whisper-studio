@@ -7,6 +7,8 @@ interface SessionFolderHeaderProps {
   path: string;
   count: number;
   missing: boolean;
+  /** The user pinned the folder: it sits at the top of the pane. */
+  pinned: boolean;
   collapsed: boolean;
   /** The session in view belongs to this folder. */
   active: boolean;
@@ -19,7 +21,7 @@ interface SessionFolderHeaderProps {
 /** One folder row of the session pane: fold it, start a session in it (+),
  *  or open its menu (the vertical dots). The two buttons show on hover. */
 export const SessionFolderHeader: React.FC<SessionFolderHeaderProps> = ({
-  name, path, count, missing, collapsed, active, menuOpen, onToggle, onNewSession, onMenu,
+  name, path, count, missing, pinned, collapsed, active, menuOpen, onToggle, onNewSession, onMenu,
 }) => (
   <div
     className={`session-folder${active ? ' active' : ''}${menuOpen ? ' menu-open' : ''}`}
@@ -38,6 +40,11 @@ export const SessionFolderHeader: React.FC<SessionFolderHeaderProps> = ({
     <SessionIcon name={collapsed ? 'chevronRight' : 'chevronDown'} size={12} className="session-folder-chevron" />
     <SessionIcon name="folder" size={15} className="session-folder-icon" />
     <span className="session-folder-name">{name}</span>
+    {pinned && (
+      <span className="session-folder-pin" title="Pinned" aria-label="Pinned">
+        <SessionIcon name="pin" size={12} />
+      </span>
+    )}
     {missing && <span className="session-folder-missing">missing</span>}
     <span className="session-folder-count">{count}</span>
     <button
@@ -71,16 +78,22 @@ export const SessionFolderHeader: React.FC<SessionFolderHeaderProps> = ({
 );
 
 export interface FolderMenuActions {
+  togglePin: () => void;
   newSession: () => void;
   openWorkspace: () => void;
   openIn: (app: 'finder' | 'vscode' | 'kiro') => void;
   remove: () => void;
 }
 
-/** The folder menu: start a session, show the folder, open it elsewhere, or
- *  remove it from the list (its sessions stay on disk). */
-export function folderMenuItems(missing: boolean, act: FolderMenuActions): MenuItem[] {
+/** The folder menu: pin it, start a session, show the folder, open it
+ *  elsewhere, or remove it from the list (its sessions stay on disk). Pin
+ *  comes first, as in the session menu. */
+export function folderMenuItems(
+  { missing, pinned }: { missing: boolean; pinned: boolean },
+  act: FolderMenuActions,
+): MenuItem[] {
   return [
+    { label: pinned ? 'Unpin' : 'Pin', icon: <SessionIcon name="pin" />, onClick: act.togglePin },
     { label: 'New session here', icon: <SessionIcon name="plus" />, onClick: act.newSession, disabled: missing },
     { label: 'Open workspace', icon: <SessionIcon name="sidebar" />, onClick: act.openWorkspace, disabled: missing },
     { label: 'Show in Finder', icon: <SessionIcon name="folderOpen" />, onClick: () => act.openIn('finder'), disabled: missing },

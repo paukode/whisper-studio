@@ -15,7 +15,11 @@ import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { trackSheen } from '@/utils/sheen';
 import { useHiddenFoldersStore } from '@/stores/hiddenFoldersStore';
 import { pickFolder } from '@/services/workspaceConnection';
-import { groupSessions, knownFolders } from './sessionGroups';
+import { knownFolders, type SessionGroup } from './sessionGroups';
+import { arrangeSessions, folderGroupKey, folderKey, isCollapsed, sectionKey, type PaneEntry, type PaneFolder } from './sessionSort';
+import { SessionSortMenu } from './SessionSortMenu';
+import { useSessionPaneStore, type SessionSortKey } from '@/stores/sessionPaneStore';
+import { formatSessionTime } from '@/utils/sessionDates';
 import { NewSessionButton } from './NewSessionButton';
 import { useRevealCurrentSession } from './useRevealCurrentSession';
 import { SessionFolderHeader, folderMenuItems, moveToItems } from './SessionFolderHeader';
@@ -27,35 +31,73 @@ export interface SidebarProps {
   collapsed: boolean;
 }
 
-/**
- * Format session timestamp: shows time for today, date+time for older sessions.
- * Examples: "2:30 PM", "Yesterday 4:15 PM", "Apr 21 9:00 AM"
- */
-function formatSessionTime(dateStr: string): string {
-  if (!dateStr) return '';
-  const d = new Date(dateStr);
-  if (isNaN(d.getTime())) return '';
-  const now = new Date();
-  const diff = now.getTime() - d.getTime();
-  const timeStr = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+/** The two dates of a session row: Last message (with the message count)
+ *  and Created. The date the list sorts by is in the normal text color, the
+ *  other one muted. A session with no user or assistant message (for example
+ *  the cron inbox, which holds only run events) still shows the Last message
+ *  part. */
+const SessionRowDates: React.FC<{
+  session: { id: string; date: string; createdAt?: string; lastMessageAt?: string; chatCount: number; pinned: boolean; archived: boolean };
+  sortKey: SessionSortKey;
+}> = ({ session, sortKey }) => {
+  const last = session.lastMessageAt
+    ? `Last message ${formatSessionTime(session.lastMessageAt)}`
+    : session.chatCount === 0 ? 'No messages yet' : 'No chat messages yet';
+  const lead = [session.pinned && !session.archived ? 'Pinned' : '', last].filter(Boolean);
+  // The count sits on the shorter Created line, so the Last message line
+  // fits a narrow sidebar on one line.
+  const count = session.chatCount > 0
+    ? ` · ${session.chatCount} ${session.chatCount === 1 ? 'message' : 'messages'}`
+    : '';
+  return (
+    <>
+      <div className="session-item-meta session-item-dates" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+        {/* Pin marker so pinned rows stay recognizable when search
+          * force-expands all groups and mixes them together. */}
+        <span>
+          {lead.map((part, i) => (
+            <React.Fragment key={part}>
+              {i > 0 && ' · '}
+              {part === last
+                ? <span className={`session-item-date${sortKey === 'lastMessage' ? ' is-key' : ''}`}>{part}</span>
+                : part}
+            </React.Fragment>
+          ))}
+        </span>
+        <SessionCronBadge sessionId={session.id} />
+      </div>
+      <div className="session-item-meta session-item-dates">
+        <span className={`session-item-date${sortKey === 'created' ? ' is-key' : ''}`}>
+          Created {formatSessionTime(session.createdAt || session.date)}
+        </span>
+        {count && <span className="session-item-count">{count}</span>}
+      </div>
+    </>
+  );
+};
 
-  // Today: show just time
-  if (diff < 86400000 && d.getDate() === now.getDate()) {
-    return timeStr;
-  }
-  // Yesterday
-  const yesterday = new Date(now);
-  yesterday.setDate(yesterday.getDate() - 1);
-  if (d.getDate() === yesterday.getDate() && d.getMonth() === yesterday.getMonth() && d.getFullYear() === yesterday.getFullYear()) {
-    return `Yesterday ${timeStr}`;
-  }
-  // This year: "Apr 21 9:00 AM"
-  if (d.getFullYear() === now.getFullYear()) {
-    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' ' + timeStr;
-  }
-  // Older: "Apr 21, 2024"
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-}
+/** A collapsible group header: Pinned, a date window or Archived. */
+const GroupHeader: React.FC<{ label: SessionGroup; count: number; collapsed: boolean; onToggle: () => void }> = ({
+  label, count, collapsed, onToggle,
+}) => (
+  <button
+    type="button"
+    className={`session-group-header${collapsed ? ' collapsed' : ''}`}
+    onClick={onToggle}
+    aria-expanded={!collapsed}
+  >
+    <svg
+      className="session-group-chevron"
+      width="10" height="10" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"
+      strokeLinejoin="round" aria-hidden="true"
+    >
+      <polyline points="6 9 12 15 18 9" />
+    </svg>
+    <span>{label}</span>
+    <span className="session-group-count">{count}</span>
+  </button>
+);
 
 /** Live-activity badge for one session row: red pulse while it owns the
  *  recording, spinner while its chat streams in the background, amber
@@ -133,6 +175,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
   const hideFolder = useHiddenFoldersStore((s) => s.hide);
   const addToast = useUIStore((s) => s.addToast);
   const groupsCollapsed = useUIStore((s) => s.sessionGroupsCollapsed);
+  const sortKey = useSessionPaneStore((s) => s.sortKey);
+  const sortDirection = useSessionPaneStore((s) => s.directions[s.sortKey]);
+  const groupByDate = useSessionPaneStore((s) => s.groupByDate);
+  const pinnedFolders = useSessionPaneStore((s) => s.pinnedFolders);
+  const setFolderPinned = useSessionPaneStore((s) => s.setFolderPinned);
   const setSessionGroupCollapsed = useUIStore((s) => s.setSessionGroupCollapsed);
   const [resizing, setResizing] = useState(false);
   const sidebarRef = useRef<HTMLElement>(null);
@@ -622,6 +669,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
           </svg>
           <h2>Conversations</h2>
         </div>
+        {sessions.length > 0 && <SessionSortMenu />}
       </div>
       <NewSessionButton />
 
@@ -825,19 +873,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
                   {stripMarkdownTitle(session.title)}
                 </div>
               )}
-              <div
-                className="session-item-meta"
-                style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}
-              >
-                {/* Pin marker so pinned rows stay recognizable when search
-                  * force-expands all groups and mixes them together. */}
-                <span>
-                  {session.pinned && !session.archived && 'Pinned · '}
-                  {formatSessionTime(session.date)}
-                  {session.chatCount > 0 && ` · ${session.chatCount} messages`}
-                </span>
-                <SessionCronBadge sessionId={session.id} />
-              </div>
+              <SessionRowDates session={session} sortKey={sortKey} />
               {q !== '' && contentMatches.has(session.id) && (
                 <div className="session-item-snippet">{contentMatches.get(session.id)}</div>
               )}
@@ -858,66 +894,80 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
             </div>
           );
 
-          // Sessions with no folder first, with no header; then one group
-          // per folder, the folder with the newest session first, and inside
-          // it Pinned / date windows / Archived in the store's newest-first
-          // order. A search query force-expands every group so matches can
-          // never hide behind a collapsed header. Archived defaults collapsed
-          // (out of the way until asked for); an explicit toggle persists.
-          const groups = groupSessions(filtered, new Set(hiddenFolders));
+          // One list: sessions with no folder and folders, sorted by the
+          // sort menu's choice, pinned first (sessionSort.ts). Group by date
+          // adds the date headers. A search query force-expands every group
+          // so matches can never hide behind a collapsed header. Archived
+          // defaults collapsed (out of the way until asked for); an explicit
+          // toggle persists.
+          const sections = arrangeSessions(filtered, {
+            hidden: new Set(hiddenFolders),
+            pinnedFolders: new Set(pinnedFolders),
+            prefs: { key: sortKey, direction: sortDirection, groupByDate },
+          });
           const current = sessions.find((s) => s.id === currentSessionId);
-          return (
-            <>
-              {groups.loose.map((s) => renderRow(s))}
-              {groups.loose.length > 0 && groups.folders.length > 0 && <div className="session-folders-divider" />}
-              {groups.folders.map((folder) => {
-                const folderKey = `folder:${folder.path}`;
-                const folderCollapsed = !q && (groupsCollapsed[folderKey] ?? false);
-                return (
-                  <div key={folder.path} className="session-folder-group">
-                    <SessionFolderHeader
-                      name={folder.name}
-                      path={folder.path}
-                      count={folder.count}
-                      missing={folder.missing}
-                      collapsed={folderCollapsed}
-                      active={current?.workspacePath === folder.path}
-                      menuOpen={folderMenu?.path === folder.path}
-                      onToggle={() => setSessionGroupCollapsed(folderKey, !folderCollapsed)}
-                      onNewSession={() => createSession(folder.path)}
-                      onMenu={(e) => openFolderMenu(e, folder.path)}
-                    />
-                    {!folderCollapsed && folder.buckets.map(({ bucket, rows }) => {
-                      const key = `${folder.path}\u0000${bucket}`;
-                      const isCollapsed = !q && (groupsCollapsed[key] ?? bucket === 'Archived');
-                      return (
-                        <div key={bucket} className="session-group in-folder">
-                          <button
-                            type="button"
-                            className={`session-group-header${isCollapsed ? ' collapsed' : ''}`}
-                            onClick={() => setSessionGroupCollapsed(key, !isCollapsed)}
-                            aria-expanded={!isCollapsed}
-                          >
-                            <svg
-                              className="session-group-chevron"
-                              width="10" height="10" viewBox="0 0 24 24" fill="none"
-                              stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"
-                              strokeLinejoin="round" aria-hidden="true"
-                            >
-                              <polyline points="6 9 12 15 18 9" />
-                            </svg>
-                            <span>{bucket}</span>
-                            <span className="session-group-count">{rows.length}</span>
-                          </button>
-                          {!isCollapsed && rows.map((s) => renderRow(s, true))}
-                        </div>
-                      );
-                    })}
-                  </div>
-                );
-              })}
-            </>
-          );
+          const renderFolder = (folder: PaneFolder<typeof sessions[number]>) => {
+            const key = folderKey(folder.path);
+            const folderCollapsed = !q && (groupsCollapsed[key] ?? false);
+            return (
+              <div key={key} className="session-folder-group">
+                <SessionFolderHeader
+                  name={folder.name}
+                  path={folder.path}
+                  count={folder.count}
+                  missing={folder.missing}
+                  pinned={folder.pinned}
+                  collapsed={folderCollapsed}
+                  active={current?.workspacePath === folder.path}
+                  menuOpen={folderMenu?.path === folder.path}
+                  onToggle={() => setSessionGroupCollapsed(key, !folderCollapsed)}
+                  onNewSession={() => createSession(folder.path)}
+                  onMenu={(e) => openFolderMenu(e, folder.path)}
+                />
+                {!folderCollapsed && folder.groups.map(({ label, rows }) => {
+                  if (!label) return rows.map((s) => renderRow(s, true));
+                  const groupKey = folderGroupKey(folder.path, label);
+                  const groupCollapsed = !q && isCollapsed(groupsCollapsed, groupKey, label);
+                  return (
+                    <div key={label} className="session-group in-folder">
+                      <GroupHeader
+                        label={label}
+                        count={rows.length}
+                        collapsed={groupCollapsed}
+                        onToggle={() => setSessionGroupCollapsed(groupKey, !groupCollapsed)}
+                      />
+                      {!groupCollapsed && rows.map((s) => renderRow(s, true))}
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          };
+          const renderEntry = (entry: PaneEntry<typeof sessions[number]>) =>
+            entry.kind === 'session' ? renderRow(entry.session) : renderFolder(entry.folder);
+          return sections.map((section, i) => {
+            if (!section.label) {
+              return (
+                <React.Fragment key={`part-${i}`}>
+                  {i > 0 && <div className="session-folders-divider" />}
+                  {section.entries.map(renderEntry)}
+                </React.Fragment>
+              );
+            }
+            const key = sectionKey(section.label);
+            const sectionCollapsed = !q && isCollapsed(groupsCollapsed, key, section.label);
+            return (
+              <div key={key} className="session-group">
+                <GroupHeader
+                  label={section.label}
+                  count={section.entries.length}
+                  collapsed={sectionCollapsed}
+                  onToggle={() => setSessionGroupCollapsed(key, !sectionCollapsed)}
+                />
+                {!sectionCollapsed && section.entries.map(renderEntry)}
+              </div>
+            );
+          });
         })()}
       </div>
 
@@ -935,8 +985,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
       {folderMenu && (
         <ContextMenu
           items={folderMenuItems(
-            sessions.some((s) => s.workspacePath === folderMenu.path && s.folderMissing),
             {
+              missing: sessions.some((s) => s.workspacePath === folderMenu.path && s.folderMissing),
+              pinned: pinnedFolders.includes(folderMenu.path),
+            },
+            {
+              togglePin: () => setFolderPinned(folderMenu.path, !pinnedFolders.includes(folderMenu.path)),
               newSession: () => createSession(folderMenu.path),
               openWorkspace: () => openFolder(folderMenu.path),
               openIn: (app) => handleOpenFolderIn(folderMenu.path, app),

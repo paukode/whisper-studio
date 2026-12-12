@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bucketFor, bucketForSession, groupSessions, knownFolders } from './sessionGroups';
+import { bucketFor, knownFolders } from './sessionGroups';
 
 // Fixed reference "now": Wednesday 2026-06-17, 15:00 local time.
 const NOW = new Date(2026, 5, 17, 15, 0, 0);
@@ -51,49 +51,18 @@ describe('bucketFor date windows', () => {
   });
 });
 
-describe('bucketForSession flag routing', () => {
-  const date = daysAgo(0);
-
-  it('archived beats pinned beats date', () => {
-    expect(bucketForSession({ date, pinned: true, archived: true }, NOW)).toBe('Archived');
-    expect(bucketForSession({ date, pinned: true, archived: false }, NOW)).toBe('Pinned');
-    expect(bucketForSession({ date: daysAgo(60), archived: true }, NOW)).toBe('Archived');
+describe('knownFolders', () => {
+  const s = (id: string, workspacePath: string, days: number, folderMissing = false) => ({
+    id, workspacePath, date: daysAgo(days), pinned: false, archived: false, folderMissing,
   });
 
-  it('unflagged sessions use the date windows', () => {
-    expect(bucketForSession({ date: daysAgo(0) }, NOW)).toBe('Today');
-    expect(bucketForSession({ date: daysAgo(15) }, NOW)).toBe('Last month');
-  });
-});
-
-describe('groupSessions', () => {
-  const s = (id: string, workspacePath: string, days: number, flags: { pinned?: boolean; archived?: boolean; folderMissing?: boolean } = {}) => ({
-    id, workspacePath, date: daysAgo(days), pinned: false, archived: false, ...flags,
+  it('offers each folder once, the most recently edited first', () => {
+    const rows = [s('a', '/p/quiz', 40), s('b', '/p/whisper', 0), s('c', '/p/quiz', 3), s('d', '', 0)];
+    expect(knownFolders(rows, new Set()).map((f) => f.name)).toEqual(['whisper', 'quiz']);
   });
 
-  it('puts sessions with no folder first: pinned, then the rest, archived last', () => {
-    const { loose } = groupSessions(
-      [s('a', '', 0, { archived: true }), s('b', '', 1), s('c', '', 2, { pinned: true }), s('d', '/p/x', 0)],
-      new Set(), NOW,
-    );
-    expect(loose.map((r) => r.id)).toEqual(['c', 'b', 'a']);
-  });
-
-  it('gives each folder its own date groups, the folder with the newest session first', () => {
-    const { folders } = groupSessions(
-      [s('old', '/p/quiz', 40), s('new', '/p/whisper', 0), s('pin', '/p/quiz', 3, { pinned: true }), s('arch', '/p/quiz', 3, { archived: true })],
-      new Set(), NOW,
-    );
-    expect(folders.map((f) => f.name)).toEqual(['whisper', 'quiz']);
-    const quiz = folders[1]!;
-    expect(quiz.buckets.map((b) => b.bucket)).toEqual(['Pinned', 'Older', 'Archived']);
-    // Archived sessions are not counted.
-    expect(quiz.count).toBe(2);
-  });
-
-  it('leaves out folders removed from the list, and offers no missing folder', () => {
-    const rows = [s('a', '/p/quiz', 0), s('b', '/p/gone', 0, { folderMissing: true }), s('c', '/p/whisper', 1)];
-    expect(groupSessions(rows, new Set(['/p/quiz']), NOW).folders.map((f) => f.path)).toEqual(['/p/gone', '/p/whisper']);
+  it('leaves out folders removed from the list and missing folders', () => {
+    const rows = [s('a', '/p/quiz', 0), s('b', '/p/gone', 0, true), s('c', '/p/whisper', 1)];
     expect(knownFolders(rows, new Set(['/p/quiz'])).map((f) => f.path)).toEqual(['/p/whisper']);
   });
 });

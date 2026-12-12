@@ -100,11 +100,37 @@ body {
 .sidebar-scrim { display: none; }
 .sidebar-header {
     display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: 6px 8px;
     padding: 16px 18px;
 }
 .sidebar-brand {
     display: flex; align-items: center; gap: 8px;
 }
+/* The sort button next to the heading: it shows the sort in use. It moves
+   under the heading when the pane is too narrow for both on one line. */
+.session-sort-btn {
+    display: inline-flex; align-items: center; gap: 5px;
+    margin-left: auto; min-width: 0; max-width: 100%;
+    padding: 3px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+    background: none; color: var(--text-muted); cursor: pointer;
+    font-family: inherit; font-size: 12px; line-height: 1.4;
+    transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+.session-sort-btn svg { flex-shrink: 0; }
+.session-sort-btn:hover, .session-sort-btn:focus-visible { border-color: var(--accent); color: var(--accent); }
+.session-sort-btn.active { border-color: var(--accent); color: var(--accent); background: var(--accent-dim); }
+.session-sort-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-sort-menu { min-width: 190px; }
+.session-sort-heading {
+    padding: 6px 14px 2px; font-family: var(--font-mono); font-size: 10px;
+    letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-muted);
+}
+.session-sort-menu .ws-ctx-item:focus { outline: none; }
+.session-sort-check {
+    display: inline-flex; align-items: center; width: 16px; margin-right: 6px;
+    flex-shrink: 0; color: var(--accent);
+}
+.session-sort-menu .ws-ctx-item.session-sort-item.checked { color: var(--accent); }
 /* "New session" split button at the top of the session pane: the main part
    starts a session with no folder, the arrow lists the folders. */
 .new-session-split {
@@ -171,6 +197,10 @@ body {
     font-weight: 400; letter-spacing: 0.2px;
     padding-right: 28px;
 }
+/* The row's date the list sorts by reads in the normal text color. */
+.session-item-date.is-key { color: var(--text-primary); }
+.session-item-dates { font-size: 12px; }
+.session-item-dates > span { white-space: nowrap; }
 .session-item .session-menu-btn {
     position: absolute; top: 6px; right: 6px; background: none; border: none;
     color: var(--text-muted); cursor: pointer; opacity: 0;
@@ -202,6 +232,7 @@ body {
 .session-folder-chevron, .session-folder-icon { flex-shrink: 0; color: var(--text-muted); }
 .session-folder.active .session-folder-icon, .session-folder.active .session-folder-name { color: var(--accent); }
 .session-folder-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-folder-pin { display: inline-flex; flex-shrink: 0; color: var(--text-muted); }
 .session-folder-missing {
     font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase;
     color: var(--warning, var(--text-muted)); border: 1px solid currentColor; border-radius: 4px; padding: 0 4px;

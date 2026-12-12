@@ -22,6 +22,7 @@ import { useComposerDraftStore } from '@/stores/composerDraftStore';
 import { useCronUnreadStore } from './cronUnreadStore';
 import { refreshSessionUsage } from './sessionUsage';
 import { toError } from '@/utils/toError';
+import { newestMessageAt } from '@/utils/sessionDates';
 import { followSessionFolder, showSessionFolder } from '@/services/workspaceConnection';
 import { useHiddenFoldersStore } from './hiddenFoldersStore';
 import {
@@ -77,6 +78,11 @@ interface SessionSummary {
   folderMissing?: boolean;
   pinned: boolean;
   archived: boolean;
+  /** When the session was made; never changes. */
+  createdAt?: string;
+  /** The newest user or assistant message ('' for none). Only a message
+   *  moves it (utils/sessionDates). */
+  lastMessageAt?: string;
 }
 
 export interface SessionState {
@@ -559,6 +565,8 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
         folderMissing: s.folderMissing,
         pinned: s.pinned,
         archived: s.archived,
+        createdAt: s.createdAt,
+        lastMessageAt: s.lastMessageAt,
       }));
       // Sort by date descending (most recent first)
       summaries.sort((a, b) => {
@@ -609,6 +617,8 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
       workspacePath: folder,
       pinned: false,
       archived: false,
+      createdAt: now,
+      lastMessageAt: '',
     };
 
     // A brand-new session's runtime starts empty by definition — mark it
@@ -996,7 +1006,9 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
     set((state) => {
       const now = new Date().toISOString();
       const updated = state.sessions.map((s) =>
-        s.id === id ? { ...s, chatCount: messages.length, date: now } : s,
+        s.id === id
+          ? { ...s, chatCount: messages.length, date: now, lastMessageAt: newestMessageAt(messages) }
+          : s,
       );
       updated.sort((a, b) => {
         if (!a.date && !b.date) return 0;
@@ -1122,7 +1134,7 @@ export const useSessionStore = create<SessionState>()(persist((set, get) => ({
       const held = serverCopies.get(id);
       if (held?.live === live) serverCopies.set(id, { ...held, live: cleared });
       return {
-        sessions: state.sessions.map((s) => (s.id === id ? { ...s, chatCount: 0 } : s)),
+        sessions: state.sessions.map((s) => (s.id === id ? { ...s, chatCount: 0, lastMessageAt: '' } : s)),
         liveSessions: { ...state.liveSessions, [id]: cleared },
       };
     });
