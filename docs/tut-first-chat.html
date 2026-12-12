@@ -171,6 +171,22 @@
         <tr><td><b>Context</b></td><td>The context window of an on-device model. Only an on-device model shows this row.</td></tr>
       </tbody>
     </table></div>
+    <h3 id="session-settings">Each session keeps its own settings</h3>
+    <p>Each session keeps its own model, cloud thinking level, on-device thinking level and
+      Ultracode switch. A change in one session does not change a different session. This is also
+      true for a session with a turn that runs, waits for a card, or starts in the background.</p>
+    <ul>
+      <li><b>A new session</b> starts with your latest selection in any session.</li>
+      <li><b>A branch</b> copies the settings of its source session.</li>
+      <li><b>An older session</b> from a version before this change has no stored settings. It
+        shows your latest selection. The session keeps that selection from its next turn, or from
+        your next change in its panel.</li>
+      <li><b>The sidebar order</b> does not change when you change the settings of a session.</li>
+      <li><b>An automatic turn</b> in a session, for example the answer after background agents
+        report, uses the model and the thinking level of that session.</li>
+      <li><b>A scheduled job</b> keeps its own model. See <a href="tut-cron.html">Scheduled
+        tasks</a>.</li>
+    </ul>
     <p>The catalog contains these models:</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Family</th><th>Models</th><th>Use</th></tr></thead>
@@ -208,7 +224,9 @@
 /effort medium
 /effort high
 /effort max</code></pre></div>
-    <p>Each model has its own set of levels. The default level is <code>medium</code>. This table
+    <p>The level applies to the current session only (see
+      <a href="#session-settings">Each session keeps its own settings</a>).
+      Each model has its own set of levels. The default level is <code>medium</code>. This table
       shows the levels of each model:</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Models</th><th>Levels</th></tr></thead>

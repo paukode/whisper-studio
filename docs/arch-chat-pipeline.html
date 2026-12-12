@@ -94,7 +94,11 @@
       <li><b>Latch the session config.</b> On the first turn, the region, the model catalog, the
         default model, the default effort, the default state of the Ultracode switch, and the permission mode are snapshotted, so mid-session
         Settings changes never disrupt an in-flight conversation. Each turn contains the model, the
-        effort and the state of the Ultracode switch that you set in the composer. While Ultracode
+        effort and the state of the Ultracode switch of the session, as the composer shows them. A
+        body can omit <code>model</code>, <code>effort_level</code> or <code>ultracode</code>. The
+        route then reads the value from the stored <code>modelSettings</code> of the session
+        (<code class="path">server/infrastructure/session_settings.py</code>), and then from the
+        latch. While Ultracode
         is active for a turn, the tools array contains the workflow tools and the system prompt
         contains the directive for scripts. See
         <a href="arch-ultracode.html#the-switch">The Ultracode switch</a>.</li>

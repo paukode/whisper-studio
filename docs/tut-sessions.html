@@ -45,7 +45,8 @@
       wiki page, and a ticket. Use the <b>portable backup</b> to move the session. For example, move
       it to a different Mac, attach it to a bug report, or keep it as a backup.</p>
     <p>The portable format is newline-delimited JSON. The first line is <code>export_meta</code>, with
-      the session ID, the title, the export time, and the speaker names. Then there is one
+      the session ID, the title, the export time, the speaker names, and the model settings of the
+      session (model, thinking levels, and Ultracode). Then there is one
       <code>segment</code> line for each transcript segment. Then there is one <code>message</code>
       line for each chat message. <a href="#branch">Branch</a> copies the same content, but into a
       new session of the app. The app does not shorten or summarize the content.</p>
@@ -74,7 +75,8 @@
       <li>
         <h4>Open the new session</h4>
         <p>The app makes a new session with a new ID and opens it. The app does not change the
-          original session.</p>
+          original session. If the file has model settings, the new session uses them. If not,
+          the new session uses your latest selection.</p>
       </li>
     </ol>
     <div class="callout">
@@ -158,7 +160,8 @@
       </li>
       <li>
         <h4>Open the new session</h4>
-        <p>The new session has the same chat history, transcript, and speaker names. Its title is
+        <p>The new session has the same chat history, transcript, and speaker names. It also has
+          the same model, thinking levels, and Ultracode switch. Its title is
           <code>&lt;original title&gt; (branch)</code>. The next forks of the same session get
           <code>(branch 2)</code>, <code>(branch 3)</code>, and the next numbers. The sidebar opens the
           new session, and a notice shows the new title.</p>

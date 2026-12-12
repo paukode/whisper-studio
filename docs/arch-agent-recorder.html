@@ -202,12 +202,16 @@
         type while the assistant works. The turn reads them at its next round. "Live" means that
         the turn holds the chat slot of the session and its heartbeat is recent. A typed message uses the
         same two checks.</p></li>
-      <li><h4>No turn runs</h4><p>A <b>synthesis turn</b> starts: one round, no tools, on the model that
-        the agents used (from their journals, or the default chat model). Its prompt is the first request,
+      <li><h4>No turn runs</h4><p>A <b>synthesis turn</b> starts: one round, no tools, on the model and
+        the cloud thinking level of the session (its stored <code>modelSettings</code>). If the
+        session has no stored model, or the catalog does not offer it, the turn uses the model that
+        the agents used (from their journals, or the default chat model). The turn does not use
+        Ultracode. Its prompt is the first request,
         the last message of the assistant before the agents ended, and the reports. Its system hint says
         that the runtime started the turn, not you. The turn must answer from the reports, with no tools
-        and no agents. The wake turn runs only on a cloud model. In Local mode, or when the agents used an
-        on-device model, a notification says that the reports are in the chat.</p></li>
+        and no agents. The wake turn runs only on a cloud model. Thus there is no wake turn in Local
+        mode, in a session with an on-device model, or after agents on an on-device model. A
+        notification then says that the reports are in the chat.</p></li>
       <li><h4>The answer shows as an assistant message</h4><p>The app keeps the reply as an
         <code>agent_answer</code> row. The chat shows it as a normal assistant message with a small label,
         <b>"Answered from the agents' reports"</b>, and the title of the report row. The app also records a

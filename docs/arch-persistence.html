@@ -91,12 +91,52 @@ projects/
     <p>The metadata line holds the id, the title and its two flags, and the timestamps. It also
       holds the workspace path, the <code>pinned</code> and <code>archived</code> flags, the
       speaker names, and <code>historyRev</code>, the version count of the chat history (see
-      <a href="#message-versions">Message versions</a>). Each chat row has a stable
+      <a href="#message-versions">Message versions</a>). It also holds
+      <code>modelSettings</code>, the model settings of the session (see
+      <a href="#model-settings">The model settings of a session</a>). Each chat row has a stable
       <code>id</code>. The frontend chat store gives an id to each row that it adds. The server
       gives an id to each row that it writes without one, before it sends the row to a live
       client. A save writes the whole file to a temporary file and then moves it into place. Thus
       a reader gets the old file or the new file, not a part of a file. A write does not replace a
       file that the app cannot read as a session.</p>
+
+    <h3 id="model-settings">The model settings of a session</h3>
+    <p>Each session owns its model, its cloud thinking level, its on-device thinking level and its
+      Ultracode switch. The metadata line keeps them in <code>modelSettings</code>
+      (<code class="path">server/infrastructure/session_settings.py</code>). A missing key is
+      unset. <code>GET /api/sessions/{id}</code> returns the object. The session list does not
+      contain it.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Key</th><th>Value</th></tr></thead>
+      <tbody>
+        <tr><td><code>model</code></td><td>The key of a chat model, a string that is not empty.</td></tr>
+        <tr><td><code>effortLevel</code></td><td>The cloud thinking level.</td></tr>
+        <tr><td><code>localThinkingLevel</code></td><td>The on-device thinking level: <code>none</code>, <code>low</code>, <code>medium</code>, <code>high</code> or <code>max</code>.</td></tr>
+        <tr><td><code>ultracode</code></td><td>The Ultracode switch, <code>true</code> or <code>false</code>.</td></tr>
+      </tbody>
+    </table></div>
+    <p>Three writers change the settings. A change of the settings does not move
+      <code>updated_at</code>, so the order of the sidebar stays the same.</p>
+    <ul>
+      <li><b>The picker of the session</b> sends <code>PATCH /api/sessions/{id}/settings</code>. The
+        body is a part of the <code>modelSettings</code> object. The route examines each value and
+        answers <code>400</code> with the reason for a bad value. It merges only the given keys
+        under the lock of the session. It answers <code>404</code> when there is no session file
+        yet. The first save of the session then stores the settings.</li>
+      <li><b>A save</b> (<code>PUT /api/sessions/{id}</code> and the unload beacon) can contain
+        <code>modelSettings</code>. The save only fills the keys that the stored session does not
+        have. It does not change a stored key.</li>
+      <li><b>A branch</b> copies the settings of its source session. A portable export writes them,
+        and an import reads them back and examines each value.</li>
+    </ul>
+    <p>The latest selection is the last selection in any session. The browser storage keeps the
+      model (<code>whisper.selectedModel</code>) and the on-device level
+      (<code>whisper.localThinkingLevel</code>). The configuration keys <code>effort_level</code>
+      and <code>ultracode</code> keep the cloud level and the switch. A new session starts with
+      the latest selection.</p>
+    <p>A session from a version before this field has no settings. The app shows the latest
+      selection for it. The session stores that selection at its next turn, or at the next change
+      in its picker.</p>
     <h2 id="one-database">The database: WAL mode</h2>
     <p>Every connection is opened through a small context manager in
       <code class="path">server/infrastructure/sessions.py</code> that sets three pragmas on the way
@@ -187,7 +227,9 @@ projects/
       out from under an in-flight chat. The latch solves this. On the first turn,
       <code>latch_session()</code> in <code class="path">server/infrastructure/config.py</code>
       snapshots a fixed set of fields and reuses that snapshot for every later turn in the session.
-      Changing Settings afterward affects new sessions, not this one.</p>
+      Changing Settings afterward affects new sessions, not this one. The latched model, effort
+      level and Ultracode switch are the last fallback of a turn. The route first reads the request
+      body, then the <a href="#model-settings">model settings of the session</a>.</p>
     <p>The latched fields are:</p>
     <ul>
       <li><code>default_chat_model</code> and <code>chat_models</code>: which model runs, and the enabled set.</li>
@@ -441,7 +483,8 @@ projects/
           stored row and answers <code>stale: true</code>. Thus an old copy of a question card
           does not remove a stored answer.</p>
         <p>It writes only the client's own fields: the title and its flags, <code>segments</code>,
-          <code>chat_history</code>, and <code>speaker_names</code>. The other fields are the
+          <code>chat_history</code>, and <code>speaker_names</code>. It fills the missing keys of
+          <code>modelSettings</code>, and a fill alone does not move <code>updated_at</code>. The other fields are the
           server's (the recorded <code>workspace_path</code>, the sidebar flags), and a save
           leaves them as stored. The same set of fields decides whether a save changed anything.
           A save that changes nothing writes nothing, so the stored <code>updated_at</code>
@@ -615,7 +658,8 @@ projects/
     <h2 id="export-import">Session export &amp; import</h2>
     <p>A session can also leave the app as a portable file, independent of the copy that
       <code>/branch</code> makes in the app. The export format is not the stored session file. The format is <b>newline-delimited JSON (JSONL)</b>: one
-      <code>export_meta</code> line (session id, title, export timestamp, speaker names), then one
+      <code>export_meta</code> line (session id, title, export timestamp, speaker names, and the
+      model settings of the session in <code>model_settings</code>), then one
       <code>segment</code> line per transcript segment, then one <code>message</code> line per
       <code>chat_history</code> entry. <code>_session_export_lines()</code> in
       <code class="path">server/infrastructure/sessions_routes.py</code> builds this once and is shared
@@ -632,7 +676,8 @@ projects/
     </table></div>
     <p>Both import routes funnel through the same <code>_insert_imported_session()</code> helper, so a
       single-file import and a bulk-import entry produce an identical new session. Because the
-      format only carries <code>segments</code>, <code>chat_history</code>, and <code>speaker_names</code>,
+      format only carries <code>segments</code>, <code>chat_history</code>, <code>speaker_names</code>,
+      and the model settings,
       an import is a fresh session: cost rows, attachments, and cron bindings from the
       source session are not part of the portable file and do not travel with it. The backend-owned
       rows inside <code>chat_history</code> do travel, since they are just entries in that array, so a
@@ -643,7 +688,8 @@ projects/
       <code>"ultracode"</code> becomes <code>"max"</code> with <code>ultracode: true</code>, and
       turn settings with no <code>ultracode</code> value get <code>ultracode: false</code>. The
       import removes turn settings that the app cannot send again, and the answer then uses the
-      settings of the composer.</p>
+      settings of the session. The import keeps only the valid keys of
+      <code>model_settings</code> as the <code>modelSettings</code> of the new session.</p>
     <p>Both routes also take a Claude Code transcript, recognised by content:
       <code>_parse_session_export()</code> reads up to the first line that tells the formats apart
       (an <code>export_meta</code> line means an export; a <code>sessionId</code>, or a message with
@@ -674,6 +720,7 @@ projects/
       <dt><code class="path">server/infrastructure/session_versions_routes.py</code></dt><dd>The <code>/api/sessions/{id}/versions/*</code> routes: the preview, the operations, and the stop of the work of the removed rows.</dd>
       <dt><code class="path">server/workspace/rewind.py</code></dt><dd>The rewind store: one entry for each file write, and the undo and the restore of the writes.</dd>
       <dt><code class="path">server/infrastructure/sessions_routes.py</code></dt><dd>The <code>/api/sessions/*</code> REST surface, including <code>/branch</code> and the export/import routes above.</dd>
+      <dt><code class="path">server/infrastructure/session_settings.py</code></dt><dd>The model settings of a session. It examines each value, and it does the fill of a save and the merge of <code>PATCH /api/sessions/{id}/settings</code>. It also gives the fallback order of a turn.</dd>
       <dt><code class="path">server/infrastructure/config.py</code></dt><dd><code>latch_session()</code> / <code>unlatch_session()</code> and the set of latched fields.</dd>
       <dt><code class="path">server/infrastructure/paths.py</code></dt><dd>The single owner of on-disk locations: <code>app_home()</code> and <code>user_root()</code>, <code>storage_root()</code> / <code>data_root()</code> / <code>models_root()</code>.</dd>
       <dt><code class="path">server/infrastructure/session_fts.py</code></dt><dd>The FTS5 mirror: the slot and rowid scheme, the incremental reindex on every save, and the search used by both the sidebar and the tool.</dd>

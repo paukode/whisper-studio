@@ -170,7 +170,9 @@
       the default and has no token limit. "Low", "Medium", and "High" stop the reasoning at 1,024,
       4,096, and 16,384 tokens. The answer gets its own tokens after the reasoning.</p>
     <p>The level stays the same when you change to a cloud model and back. The cloud thinking level
-      does not change.</p>
+      does not change. Each session keeps its own on-device level, cloud level and model. A new
+      session starts with your latest selection (see
+      <a href="tut-first-chat.html#session-settings">Each session keeps its own settings</a>).</p>
     <p>The chat template of the model shows if the model has a reasoning mode. A template that reads
       <code>reasoning_effort</code>, for example the template of gpt-oss, gets the level directly. For
       other templates, llama-server stops the reasoning at the token limit of the level. mlx-lm cannot

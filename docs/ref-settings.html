@@ -36,7 +36,9 @@
         <code>effort_level</code> fallback and the <code>ultracode</code> fallback are <b>latched per session</b>: they are snapshotted when a
         session's first chat turn starts, so changing them mid-conversation never disrupts an in-flight
         turn or invalidates the prompt cache. The new value applies to the next new session. The Bedrock
-        Region and the permission mode are read live and apply on the next call.
+        Region and the permission mode are read live and apply on the next call. The model, the
+        thinking level and the Ultracode switch of a session come first. The latched values apply
+        only when the request and the session do not give a value.
         See <a href="arch-persistence.html">Persistence</a> for the latch details.</p></div>
     </div>
 
@@ -171,12 +173,20 @@
       Thinking row and the Ultracode row. For an on-device model, it also contains a Context row. The
       <b>permission mode</b> chip shows the current mode (for example, Asks first) and contains the
       permission mode.</p>
+    <p>Each session keeps its own model, cloud thinking level, on-device thinking level and
+      Ultracode switch. A change in one session does not change a different session, and it does
+      not move the session in the sidebar. A new session starts with your latest selection in any
+      session. A branch copies the settings of its source session.</p>
+    <p>A session from an older version shows your latest selection, and keeps it from its next
+      turn. The automatic answer after agent
+      reports uses the model and the thinking level of its session. A scheduled job keeps its own
+      model.</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Control</th><th>Where it starts from</th><th>What it does</th></tr></thead>
       <tbody>
         <tr>
           <td><b>Model</b> row</td>
-          <td>the last model you picked in this browser, else <code>default_chat_model</code></td>
+          <td>the session's own model, else the last model you picked in this browser, else <code>default_chat_model</code></td>
           <td>The model this session runs on: Haiku 5.5, Sonnet 5.5, Opus 5.5,
             Fable 5.2, GPT-6.2 Astra / Sol, GPT-6.1 Terra, GPT-6 Luna, or an
             on-device model you installed. The picker only shows models valid for the current model
@@ -189,7 +199,7 @@
         </tr>
         <tr>
           <td><b>Thinking</b> row</td>
-          <td><code>effort_level</code> (cloud models)</td>
+          <td>the session's own level, else <code>effort_level</code> (cloud models)</td>
           <td>The reasoning budget that the model gets. For a cloud model, the levels are
             <code>low</code>, <code>medium</code>, <code>high</code>, <code>extra</code> (the app
             sends it to Bedrock as <code>xhigh</code>) and <code>max</code>, from the lowest to the
@@ -202,7 +212,7 @@
         </tr>
         <tr>
           <td><b>Ultracode</b> row</td>
-          <td><code>ultracode</code> (cloud models)</td>
+          <td>the session's own switch, else <code>ultracode</code> (cloud models)</td>
           <td>A switch for workflow orchestration, directly below the Thinking row. While it is on,
             the model can write a workflow script that divides the work between parallel agents and
             uses many more tokens. The switch operates at each thinking level, and the agents use the
@@ -242,8 +252,8 @@
         <tr><td><code>chat_models_disabled</code></td><td>array</td><td><code>[]</code></td><td>Models &gt; Chat visibility toggles (hides shipped models without deleting them)</td></tr>
         <tr><td><code>model_mode</code></td><td>string</td><td><code>"cloud"</code> in code and in the shipped file; a fresh install is seeded <code>"local"</code></td><td>Model mode &gt; Mode</td></tr>
         <tr><td><code>backends</code></td><td>object</td><td><code>{}</code>; a fresh install is seeded <code>{"summary_llm":"haiku"}</code></td><td>Model mode (hybrid only)</td></tr>
-        <tr><td><code>effort_level</code></td><td>string</td><td><code>"medium"</code></td><td>No field. The Thinking row of a cloud model starts from it. When you change the level in the composer, the app writes your choice here, so it stays after a restart or an update. The app refuses a value that is not a thinking level. In a project settings file, the app ignores such a value and shows a notice</td></tr>
-        <tr><td><code>ultracode</code></td><td>boolean</td><td><code>false</code></td><td>No field. The Ultracode row of the composer starts from it. When you change the switch in the composer, the app writes the value here. A project file cannot set this key</td></tr>
+        <tr><td><code>effort_level</code></td><td>string</td><td><code>"medium"</code></td><td>No field. Your latest cloud thinking level. The Thinking row of a cloud model in a new session, or in a session with no stored level, starts from it. When you change the level in the composer, the app writes your choice here, so it stays after a restart or an update. The app refuses a value that is not a thinking level. In a project settings file, the app ignores such a value and shows a notice</td></tr>
+        <tr><td><code>ultracode</code></td><td>boolean</td><td><code>false</code></td><td>No field. Your latest state of the Ultracode switch. The Ultracode row in a new session, or in a session with no stored switch, starts from it. When you change the switch in the composer, the app writes the value here. A project file cannot set this key</td></tr>
         <tr><td><code>auxiliary_models</code></td><td>object</td><td><code>{}</code></td><td>No field. See <a href="#auxiliary">Auxiliary models</a></td></tr>
         <tr><td><code>progressive_tools_core_extra</code></td><td>array</td><td>not set</td><td>No field, and not in <code class="path">config.example.json</code>. Tool names forced into the always-advertised core tool set (see the <code>progressive_tools</code> flag)</td></tr>
         <tr><td><code>progressive_tools_defer_extra</code></td><td>array</td><td>not set</td><td>No field, and not in <code class="path">config.example.json</code>. Tool names forced out of the core tool set, so the model finds them through <code>ToolSearch</code></td></tr>

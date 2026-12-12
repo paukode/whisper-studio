@@ -45,8 +45,8 @@
       <thead><tr><th>Command</th><th>Effect</th></tr></thead>
       <tbody>
         <tr><td><code>/model &lt;name&gt;</code></td><td>Switch the chat model for the rest of the session.</td></tr>
-        <tr><td><code>/effort &lt;level&gt;</code></td><td>Set thinking depth for models that support it.</td></tr>
-        <tr><td><code>/ultracode on|off|status</code></td><td>Set the Ultracode switch to on or off (the same switch as the "Ultracode" row of the "How it thinks" panel), or report its state.</td></tr>
+        <tr><td><code>/effort &lt;level&gt;</code></td><td>Set thinking depth for this session, for models that support it.</td></tr>
+        <tr><td><code>/ultracode on|off|status</code></td><td>Set the Ultracode switch of this session to on or off (the same switch as the "Ultracode" row of the "How it thinks" panel), or report its state.</td></tr>
         <tr><td><code>/plan</code></td><td>Toggle plan mode (a read-only, research-first assistant).</td></tr>
         <tr><td><code>/memory on|off|status</code></td><td>Set memory to on or off (the same switch as the Memory chip of the composer), or report its state.</td></tr>
         <tr><td><code>/goal &lt;text&gt;</code></td><td>Set a session goal, send it as the first message, and work toward it.</td></tr>
@@ -76,7 +76,9 @@
       controls under the composer, so a command and a click stay in sync.</p>
 
     <h3 id="model">/model</h3>
-    <p><code>/model &lt;name&gt;</code> switches the model for every subsequent turn in this session. The
+    <p><code>/model &lt;name&gt;</code> switches the model for every subsequent turn in this session.
+      Each session keeps its own model, thinking level and Ultracode switch, so the command does not
+      change a different session. A new session starts with your latest selection. The
       valid names are the keys of the models that <b>Settings &rsaquo; Model mode</b> shows: Cloud lists the
       cloud models only (<code>haiku</code>, <code>sonnet5.5</code>, <code>opus5.5</code>,
       <code>fable5.2</code>, <code>gpt6.2-astra</code>, <code>gpt6.2-sol</code>, <code>gpt6.1-terra</code>, <code>gpt6-luna</code>),
@@ -93,8 +95,8 @@
     </div>
 
     <h3 id="effort">/effort</h3>
-    <p><code>/effort &lt;level&gt;</code> sets the thinking level of a model that has thinking
-      levels. Each cloud model in the catalog of the app has them. The command menu shows
+    <p><code>/effort &lt;level&gt;</code> sets the thinking level of this session for a model that
+      has thinking levels. Each cloud model in the catalog of the app has them. The command menu shows
       <code>low</code>, <code>medium</code>, <code>high</code>, <code>extra</code>, and
       <code>max</code>. The command also accepts the raw API name <code>xhigh</code> as an alias for
       <code>extra</code>. The ladder of a model gives its levels: <code>extra</code> is available
@@ -116,7 +118,8 @@
     </ul>
 
     <h3 id="ultracode">/ultracode</h3>
-    <p><code>/ultracode on</code> and <code>/ultracode off</code> set the Ultracode switch, and
+    <p><code>/ultracode on</code> and <code>/ultracode off</code> set the Ultracode switch of this
+      session, and
       <code>/ultracode status</code> reports its state. It is the same switch as the "Ultracode" row
       of the "How it thinks" panel (configuration key <code>ultracode</code>). The command palette
       also has an Ultracode entry for a model that can orchestrate. While the switch is on, the

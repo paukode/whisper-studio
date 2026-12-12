@@ -81,7 +81,9 @@
         catalog, default model, effort level, the Ultracode switch, permission mode) is snapshotted at the first
         turn of a session and frozen for its lifetime. Changing them mid-conversation in Settings takes
         effect on your next new session, not the one already running. This keeps a live turn stable and
-        avoids invalidating prompt caches. See <a href="arch-chat-pipeline.html">Chat &amp; tool
+        avoids invalidating prompt caches. The latched model, effort level and Ultracode switch
+        apply only when the request and the stored settings of the session do not give a value.
+        See <a href="arch-chat-pipeline.html">Chat &amp; tool
         orchestration</a>.</p></div>
     </div>
 
@@ -227,10 +229,18 @@ source ~/.zshrc</code></pre></div>
 
     <h3 id="session-controls">Controls that live in the composer, not in Settings</h3>
     <p>Three controls are in the <b>How it thinks</b> panel below the chat input, and not in the
-      Settings panel. You change them during a conversation. The app keeps the model in its
-      browser storage. The thinking level starts from <code>effort_level</code>, and the Ultracode
-      switch starts from <code>ultracode</code>. The composer saves each change of these two
-      controls to its key.</p>
+      Settings panel. You change them during a conversation. Each session keeps its own model,
+      thinking levels and Ultracode switch in its session file (<code>modelSettings</code>). A
+      change in one session does not change a different session, and it does not move the session
+      in the sidebar.</p>
+    <p>The app also keeps your latest selection in any session. A new session starts with it. The
+      app keeps the latest model in its browser storage. The latest cloud thinking level is
+      <code>effort_level</code>, and the latest state of the Ultracode switch is
+      <code>ultracode</code>. The composer saves each change of these two controls to its key.</p>
+    <p>A branch copies the settings of its source session. A session from an older version shows your
+      latest selection, and keeps it from its next turn. An automatic turn in a session, for
+      example the answer after agent reports, uses the settings of that session. A scheduled job
+      keeps its own model.</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Control</th><th>Values</th><th>What it does</th></tr></thead>
       <tbody>

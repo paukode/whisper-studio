@@ -328,7 +328,7 @@
         the model registry is the only switch. The full pool renders a roughly 17.2K-token prompt, which is why the 32K default context
         exists (a 16K window would reject the very first tool turn); because it is a stable prompt
         prefix, llama-server's prefix cache absorbs the prefill cost after turn one.</li>
-      <li><b>Thinking levels.</b> Reasoning follows the "Thinking" level of the composer.
+      <li><b>Thinking levels.</b> Reasoning follows the "Thinking" level of the session, as the composer shows it.
         <code class="path">server/local/thinking.py</code> reads the chat template of the model from
         the GGUF header or from the MLX files. If the template has a reasoning mode, the composer
         offers the levels <code>none</code>, <code>low</code>, <code>medium</code>, <code>high</code>

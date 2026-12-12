@@ -48,8 +48,8 @@
       (<code class="path">Splitter.test.tsx</code> pins the regression).</p>
     <p>The shell also mounts a persistent bottom status strip,
       <code class="path">src/components/layout/AppStatusBar.tsx</code>, that reads only from
-      existing stores to show the active model, its effort (or Thinking level on an on-device model),
-      an "Ultracode" segment while Ultracode is active for the selected model,
+      existing stores to show the model of the session in view, its effort (or Thinking level on an
+      on-device model), an "Ultracode" segment while Ultracode is active for that model,
       the permission mode, the git branch with dirty and ahead/behind counts, and a
       running background-task pill. Tokens, cost, and the context meter live in the composer's
       token counter instead. The <code>Header</code> carries its own running-count pill that opens the
@@ -167,10 +167,10 @@
       <tbody>
         <tr><td><code>chatStore</code></td><td>per-session</td><td>Messages, streaming buffers, tool traces, pending approvals, team reports, the version switchers (<code>forks</code>) and the version count (<code>historyRev</code>) of the chat history.</td></tr>
         <tr><td><code>transcriptionStore</code></td><td>per-session</td><td>Diarized segments and speaker names for that session's recording.</td></tr>
-        <tr><td><code>sessionStore</code></td><td>singleton</td><td>The session list, <code>currentSessionId</code>, switching, titling, and saves.</td></tr>
+        <tr><td><code>sessionStore</code></td><td>singleton</td><td>The session list, <code>currentSessionId</code>, switching, titling, saves, and the model settings of each session (<code>modelSettings</code>). Surfaces read and change them through <code class="path">src/stores/sessionModelSettings.ts</code>.</td></tr>
         <tr><td><code>workspaceStore</code></td><td>singleton</td><td>File tree, editor tabs, and dirty state for the connected repo.</td></tr>
         <tr><td><code>uiStore</code>, <code>layoutStore</code>, <code>dockStore</code></td><td>singleton</td><td>Panel visibility, persisted split fractions, and the right-side dock panels.</td></tr>
-        <tr><td><code>settingsStore</code></td><td>singleton</td><td>Config, model list, selected model, effort level, the Ultracode switch (<code>ultracode</code>, <code>setUltracode</code>), data retention, and the skill catalogue (<code>loadSkills</code>).</td></tr>
+        <tr><td><code>settingsStore</code></td><td>singleton</td><td>Config, model list, the latest selection (selected model, effort level, on-device thinking level, the Ultracode switch <code>ultracode</code>) that a new session starts with, data retention, and the skill catalogue (<code>loadSkills</code>).</td></tr>
         <tr><td><code>mcpStore</code></td><td>singleton</td><td>The one MCP server list, with live status, tool counts and pending elicitations. Settings &gt; Tools and automation &gt; MCP servers, the composer's <code>/</code> menu (MCP prompts) and <code>@</code> menu (MCP resources), and the import panel all read it. The backend's <code>mcp_changed</code> events fetch it again.</td></tr>
         <tr><td><code>taskStore</code>, <code>recordingStore</code>, <code>cronUnreadStore</code></td><td>singleton</td><td>The live task list, the shared mic, and cron badges.</td></tr>
         <tr><td><code>composerAttachmentsStore</code></td><td>singleton</td><td>The composer's attachment chips, kept per session.</td></tr>
@@ -203,8 +203,10 @@
         body carries the question, transcript, model, effort level, the <code>ultracode</code>
         boolean, session id, and attachment ids.</p>
         <p>The model, the effort level and the <code>ultracode</code> boolean are the turn settings
-        (<code>TurnModelSettings</code>). The app calculates <code>ultracode</code> when it reads
-        the store: the stored switch must be on, and the selected model must have
+        (<code>TurnModelSettings</code>). The app reads them from the settings of the session
+        (<code class="path">src/stores/sessionModelSettings.ts</code>). The app calculates
+        <code>ultracode</code> when it reads them. The switch of the session must be on, and the
+        model of the session must have
         <code>supports_ultracode</code>. Thus a request cannot send <code>true</code> for a model
         that cannot orchestrate. A message that stops on a card records the turn settings, and
         the continuation sends the recorded values.</p></li>
