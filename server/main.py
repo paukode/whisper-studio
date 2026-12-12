@@ -25,7 +25,6 @@ from server.chat import router as chat_router
 from server.chat.compact_route import router as compact_router
 from server.chat.compaction_log import router as compaction_log_router
 from server.chat.request_snapshots import router as request_snapshots_router
-from server.code_tools.status import router as code_tools_router
 from server.code_tools.turn_checks import router as code_checks_router
 from server.costs.routes import router as cost_router
 from server.cron_scheduler import init_scheduler
@@ -543,7 +542,6 @@ app.include_router(models_manager_router)
 # routes above, so the two never collide.
 app.include_router(model_browser_router)
 app.include_router(plugins_router)
-app.include_router(code_tools_router)
 app.include_router(code_checks_router)
 app.include_router(lsp_proxy_router)
 app.include_router(terminal_router)

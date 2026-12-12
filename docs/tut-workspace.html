@@ -79,13 +79,14 @@
       </div>
       <div class="card">
         <h3>Code checks: Python and TypeScript</h3>
-        <p>Ruff examines each Python file that the assistant writes. If the project configures ruff,
-          ruff also fixes and formats the file. If the project sets up Prettier or ESLint, they
-          format and fix each JS or TS file that the assistant writes. The assistant gets the
-          result and continues. The chat shows only the write. <code>Diagnostics</code> runs ruff or the ESLint
-          of the project. The language servers of the editor add completion, hover, and inline
-          diagnostics. <b>Settings &gt; Tools and automation &gt; Code tools</b> shows which tools
-          operate.</p>
+        <p>Ruff examines each Python file that the assistant writes in a project. If the project
+          configures ruff, ruff also fixes and formats the file. ESLint examines each JS or TS
+          file. If the project has its own ESLint, ESLint also fixes the file. If the project has
+          a Prettier config, Prettier formats the file. A project with no ESLint of its own gets
+          the app's ESLint and its default rules, which only examine the file. The assistant gets
+          the result and continues. The chat shows only the write. <code>Diagnostics</code> runs
+          the same tools. The language servers of the editor add completion, hover, and inline
+          diagnostics. The app ships all these tools.</p>
       </div>
     </div>
 

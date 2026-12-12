@@ -232,18 +232,6 @@ register_flag(
 )
 
 
-register_flag(
-    "code_checks",
-    description=(
-        "Run the code tools on the assistant's code: ruff, Prettier and ESLint fix and "
-        "format a file after each write, and a chat turn that changed code files ends by "
-        "asking whether to run ruff and ESLint on them (the findings go back to the "
-        "assistant to fix). Off: the app runs no linter or formatter on the assistant's code"
-    ),
-    default=False,
-    category="agent",
-)
-
 # ── API ──────────────────────────────────────────────────────────────
 
 from fastapi import APIRouter, Request  # noqa: E402

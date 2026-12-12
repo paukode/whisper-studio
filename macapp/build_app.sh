@@ -3,7 +3,8 @@
 #
 # Builds dist-app/Whisper Studio.app: frontend, standalone Python runtime,
 # Playwright Chromium (Live Preview), llama-server, ffmpeg/ffprobe, node, the
-# compiled Swift shell, and signs everything. Idempotent: downloads are cached
+# JS/TS code tools (code-tools/), the compiled Swift shell, and signs
+# everything. Idempotent: downloads are cached
 # in build-app/downloads/ and completed stages are skipped on re-runs.
 #
 # Usage:
@@ -429,6 +430,32 @@ cp "$REPO_ROOT/config.example.json" \
 mkdir -p "$RES_DIR/backend/rules/global"
 cp "$REPO_ROOT/rules/global/rules.md" "$RES_DIR/backend/rules/global/"
 
+# The app's own JS/TS code tools (ESLint and its default config, Prettier, the
+# TypeScript language server), installed from code-tools/package-lock.json
+# exactly as setup.sh installs them, next to the backend so the server finds
+# them at <backend>/code-tools (server/code_tools/commands.py). Pure
+# JavaScript, run with bin/node. Reinstalled only when the lock file changes.
+substep "code tools (ESLint, Prettier, TypeScript language server)"
+command -v npm >/dev/null || die "npm not found (needed to install code-tools/)"
+CODE_TOOLS_BUILD="$BUILD_DIR/code-tools"
+CODE_TOOLS_SHA="$(shasum -a 256 "$REPO_ROOT/code-tools/package-lock.json" | awk '{print $1}')"
+if [[ "$(cat "$CODE_TOOLS_BUILD/.tag" 2>/dev/null)" != "$CODE_TOOLS_SHA" ]]; then
+    rm -rf "$CODE_TOOLS_BUILD"
+    mkdir -p "$CODE_TOOLS_BUILD"
+    cp "$REPO_ROOT/code-tools/package.json" "$REPO_ROOT/code-tools/package-lock.json" \
+       "$CODE_TOOLS_BUILD/"
+    (cd "$CODE_TOOLS_BUILD" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund) \
+        || die "npm ci failed for code-tools/"
+    echo "$CODE_TOOLS_SHA" > "$CODE_TOOLS_BUILD/.tag"
+fi
+for entry in eslint/bin/eslint.js prettier/bin/prettier.cjs typescript-language-server/lib/cli.mjs; do
+    [[ -f "$CODE_TOOLS_BUILD/node_modules/$entry" ]] || die "code-tools: $entry missing after npm ci"
+done
+mkdir -p "$RES_DIR/backend/code-tools"
+rsync -a --delete "$CODE_TOOLS_BUILD/node_modules" "$RES_DIR/backend/code-tools/"
+cp "$REPO_ROOT/code-tools/package.json" "$REPO_ROOT/code-tools/eslint.config.mjs" \
+   "$RES_DIR/backend/code-tools/"
+
 # Always-on speech models (language ID + speaker encoder, ~170MB): shipped
 # inside the bundle and seeded into the user's models dir on first launch
 # (server/main.py::_seed_bundled_models), so transcription needs no download.
@@ -486,9 +513,10 @@ else
     die "could not fetch ReDimNet2 (the default speaker encoder); check the network and rerun"
 fi
 
-# f.6: helper binaries. node also runs the workspace's own ESLint for the
-# assistant's JS/TS checks (server/code_tools; setup.sh parity: nodeenv puts
-# node in the venv).
+# f.6: helper binaries. node also runs the JS/TS code tools: a project's own
+# ESLint and Prettier, else the bundled code-tools/ above, and the TypeScript
+# language server (server/code_tools; setup.sh parity: nodeenv puts node in
+# the venv).
 substep "copying bin/ (llama-server + dylibs/metallib, ffmpeg, ffprobe, node)"
 cp "$LLAMA_BIN_DIR"/* "$RES_DIR/bin/"
 cp "$FFMPEG_DIR/ffmpeg" "$FFMPEG_DIR/ffprobe" "$NODE_DIR/node" "$RES_DIR/bin/"

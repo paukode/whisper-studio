@@ -979,10 +979,9 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                         yield f"data: {ndjson_dumps({'text': chr(10) * 2})}\n\n"
                     continue
 
-                # A chat turn that changed code files ends by offering the
-                # code checks (Settings > Code tools, off by default). The
-                # app runs them itself if the user says yes; nothing here
-                # costs a round.
+                # A chat turn that changed code files in a project ends by
+                # offering the code checks. The app runs them itself if the
+                # user says yes; nothing here costs a round.
                 if ctx.policy.completion_gate:
                     try:
                         from server.code_tools.turn_checks import offer as _checks_offer

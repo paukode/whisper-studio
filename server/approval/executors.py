@@ -191,14 +191,23 @@ async def _do_write(payload: dict, *, create: bool = False) -> ApprovalOutcome:
     # which an assistant write, create or edit lands here for on every
     # approval path (inline, the card's Yes, an unattended agent); one saved
     # to an absolute path lands in _do_save_to_path, which runs the same
-    # step. A file in the scratch folder is outside the workspace, so ruff
-    # only checks it. What the formatter did goes to the model only.
+    # step. A file in the scratch folder is in no project, so nothing runs
+    # on it. What the formatter did goes to the model only.
     #
     # Both run off the event loop, as one step that a cancel of this call (a
     # stopped turn) does not cut in two: the file is already written, so its
     # entry must be recorded, and then match the file the formatter leaves.
     model_note = await asyncio.shield(
-        asyncio.to_thread(_record_and_format, payload, ws, full, path, before, created, original)
+        asyncio.to_thread(
+            _record_and_format,
+            payload,
+            workspace.get_workspace_path() or None,
+            full,
+            path,
+            before,
+            created,
+            original,
+        )
     )
     # After a write or a create the session knows the whole file, so its next
     # write of it needs no re-read. Recorded after the formatter, which the app ran itself: the
@@ -226,7 +235,7 @@ async def _do_write(payload: dict, *, create: bool = False) -> ApprovalOutcome:
 
 def _record_and_format(
     payload: dict,
-    ws: str,
+    folder: str | None,
     full: str,
     path: str,
     before: bytes | None,
@@ -258,7 +267,9 @@ def _record_and_format(
         except OSError as e:
             log.warning("write %s: no undo copy kept: %s", path, e)
     try:
-        return (after_write.after_write(ws, full) or None) if after_write.handles(path) else None
+        if not after_write.handles(path):
+            return None
+        return after_write.after_write(folder, full) or None
     finally:
         if entry is not None:
             try:
@@ -454,10 +465,9 @@ async def _do_save_to_path(payload: dict) -> ApprovalOutcome:
         f"{REVISION_HINT}"
     )
     # A code file saved here (SaveFile, Write.create with a destination
-    # or with no workspace) is the assistant's code like any other: ruff
-    # checks Python, and the project's tools fix and format it when it lands
-    # in a connected workspace that sets them up (user decision 3). What they
-    # did goes to the model only.
+    # or with no workspace) is the assistant's code like any other: when it
+    # lands in a project, the project's tools check it, and fix and format it
+    # when the project sets them up. What they did goes to the model only.
     from server.code_tools import after_write
 
     model_note = None

@@ -5,11 +5,16 @@ parity is two-sided).
   and the venv both carry them (build_app.sh installs requirements.txt whole,
   setup.sh too); they must not sit under the dev-only section.
 - node: build_app.sh bundles bin/node, setup.sh installs node into the venv.
+- The JS/TS code tools in code-tools/ (ESLint and its default config,
+  Prettier, the TypeScript language server): both installs run npm ci on
+  code-tools/package-lock.json, and build_app.sh ships them where the server
+  looks (<backend>/code-tools). Every version is pinned exactly.
 - ruff on the shell PATH: the venv's bin/ruff in a source install, bin/ruff in
   the bundle.
 - No code tool reaches for npx, which can download packages from the internet.
 """
 
+import json
 import os
 import re
 
@@ -44,3 +49,30 @@ def test_no_code_tool_uses_npx():
     for rel in sources:
         code = _read(rel)
         assert '"npx"' not in code and "'npx'" not in code, rel
+
+
+def test_both_installs_ship_the_code_tools_from_one_lock_file():
+    build = _read("macapp/build_app.sh")
+    setup = _read("setup.sh")
+    assert "npm ci --prefix code-tools" in setup
+    assert "code-tools/package-lock.json" in setup
+    assert '"$REPO_ROOT/code-tools/package-lock.json"' in build
+    assert '"$RES_DIR/backend/code-tools/"' in build
+    assert "eslint.config.mjs" in build
+
+
+def test_the_code_tools_are_pinned_and_cover_what_the_server_runs():
+    pkg = json.loads(_read(os.path.join("code-tools", "package.json")))
+    deps = pkg["dependencies"]
+    for name in ("eslint", "prettier", "typescript", "typescript-language-server"):
+        assert name in deps, name
+    # The default config's imports.
+    config = _read(os.path.join("code-tools", "eslint.config.mjs"))
+    for name in re.findall(r"from '([^']+)'", config):
+        root = name.split("/")[0] if not name.startswith("@") else "/".join(name.split("/")[:2])
+        assert root in deps, name
+    for name, version in deps.items():
+        assert re.fullmatch(r"\d+\.\d+\.\d+", version), (name, version)
+    lock = json.loads(_read(os.path.join("code-tools", "package-lock.json")))
+    assert lock["packages"][""]["dependencies"] == deps
+

@@ -59,7 +59,7 @@ export interface UseLspReturn {
   /** Whether a language server is applicable here (supported language + workspace). */
   active: boolean;
   /** Why the language server is not running, as the backend reported it
-   *  (for example "typescript-language-server is not installed ..."). Null
+   *  (for example "Node.js was not found ..."). Null
    *  while it runs, and when nothing went wrong. */
   failure: string | null;
 }

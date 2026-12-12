@@ -11,8 +11,8 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /**
  * Asks whether to run the code checks (ruff, ESLint) on the code files the
- * last turn changed. Shown only while Settings > Code tools has the checks
- * switched on, and only after a turn that changed code.
+ * last turn changed in a project. Shown only after a turn that changed code.
+ * The checks run in the folder of the session that wrote the files.
  *
  * A yes runs the tools in the app, outside the model. A clean run ends here
  * with a toast and costs no tokens. Findings are sent to the assistant as the
@@ -34,7 +34,7 @@ export function CodeChecksBanner() {
     try {
       const res = await post<CodeChecksResponse>(
         '/api/code-tools/check',
-        { files },
+        { files, session_id: sessionId },
         { schema: CodeChecksResponseSchema },
       );
       const unchecked = res.results.filter((r) => r.issues === null);

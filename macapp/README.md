@@ -295,14 +295,13 @@ git checkout the build stops.
 
 ## Known limitations
 
-- Only `bin/node` is bundled (no npm). The assistant's JS/TS checks run the
-  workspace's own ESLint with it, so a workspace without ESLint gets none. The
-  code editor's TypeScript language server ships with neither install; install
-  it on the host with `npm install -g typescript-language-server typescript`.
+- Only `bin/node` is bundled (no npm). It runs the JS/TS code tools: a
+  project's own ESLint and Prettier when it has them, else the bundled copies
+  in `backend/code-tools` (ESLint with a default config, Prettier), and the
+  code editor's TypeScript language server, which is always the bundled one.
   ruff and pylsp run from the bundled Python (`python -P -m ruff`,
-  `python -P -m pylsp`, so a workspace module never shadows them), and `bin/ruff` links to the bundled ruff so the
-  assistant's shell finds it too. Settings > Tools and automation > Code tools
-  shows what works and why not.
+  `python -P -m pylsp`, so a project module never shadows them), and
+  `bin/ruff` links to the bundled ruff so the assistant's shell finds it too.
 - `gh` and `git` tooling is not bundled; those features need Command Line
   Tools / Homebrew installs on the host.
 - Chrome-tab capture stays in the browser: use "Open in Browser" from the

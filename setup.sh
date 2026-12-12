@@ -146,7 +146,7 @@ for arg in "$@"; do
             ;;
         -h|--help)
             echo "Usage: bash setup.sh [--new] [--dev|--prod] [--no-open]"
-            echo "  --new       Delete venv/, node_modules/, static/dist/ and vendor/ and reinstall"
+            echo "  --new       Delete venv/, node_modules/, code-tools/node_modules/, static/dist/ and vendor/ and reinstall"
             echo "              them. Also backs up pricing.json (timestamped) and removes it, so"
             echo "              rates come from pricing.example.json. config.user.json is never"
             echo "              touched."
@@ -192,7 +192,7 @@ if [ "$FRESH" -eq 1 ]; then
         rm -f pricing.json
         echo "Backed up pricing.json to $pricing_backup and removed it (rates come from pricing.example.json)."
     fi
-    for dir in "$VENV_DIR" "$NODE_MODULES_DIR" static/dist vendor; do
+    for dir in "$VENV_DIR" "$NODE_MODULES_DIR" code-tools/node_modules static/dist vendor; do
         if [ -d "$dir" ]; then
             echo "Removing $dir/..."
             rm -rf "$dir"
@@ -253,9 +253,10 @@ mkdir -p data
 
 # ── Node ───────────────────────────────────────────────────────────────────
 # Node lives inside the venv (nodeenv). It builds the frontend and, at runtime,
-# runs the workflow harness and the workspace's own ESLint for the assistant's
-# JS/TS checks (macapp/build_app.sh bundles the same version for the app). The
-# app itself never calls npm or npx.
+# runs the workflow harness and the JS/TS code tools: a project's own ESLint
+# and Prettier, else the app's own in code-tools/, and the TypeScript language
+# server (macapp/build_app.sh bundles the same version for the app). The app
+# itself never calls npm or npx.
 if [ -x "$VENV_DIR/bin/node" ]; then
     if [ "$("$VENV_DIR/bin/node" --version)" != "v$NODE_VERSION" ]; then
         echo "ERROR: $VENV_DIR/bin/node is $("$VENV_DIR/bin/node" --version), .nvmrc asks for v$NODE_VERSION. Delete $VENV_DIR/ and re-run: bash setup.sh" >&2
@@ -276,6 +277,20 @@ if [ -f "$LOCK_STAMP" ] && [ "$(cat "$LOCK_STAMP")" = "$LOCK_SHA" ]; then
 else
     run_quiet "Installing npm dependencies" npm ci
     echo "$LOCK_SHA" > "$LOCK_STAMP"
+fi
+
+# The app's own JS/TS code tools (ESLint and its default config, Prettier, the
+# TypeScript language server) from code-tools/package-lock.json, the same
+# packages macapp/build_app.sh bundles. The app runs them with the venv's node
+# (server/code_tools/commands.py).
+CODE_TOOLS_STAMP="code-tools/node_modules/.package-lock.sha256"
+CODE_TOOLS_SHA="$(shasum -a 256 code-tools/package-lock.json | awk '{print $1}')"
+if [ -f "$CODE_TOOLS_STAMP" ] && [ "$(cat "$CODE_TOOLS_STAMP")" = "$CODE_TOOLS_SHA" ]; then
+    echo "Code tools match code-tools/package-lock.json."
+else
+    run_quiet "Installing the code tools (ESLint, Prettier, TypeScript)" \
+        npm ci --prefix code-tools --omit=dev --ignore-scripts --no-audit --no-fund
+    echo "$CODE_TOOLS_SHA" > "$CODE_TOOLS_STAMP"
 fi
 
 # ── Command-line tools from Homebrew ───────────────────────────────────────

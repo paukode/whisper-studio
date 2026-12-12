@@ -26,18 +26,11 @@ from server.approval.markers import approval_request
 from server.approval.router import router as approval_router
 from server.approval.spec import ApprovalOutcome, ApprovalSpec
 from server.code_tools import after_write, js_format
-from server.code_tools.commands import EslintInstall, ToolRun
+from server.code_tools.commands import EslintChoice, NodePackage, ToolRun
 from server.workspace import executors
 from tests.test_ask_user_pause_resume import _State
 
 SID = "format-after-write"
-
-
-@pytest.fixture(autouse=True)
-def code_checks_on(monkeypatch):
-    """Every test here is about the checks running: the Code tools switch is
-    on (it is off by default, tests/test_code_checks.py)."""
-    monkeypatch.setattr("server.code_tools.turn_checks.enabled", lambda: True)
 
 
 RUFF_PYPROJECT = '[tool.ruff]\nline-length = 100\n\n[tool.ruff.lint]\nselect = ["F"]\n'
@@ -106,21 +99,19 @@ def test_a_non_code_write_has_no_note(ws):
     assert outcome.model_note is None
 
 
-# ── JS/TS: Prettier, then ESLint --fix, only where the project sets them up ──
+# ── JS/TS: Prettier where the project sets it up, then ESLint ─────────────────
 
 
 @pytest.fixture
 def js(ws, monkeypatch):
     """Fake node, Prettier and ESLint installs; run_tool records each run and
     lets a test decide what it does to the file."""
-    install = EslintInstall(project_dir=str(ws), entry="/x/tool.js", version="10.0.0")
+    install = NodePackage(project_dir=str(ws), entry="/x/tool.js", version="10.0.0")
     monkeypatch.setattr(js_format, "node_path", lambda: "/x/node")
-    monkeypatch.setattr(js_format, "find_workspace_prettier", lambda w, d: install)
-    monkeypatch.setattr(js_format, "find_workspace_eslint", lambda w, d: install)
+    monkeypatch.setattr(js_format, "choose_prettier", lambda root, d: install)
     monkeypatch.setattr(
-        js_format, "workspace_prettier_config", lambda w, d: str(ws / ".prettierrc")
+        js_format, "choose_eslint", lambda root, d: EslintChoice(install, str(ws), None, "")
     )
-    monkeypatch.setattr(js_format, "eslint_config_file", lambda i, d: "eslint.config.js")
     runs: list[list[str]] = []
     state = {"prettier": None, "eslint": ToolRun(0, "[]", "")}
 
@@ -176,20 +167,36 @@ def test_a_file_eslint_ignores_is_not_a_finding(ws, js):
     assert outcome.model_note is None
 
 
-def test_without_a_prettier_or_eslint_config_nothing_runs(ws, js, monkeypatch):
-    runs, _ = js
-    monkeypatch.setattr(js_format, "workspace_prettier_config", lambda w, d: None)
-    monkeypatch.setattr(js_format, "eslint_config_file", lambda i, d: None)
-    outcome = _approve(_call(executors._exec_create_file, path="d.ts", content="x\n"))
-    assert runs == []
-    assert outcome.model_note is None
+def test_a_project_with_no_eslint_or_prettier_of_its_own_is_only_checked(ws, js, monkeypatch):
+    runs, state = js
+    bundled = NodePackage(project_dir="/app/code-tools", entry="/app/eslint.js", version="10.17.0")
+    monkeypatch.setattr(js_format, "choose_prettier", lambda root, d: None)
+    monkeypatch.setattr(
+        js_format,
+        "choose_eslint",
+        lambda root, d: EslintChoice(
+            bundled, str(ws), "/app/eslint.config.mjs", "the project has no ESLint of its own"
+        ),
+    )
+    found = [{"messages": [{"line": 1, "column": 5, "severity": 2, "message": "'x' is unused",
+                            "ruleId": "no-unused-vars"}]}]  # fmt: skip
+    state["eslint"] = ToolRun(1, json.dumps(found), "")
+    outcome = _approve(_call(executors._exec_create_file, path="d.ts", content="let x\n"))
+    (run,) = runs
+    assert "--fix" not in run and "--write" not in run
+    assert run[run.index("--config") + 1] == "/app/eslint.config.mjs"
+    assert "the app's default rules (the project has no ESLint of its own)" in outcome.model_note
+    assert "nothing was fixed" in outcome.model_note
+    assert "d.ts:1:5: error 'x' is unused (no-unused-vars)" in outcome.model_note
+    assert (ws / "d.ts").read_text() == "let x\n"
 
 
-def test_js_outside_the_workspace_is_left_alone(ws, js, tmp_path_factory):
+def test_js_in_no_project_is_left_alone(ws, js, tmp_path_factory):
     runs, _ = js
     elsewhere = tmp_path_factory.mktemp("elsewhere") / "e.ts"
     elsewhere.write_text("x\n")
     assert after_write.after_write(str(ws), str(elsewhere)) == ""
+    assert after_write.after_write(None, str(elsewhere)) == ""
     assert runs == []
 
 

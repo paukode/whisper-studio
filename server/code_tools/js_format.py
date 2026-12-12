@@ -1,46 +1,52 @@
-"""Prettier, then ESLint --fix, on a JS/TS file the assistant just wrote.
+"""Prettier, then ESLint, on a JS/TS file the assistant just wrote.
 
-The JS/TS side of server/code_tools/after_write.py. Each tool runs only when
-the workspace sets it up: its own package in node_modules between the file and
-the workspace root, and a config for it (an eslint.config.* ESLint reads, a
-.prettierrc or another Prettier config). Both run with the app's node, from
-the directory that holds the package, so the project's versions, configs and
-ignore files apply. Prettier goes first, so the ESLint findings reported are
-those of the file as it is left.
+The JS/TS side of server/code_tools/after_write.py, for a file in a project:
+
+- Prettier formats the file only when the project sets Prettier up (a
+  .prettierrc or another Prettier config). The project's own Prettier runs
+  when it has one installed, else the app's own, with the project's config.
+- ESLint fixes what it can (``--fix``) only with the project's own ESLint and
+  config. A project with no ESLint of its own gets the app's ESLint and its
+  default rules as a check only: nothing in the file changes, as ruff only
+  checks the files of a project that does not configure it.
+
+Both run with the app's node, so the project's ignore files apply. Prettier
+goes first, so the ESLint findings reported are those of the file as it is
+left.
 """
 
-import json
 import os
 
+from . import eslint
 from .commands import (
     ToolUnavailable,
-    eslint_config_file,
-    find_workspace_eslint,
-    find_workspace_prettier,
+    choose_eslint,
+    choose_prettier,
+    eslint_argv,
     first_error_line,
     node_path,
     run_tool,
-    workspace_prettier_config,
 )
 
 JS_FIX_TIMEOUT_S = 30.0
-MAX_LISTED = 40
 
 
-def after_write(ws: str, full_path: str, rel: str) -> str:
-    """The note for the model: what each configured tool did not fix, or why
-    it could not run. Empty when neither tool is set up or nothing is left."""
+def after_write(root: str, full_path: str, rel: str) -> str:
+    """The note for the model: what Prettier and ESLint did not fix, or why
+    they could not run. Empty when nothing is left to say."""
     node = node_path()
     if node is None:
-        return ""
+        return f"[eslint] Could not check {rel}: Node.js was not found."
     file_dir = os.path.dirname(full_path)
     notes = []
-    prettier = find_workspace_prettier(ws, file_dir)
-    if prettier and workspace_prettier_config(ws, file_dir):
+    prettier = choose_prettier(root, file_dir)
+    if isinstance(prettier, str):
+        notes.append(f"[prettier] Could not format {rel}: {prettier}.")
+    elif prettier is not None:
         try:
             run = run_tool(
                 [node, prettier.entry, "--write", full_path],
-                cwd=prettier.project_dir,
+                cwd=os.path.realpath(root),
                 timeout=JS_FIX_TIMEOUT_S,
             )
             if run.returncode != 0:
@@ -48,50 +54,33 @@ def after_write(ws: str, full_path: str, rel: str) -> str:
                 notes.append(f"[prettier] Could not format {rel}: {reason}.")
         except ToolUnavailable as e:
             notes.append(f"[prettier] Could not format {rel}: Prettier could not run ({e}).")
-    eslint = find_workspace_eslint(ws, file_dir)
-    if eslint and eslint_config_file(eslint, file_dir):
-        notes.append(_eslint_fix(node, eslint, full_path, rel))
+    notes.append(_eslint(node, root, full_path, rel))
     return "\n".join(n for n in notes if n)
 
 
-def _eslint_fix(node: str, install, full_path: str, rel: str) -> str:
+def _eslint(node: str, root: str, full_path: str, rel: str) -> str:
+    choice = choose_eslint(root, os.path.dirname(full_path))
+    if isinstance(choice, str):
+        return f"[eslint] Could not check {rel}: {choice}."
+    args = ("--fix",) if choice.own else ()
     try:
         run = run_tool(
-            [node, install.entry, "--fix", "--format", "json", full_path],
-            cwd=install.project_dir,
+            eslint_argv(node, choice, *args, "--format", "json", full_path),
+            cwd=choice.cwd,
             timeout=JS_FIX_TIMEOUT_S,
         )
     except ToolUnavailable as e:
         return f"[eslint] Could not check {rel}: ESLint could not run ({e})."
-    results = None
-    if run.returncode in (0, 1):
-        try:
-            results = json.loads(run.stdout)
-        except ValueError:
-            results = None
-    if not isinstance(results, list):
+    results = eslint.parse(run)
+    if results is None:
         reason = first_error_line(run.stderr) or first_error_line(run.stdout) or "no output"
         return f"[eslint] Could not check {rel} (exit status {run.returncode}): {reason}."
-    # A file the project's ignores exclude comes back as one rule-less
-    # warning; it is not a finding about the code.
-    messages = [
-        m
-        for r in results
-        if isinstance(r, dict)
-        for m in r.get("messages") or []
-        if isinstance(m, dict) and not str(m.get("message", "")).startswith("File ignored")
-    ]
+    messages = eslint.findings(results)
     if not messages:
         return ""
-    lines = []
-    for m in messages[:MAX_LISTED]:
-        severity = "error" if m.get("severity") == 2 else "warning"
-        rule = f" ({m['ruleId']})" if m.get("ruleId") else ""
-        lines.append(
-            f"  {rel}:{m.get('line') or 0}:{m.get('column') or 0}: {severity} "
-            f"{m.get('message') or ''}{rule}"
-        )
-    if len(messages) > MAX_LISTED:
-        lines.append(f"  ... and {len(messages) - MAX_LISTED} more")
-    count = f"{len(messages)} issue" if len(messages) == 1 else f"{len(messages)} issues"
-    return f"[eslint] {count} left in {rel} after --fix:\n" + "\n".join(lines)
+    if choice.own:
+        return f"[eslint] {eslint.render(messages, rel, after_fix=True)}"
+    return (
+        f"[eslint] {eslint.label(choice)}, so ESLint only checked the file; nothing was "
+        f"fixed. {eslint.render(messages, rel)}"
+    )
