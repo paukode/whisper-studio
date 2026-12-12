@@ -5,7 +5,7 @@ import { useRecordingStore, NATIVE_LEVEL_ACTIVE_THRESHOLD } from '@/stores/recor
 import { useDockStore } from '@/stores/dockStore';
 import { useActiveTranscriptionStore } from '@/stores/sessionRuntimes';
 import { useBackgroundTaskStore } from '@/stores/backgroundTaskStore';
-import { recordingController } from '@/services/recordingController';
+import { goToRecording, startRecordingHere, stopRecording } from '@/services/recordingActions';
 import { CaptureSourceMenu } from '@/components/layout/CaptureSourceMenu';
 import { BackgroundTasksPanel } from '@/components/tasks/BackgroundTasksPanel';
 import { CheckIcon, ChevronIcon } from '@/components/common/icons';
@@ -35,7 +35,6 @@ function themeSwatch(key: ThemeKey, light: string, dark: string): string {
 export const Header: React.FC = () => {
   const currentSessionId = useSessionStore((s) => s.currentSessionId);
   const sessions = useSessionStore((s) => s.sessions);
-  const switchSession = useSessionStore((s) => s.switchSession);
   const toggleSidebar = useUIStore((s) => s.toggleSidebar);
   const openSettings = useUIStore((s) => s.openSettings);
   const sidebarCollapsed = useUIStore((s) => s.sidebarCollapsed);
@@ -85,20 +84,9 @@ export const Header: React.FC = () => {
   const handleToggleSidebar = useCallback(() => toggleSidebar(), [toggleSidebar]);
   const handleOpenSettings = useCallback(() => openSettings(), [openSettings]);
 
-  const handleStartRecording = useCallback(() => {
-    let sid = useSessionStore.getState().currentSessionId;
-    if (!sid) sid = useSessionStore.getState().createSession();
-    void recordingController.start(sid);
-  }, []);
-
-  const handleStopRecording = useCallback(() => {
-    recordingController.stop();
-  }, []);
-
-  const handleJumpToRecording = useCallback(() => {
-    const sid = useRecordingStore.getState().recordingSessionId;
-    if (sid) void switchSession(sid);
-  }, [switchSession]);
+  const handleStartRecording = useCallback(() => startRecordingHere(), []);
+  const handleStopRecording = useCallback(() => stopRecording(), []);
+  const handleJumpToRecording = useCallback(() => goToRecording(), []);
 
   const handleOpenDocs = useCallback(() => {
     useDockStore.getState().openDocs();
