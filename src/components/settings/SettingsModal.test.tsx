@@ -102,7 +102,7 @@ describe('SettingsModal — deep-link routing', () => {
     openAt('general');
     const group = screen.getByRole('group', { name: 'Tools and automation' });
     const items = [...group.querySelectorAll('.settings-rail-item')].map((b) => b.textContent?.trim());
-    expect(items).toEqual(['Skills', 'Plugins', 'MCP servers', 'Code tools', 'Hooks', 'Scheduled tasks', 'Import project']);
+    expect(items).toEqual(['Skills', 'Plugins', 'MCP servers', 'Hooks', 'Scheduled tasks', 'Import project']);
   });
 
   it('"costs" opens Costs as its own panel with no sub-tab strip', () => {

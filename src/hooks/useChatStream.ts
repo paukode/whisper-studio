@@ -19,14 +19,16 @@ import {
   countActiveSessions,
   getChatStore,
   getTranscriptionStore,
+  sessionHydration,
 } from '@/stores/sessionRuntimes';
-import { reloadHistory, useSessionStore } from '@/stores/sessionStore';
+import { reloadHistory, sessionFolder, useSessionStore } from '@/stores/sessionStore';
 import { awaitRecovery } from '@/stores/reconnectRecovery';
 import { newRowId } from '@/stores/chatStore';
 import { refreshSessionUsage } from '@/stores/sessionUsage';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { fillModelSettings, sessionModelView } from '@/stores/sessionModelSettings';
+import { modelSettingsRecord } from '@/stores/modelSettingsResolve';
 import { useUIStore } from '@/stores/uiStore';
-import { useIndexSearchStore } from '@/stores/indexSearchStore';
 import type { ChatMessage, ToolUseEvent } from '@/types/chat';
 import { toError } from '@/utils/toError';
 import { ensureRetentionEnabled } from '@/components/chat/dataRetentionConsent';
@@ -45,6 +47,7 @@ import {
   wasKillFinalized,
 } from './chatStream/streamControl';
 import { closeWaitingCards, sessionIdle } from './chatStream/waitingCards';
+import { resetStuckSession } from './chatStream/clearConversation';
 
 export interface SendOptions {
   forceSkill?: string;
@@ -207,6 +210,18 @@ function refuseSend(sessionId: string | null | undefined, leg: number | undefine
   return false;
 }
 
+/** Whether the session's metadata (and with it its own model settings) is
+ *  loaded, after the load still in flight for it (a session opened from the
+ *  sidebar or restored at startup). Without it a turn would run on the
+ *  latest pick of another session, and the server never reads the session's
+ *  stored settings because the body names them. */
+async function sessionMetaLoaded(sessionId: string): Promise<boolean> {
+  const loaded = () => !!useSessionStore.getState().liveSessions[sessionId];
+  if (loaded()) return true;
+  await sessionHydration(sessionId);
+  return loaded();
+}
+
 /**
  * Send one chat turn and stream its answer into the owning session (the one
  * active at call time, or `opts.sessionId`). Everything after the call is
@@ -226,19 +241,35 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
   if (!opts?.approvedToolResult && !opts?.runtimeWake && !(await awaitRecovery(boundSessionId))) {
     return refuseSend(boundSessionId, opts?.leg);
   }
+  // The turn runs on the bound session's own settings: a session still
+  // loading is waited for, and one that did not load is not sent into.
+  if (boundSessionId && !(await sessionMetaLoaded(boundSessionId))) {
+    if (!opts?.runtimeWake) {
+      useUIStore.getState().addToast({
+        type: 'error',
+        message: 'Not sent: this chat has not loaded. Open it again from the sidebar, then send.',
+        duration: 5000,
+        key: 'send-unloaded',
+        source: 'chat',
+      });
+    }
+    return refuseSend(boundSessionId, opts?.leg);
+  }
   const settings = useSettingsStore.getState();
 
-  // Model + effort + response length. Resolved once: the body carries them,
-  // and any card this turn pauses on keeps the same values so the resumed
-  // half can never finish on different settings than it started. An answer
-  // to a question or folder prompt IS such a resumed half: it runs on the
-  // settings recorded with its card, not on what the window-wide picker
-  // shows now (another session may have changed it while the card waited).
+  // Model + effort + Ultracode of the BOUND session (the welcome composer:
+  // the latest pick, which the session it creates stores as its own).
+  // Resolved once: the body carries them, and any card this turn pauses on
+  // keeps the same values so the resumed half can never finish on different
+  // settings than it started. An answer to a question or folder prompt IS
+  // such a resumed half: it runs on the settings recorded with its card, not
+  // on what the session's picker shows now.
+  const sessionRecord = modelSettingsRecord(sessionModelView(boundSessionId));
   const answered = opts?.approvedToolResult;
   const settingsForTurn = (answered && boundSessionId && pausedTurnSettings(
     getChatStore(boundSessionId).getState().messages,
     (Array.isArray(answered) ? answered : [answered]).map((a) => a.tool_use_id),
-  )) || turnModelSettings();
+  )) || turnModelSettings(boundSessionId);
 
   // Gate Mythos-class models (e.g. Fable 5) behind data-retention consent.
   // The gate tests the model this turn runs on: an answered card resumes on
@@ -249,11 +280,11 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
   if (turnModel?.requires_data_retention && !settings.dataRetentionEnabled) {
     // A wake asks nothing of the user: without consent it does not run.
     if (opts?.runtimeWake) return false;
-    const ok = await ensureRetentionEnabled();
+    const ok = await ensureRetentionEnabled(turnModel.name ?? turnModel.key);
     if (!ok) return refuseSend(boundSessionId, opts?.leg);
   }
 
-  const activeSessionId = boundSessionId ?? sessionStore().createSession();
+  const activeSessionId = boundSessionId ?? sessionStore().createSession(undefined, sessionRecord);
 
   // The idle claim: synchronous from here to the claim below (abort, close
   // the waiting cards, start the turn), so nothing can start in between.
@@ -332,6 +363,10 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
     store().setCodeChecksOffer(null);
   }
 
+  // A session saved before sessions owned their settings stores what this
+  // turn shows at its first turn (fill only: a stored key stays).
+  fillModelSettings(activeSessionId, sessionRecord);
+
   const leg = store().startTurn('streaming');
 
   const controller = new AbortController();
@@ -368,6 +403,9 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
     ...settingsForTurn,
     force_skill: opts?.forceSkill ?? null,
     session_id: activeSessionId,
+    // The folder the session was started in: the server makes the home of a
+    // session it has not stored yet there (server/chat/routes.py).
+    session_folder: sessionFolder(activeSessionId),
     // Local thinking and tools have no per-turn client flags: the backend
     // keys both on the model registry's capability flags. The CTX slider value DOES ride on every turn: it is the source of
     // truth for the llama-server context size, so a lazy server start after
@@ -378,15 +416,6 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
     session_approvals: store().sessionApprovals,
     approved_tool_result: opts?.approvedToolResult ?? null,
     ...(skippedCards.length > 0 ? { skipped_cards: skippedCards } : {}),
-    // Indexes the user selected for this session. Send the stored
-    // selection verbatim; when there's no entry yet (a brand-new session whose
-    // id was just minted here, so ChatInput's seeding effect hasn't run), send
-    // `undefined` — JSON.stringify drops the key, and the backend treats an
-    // ABSENT field as "all indexed folders" so the first question still grounds.
-    // An explicit empty array (user deselected all) is preserved and means
-    // "search nothing".
-    selected_search_indexes:
-      useIndexSearchStore.getState().selectionBySession[activeSessionId],
     ...(opts?.runtimeWake ? { runtime_wake: opts.runtimeWake } : {}),
   };
   // MCP servers are resolved by the backend from each server's persisted
@@ -409,7 +438,8 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
       // flight (another tab, or a previous reply whose connection was
       // suspended/abandoned). Surface the server's actionable guidance: the
       // slot auto-reclaims after a short timeout, or the user can reset it
-      // immediately from the chat ⋯ menu.
+      // now from the toast. A refusal with an error_code (the model, a stale
+      // or unreadable history) is not a busy session: no reset there.
       // The server did not take the message: its bubble goes, and the
       // composer gets the text back (ChatInput), so it shows one time.
       if (userRowId) {
@@ -419,7 +449,7 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
       // A wake that found a turn running has nothing to say: that turn
       // carries the results in its history.
       if (opts?.runtimeWake) return false;
-      let msg = 'This session is busy. If it looks stuck, reset it from the chat ⋯ menu.';
+      let msg = 'This session is busy. If it looks stuck, reset it.';
       const data = await readJsonReply(response);
       const rejected = data?.rejected_skip_ids;
       if (Array.isArray(rejected)) store().clearSkippedCards(skippedCards.filter((id) => rejected.includes(id)));
@@ -431,6 +461,7 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
         duration: 6000,
         key: 'parallel-409',
         source: 'chat',
+        action: data?.error_code ? undefined : { label: 'Reset session', run: () => void resetStuckSession(activeSessionId) },
       });
       return false;
     }
@@ -548,7 +579,6 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
           _thinkingText: result.thinkingText || undefined,
           _thinkingOpen: (result.thinkingText && store().thinkingOpen) || undefined,
           _usage: result.usage,
-          grounding: result.grounding,
         }
       : undefined;
     store().finishStream(assistantMsg, leg);

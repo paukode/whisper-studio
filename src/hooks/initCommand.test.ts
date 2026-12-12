@@ -12,6 +12,10 @@ const APPROVAL = { cardId: 'c1', toolUseId: 'tu_ap', action: 'ws_edit_file', pay
 
 const SID = 'sess-init';
 const PATH = '/data/projects/northwind-1a2b3c4d/WHISPER.md';
+const FOLDER = '/Users/me/code/northwind';
+type SessionRow = ReturnType<typeof useSessionStore.getState>['sessions'][number];
+const inFolder = (folder: string) =>
+  useSessionStore.setState({ currentSessionId: null, sessions: [{ id: SID, title: 'n', workspacePath: folder } as SessionRow] });
 
 describe('/init', () => {
   const addToast = vi.fn();
@@ -23,14 +27,14 @@ describe('/init', () => {
     getChatStore(SID).setState({
       messages: [], isStreaming: false, turnPhase: 'idle', currentApproval: null, approvalQueue: [],
     });
-    useSessionStore.setState({ currentSessionId: null });
+    inFolder(FOLDER);
   });
 
   it('asks the model to create the file at its absolute path, and the bubble shows /init', async () => {
     getMock.mockResolvedValue({ content: '', exists: false, path: PATH });
     await runInit(SID, '/init', send, addToast);
 
-    expect(getMock).toHaveBeenCalledWith('/api/whisper-md');
+    expect(getMock).toHaveBeenCalledWith(`/api/whisper-md?folder=${encodeURIComponent(FOLDER)}`);
     const [prompt, opts] = send.mock.calls[0];
     expect(prompt).toContain(`${PATH}. The file does not exist yet, so create it.`);
     expect(prompt).toContain('Do not change any other file.');
@@ -51,11 +55,13 @@ describe('/init', () => {
     expect(opts.displayText).toBe('/init  say how the export job runs');
   });
 
-  it('sends nothing without a connected project, or while a reply streams', async () => {
-    getMock.mockResolvedValue({ content: '', exists: false });
+  it('sends nothing in a session with no folder, or while a reply streams', async () => {
+    inFolder('');
     await runInit(SID, '/init', send, addToast);
+    expect(getMock).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
-    expect(addToast).toHaveBeenLastCalledWith(expect.objectContaining({ message: expect.stringContaining('Connect a project folder') }));
+    expect(addToast).toHaveBeenLastCalledWith(expect.objectContaining({ message: expect.stringContaining('has a project folder') }));
+    inFolder(FOLDER);
 
     getChatStore(SID).setState({ isStreaming: true });
     getMock.mockReset();
@@ -83,14 +89,11 @@ describe('/init', () => {
     expect(send.mock.calls[0][1].command).toEqual({ name: 'init', note: 'keep it short', path: PATH });
   });
 
-  it('runs in a new window with no session yet: send makes the session', async () => {
-    getMock.mockResolvedValue({ content: '', exists: false, path: PATH });
+  it('sends nothing in a new window with no session: it has no folder', async () => {
     await runInit(null, '/init', send, addToast);
-    expect(send).toHaveBeenCalledWith(expect.stringContaining(PATH), {
-      displayText: '/init',
-      onlyIfIdle: true,
-      command: { name: 'init', note: '', path: PATH },
-    });
+    expect(getMock).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(addToast).toHaveBeenLastCalledWith(expect.objectContaining({ message: expect.stringContaining('has a project folder') }));
   });
 
   it('sends nothing and says why when the path cannot be read', async () => {

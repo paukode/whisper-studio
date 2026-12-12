@@ -34,18 +34,18 @@ describe('pausedTurnSettings', () => {
     });
   });
 
-  it('returns the recorded Ultracode switch of the answered card, not the picker\'s', () => {
+  it('returns the recorded Ultracode switch of the answered card, not the one the picker shows', () => {
     const withUltracode: TurnModelSettings = { model: 'opus', effort_level: 'max', ultracode: true };
     const without: TurnModelSettings = { model: 'opus', effort_level: 'max', ultracode: false };
     const messages = savedCards(withUltracode, without);
 
     // Picker: off. The question card's turn started with it on.
-    expect(turnModelSettings().ultracode).toBe(false);
+    expect(turnModelSettings(null).ultracode).toBe(false);
     expect(pausedTurnSettings(messages, ['tu_q'])).toEqual(withUltracode);
 
     // Picker: on. The folder prompt's turn started with it off.
     useSettingsStore.setState({ ultracode: true });
-    expect(turnModelSettings().ultracode).toBe(true);
+    expect(turnModelSettings(null).ultracode).toBe(true);
     expect(pausedTurnSettings(messages, ['tu_f'])).toEqual(without);
   });
 

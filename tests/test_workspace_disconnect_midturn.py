@@ -160,9 +160,9 @@ def test_disconnect_answers_at_once_while_a_turn_is_busy(ws_a, ws_b):
     assert reconnect.status_code == 200, reconnect.text
     real_b = reconnect.json()["path"]
     assert state.get_workspace_path() == real_b
-    # The command finished AFTER the disconnect; its `cd sub` in A must not
-    # have become the session's cwd in B.
-    assert get_cwd(SESSION, real_b) == real_b
+    # The command finished AFTER the disconnect; its `cd sub` is the
+    # session's own cwd, which a switch in the UI leaves alone.
+    assert get_cwd(SESSION, real_b) == os.path.join(real_a, "sub")
     from server.git.watcher import git_watcher
 
     assert git_watcher._workspace == real_b
@@ -455,22 +455,6 @@ def test_the_tool_catalog_is_identical_across_connect_and_disconnect(ws_a):
 
 
 # ── Nothing from the disconnected workspace leaks into the next one ───────
-
-
-def test_a_command_finishing_after_the_disconnect_cannot_write_its_cwd_back(ws_a, ws_b):
-    real_a = connect_workspace(str(ws_a))
-    started_at = cwd_tracker.generation()  # captured before the command starts
-    state.disconnect_workspace()
-    update_cwd(SESSION, os.path.join(real_a, "sub"), generation=started_at)
-    real_b = connect_workspace(str(ws_b))
-    assert get_cwd(SESSION, real_b) == real_b
-
-
-def test_a_command_started_after_the_disconnect_still_tracks_its_cwd(ws_b):
-    real_b = connect_workspace(str(ws_b))
-    started_at = cwd_tracker.generation()
-    update_cwd(SESSION, os.path.join(real_b, "sub"), generation=started_at)
-    assert get_cwd(SESSION, real_b) == os.path.join(real_b, "sub")
 
 
 def _raise_delete_card(ws_root) -> dict:

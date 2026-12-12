@@ -23,7 +23,7 @@ const assignLetters = (items: MenuItem[]): Map<number, string> => {
 
 export interface MenuItem {
   label: string;
-  icon?: string;
+  icon?: React.ReactNode;
   shortcut?: string;
   onClick?: () => void;
   disabled?: boolean;

@@ -3,6 +3,10 @@ import ReactDOM from 'react-dom/client';
 import App from '@/App';
 import { installCaptureHelperBridge } from '@/services/captureHelperBridge';
 import { registerShellToastBridge } from '@/services/shellToastBridge';
+import { applyMacShellTitleBar } from '@/services/macShellTitleBar';
+
+// The Mac app's transparent title bar: the panes reach up behind it.
+applyMacShellTitleBar();
 
 // window.__whisperShellToast — lets the macOS shell surface download
 // feedback ("Saved to Downloads: …") inside the app. No-op in browsers.

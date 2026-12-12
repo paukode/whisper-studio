@@ -297,10 +297,10 @@ describe('thinking level of on-device models', () => {
 
   it('sends the level of the model the turn runs on', () => {
     useSettingsStore.getState().setSelectedModel('local_gemma');
-    expect(turnModelSettings().effort_level).toBe('max');
+    expect(turnModelSettings(null).effort_level).toBe('max');
     expect(activeEffortLevel(useSettingsStore.getState())).toBe('max');
     useSettingsStore.getState().setSelectedModel('opus');
-    expect(turnModelSettings().effort_level).toBe('extra');
+    expect(turnModelSettings(null).effort_level).toBe('extra');
   });
 
   it('remembers the local level across reloads', () => {
@@ -373,7 +373,7 @@ describe('the Ultracode switch', () => {
       useSettingsStore.setState({ ultracode });
       for (const level of capable.effort_levels ?? []) {
         useSettingsStore.setState({ effortLevel: level });
-        expect(turnModelSettings(), `${level} ${ultracode}`).toEqual({
+        expect(turnModelSettings(null), `${level} ${ultracode}`).toEqual({
           model: capable.key,
           effort_level: level,
           ultracode,
@@ -385,7 +385,7 @@ describe('the Ultracode switch', () => {
   it('always sends a boolean, so an explicit false reaches the server', () => {
     for (const key of [capable.key, incapable.key, onDevice.key, 'not-in-the-list']) {
       useSettingsStore.setState({ selectedModel: key, ultracode: false });
-      expect(turnModelSettings(), key).toHaveProperty('ultracode', false);
+      expect(turnModelSettings(null), key).toHaveProperty('ultracode', false);
     }
   });
 
@@ -395,11 +395,11 @@ describe('the Ultracode switch', () => {
     putMock.mockClear();
     for (const model of [incapable, onDevice]) {
       store.setSelectedModel(model.key);
-      expect(turnModelSettings().ultracode, model.key).toBe(false);
+      expect(turnModelSettings(null).ultracode, model.key).toBe(false);
       expect(activeUltracode(useSettingsStore.getState()), model.key).toBe(false);
       expect(useSettingsStore.getState().ultracode, model.key).toBe(true);
       store.setSelectedModel(capable.key);
-      expect(turnModelSettings().ultracode, model.key).toBe(true);
+      expect(turnModelSettings(null).ultracode, model.key).toBe(true);
     }
     // A model switch saves nothing: the config keeps the user's choice.
     expect(putMock).not.toHaveBeenCalled();
@@ -421,7 +421,7 @@ describe('the Ultracode switch', () => {
       useSettingsStore.setState({ models: [], selectedModel: selected, ultracode: false });
       serveConfig({ effort_level: 'high', ultracode: true });
       for (const step of order) await useSettingsStore.getState()[step]();
-      return turnModelSettings().ultracode;
+      return turnModelSettings(null).ultracode;
     };
     for (const [selected, expected] of [[capable.key, true], [incapable.key, false], [onDevice.key, false]] as const) {
       expect(await run(['loadConfig', 'loadModels'], selected), selected).toBe(expected);
@@ -431,6 +431,6 @@ describe('the Ultracode switch', () => {
 
   it('sends false before the model list has loaded', () => {
     useSettingsStore.setState({ models: [], ultracode: true });
-    expect(turnModelSettings().ultracode).toBe(false);
+    expect(turnModelSettings(null).ultracode).toBe(false);
   });
 });

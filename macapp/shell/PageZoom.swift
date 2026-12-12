@@ -88,9 +88,14 @@ final class PageZoom: NSObject, NSMenuItemValidation {
         set(1.0)
     }
 
+    /// Posted with the new level as the object after each change, so the
+    /// title bar strip keeps its height in points (TitleBar.swift).
+    static let didChange = Notification.Name("WhisperPageZoomDidChange")
+
     private func set(_ value: CGFloat) {
         level = value
         webView?.pageZoom = value
         defaults.set(Double(value), forKey: Self.defaultsKey)
+        NotificationCenter.default.post(name: Self.didChange, object: value)
     }
 }

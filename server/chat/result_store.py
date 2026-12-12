@@ -72,8 +72,6 @@ SEARCH_TOOLS = frozenset(
         "ToolSearch",
         "SessionSearch",
         "WebSearch",
-        "SemanticSearch",
-        "GraphQuery",
     }
 )
 

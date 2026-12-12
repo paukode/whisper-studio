@@ -1,11 +1,8 @@
 /**
- * A session's sidebar row learns the folder its turn ran in when the turn
- * ends, the same moment the server records it (sessions.workspace_path), so
- * "Open workspace in" appears without reloading the session list. A turn
- * with no folder connected keeps the row's last one, as the server does, and
- * so does a turn whose folder changed mid-stream: the server reads the folder
- * through the turn's workspace latch, which records nothing once the user
- * switches folders, from this chat or another.
+ * A session belongs to one folder: the one it was started in. A turn never
+ * changes a row's folder (the server keeps the session in its home); only a
+ * move does. Connecting a folder from the composer takes the session in view
+ * along while it holds nothing yet, and otherwise starts a new session there.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Session } from '@/types/session';
@@ -19,11 +16,19 @@ vi.mock('@/api/sessions', () => ({
   bulkDeleteSessions: vi.fn(),
   setSessionFlags: vi.fn(),
   branchSession: vi.fn(),
+  moveSession: vi.fn(),
+}));
+
+vi.mock('@/services/workspaceConnection', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/workspaceConnection')>()),
+  showSessionFolder: vi.fn(async () => {}),
+  followSessionFolder: vi.fn(async () => {}),
 }));
 
 import * as sessionsApi from '@/api/sessions';
+import { followSessionFolder, showSessionFolder } from '@/services/workspaceConnection';
 import { dropRuntime, getChatStore, useRuntimeIndex } from './sessionRuntimes';
-import { useSessionStore } from './sessionStore';
+import { adoptConnectedFolder, openFolder, useSessionStore } from './sessionStore';
 import { useUIStore } from './uiStore';
 
 function live(id: string): Session {
@@ -40,13 +45,13 @@ function live(id: string): Session {
   };
 }
 
-function row(id: string, workspacePath: string) {
+function row(id: string, workspacePath: string, chatCount = 0) {
   return {
     id,
     title: `Session ${id}`,
     date: '2026-09-11T19:40:00.000Z',
     segmentCount: 0,
-    chatCount: 0,
+    chatCount,
     workspacePath,
     pinned: false,
     archived: false,
@@ -57,23 +62,14 @@ function workspaceOf(id: string): string | undefined {
   return useSessionStore.getState().sessions.find((s) => s.id === id)?.workspacePath;
 }
 
-/** A turn in session ``id`` streams and ends, as a chat send drives it. */
-async function runTurn(id: string) {
-  const chat = getChatStore(id).getState();
-  chat.addMessage({ role: 'user', content: 'split the parser', timestamp: 't1' });
-  chat.startTurn('streaming');
-  chat.finishStream({ role: 'assistant', content: 'Done.', timestamp: 't2' });
-  // The runtime registry syncs the row shortly after the stream ends.
-  await vi.advanceTimersByTimeAsync(300);
-}
-
 beforeEach(() => {
   vi.useFakeTimers();
   vi.mocked(sessionsApi.updateSession).mockResolvedValue({ ok: true });
+  vi.mocked(sessionsApi.createSession).mockResolvedValue({ ok: true });
   useSessionStore.setState({
     currentSessionId: 's1',
     liveSessions: { s1: live('s1'), s2: live('s2') },
-    sessions: [row('s1', ''), row('s2', '/Users/me/code/other')],
+    sessions: [row('s1', ''), row('s2', '/Users/me/code/other', 4)],
   });
 });
 
@@ -85,51 +81,92 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("a session's sidebar row after a turn", () => {
-  it('carries the folder that stayed connected for the whole turn', async () => {
-    useUIStore.getState().setWsConnected(true, '/Users/me/code/parser');
-
-    await runTurn('s1');
-
-    expect(workspaceOf('s1')).toBe('/Users/me/code/parser');
-    // Only the session whose turn ended.
-    expect(workspaceOf('s2')).toBe('/Users/me/code/other');
-  });
-
-  it('keeps its last folder when the turn ran with none connected', async () => {
-    useSessionStore.setState({ sessions: [row('s1', '/Users/me/code/parser')] });
-    useUIStore.getState().setWsConnected(false);
-
-    await runTurn('s1');
-
-    expect(workspaceOf('s1')).toBe('/Users/me/code/parser');
-  });
-
-  it('leaves the row alone when the connected folder changes during the turn', async () => {
+describe("a session's folder", () => {
+  it('does not follow the folder the UI connects during a turn', async () => {
     useUIStore.getState().setWsConnected(true, '/Users/me/code/parser');
     const chat = getChatStore('s1').getState();
     chat.addMessage({ role: 'user', content: 'split the parser', timestamp: 't1' });
     chat.startTurn('streaming');
-    // Another folder connected mid-turn, from this chat or another one.
     useUIStore.getState().setWsConnected(true, '/Users/me/code/lexer');
     chat.finishStream({ role: 'assistant', content: 'Done.', timestamp: 't2' });
     await vi.advanceTimersByTimeAsync(300);
 
     expect(workspaceOf('s1')).toBe('');
+    expect(workspaceOf('s2')).toBe('/Users/me/code/other');
   });
 
-  it("is not stamped with a folder another chat connected while its turn ran", async () => {
-    useUIStore.getState().setWsConnected(true, '/Users/me/code/parser');
-    const s1 = getChatStore('s1').getState();
-    s1.addMessage({ role: 'user', content: 'split the parser', timestamp: 't1' });
-    s1.startTurn('streaming');
-    // The user moves on to s2 and connects its folder there.
-    useUIStore.getState().setWsConnected(true, '/Users/me/code/lexer');
-    await runTurn('s2');
-    s1.finishStream({ role: 'assistant', content: 'Done.', timestamp: 't2' });
-    await vi.advanceTimersByTimeAsync(300);
+  it('is the chosen folder for a new session, or none', () => {
+    const inFolder = useSessionStore.getState().createSession('/Users/me/code/quiz');
+    const loose = useSessionStore.getState().createSession('');
+    expect(workspaceOf(inFolder)).toBe('/Users/me/code/quiz');
+    expect(workspaceOf(loose)).toBe('');
+    // Starting a session never opens the workspace panel: an open panel
+    // follows it, a closed one stays closed.
+    expect(followSessionFolder).toHaveBeenLastCalledWith('');
+    expect(showSessionFolder).not.toHaveBeenCalled();
+  });
 
-    expect(workspaceOf('s1')).toBe('');
-    expect(workspaceOf('s2')).toBe('/Users/me/code/lexer');
+  it('is the shown folder for a session started with no choice', () => {
+    useUIStore.getState().setWsConnected(true, '/Users/me/code/parser');
+    const id = useSessionStore.getState().createSession();
+    expect(workspaceOf(id)).toBe('/Users/me/code/parser');
+  });
+
+  it('changes when the session moves', async () => {
+    vi.mocked(sessionsApi.moveSession).mockResolvedValue({ ok: true, workspacePath: '/Users/me/code/quiz' });
+    await useSessionStore.getState().moveSession('s2', '/Users/me/code/quiz');
+    expect(sessionsApi.moveSession).toHaveBeenCalledWith('s2', '/Users/me/code/quiz');
+    expect(workspaceOf('s2')).toBe('/Users/me/code/quiz');
+  });
+
+  it('keeps its folder when the server refuses the move', async () => {
+    vi.mocked(sessionsApi.moveSession).mockRejectedValue(new Error('the session is running'));
+    await useSessionStore.getState().moveSession('s2', '/Users/me/code/quiz');
+    expect(workspaceOf('s2')).toBe('/Users/me/code/other');
+    expect(useUIStore.getState().toasts.slice(-1)[0]?.message).toMatch(/running/);
+  });
+});
+
+describe('connecting a folder from the composer', () => {
+  it('takes an empty session along', async () => {
+    vi.mocked(sessionsApi.moveSession).mockResolvedValue({ ok: true, workspacePath: '/Users/me/code/quiz' });
+    await adoptConnectedFolder('/Users/me/code/quiz');
+    expect(sessionsApi.moveSession).toHaveBeenCalledWith('s1', '/Users/me/code/quiz');
+    expect(useSessionStore.getState().currentSessionId).toBe('s1');
+  });
+
+  it('starts a new session there when the one in view has messages', async () => {
+    useSessionStore.setState({ currentSessionId: 's2' });
+    await adoptConnectedFolder('/Users/me/code/quiz');
+    expect(sessionsApi.moveSession).not.toHaveBeenCalled();
+    const current = useSessionStore.getState().currentSessionId!;
+    expect(current).not.toBe('s2');
+    expect(workspaceOf(current)).toBe('/Users/me/code/quiz');
+    expect(workspaceOf('s2')).toBe('/Users/me/code/other');
+  });
+});
+
+describe('Open workspace on a folder', () => {
+  it('shows the folder and opens the panel when the session in view is already there', () => {
+    useSessionStore.setState({ currentSessionId: 's2' });
+    useUIStore.getState().collapseWorkspacePanel();
+    openFolder('/Users/me/code/other');
+    expect(useSessionStore.getState().currentSessionId).toBe('s2');
+    expect(showSessionFolder).toHaveBeenLastCalledWith('/Users/me/code/other');
+    expect(useUIStore.getState().workspacePanelCollapsed).toBe(false);
+  });
+
+  it("brings the folder's session into view from another folder", async () => {
+    openFolder('/Users/me/code/other');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useSessionStore.getState().currentSessionId).toBe('s2');
+    expect(showSessionFolder).toHaveBeenLastCalledWith('/Users/me/code/other');
+  });
+
+  it('starts a session in a folder that has none open', () => {
+    openFolder('/Users/me/code/quiz');
+    const current = useSessionStore.getState().currentSessionId!;
+    expect(current).not.toBe('s1');
+    expect(workspaceOf(current)).toBe('/Users/me/code/quiz');
   });
 });

@@ -1,5 +1,5 @@
 /**
- * `/init [note]`: the chat studies the connected project and writes its
+ * `/init [note]`: the chat studies the session's project folder and writes its
  * WHISPER.md, the project instructions that every chat turn and every agent
  * in the project reads (server/whisper_md.py). The file is in the project's
  * folder under the data root, so nothing goes into the repository, and the
@@ -13,7 +13,7 @@
  * (./chatStream/resend) and never sends the bare `/init` to the model.
  */
 import { get } from '@/api/client';
-import { useSessionStore } from '@/stores/sessionStore';
+import { sessionFolder, useSessionStore } from '@/stores/sessionStore';
 import type { UIState } from '@/stores/uiStore';
 import type { SendOptions } from '@/hooks/useChatStream';
 import type { InitCommand } from '@/types/chat';
@@ -65,31 +65,38 @@ export function initNote(text: string): string | null {
   return /^\/init(\s|$)/i.test(typed) ? typed.slice('/init'.length).trim() : null;
 }
 
-/** The request `/init` sends for the project that is connected now: the
+const NO_FOLDER = 'Run /init in a session that has a project folder.';
+
+/** The request `/init` sends for the session's project folder: the
  *  instruction for the model and the command the user row records. Null,
- *  with a toast that says why, when no request can be made: the path cannot
- *  be read, no project is connected, or (`sameAs`, the path an earlier run
- *  of the row named) the connected project is another one. */
+ *  with a toast that says why, when no request can be made: the session has
+ *  no folder, the path cannot be read, or (`sameAs`, the path an earlier run
+ *  of the row named) the folder is another project now. */
 export async function initRequest(
   note: string,
   addToast: UIState['addToast'],
+  folder: string,
   sameAs?: string,
 ): Promise<{ prompt: string; command: InitCommand } | null> {
+  if (!folder) {
+    addToast({ type: 'info', message: NO_FOLDER, duration: 3000, persist: false });
+    return null;
+  }
   let profile: WhisperMd;
   try {
-    profile = await get<WhisperMd>('/api/whisper-md');
+    profile = await get<WhisperMd>(`/api/whisper-md?folder=${encodeURIComponent(folder)}`);
   } catch (e) {
     addToast({ type: 'error', message: `Could not find the project instructions file: ${toError(e).message}`, duration: 4000 });
     return null;
   }
   if (!profile.path) {
-    addToast({ type: 'info', message: 'Connect a project folder first, then run /init.', duration: 3000, persist: false });
+    addToast({ type: 'info', message: NO_FOLDER, duration: 3000, persist: false });
     return null;
   }
   if (sameAs && profile.path !== sameAs) {
     addToast({
       type: 'info',
-      message: 'Not sent: this /init ran for another project folder. Connect that folder, or type /init again.',
+      message: 'Not sent: this /init ran for another project folder. Type /init again.',
       duration: 4000,
       persist: false,
     });
@@ -125,7 +132,7 @@ export async function runInit(
     return;
   }
   const displayText = input.trim();
-  const request = await initRequest(initNote(displayText) ?? '', addToast);
+  const request = await initRequest(initNote(displayText) ?? '', addToast, target ? sessionFolder(target) : '');
   if (!request) return;
   // The read took a moment. A message sent in that time owns the session
   // now (it may stream, or have paused on a card). The send checks again

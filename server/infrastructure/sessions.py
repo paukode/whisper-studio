@@ -8,7 +8,7 @@ from typing import NamedTuple
 
 from fastapi import APIRouter
 
-from server.infrastructure import session_paths, session_store
+from server.infrastructure import session_paths, session_settings, session_store
 from server.infrastructure.paths import storage_root
 from server.infrastructure.session_store import Session
 
@@ -75,6 +75,9 @@ _INDEX_COLUMNS = (
     ("archived", "INTEGER DEFAULT 0"),
     ("segment_count", "INTEGER DEFAULT 0"),
     ("chat_count", "INTEGER DEFAULT 0"),
+    # The time of the newest user or assistant row ('' for none). Migration
+    # 037 fills it for the rows an older checkout made.
+    ("last_message_at", "TEXT DEFAULT ''"),
 )
 
 
@@ -132,20 +135,35 @@ def load_session(session_id: str) -> Session | None:
     return session_store.load(session_id) if session_id else None
 
 
+def last_message_at(history: list) -> str:
+    """The timestamp of the newest user or assistant row of ``history``, as
+    the row stores it, or '' when there is none. Only a message moves it: a
+    rename, a flag or a model change leaves the rows as they are."""
+    newest: tuple[datetime, str] | None = None
+    for row in history:
+        if not isinstance(row, dict) or row.get("role") not in PROMPT_ROLES:
+            continue
+        at = _row_time(row)
+        if at is not None and (newest is None or at > newest[0]):
+            newest = (at, row["timestamp"])
+    return newest[1] if newest else ""
+
+
 def _index_row(conn, session: Session) -> None:
     """Write the index row and the search rows of ``session``."""
     conn.execute(
         """
         INSERT INTO sessions (id, title, custom_title, generated_title, created_at,
                               updated_at, workspace_path, pinned, archived,
-                              segment_count, chat_count)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                              segment_count, chat_count, last_message_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
             title=excluded.title, custom_title=excluded.custom_title,
             generated_title=excluded.generated_title, created_at=excluded.created_at,
             updated_at=excluded.updated_at, workspace_path=excluded.workspace_path,
             pinned=excluded.pinned, archived=excluded.archived,
-            segment_count=excluded.segment_count, chat_count=excluded.chat_count
+            segment_count=excluded.segment_count, chat_count=excluded.chat_count,
+            last_message_at=excluded.last_message_at
         """,
         (
             session.id,
@@ -159,6 +177,7 @@ def _index_row(conn, session: Session) -> None:
             int(session.archived),
             len(session.segments),
             len(session.chat_history),
+            last_message_at(session.chat_history),
         ),
     )
     from server.infrastructure.session_fts import reindex_session
@@ -191,7 +210,7 @@ def rebuild_index() -> int:
     sessions: list[Session] = []
     for name, path in session_store.stored():
         try:
-            sessions.append(session_store.read_file(path, name))
+            sessions.append(session_store.read_session(path, name))
         except (OSError, ValueError) as e:
             log.error("session index: %s is not readable and is left out (%s)", path, e)
     with _get_conn() as conn:
@@ -218,7 +237,7 @@ def sync_index() -> tuple[int, int]:
         if name in known:
             continue
         try:
-            session = session_store.read_file(path, name)
+            session = session_store.read_session(path, name)
         except (OSError, ValueError) as e:
             log.error("session index: %s is not readable and is left out (%s)", path, e)
             continue
@@ -251,17 +270,31 @@ def session_to_dict(session: Session) -> dict:
         "speakerNames": session.speaker_names,
         "workspacePath": session.workspace_path,
         "historyRev": session.history_rev,
+        "modelSettings": dict(session.model_settings),
     }
 
 
 def list_session_summaries() -> list[dict]:
     """Sidebar rows for every session, newest first, from the index alone:
-    no session file is opened for the list."""
+    no session file is opened for the list. ``folderMissing`` marks a
+    session whose folder is no longer on disk (moved or deleted).
+    ``lastMessageAt`` is the time of the newest user or assistant message
+    ('' for a session with none)."""
+    exists: dict[str, bool] = {}
+
+    def missing(path: str) -> bool:
+        if not path:
+            return False
+        if path not in exists:
+            exists[path] = os.path.isdir(path)
+        return not exists[path]
+
     with _get_conn() as conn:
         rows = conn.execute(
             """
             SELECT id, title, custom_title, generated_title, created_at, updated_at,
-                   workspace_path, pinned, archived, segment_count, chat_count
+                   workspace_path, pinned, archived, segment_count, chat_count,
+                   last_message_at
             FROM sessions ORDER BY updated_at DESC
             """
         ).fetchall()
@@ -276,8 +309,10 @@ def list_session_summaries() -> list[dict]:
             "segmentCount": int(r["segment_count"] or 0),
             "chatCount": int(r["chat_count"] or 0),
             "workspacePath": r["workspace_path"] or "",
+            "folderMissing": missing(r["workspace_path"] or ""),
             "pinned": bool(r["pinned"]),
             "archived": bool(r["archived"]),
+            "lastMessageAt": r["last_message_at"] or "",
         }
         for r in rows
     ]
@@ -694,19 +729,18 @@ def ensure_cron_inbox() -> str:
     return CRON_INBOX_ID
 
 
-def record_session_workspace(session_id: str, path: str) -> None:
-    """Remember the folder a session's chat turn ran in, which the sidebar's
-    "Open workspace in" opens. This is the field's only writer: client saves
-    never touch it. It writes only on a change, leaves updated_at alone, and
-    never stores a session, so an id with no stored session records nothing.
-    The session's home folder does not move with it
-    (server/infrastructure/session_paths.py)."""
+def move_stored_session(session_id: str, folder: str) -> Session:
+    """Move a stored session to ``folder`` ("" for no folder) with all of its
+    files (session_paths.move_session) and index it again. Returns the moved
+    session. The caller makes sure no turn of the session runs."""
     with session_store.locked(session_id):
+        if load_session(session_id) is None:
+            raise FileNotFoundError(f"No stored session {session_id}")
+        session_paths.move_session(session_id, folder)
         session = load_session(session_id)
-        if session is None or session.workspace_path == path:
-            return
-        session.workspace_path = path
-        store_session(session)
+        with _get_conn() as conn:
+            _index_row(conn, session)
+    return session
 
 
 def update_session(session_id: str, change) -> Session | None:
@@ -864,20 +898,26 @@ def _upsert_session(
     chat_history_frontend: list,
     speaker_names: dict,
     history_rev: int = 0,
+    folder: str = "",
+    model_settings: dict | None = None,
 ) -> SaveResult:
     """Store a client save, merging backend-owned UI-only chat_history rows
     (e.g. cron_event entries appended by the cron daemon) into the
     frontend's submitted chat history so they survive the save.
 
     Only the client's own fields are written. The rest of the session is the
-    server's (the folder record_session_workspace keeps, the sidebar flags)
-    and stays as stored.
+    server's (its folder, which is where its file is, and the sidebar flags)
+    and stays as stored. ``folder`` is used only by the first save, which
+    makes the session's home.
 
     ``updated_at`` is taken only when the save changes the session. The
     client re-saves every open session with its clock as updatedAt (on a
     timer, on switch, eviction and unload), so storing it unconditionally
     moved an untouched old session into Today just for being opened. A save
     that changes nothing writes nothing.
+
+    ``model_settings`` only fills the keys the stored session lacks
+    (session_settings.filled), and a fill alone never moves ``updated_at``.
 
     ``history_rev`` is the version count of the chat history the client
     held when it sent the save. A lower count than the stored one means the
@@ -942,15 +982,23 @@ def _upsert_session(
             "chat_history": merged_history,
             "speaker_names": speaker_names,
         }
-        if stored is None:
-            session = new_session(session_id, now=created_at)
-        elif all(getattr(stored, name) == value for name, value in written.items()):
+        settings = session_settings.filled(stored.model_settings if stored else {}, model_settings)
+        edited = stored is None or any(getattr(stored, n) != v for n, v in written.items())
+        if not edited and settings is None:
             return SaveResult(stale, revs)
+        if stored is None:
+            # The first save makes the session's home: the folder the client
+            # started it in ("" for none). Later saves never move it.
+            session = new_session(session_id, now=created_at)
+            session.workspace_path = folder
         else:
             session = stored
-        for name, value in written.items():
-            setattr(session, name, value)
-        session.updated_at = updated_at
+        if edited:
+            for name, value in written.items():
+                setattr(session, name, value)
+            session.updated_at = updated_at
+        if settings is not None:
+            session.model_settings = settings
         store_session(session)
         return SaveResult(stale, revs)
 
@@ -988,7 +1036,6 @@ def _delete_session_sync(session_id: str) -> None:
         # Costs tab and the budget caps read, and a deleted session's calls
         # were still billed. They show as "Deleted session" there.
         conn.execute("DELETE FROM attachments WHERE session_id = ?", (session_id,))
-        conn.execute("DELETE FROM grounding WHERE session_id = ?", (session_id,))
 
     # The texts the assistant's writes kept for the diff dialog
     # (server/workspace/edits.py) are part of the session too: those of the

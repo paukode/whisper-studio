@@ -1,15 +1,15 @@
 """Code tools: the linters and language servers the app runs for the assistant
 and for the code editor.
 
-- ``commands``: how each tool is launched. The status probe, the assistant's
-  ``Diagnostics``, the check after every Python write and the editor's
-  language-server proxy all take their command from here, so what the Code
-  tools page reports is what actually runs.
+- ``commands``: how each tool is launched, which project a file belongs to,
+  and whether the project's own ESLint and Prettier or the app's own copies
+  (``code-tools/``) run. Diagnostics, the check after every write, the
+  turn-end checks and the editor's language-server proxy all take their
+  command from here.
 - ``ruff``: Python checks for the assistant (diagnostics and the post-write
   check, fix and format).
-- ``eslint``: JS/TS checks for the assistant with the workspace's own ESLint.
-- ``turn_checks``: the ``code_checks`` switch (off by default) that every run on
-  the assistant's code is behind, and the checks a chat turn can end with.
-- ``status``: ``GET /api/code-tools/status`` for Settings > Tools and
-  automation > Code tools.
+- ``eslint``: JS/TS checks for the assistant.
+- ``after_write``: the check, fix and format after every code file the
+  assistant writes in a project.
+- ``turn_checks``: the checks a chat turn that changed code can end with.
 """

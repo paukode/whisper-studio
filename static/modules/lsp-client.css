@@ -1,17 +1,12 @@
-/* LSP status indicator and the Code tools settings */
+/* LSP status indicator */
 
 /* Status bar LSP indicator */
 .ws-lsp-status {
     display: inline-flex; align-items: center; gap: 4px;
-    font-size: var(--fs-caption); cursor: pointer; padding: 0 4px;
+    font-size: var(--fs-caption); cursor: default; padding: 0 4px;
     border-radius: 3px;
 }
 .ws-lsp-status:hover { background: var(--bg-secondary); }
-/* A failed server's pill is a button to Settings > Code tools. */
-button.ws-lsp-status {
-    border: none; background: none; color: inherit; font-family: inherit;
-}
-
 .ws-lsp-dot {
     width: 6px; height: 6px; border-radius: 50%;
     background: var(--text-muted);
@@ -23,26 +18,4 @@ button.ws-lsp-status {
 @keyframes lsp-pulse {
     0%, 100% { opacity: 1; }
     50% { opacity: 0.3; }
-}
-
-/* Settings > Tools and automation > Code tools (CodeToolsPanel.tsx) */
-.code-tool-name {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
-}
-/* The row's "?" opens its tip across the row, not from the button: a tip as
-   wide as the default would run past the panel's edge in a narrow dialog. */
-.code-tool-name { position: relative; }
-.code-tool-name .help-tip { position: static; }
-.code-tool-name .help-tip-bubble { left: 0; right: 0; width: auto; max-width: none; }
-.code-tool-version {
-    font-weight: 400; color: var(--text-muted); font-size: var(--fs-caption);
-}
-.code-tool-state {
-    display: inline-flex; align-items: center; gap: 5px;
-    font-family: inherit; font-weight: 500; font-size: var(--fs-caption);
-    color: var(--text-muted);
-}
-.code-tool-command {
-    font-family: var(--font-mono); font-size: var(--fs-caption);
-    overflow-wrap: anywhere;
 }

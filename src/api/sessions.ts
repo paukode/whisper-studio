@@ -1,5 +1,5 @@
 import { get, post, put, del, patch, readErrorBody } from './client';
-import type { Session } from '@/types/session';
+import type { ModelSettings, Session } from '@/types/session';
 import type { VersionOp, VersionsOpBody, VersionsOpResult, VersionsPreview } from '@/types/versions';
 import {
   SessionSearchResponseSchema,
@@ -44,6 +44,13 @@ export interface SaveAnswer {
 
 export function updateSession(id: string, data: Partial<Session>): Promise<SaveAnswer> {
   return put<SaveAnswer>(`/api/sessions/${encodeURIComponent(id)}`, data);
+}
+
+/** Merge the given keys into the session's stored model settings. The
+ *  server validates them (400 with a reason), never moves the session's
+ *  updated time, and answers 404 when the session file does not exist yet. */
+export function patchSessionSettings(id: string, change: ModelSettings): Promise<unknown> {
+  return patch<unknown>(`/api/sessions/${encodeURIComponent(id)}/settings`, change);
 }
 
 /** End the server side of a session's turn: its stream slot, the paused turn
@@ -151,35 +158,10 @@ export async function bulkExportSessions(ids: string[]): Promise<{ blob: Blob; f
   return { blob: await resp.blob(), filename };
 }
 
-/** One passage behind a grounded answer, with its retrieval provenance:
- *  how it got into the prompt — an exact-term match ('keyword'), a semantic
- *  match ('semantic'), an entity named in the question ('entity'), or the
- *  graph hop off the matches ('related'). Entity/related passages carry the
- *  linking entity names for chips that deep-link into the index explorer. */
-export interface AnswerSource {
-  /** Workspace-relative path (display). */
-  path: string;
-  /** Absolute path (open/link target). */
-  abs: string;
-  /** The indexed workspace root — the index-explorer deep-link scope. */
-  ws?: string | null;
-  start_line?: number | null;
-  end_line?: number | null;
-  kind: 'keyword' | 'semantic' | 'entity' | 'related';
-  entities: string[];
-  snippet: string;
-}
-
-/** The passages behind one grounded answer, keyed by the grounding id the
- *  `grounding` SSE event carried. 404s (surfaced as a thrown ApiError) when
- *  the row was trimmed or the database cleared. */
-export function getAnswerSources(
-  sessionId: string,
-  groundingId: string,
-): Promise<{ id: string; sources: AnswerSource[] }> {
-  return get<{ id: string; sources: AnswerSource[] }>(
-    `/api/sessions/${encodeURIComponent(sessionId)}/grounding/${encodeURIComponent(groundingId)}`,
-  );
+/** Move a session to ``folder`` ('' for no folder) with all of its files.
+ *  Refused (409) while a turn, a card or a job of the session is open. */
+export function moveSession(id: string, folder: string): Promise<{ ok: boolean; workspacePath: string }> {
+  return post(`/api/sessions/${encodeURIComponent(id)}/move`, { path: folder });
 }
 
 export type WorkspaceApp = 'vscode' | 'kiro' | 'finder';

@@ -8,7 +8,7 @@ export const AppConfigResponseSchema = z.object({
   ultracode: z.boolean().optional().default(false),
   permission_mode: z.string().optional().default('default'),
   transcription_backend: z.enum(['whisper', 'streaming']).optional().default('streaming'),
-  // Where indexing/RAG capabilities run: cloud (Bedrock) | hybrid (per-capability) | local (on-device).
+  // Where models run: cloud (Bedrock) | hybrid (per-capability) | local (on-device).
   model_mode: z.enum(['cloud', 'hybrid', 'local']).optional().default('cloud'),
   // Per-capability backend overrides, consulted only in hybrid mode.
   backends: z.record(z.string(), z.string()).optional().default({}),

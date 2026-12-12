@@ -203,21 +203,6 @@ def claude_invoke_counts(response: dict, payload: dict, request_body: str, *, la
     return estimated_counts(len(request_body or ""), _anthropic_content_chars(payload))
 
 
-def input_billed_counts(response: dict, payload: dict, request_body: str) -> dict:
-    """Counts of one invoke_model call to a model that returns no generated
-    tokens (Cohere embed and rerank): Bedrock's input token-count header, the
-    payload's own ``meta.billed_units.input_tokens``, else characters / 4 of
-    the body posted. The output is zero: vectors and scores are not tokens."""
-    headers = ((response or {}).get("ResponseMetadata") or {}).get("HTTPHeaders") or {}
-    reported = _int(headers.get(_HEADER_KEYS["input_tokens"]))
-    if reported is None and isinstance(payload, dict):
-        billed = (payload.get("meta") or {}).get("billed_units") or {}
-        reported = _int(billed.get("input_tokens")) if isinstance(billed, dict) else None
-    if reported is not None:
-        return counts(reported, 0)
-    return counts(estimate_tokens(len(request_body or "")), 0, estimated=("input",))
-
-
 def _anthropic_content_chars(payload) -> int:
     total = 0
     for block in (payload or {}).get("content") or []:

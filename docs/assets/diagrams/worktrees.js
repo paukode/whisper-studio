@@ -15,7 +15,7 @@ WSDiagram.mount("worktrees-diagram", {
     { id: "w2", group: "worktrees", col: 1, row: 1, label: "Agent worktree", sub: ".whisper/worktrees/agent-<id>", desc: "Branch worktree-agent-<id>. After a clean finish, harvest applies its changes uncommitted. A run that stopped early keeps the worktree." },
     { id: "w3", group: "worktrees", col: 1, row: 2, label: "Terminal worktree", sub: "../<repo>-<branch>", desc: "A worktree next to the main checkout, on a new or existing branch. You merge its branch with git." },
     { id: "store", group: "repo", kind: "store", col: 2, row: 0.5, label: "Git object store", sub: ".git (shared)", desc: "One object database for the full repository. The commits of each worktree go into the same store. Git does not let two worktrees check out the same branch." },
-    { id: "main", group: "repo", col: 2, row: 2, label: "Main checkout", sub: "the connected workspace", desc: "The folder that all chat sessions use. It does not change until a merge or a harvest brings changes back." }
+    { id: "main", group: "repo", col: 2, row: 2, label: "Main checkout", sub: "the session folder", desc: "The folder that the chat sessions of the folder use. It does not change until a merge or a harvest brings changes back." }
   ],
   edges: [
     { from: "s1", to: "w1", label: "create" },

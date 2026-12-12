@@ -128,3 +128,75 @@ export async function syncWorkspaceStatus(): Promise<SyncOutcome> {
   ui.setWsConnected(Boolean(path), path || undefined);
   return 'applied';
 }
+
+/** The folder showSessionFolder was last asked to show, and the queue that
+ *  runs its requests one at a time. */
+let wantedFolder: string | null = null;
+let showQueue: Promise<void> = Promise.resolve();
+
+/**
+ * Show a session's folder in the workspace panel: connect it, or disconnect
+ * for a session with no folder. The session works in its own folder whatever
+ * the panel shows; this only keeps the panel on the folder of the session in
+ * view. Requests run in order, and one that a newer request replaced before
+ * it ran does nothing, so quick switches end on the last session's folder.
+ */
+export function showSessionFolder(folder: string): Promise<void> {
+  wantedFolder = folder;
+  showQueue = showQueue.then(() => (wantedFolder === folder ? applyFolder(folder) : undefined));
+  return showQueue;
+}
+
+/**
+ * Keep an open workspace panel on the folder of the session in view. A closed
+ * panel (no folder connected) stays closed: only Open workspace or the
+ * composer's folder button opens it. A collapsed panel still follows, so it
+ * shows the right folder when it is expanded.
+ */
+export function followSessionFolder(folder: string): Promise<void> {
+  wantedFolder = folder;
+  showQueue = showQueue.then(() =>
+    wantedFolder === folder && useUIStore.getState().wsConnected ? applyFolder(folder) : undefined,
+  );
+  return showQueue;
+}
+
+async function applyFolder(folder: string): Promise<void> {
+  const ui = useUIStore.getState();
+  const shown = ui.wsConnected ? ui.wsPath : '';
+  if (folder === shown) return;
+  if (!folder) {
+    await disconnectWorkspace();
+    return;
+  }
+  await settleWorkspaceOps();
+  try {
+    const data = await post<{ path: string; warnings?: string[] }>('/api/workspace/connect', { path: folder });
+    useUIStore.getState().setWsConnected(true, data.path);
+    reportConnectWarnings(data.warnings);
+  } catch (err) {
+    console.warn('Could not show the session folder:', err);
+    useUIStore.getState().addToast({
+      type: 'warning',
+      message: `Could not open ${folder}: ${err instanceof Error ? err.message : String(err)}`,
+      duration: 5000,
+    });
+  }
+}
+
+/** Ask for a folder with the native picker. Resolves to the folder, or null
+ *  when the user cancels (a failure shows a toast and resolves to null). */
+export async function pickFolder(): Promise<string | null> {
+  try {
+    const res = await fetch('/api/workspace/pick-folder');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = (await res.json()) as { path?: string | null };
+    return data.path || null;
+  } catch (err) {
+    useUIStore.getState().addToast({
+      type: 'error',
+      message: `Could not open the folder picker: ${err instanceof Error ? err.message : String(err)}`,
+    });
+    return null;
+  }
+}

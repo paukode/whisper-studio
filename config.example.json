@@ -88,11 +88,7 @@
     "local_max_output_chars": 24000,
     "engine": "auto"
   },
-  "feature_flags": {
-    "rag_hybrid_search": true,
-    "rag_query_rewrite": false,
-    "rag_reranker": false
-  },
+  "feature_flags": {},
   "cron_timezone": "",
   "cron_max_runs_per_job": 200,
   "cron_misfire_grace_sec": 3600,

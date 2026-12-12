@@ -96,7 +96,7 @@ def test_one_shot_local_engine_still_runs_in_local_mode(set_mode, cloud_clients,
 def test_one_shot_writer_off_runs_no_model(set_mode, cloud_clients, monkeypatch):
     from server.local import runtime as local_rt
 
-    cfg = set_mode("hybrid", backends={"index_llm": oneshot.OFF})
+    cfg = set_mode("hybrid", backends={"summary_llm": oneshot.OFF})
     assert oneshot.resolve_map_engine(cfg) == oneshot.OFF
 
     def no_local(*a, **k):
@@ -109,7 +109,7 @@ def test_one_shot_writer_off_runs_no_model(set_mode, cloud_clients, monkeypatch)
 
 
 def test_a_removed_on_device_writer_is_refused_not_sent_to_the_cloud(set_mode, cloud_clients):
-    cfg = set_mode("hybrid", backends={"index_llm": "local_removed_model"})
+    cfg = set_mode("hybrid", backends={"summary_llm": "local_removed_model"})
     with pytest.raises(RuntimeError, match="local_removed_model"):
         oneshot.resolve_map_engine(cfg)
     assert cloud_clients == []
@@ -146,11 +146,11 @@ def test_aux_refusal_matches_what_aux_one_shot_does(set_mode, cloud_clients, mon
     monkeypatch.setattr(oneshot, "_local_one_shot", lambda key, system, user, max_tokens: "ok")
     for mode in MODES:
         for key in ("haiku", "local_gemma"):
-            set_mode(mode, auxiliary_models={"query_rewrite": key})
-            refusal = aux.aux_refusal("query_rewrite")
+            set_mode(mode, auxiliary_models={"title": key})
+            refusal = aux.aux_refusal("title")
             if refusal:
                 with pytest.raises(cloud_guard.CloudRefused) as err:
-                    aux.aux_one_shot("query_rewrite", "s", "u", max_tokens=8)
+                    aux.aux_one_shot("title", "s", "u", max_tokens=8)
                 assert str(err.value) == refusal
             assert (refusal is not None) is (mode == "local" and key == "haiku")
     assert cloud_clients == []

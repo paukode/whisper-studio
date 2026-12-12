@@ -28,6 +28,7 @@ import { ACTIVITY_MIN_RUN, groupAgentTools, groupForActivity, isActivityEntry } 
 import { traceRuns, turnEntries } from '@/components/chat/turnEntries';
 import { APPROVED_ACTION_STATUS, answerApproval } from './approvalLeg';
 import { hasLiveStream, killSessionStream } from './streamControl';
+import { loadedSessions } from '@/test/loadedSessions';
 
 let finishAction: ((outcome: ApprovalOutcome) => void) | null = null;
 const executeApproval = vi.fn();
@@ -67,7 +68,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 describe('approval leg', () => {
   beforeEach(() => {
     for (const id of useRuntimeIndex.getState().liveIds) dropRuntime(id);
-    useSessionStore.setState({ currentSessionId: SID, liveSessions: {}, sessions: [], saveSession: vi.fn() } as never);
+    useSessionStore.setState({ currentSessionId: SID, liveSessions: loadedSessions(SID), sessions: [], saveSession: vi.fn() } as never);
     useUIStore.setState({ toasts: [] });
     executeApproval.mockReset().mockImplementation(
       () => new Promise<ApprovalOutcome>((resolve) => { finishAction = resolve; }),

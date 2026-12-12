@@ -146,7 +146,7 @@ DATA_DIR = data_root()
 WORKSPACE_CONFIG_PATH = os.path.join(DATA_DIR, "workspace_config.json")
 RECENT_WORKSPACES_PATH = os.path.join(DATA_DIR, "recent_workspaces.json")
 # Directories written to via the one-shot SaveFile flow (server/workspace/
-# state.py's record_save_location). Never 'connected' or 'indexed', this is
+# state.py's record_save_location). Never 'connected', this is
 # purely so a file saved this way stays clickable/revealable via /open-with
 # and /reveal afterward. See server/workspace/routes/os_integration.py.
 SAVE_LOCATIONS_PATH = os.path.join(DATA_DIR, "save_locations.json")

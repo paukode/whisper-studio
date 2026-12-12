@@ -65,7 +65,6 @@ export const BASE_SLASH_COMMANDS: SlashCommand[] = [
   { cmd: 'theme ', icon: 'moon', desc: 'Switch theme', options: ['auto', 'light', 'dark'], category: 'settings' },
   { cmd: 'ultracode ', icon: 'users', desc: 'Split the work across parallel agents (on/off/status)', options: ['on', 'off', 'status'], category: 'ai' },
   { cmd: 'workflow ', icon: 'graph', desc: 'Run a saved workflow by name', category: 'ai', needsText: true },
-  { cmd: 'workspace ', icon: 'folder', desc: 'Connect workspace', category: 'workspace' },
 ];
 
 export const HELP_CATEGORY_ORDER = ['general', 'ai', 'workspace', 'settings', 'debug'];

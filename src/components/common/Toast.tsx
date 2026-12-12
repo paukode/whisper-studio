@@ -1,4 +1,5 @@
 import { useEffect, useCallback, useRef } from 'react';
+import type { ToastAction } from '@/stores/uiStore';
 
 export interface ToastProps {
   id: string;
@@ -10,6 +11,7 @@ export interface ToastProps {
   count: number;
   leaving?: boolean;
   shownAt?: number;
+  action?: ToastAction;
   onClose: (id: string) => void;
 }
 
@@ -29,6 +31,7 @@ export const Toast: React.FC<ToastProps> = ({
   count,
   leaving,
   shownAt,
+  action,
   onClose,
 }) => {
   const progressRef = useRef<HTMLDivElement>(null);
@@ -72,6 +75,15 @@ export const Toast: React.FC<ToastProps> = ({
         {message}
       </span>
       {count > 1 && <span className="whisper-toast__count">&times;{count}</span>}
+      {action && (
+        <button
+          className="whisper-toast__action"
+          type="button"
+          onClick={() => { handleClose(); action.run(); }}
+        >
+          {action.label}
+        </button>
+      )}
       <button
         className="whisper-toast__close"
         onClick={handleClose}

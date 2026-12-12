@@ -3,7 +3,7 @@ import React, { useMemo } from 'react';
 /**
  * The bundled documentation site in the dock, served by the backend at
  * /docs-site (see server/main.py). Opened by the header's ? button (docs
- * home) and by #docspage= reference links in @docs answers (a specific page
+ * home) and by #docspage= reference links in chat answers (a specific page
  * and heading). Re-keyed by navRev so a repeat click on the same reference
  * re-navigates the frame even when page and anchor are unchanged.
  */

@@ -74,7 +74,7 @@ const FILE_VERBS: Record<string, [verb: string, base: string]> = {
 };
 
 const SEARCH_TOOLS = new Set([
-  'Grep', 'Glob', 'SemanticSearch', 'GraphQuery', 'ToolSearch', 'SessionSearch', 'WebSearch',
+  'Grep', 'Glob', 'ToolSearch', 'SessionSearch', 'WebSearch',
 ]);
 const LIST_TOOLS = new Set(['LS']);
 const COMMAND_TOOLS = new Set([

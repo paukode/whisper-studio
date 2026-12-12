@@ -1,11 +1,11 @@
 """Where a billed model call came from: the ``source`` of a cost-log row.
 
 Every writer names one of these, so the Costs tab can split spend by source
-and nothing lands in the log unlabelled. Two sources only label old rows and
+and nothing lands in the log unlabelled. Some sources only label old rows and
 take no new ones: ``unattributed`` for rows written before sources were
-recorded (migration 021), and ``activity_label`` for the model-written
-activity captions, which no longer exist (the activity rows are named by
-fixed text, with no model call).
+recorded (migration 021), ``activity_label`` for the model-written activity
+captions, which no longer exist (the activity rows are named by fixed text,
+with no model call).
 """
 
 from __future__ import annotations
@@ -23,14 +23,12 @@ SOURCE_LABELS: dict[str, str] = {
     "memory": "Memory",
     "compaction": "Compaction",
     "title": "Titles",
-    "query_rewrite": "Query rewrite",
     "classifier": "Auto-mode classifier",
     "explainer": "Permission explainer",
     "evaluator": "Goal evaluator",
     "activity_label": "Activity labels",
     "condensation": "Transcript condensation",
     "ocr": "OCR",
-    "index": "Workspace index",
     "buddy": "Buddy",
     "doctor": "Doctor checks",
     "unattributed": "Unattributed (recorded before sources)",

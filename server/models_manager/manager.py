@@ -4,8 +4,8 @@ Downloads run in a SUBPROCESS (``<venv python> -m server.models_manager.worker
 <key>``), not a thread: the ensure_* functions block inside huggingface_hub
 with no cancellation hook, and a thread can't be killed, terminating the
 worker process is a real, honest cancel. The worker calls the exact same
-ensure function the app itself uses (including GLiNER's backbone-tokenizer
-pre-cache), so a managed download is byte-for-byte the lazy first-use one.
+ensure function the app itself uses, so a managed download is byte-for-byte
+the lazy first-use one.
 
 State is poll-driven: there is no watcher thread. Every API call runs
 ``reap()`` first, which folds finished workers into terminal states (success

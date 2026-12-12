@@ -539,7 +539,7 @@ _registry.register(
     )
 )
 
-# The connected project's instructions and rules (~/.whisper/rules/<slug>/,
+# The project's instructions and rules (its folder under the data root,
 # server/whisper_md.py). Content-injected per request, but it only changes
 # when the user edits a file, so it belongs in the cached static block.
 _registry.register(

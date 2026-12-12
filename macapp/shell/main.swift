@@ -439,7 +439,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         window.title = "Whisper Studio"
         window.contentMinSize = NSSize(width: 1000, height: 700)
         window.backgroundColor = Self.pageCanvasColor
-        window.contentView = view
+        window.contentView = TitleBar.install(window: window, webView: view)
         window.center()
         window.setFrameAutosaveName("WhisperStudioMainWindow")
 

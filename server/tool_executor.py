@@ -654,9 +654,9 @@ async def execute_tool_batch(
             if _nested and not isinstance(output, AppRequest):
                 output = outside_content.frame_nested(output, tool_name, session_id, _reads)
             if is_app_request(output, APPROVAL):
-                from server.workspace.state import load_workspace_config
+                from server.workspace.state import connected_root
 
-                state.ws_root = load_workspace_config().get("path")
+                state.ws_root = connected_root()
                 state.ws_root_taken = True
             state.output = output
             state.side_effects = side_effects

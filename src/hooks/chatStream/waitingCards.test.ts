@@ -7,6 +7,7 @@ import { sendChatTurn } from '../useChatStream';
 import { SKIPPED_CARD_RESULT } from './skippedCards';
 import { closeWaitingCards, dropWaitingCards } from './waitingCards';
 import { sendWithWorkspaceRefs } from './workspaceFileTurn';
+import { loadedSessions } from '@/test/loadedSessions';
 
 const SID = 'waiting-sess';
 const chat = () => getChatStore(SID).getState();
@@ -49,7 +50,7 @@ beforeEach(() => {
     dropRuntime(id);
     useSessionStore.getState().dropLiveSession(id);
   }
-  useSessionStore.setState({ currentSessionId: SID, liveSessions: {}, sessions: [] });
+  useSessionStore.setState({ currentSessionId: SID, liveSessions: loadedSessions(SID), sessions: [] });
   vi.spyOn(globalThis, 'fetch').mockImplementation(async () => sseDone());
 });
 

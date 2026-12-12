@@ -99,13 +99,12 @@ def test_session_delete_drops_grants(tmp_path):
     import sqlite3
 
     from server import attachment_store
-    from server.infrastructure import grounding_store, sessions
+    from server.infrastructure import sessions
     from server.workflows.launch_policy import grant_session, is_session_granted
 
     sessions._ensure_db()
     with sqlite3.connect(sessions.DB_PATH) as conn:
         conn.executescript(attachment_store._TABLE_DDL)
-        conn.executescript(grounding_store._TABLE_DDL)
     grant_session("doomed", "h1")
     sessions._delete_session_sync("doomed")
     assert not is_session_granted("doomed", "h1")

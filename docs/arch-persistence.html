@@ -36,7 +36,7 @@
         on disk. A save writes the session file first, then its index row. The database also holds
         a family of companion tables (<em>session_costs</em> and <em>cron_runs</em> shown here,
         plus <em>agent_tasks</em>, <em>notifications</em>, <em>workflow_runs</em>,
-        <em>attachments</em>, <em>grounding</em>, and the session-search mirror), and the session
+        <em>attachments</em>, and the session-search mirror), and the session
         latch keeps the config of the first turn.</figcaption>
     </figure>
 
@@ -59,11 +59,17 @@ projects/
     <p>The name of a project folder is the name of the workspace folder and 8 characters from a
       hash of its full path. Thus two workspaces with the same folder name do not share a project
       folder. The rules folder of a workspace has the same name.</p>
-    <p>A session stays in one home. The home is the project folder of the workspace that was
-      connected when the app first stored the session. With no workspace connected, the home is
-      <code class="path">sessions/</code>. A subsequent change of workspace does not move the
-      session. The home is on disk (the
-      folder or the file of the session), so no database row says where a session is.</p>
+    <p>A session stays in one home. The home is the project folder of the folder that the user
+      selected when the session started. A session with no folder has its home in
+      <code class="path">sessions/</code>. A change of the connected workspace does not move the
+      session. Only a move ("Move to" in the sidebar, or <code>OpenFolder</code> in a turn) moves
+      the file and the folder of the session to a different home. The memory and the rules stay
+      with the project. The home is on disk, so no database row says where a session is.</p>
+    <p>Each turn of a session uses the folder of its home as its workspace. The chat route, the
+      cron runner and the headless runner bind this folder for the turn
+      (<code>bind_session_folder()</code> in <code class="path">server/workspace/state.py</code>).
+      Thus a session in the background continues in its own folder when the user connects a
+      different folder in the UI.</p>
     <div class="spec">
       <dt><code class="path">&lt;session-id&gt;.jsonl</code></dt><dd>The session: its metadata, its transcript segments and its chat history. See <a href="#session-file">The session file</a>.</dd>
       <dt><code class="path">&lt;session-id&gt;/scratch/</code></dt><dd>The scratch folder of the session, where the file tools work when no workspace is connected.</dd>
@@ -85,12 +91,52 @@ projects/
     <p>The metadata line holds the id, the title and its two flags, and the timestamps. It also
       holds the workspace path, the <code>pinned</code> and <code>archived</code> flags, the
       speaker names, and <code>historyRev</code>, the version count of the chat history (see
-      <a href="#message-versions">Message versions</a>). Each chat row has a stable
+      <a href="#message-versions">Message versions</a>). It also holds
+      <code>modelSettings</code>, the model settings of the session (see
+      <a href="#model-settings">The model settings of a session</a>). Each chat row has a stable
       <code>id</code>. The frontend chat store gives an id to each row that it adds. The server
       gives an id to each row that it writes without one, before it sends the row to a live
       client. A save writes the whole file to a temporary file and then moves it into place. Thus
       a reader gets the old file or the new file, not a part of a file. A write does not replace a
       file that the app cannot read as a session.</p>
+
+    <h3 id="model-settings">The model settings of a session</h3>
+    <p>Each session owns its model, its cloud thinking level, its on-device thinking level and its
+      Ultracode switch. The metadata line keeps them in <code>modelSettings</code>
+      (<code class="path">server/infrastructure/session_settings.py</code>). A missing key is
+      unset. <code>GET /api/sessions/{id}</code> returns the object. The session list does not
+      contain it.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Key</th><th>Value</th></tr></thead>
+      <tbody>
+        <tr><td><code>model</code></td><td>The key of a chat model, a string that is not empty.</td></tr>
+        <tr><td><code>effortLevel</code></td><td>The cloud thinking level.</td></tr>
+        <tr><td><code>localThinkingLevel</code></td><td>The on-device thinking level: <code>none</code>, <code>low</code>, <code>medium</code>, <code>high</code> or <code>max</code>.</td></tr>
+        <tr><td><code>ultracode</code></td><td>The Ultracode switch, <code>true</code> or <code>false</code>.</td></tr>
+      </tbody>
+    </table></div>
+    <p>Three writers change the settings. A change of the settings does not move
+      <code>updated_at</code>, so the order of the sidebar stays the same.</p>
+    <ul>
+      <li><b>The picker of the session</b> sends <code>PATCH /api/sessions/{id}/settings</code>. The
+        body is a part of the <code>modelSettings</code> object. The route examines each value and
+        answers <code>400</code> with the reason for a bad value. It merges only the given keys
+        under the lock of the session. It answers <code>404</code> when there is no session file
+        yet. The first save of the session then stores the settings.</li>
+      <li><b>A save</b> (<code>PUT /api/sessions/{id}</code> and the unload beacon) can contain
+        <code>modelSettings</code>. The save only fills the keys that the stored session does not
+        have. It does not change a stored key.</li>
+      <li><b>A branch</b> copies the settings of its source session. A portable export writes them,
+        and an import reads them back and examines each value.</li>
+    </ul>
+    <p>The latest selection is the last selection in any session. The browser storage keeps the
+      model (<code>whisper.selectedModel</code>) and the on-device level
+      (<code>whisper.localThinkingLevel</code>). The configuration keys <code>effort_level</code>
+      and <code>ultracode</code> keep the cloud level and the switch. A new session starts with
+      the latest selection.</p>
+    <p>A session from a version before this field has no settings. The app shows the latest
+      selection for it. The session stores that selection at its next turn, or at the next change
+      in its picker.</p>
     <h2 id="one-database">The database: WAL mode</h2>
     <p>Every connection is opened through a small context manager in
       <code class="path">server/infrastructure/sessions.py</code> that sets three pragmas on the way
@@ -155,9 +201,10 @@ projects/
       <dt><code class="path">id</code></dt><dd>Primary key. A UUID for user sessions, or the fixed sentinel <code>__cron_inbox__</code> for the pinned Scheduled Reports inbox.</dd>
       <dt><code class="path">title</code>, <code class="path">custom_title</code>, <code class="path">generated_title</code></dt><dd>The display title plus two flags recording whether the user renamed it or the app auto-generated it.</dd>
       <dt><code class="path">created_at</code>, <code class="path">updated_at</code></dt><dd>ISO-8601 UTC timestamps. The list query sorts by <code>updated_at DESC</code>, and an index backs that sort.</dd>
-      <dt><code class="path">workspace_path</code></dt><dd>The folder this session's latest chat turn ran in, recorded by the server as the turn's stream closes (<code>record_session_workspace()</code>), and empty until a turn runs with a workspace connected. It is read through the turn's workspace latch, so a folder the turn connected itself counts, while a turn whose folder the user let go of mid-turn records nothing. A turn with none connected keeps the last one, and client saves never write it. The sidebar's "Open workspace in" opens it, reading the path from the server, never the client. This path does not decide the project folder of the session.</dd>
+      <dt><code class="path">workspace_path</code></dt><dd>The folder of the session. The server reads it from the home of the session (<code>session_paths.folder_of_home()</code>), and an empty value means no folder. A client save sets it only on the first save, which makes the home. After that, only <code>POST /api/sessions/&lt;id&gt;/move</code> changes it. The sidebar groups the sessions by this folder. The list also gives <code>folderMissing</code>, which is true when the folder is not on disk.</dd>
       <dt><code class="path">pinned</code>, <code class="path">archived</code></dt><dd>Sidebar flags. Pinned floats to the top; archived hides from the default list.</dd>
       <dt><code class="path">segment_count</code>, <code class="path">chat_count</code></dt><dd>The number of transcript segments and of chat rows in the file, for the session list.</dd>
+      <dt><code class="path">last_message_at</code></dt><dd>The timestamp of the newest user or assistant message, or an empty value when the session has no message. The value is the timestamp as the message row stores it. Each save of the session writes it again from the chat history (<code>sessions.last_message_at()</code>). The list gives it as <code>lastMessageAt</code>, an empty string for a session with no message. The sidebar uses it for the "Last message" date and sort. Only a new message changes it. A rename, a flag change or a model change does not change it. Migration 037 reads it from the files for the rows that an older version made.</dd>
     </dl>
     <p>The app keeps the index in agreement with the files in three ways:</p>
     <ul>
@@ -181,7 +228,9 @@ projects/
       out from under an in-flight chat. The latch solves this. On the first turn,
       <code>latch_session()</code> in <code class="path">server/infrastructure/config.py</code>
       snapshots a fixed set of fields and reuses that snapshot for every later turn in the session.
-      Changing Settings afterward affects new sessions, not this one.</p>
+      Changing Settings afterward affects new sessions, not this one. The latched model, effort
+      level and Ultracode switch are the last fallback of a turn. The route first reads the request
+      body, then the <a href="#model-settings">model settings of the session</a>.</p>
     <p>The latched fields are:</p>
     <ul>
       <li><code>default_chat_model</code> and <code>chat_models</code>: which model runs, and the enabled set.</li>
@@ -242,7 +291,7 @@ projects/
       <a href="arch-chat-pipeline.html">Chat &amp; tool orchestration</a> for the compaction path.</p>
 
     <h2 id="companion-tables">The companion tables</h2>
-    <p>Eight other tables share the same database file. Most are created by a numbered migration.
+    <p>Seven other tables share the same database file. Most are created by a numbered migration.
       The session-search mirror is created inline by its own module
       instead, which is also what lets a test database bootstrap without running migrations.</p>
     <div class="table-wrap"><table>
@@ -254,7 +303,6 @@ projects/
         <tr><td><code>notifications</code></td><td>One row per notification</td><td>An id, <code>session_id</code>, a free-form <code>source</code> slug (<code>chat</code>, <code>agent</code>, <code>cron</code>, and app-originated sources such as "app", "model-download" and "recording"), <code>title</code>, <code>message</code>, <code>status</code>, a <code>read_at</code> stamp, a <code>hidden_at</code> stamp (per-row hide and "Clear all" soft-hide instead of deleting; hidden rows are excluded from the list and the unread count), and a <code>count</code> for tight-loop dedupe (identical toasts firing within seconds collapse into one row instead of spamming the bell). The durable log written by <code>Notify</code> and app-side toasts; exposed at <code>/api/notifications</code> and surfaced by the header bell.</td></tr>
         <tr><td><code>workflow_runs</code></td><td>One row per workflow run</td><td><code>run_id</code>, <code>name</code>, <code>session_id</code>, a <code>status</code> lease, the phase list, and a <code>budget_tokens</code> cap, and a token ledger for the <a href="arch-ultracode.html">ultracode workflow runtime</a>.</td></tr>
         <tr><td><code>attachments</code></td><td>One row per uploaded/analyzed file</td><td><code>id</code>, <code>session_id</code>, <code>kind</code>, <code>filename</code>, <code>media_type</code>, extracted <code>text</code> / <code>outline</code> / <code>sections</code>, <code>created</code> and <code>last_used</code> timestamps. Durable session-scoped attachment storage (migration 011); see <a href="#attachments">Attachments</a> below.</td></tr>
-        <tr><td><code>grounding</code></td><td>One row per grounded turn</td><td><code>id</code>, <code>session_id</code>, <code>created_at</code>, and the retrieved <code>sources</code> as JSON (path, line range, retrieval kind, matched entities, snippet). Backs the answer-sources panel the grounding chip opens; capped at <code>MAX_PER_SESSION</code> (500) rows per session, oldest trimmed. Migration 018; see <a href="arch-index.html#chat-integration">Index / GraphRAG &amp; search</a>.</td></tr>
         <tr><td><code>session_messages_fts</code> and <code>session_fts_state</code></td><td>One FTS5 row per indexed message, segment, or title; one state row per session</td><td>The full-text mirror behind the sidebar's "Search message content" and the model's <code>SessionSearch</code> tool. The virtual table carries <code>session_id</code>, <code>msg_index</code>, <code>role</code> and the indexed <code>text</code>; the state table assigns each session a numeric slot. Every row's rowid is derived from that slot plus the message index, so a save rewrites only the rows that changed and a delete is a rowid-range delete rather than a table scan. Created inline by <code class="path">server/infrastructure/session_fts.py</code> and rebuilt by migrations 019, 020 and 025.</td></tr>
       </tbody>
     </table></div>
@@ -319,7 +367,6 @@ projects/
         <tr><td>015</td><td><code class="path">015_workflow_effort_label.py</code></td><td>Adds <code>workflow_runs.effort_label</code>, so a resume does not have to guess what a run was launched at.</td></tr>
         <tr><td>016</td><td><code class="path">016_workflow_workspace_path.py</code></td><td>Adds <code>workflow_runs.workspace_path</code>, pinning a run to one repo so switching workspaces mid-run cannot redirect its later agents.</td></tr>
         <tr><td>017</td><td><code class="path">017_rewrite_data_paths.py</code></td><td>Rewrites the absolute prefixes recorded in <code>attachments.source_path</code> and <code>agent_tasks.output_path</code> after user data moved to <code class="path">~/.whisper</code>, so the rows keep resolving. A no-op in a source install and on a re-run. See <a href="#two-roots">Two roots</a>.</td></tr>
-        <tr><td>018</td><td><code class="path">018_add_grounding.py</code></td><td>Creates the <code>grounding</code> table, so the passages behind a grounded answer survive the turn that produced them.</td></tr>
         <tr><td>019</td><td><code class="path">019_add_session_search_fts.py</code></td><td>Creates the FTS5 mirror of session messages and backfills it from existing rows, so <code>SessionSearch</code> works on history that predates the table.</td></tr>
         <tr><td>020</td><td><code class="path">020_session_search_rowid_ranges.py</code></td><td>Rebuilds that mirror with per-session rowid ranges, so a save rewrites only the rows that changed instead of a session's whole index.</td></tr>
         <tr><td>021</td><td><code class="path">021_cost_rows_source_and_provenance.py</code></td><td>Adds <code>source</code>, <code>count_source</code>, <code>estimated_fields</code> and <code>count_detail</code> to <code>session_costs</code>, labels existing rows from what they show, and moves the duplicate <code>&lt;key&gt;_agent</code> / <code>_subagent</code> rollups (every agent round was already recorded) to <code>session_costs_rollup_backup</code>, a table nothing reads. A rollup with no rounds behind it stays, relabelled to its base model.</td></tr>
@@ -334,6 +381,9 @@ projects/
         <tr><td>032</td><td><code class="path">032_job_vocabulary.py</code></td><td>Changes the stored jobs and agent records to the one job vocabulary. A task row with the status <code>stopped</code> or <code>interrupted</code> gets the status <code>killed</code>. The agent journals and the saved agent reports get the new stop reasons. The migration reads all the records of a file before it writes the file. If one record is not valid JSON, the migration writes the path of the file to the log and does not change the file. The later migrations do not change that file. The migration continues with the other files.</td></tr>
         <tr><td>033</td><td><code class="path">033_split_ultracode_switch.py</code></td><td>Converts the stored values of the versions in which <code>ultracode</code> was a thinking level. A saved <code>effort_level</code> of <code>"ultracode"</code> becomes <code>"max"</code>, and the Ultracode switch becomes on. The migration changes <code class="path">config.user.json</code>, the <code>effort_label</code> of the workflow run rows, and the stored turn settings of each session file and each versions file. Each other stored turn settings object gets <code>ultracode: false</code>. A second run changes nothing. This migration is the one exception to the rule that startup does not write <code class="path">config.user.json</code>.</td></tr>
         <tr><td>034</td><td><code class="path">034_repair_stored_history.py</code></td><td>Repairs stored history after migrations 031 and 032. It gives an id to each stored chat row that has no id. An install that ran a development build has such rows, because that build used the number 031 for a different migration. It also gives the new stop reasons to the agent reports in each versions file and in the journal of a versions operation that did not finish. A row that has an id keeps it. A file that the migration cannot read stays as it is. A second run changes nothing.</td></tr>
+        <tr><td>035</td><td><code class="path">035_session_folder_from_home.py</code></td><td>Sets the folder of each indexed session to the folder of its home. Before this change, the row kept the folder of the last turn, which was not always the home. A second run changes nothing.</td></tr>
+        <tr><td>036</td><td><code class="path">036_remove_index.py</code></td><td>Removes the data of the folder index, because the app no longer has this feature. It deletes the <code>grounding</code> table, the index databases in <code class="path">storage/index/</code>, the docs index, and the weights of the index models (<code>qwen3-embedding-0.6b</code>, <code>qwen3-reranker-0.6b</code>, <code>gliner-large-v2.5</code>, <code>gliner2-large-v1</code>). It also unloads and deletes the LaunchAgent <code>com.whisperstudio.indexrefresh</code>. Cost rows of the sources <code>index</code> and <code>query_rewrite</code> change to <code>unattributed</code>. If the migration cannot remove a file, it writes the error to the log, and the app starts. A second run changes nothing.</td></tr>
+        <tr><td>037</td><td><code class="path">037_session_last_message_at.py</code></td><td>Adds the <code>last_message_at</code> column to <code>sessions</code> if the column is not there. For each row with an empty value, it reads the session file and writes the timestamp of the newest user or assistant message. A row keeps an empty value when the session has no message, or when the migration cannot read the file. The migration writes a warning to the log for a file that it cannot read. A second run changes nothing.</td></tr>
       </tbody>
     </table></div>
     <p>Two of these carry an instructive pattern. Migrations 014, 015 and 016 each widen a table whose
@@ -435,7 +485,8 @@ projects/
           stored row and answers <code>stale: true</code>. Thus an old copy of a question card
           does not remove a stored answer.</p>
         <p>It writes only the client's own fields: the title and its flags, <code>segments</code>,
-          <code>chat_history</code>, and <code>speaker_names</code>. The other fields are the
+          <code>chat_history</code>, and <code>speaker_names</code>. It fills the missing keys of
+          <code>modelSettings</code>, and a fill alone does not move <code>updated_at</code>. The other fields are the
           server's (the recorded <code>workspace_path</code>, the sidebar flags), and a save
           leaves them as stored. The same set of fields decides whether a save changed anything.
           A save that changes nothing writes nothing, so the stored <code>updated_at</code>
@@ -459,8 +510,8 @@ projects/
       <code class="path">server/infrastructure/sessions.py</code>). It does these steps:</p>
     <ul>
       <li>It removes the index row, the session's part of the search mirror (by rowid range,
-        with <code>session_fts.drop_session</code>), and the <code>attachments</code> and
-        <code>grounding</code> rows of the session.</li>
+        with <code>session_fts.drop_session</code>), and the <code>attachments</code> rows of the
+        session.</li>
       <li>It removes the stored edit texts of the diff dialog
         (<code>forget_session_edits</code>). This includes the edits of the earlier versions in
         <code class="path">versions.json</code>.</li>
@@ -609,7 +660,8 @@ projects/
     <h2 id="export-import">Session export &amp; import</h2>
     <p>A session can also leave the app as a portable file, independent of the copy that
       <code>/branch</code> makes in the app. The export format is not the stored session file. The format is <b>newline-delimited JSON (JSONL)</b>: one
-      <code>export_meta</code> line (session id, title, export timestamp, speaker names), then one
+      <code>export_meta</code> line (session id, title, export timestamp, speaker names, and the
+      model settings of the session in <code>model_settings</code>), then one
       <code>segment</code> line per transcript segment, then one <code>message</code> line per
       <code>chat_history</code> entry. <code>_session_export_lines()</code> in
       <code class="path">server/infrastructure/sessions_routes.py</code> builds this once and is shared
@@ -626,8 +678,9 @@ projects/
     </table></div>
     <p>Both import routes funnel through the same <code>_insert_imported_session()</code> helper, so a
       single-file import and a bulk-import entry produce an identical new session. Because the
-      format only carries <code>segments</code>, <code>chat_history</code>, and <code>speaker_names</code>,
-      an import is a fresh session: cost rows, attachments, grounding sources, and cron bindings from the
+      format only carries <code>segments</code>, <code>chat_history</code>, <code>speaker_names</code>,
+      and the model settings,
+      an import is a fresh session: cost rows, attachments, and cron bindings from the
       source session are not part of the portable file and do not travel with it. The backend-owned
       rows inside <code>chat_history</code> do travel, since they are just entries in that array, so a
       re-imported session still renders its cron cards and agent reports.</p>
@@ -637,7 +690,8 @@ projects/
       <code>"ultracode"</code> becomes <code>"max"</code> with <code>ultracode: true</code>, and
       turn settings with no <code>ultracode</code> value get <code>ultracode: false</code>. The
       import removes turn settings that the app cannot send again, and the answer then uses the
-      settings of the composer.</p>
+      settings of the session. The import keeps only the valid keys of
+      <code>model_settings</code> as the <code>modelSettings</code> of the new session.</p>
     <p>Both routes also take a Claude Code transcript, recognised by content:
       <code>_parse_session_export()</code> reads up to the first line that tells the formats apart
       (an <code>export_meta</code> line means an export; a <code>sessionId</code>, or a message with
@@ -668,10 +722,10 @@ projects/
       <dt><code class="path">server/infrastructure/session_versions_routes.py</code></dt><dd>The <code>/api/sessions/{id}/versions/*</code> routes: the preview, the operations, and the stop of the work of the removed rows.</dd>
       <dt><code class="path">server/workspace/rewind.py</code></dt><dd>The rewind store: one entry for each file write, and the undo and the restore of the writes.</dd>
       <dt><code class="path">server/infrastructure/sessions_routes.py</code></dt><dd>The <code>/api/sessions/*</code> REST surface, including <code>/branch</code> and the export/import routes above.</dd>
+      <dt><code class="path">server/infrastructure/session_settings.py</code></dt><dd>The model settings of a session. It examines each value, and it does the fill of a save and the merge of <code>PATCH /api/sessions/{id}/settings</code>. It also gives the fallback order of a turn.</dd>
       <dt><code class="path">server/infrastructure/config.py</code></dt><dd><code>latch_session()</code> / <code>unlatch_session()</code> and the set of latched fields.</dd>
       <dt><code class="path">server/infrastructure/paths.py</code></dt><dd>The single owner of on-disk locations: <code>app_home()</code> and <code>user_root()</code>, <code>storage_root()</code> / <code>data_root()</code> / <code>models_root()</code>.</dd>
       <dt><code class="path">server/infrastructure/session_fts.py</code></dt><dd>The FTS5 mirror: the slot and rowid scheme, the incremental reindex on every save, and the search used by both the sidebar and the tool.</dd>
-      <dt><code class="path">server/infrastructure/grounding_store.py</code></dt><dd>Per-session persistence of each grounded turn's retrieved passages, with the 500-row cap.</dd>
       <dt><code class="path">server/agents/journal.py</code></dt><dd>The on-disk agent record, in the <code class="path">subagents/</code> folder of the session. It is deliberately not a SQLite table.</dd>
       <dt><code class="path">server/attachment_store.py</code></dt><dd>The <code>attachments</code> table's binding, 30-day sliding retention, and GC.</dd>
       <dt><code class="path">server/migrations/runner.py</code></dt><dd>Discovers, orders, and applies migrations; tracks applied versions in <code>schema_version</code>.</dd>
@@ -686,7 +740,6 @@ projects/
         <a href="arch-costs.html">Cost tracking &amp; budgets</a> (who writes <code>session_costs</code>),
         <a href="arch-agent-recorder.html">The agent flight recorder</a> (who writes
         <code>agent_report</code> rows and the on-disk journals),
-        <a href="arch-index.html">Index / GraphRAG &amp; search</a> (who writes <code>grounding</code>),
         and <a href="arch-extraction.html">Attachment extraction</a> (who writes <code>attachments</code>).</p></div>
     </div>
   </main>

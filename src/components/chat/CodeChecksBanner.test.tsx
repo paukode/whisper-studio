@@ -47,12 +47,11 @@ describe('CodeChecksBanner', () => {
       results: FILES.map((path) => ({ path, tool: 'ruff', issues: 0, text: 'no issues' })),
       issues: 0,
       report: '',
-      enabled: true,
     });
     render(<CodeChecksBanner />);
     fireEvent.click(screen.getByRole('button', { name: 'Run checks' }));
     await waitFor(() => expect(offer()).toBeNull());
-    expect(api.post.mock.calls[0].slice(0, 2)).toEqual(['/api/code-tools/check', { files: FILES }]);
+    expect(api.post.mock.calls[0].slice(0, 2)).toEqual(['/api/code-tools/check', { files: FILES, session_id: SID }]);
     expect(sendChatTurn).not.toHaveBeenCalled();
   });
 
@@ -62,11 +61,10 @@ describe('CodeChecksBanner', () => {
       results: [{ path: FILES[0], tool: 'ruff', issues: 2, text: 'ruff: 2 issues' }],
       issues: 2,
       report,
-      enabled: true,
     });
     render(<CodeChecksBanner />);
     fireEvent.click(screen.getByRole('button', { name: 'Run checks' }));
-    await waitFor(() => expect(sendChatTurn).toHaveBeenCalledWith(report));
+    await waitFor(() => expect(sendChatTurn).toHaveBeenCalledWith(report, { sessionId: SID }));
     expect(offer()).toBeNull();
   });
 
@@ -76,7 +74,7 @@ describe('CodeChecksBanner', () => {
     render(<CodeChecksBanner />);
     fireEvent.click(screen.getByRole('button', { name: 'Run checks' }));
     useSessionStore.setState({ currentSessionId: 'sess-other' });
-    finish!({ results: [], issues: 1, report: 'one issue', enabled: true });
+    finish!({ results: [], issues: 1, report: 'one issue' });
     await waitFor(() => expect(api.post).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 0));
     expect(sendChatTurn).not.toHaveBeenCalled();

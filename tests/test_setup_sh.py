@@ -116,10 +116,8 @@ def test_no_data_root_passes():
 
 def _run_venv_python_check(python: str) -> subprocess.CompletedProcess:
     """_require_venv_python from setup.sh against the given interpreter."""
-    script = (
-        _function("_python_loads_extensions")
-        + _function("_require_venv_python")
-        + f'_require_venv_python "{python}" "ADVICE"\necho reached\n'
+    script = _function("_require_venv_python") + (
+        f'_require_venv_python "{python}" "ADVICE"\necho reached\n'
     )
     return _bash(script, {"PATH": "/usr/bin:/bin"})
 
@@ -147,19 +145,6 @@ def test_a_python_that_is_not_3_13_is_refused(tmp_path):
     assert out.stderr.strip() == f"ERROR: {python} is not Python 3.13. ADVICE"
 
 
-def test_a_python_that_cannot_load_sqlite_extensions_is_refused(tmp_path):
-    """No quiet switch to a slower vector search: the index needs sqlite-vec."""
-    python = tmp_path / "bin" / "python3"
-    _stand_in(python, '[ "$1" = - ] && exit 1\nexit 0')
-
-    out = _run_venv_python_check(str(python))
-
-    assert out.returncode == 1
-    assert out.stderr.strip() == (
-        f"ERROR: {python} cannot load SQLite extensions, which the index needs (sqlite-vec). ADVICE"
-    )
-
-
 def test_a_missing_python_is_refused():
     out = _run_venv_python_check("")
 
@@ -170,7 +155,7 @@ def test_a_missing_python_is_refused():
 @pytest.mark.skipif(sys.version_info[:2] != (3, 13), reason="the check accepts only Python 3.13")
 def test_the_checks_accept_this_tests_own_interpreter():
     """The embedded Python snippets are valid: the suite's own arm64 3.13
-    interpreter (built to load SQLite extensions) passes all three checks."""
+    interpreter passes both checks."""
     out = _run_venv_python_check(sys.executable)
 
     assert out.returncode == 0, out.stderr

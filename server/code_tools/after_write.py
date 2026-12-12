@@ -1,21 +1,22 @@
 """Fix and format the assistant's code right after a write, and tell only the
 model what changed.
 
-Behind the ``code_checks`` switch (server/code_tools/turn_checks.py), off by
-default. ``after_write`` runs the workspace's own tools on a file the app just wrote:
-ruff for Python (server/code_tools/ruff.py), Prettier and ESLint for JS/TS
-inside the workspace (server/code_tools/js_format.py). It returns the note the
-model reads with the write's result: the tools' findings and, when they
-changed the file, that change itself, so the model's picture of the file
-matches the disk without reading it again. The note never reaches the
-activity row (ApprovalOutcome.model_note), which shows the write like any
+``after_write`` runs the project's tools on a code file the app just wrote
+into a project (commands.project_root: the session's folder, or the nearest
+folder above the file with a .git, pyproject.toml or package.json): ruff for
+Python (server/code_tools/ruff.py), Prettier and ESLint for JS/TS
+(server/code_tools/js_format.py). A file in no project gets no checks. It
+returns the note the model reads with the write's result: the tools' findings
+and, when they changed the file, that change itself, so the model's picture of
+the file matches the disk without reading it again. The note never reaches
+the activity row (ApprovalOutcome.model_note), which shows the write like any
 other.
 """
 
 import difflib
 import os
 
-from .commands import JS_EXTENSIONS, PYTHON_EXTENSIONS
+from .commands import JS_EXTENSIONS, PYTHON_EXTENSIONS, project_root
 
 # The change is shown as a diff when that is shorter than the file, else as
 # the whole file; past this size neither is shown.
@@ -26,28 +27,25 @@ def handles(path: str) -> bool:
     return os.path.splitext(path)[1].lower() in (*PYTHON_EXTENSIONS, *JS_EXTENSIONS)
 
 
-def after_write(ws: str | None, full_path: str) -> str:
-    """The model's note for the file the app just wrote to ``full_path``. A
-    file outside the workspace ``ws`` is only checked by ruff, never fixed.
-    Empty, and nothing runs, while the ``code_checks`` switch is off."""
-    from . import turn_checks
-
-    if not turn_checks.enabled():
-        return ""
+def after_write(folder: str | None, full_path: str) -> str:
+    """The model's note for the code file the app just wrote to
+    ``full_path``, in a session whose folder is ``folder`` (None for a
+    session with no folder). Empty, and nothing runs, for a file in no
+    project."""
     real = os.path.realpath(full_path)
-    inside = bool(ws) and os.path.commonpath([real, os.path.realpath(ws)]) == os.path.realpath(ws)
-    rel = os.path.relpath(real, os.path.realpath(ws)) if inside else os.path.basename(real)
+    root = project_root(real, folder)
+    if root is None:
+        return ""
+    rel = os.path.relpath(real, root)
     written = _text(real)
     if os.path.splitext(real)[1].lower() in PYTHON_EXTENSIONS:
         from . import ruff
 
-        note = ruff.after_save(real, ws)
-    elif inside:
+        note = ruff.after_write(root, real, rel)
+    else:
         from . import js_format
 
-        note = js_format.after_write(ws, real, rel)
-    else:
-        return ""
+        note = js_format.after_write(root, real, rel)
     now = _text(real)
     if written is not None and now is not None and now != written:
         change = _change_note(rel, written, now)

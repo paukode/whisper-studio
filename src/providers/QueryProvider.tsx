@@ -18,7 +18,7 @@ const queryClient = new QueryClient({
     queries: {
       // Default freshness window. Polling queries (cron, skills) set their own
       // refetchInterval regardless; genuinely-static resources (config, plugins,
-      // hooks, lsp-status, indexed-workspaces) override with a longer staleTime
+      // hooks, lsp-status) override with a longer staleTime
       // at the call site so reopening a panel doesn't refetch needlessly.
       staleTime: 60_000,
       gcTime: 5 * 60_000,

@@ -224,30 +224,6 @@ def loaded_key() -> str | None:
     return serving.resident_key()
 
 
-def complete(
-    key: str,
-    system_prompt: str,
-    user: str,
-    max_tokens: int = 1500,
-    *,
-    allow_truncated: bool = False,
-) -> str:
-    """One-shot, NON-streaming generation; returns the assistant text and
-    raises on any failure (see ``serving.complete``, which also explains
-    ``allow_truncated``). Blocking: starts the
-    model server if needed, so call it off the event loop.
-
-    The entry point for non-chat callers (workspace-index relations,
-    descriptions and contextualize, the on-device session summariser); the
-    work itself happens in the model server.
-    """
-    if not is_local_model(key):
-        raise ValueError(f"{key} is not an on-device model")
-    from server.local import serving
-
-    return serving.complete(key, system_prompt, user, max_tokens, allow_truncated=allow_truncated)
-
-
 _LOCAL_SYSTEM_BASE = (
     "You are a helpful, concise assistant running locally on the user's device. "
     "Answer the user directly and clearly. You do not have access to tools, the "

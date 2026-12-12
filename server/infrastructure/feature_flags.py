@@ -181,32 +181,6 @@ register_flag(
 )
 
 register_flag(
-    "rag_hybrid_search",
-    description="Hybrid retrieval: fuse keyword/BM25 (SQLite FTS5) results with the dense vector search via reciprocal-rank fusion, so exact terms the embedding misses (filenames, ids, codes) still rank. Builds from the existing index (no re-index needed); default on",
-    default=True,
-    category="chat",
-)
-
-register_flag(
-    "rag_reranker",
-    description="Cross-encoder reranking: reorder the fused retrieval candidates by judging each (question, passage) pair directly, before grounding's top-k. Cloud mode uses Cohere Rerank 3.5 (Bedrock); local mode uses Qwen3-Reranker-0.6B (~2.4GB, first grounded turn cold-loads it). Default OFF: the local model adds seconds of latency to every grounded chat turn and OOMs outright on memory-pressured machines, for a modest ranking gain on top of hybrid retrieval. Turn on here if grounding quality matters more than turn latency.",
-    default=False,
-    category="chat",
-)
-
-register_flag(
-    "rag_query_rewrite",
-    description="Tier 3 retrieval: use a fast LLM (Haiku) to rewrite a follow-up question into a standalone, context-complete search query before grounding. When on, this replaces the default heuristic contextualization + dual-query fusion. Adds one cheap model call per grounded turn; default off",
-    default=False,
-    category="chat",
-    local_mode_off=(
-        "Off in Local mode: the rewrite runs on a cloud model, so grounding uses the "
-        "on-device heuristic query instead. Switch Settings > Model mode to Hybrid or "
-        "Cloud to use it."
-    ),
-)
-
-register_flag(
     "goal_loop",
     description=(
         "Goal loop + completion gate: a session goal auto-continues the turn "
@@ -257,18 +231,6 @@ register_flag(
     category="agent",
 )
 
-
-register_flag(
-    "code_checks",
-    description=(
-        "Run the code tools on the assistant's code: ruff, Prettier and ESLint fix and "
-        "format a file after each write, and a chat turn that changed code files ends by "
-        "asking whether to run ruff and ESLint on them (the findings go back to the "
-        "assistant to fix). Off: the app runs no linter or formatter on the assistant's code"
-    ),
-    default=False,
-    category="agent",
-)
 
 # ── API ──────────────────────────────────────────────────────────────
 

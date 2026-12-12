@@ -136,7 +136,7 @@ def _gguf_files(root: str) -> list[str]:
 
 def _claimed() -> tuple[set[str], set[tuple[str, str]]]:
     """(whole folders owned by an entry, (folder, file) pairs owned by a GGUF
-    entry). Static catalog entries (speech, index) own their top folder."""
+    entry). Static catalog entries (speech) own their top folder."""
     from server.models_manager import catalog
 
     whole: set[str] = set()

@@ -47,7 +47,7 @@ vi.mock('@/stores/settingsStore', () => ({
 vi.mock('@/stores/uiStore', () => ({
   useUIStore: Object.assign(
     (selector: (s: unknown) => unknown) => selector({ wsConnected: false }),
-    { getState: () => ({ addToast: vi.fn(), openWorkspaceConnect: vi.fn(), openSettings: vi.fn() }) },
+    { getState: () => ({ addToast: vi.fn(), openSettings: vi.fn() }) },
   ),
 }));
 

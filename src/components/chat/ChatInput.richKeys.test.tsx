@@ -4,8 +4,8 @@
  * Plain Enter sends, except where it edits: in a list it makes the next item
  * (on an empty item it ends the list), in a code block it is a newline, with
  * Shift it is a line break, and while an IME composition is open it confirms
- * the composition. Cmd+Enter always sends. A skill picked from the `/` menu or
- * from the More menu is a skill mention, and the message still asks for that
+ * the composition. Cmd+Enter always sends. A skill picked from the `/` menu
+ * is a skill mention, and the message still asks for that
  * skill. A quote from elsewhere in the app joins the draft as markdown.
  */
 import { render, act, fireEvent, waitFor } from '@testing-library/react';
@@ -220,31 +220,6 @@ describe('ChatInput skill mentions', () => {
 
     typeMore('tidy these up');
     pressKey('Enter');
-    await settle();
-
-    expect(h.send).toHaveBeenCalledTimes(1);
-    expect(h.send).toHaveBeenCalledWith('tidy these up', expect.objectContaining({
-      forceSkill: 'meeting_notes',
-      displayText: '/meeting-notes tidy these up',
-    }));
-  });
-
-  it('puts a skill from the More menu at the start of the message as a mention', async () => {
-    const { container, input } = renderChatInput();
-    typeInto('tidy these up');
-
-    act(() => { fireEvent.click(container.querySelector('#moreBtn') as HTMLElement); });
-    act(() => { fireEvent.click(container.querySelector('[aria-controls="more-sec-skills"]') as HTMLElement); });
-    const row = Array.from(container.querySelectorAll('#more-sec-skills .toolbar-dropdown-item'))
-      .find((el) => el.textContent?.includes('meeting_notes')) as HTMLElement;
-    expect(row).toBeDefined();
-    act(() => { fireEvent.click(row); });
-    await settle();
-
-    expect(input.querySelector('[data-skill]')).not.toBeNull();
-    expect(h.send).not.toHaveBeenCalled();
-
-    pressKey('Enter', { metaKey: true });
     await settle();
 
     expect(h.send).toHaveBeenCalledTimes(1);

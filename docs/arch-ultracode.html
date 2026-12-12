@@ -64,6 +64,10 @@
       <code>/ultracode on|off|status</code> and an entry of the command palette set the same switch.
       While the switch is on, the closed control shows "Ultracode" next to the level, and the status
       strip shows an "Ultracode" segment.</p>
+    <p>Each session keeps its own switch, with its model and thinking levels, in the
+      <code>modelSettings</code> of its session file. A change in one session does not change a
+      different session. A new session starts with your latest state of the switch, which config
+      <code>ultracode</code> keeps. A branch copies the switch of its source session.</p>
     <p>When you change the switch, the composer saves the value in the configuration key
       <code>ultracode</code> (a boolean, default <code>false</code>). The session latch holds this
       key, as it holds <code>effort_level</code>. A project file
@@ -89,9 +93,9 @@
       model, the <b>Ultracode</b> row stays in the panel, but it is disabled. Its caption is "This
       model cannot run workflows." The command palette shows its Ultracode entry only for a model
       that can orchestrate.</p>
-    <p>The composer sends <code>true</code> only when the stored switch is on and the selected model
-      can orchestrate. The app keeps your stored selection, and uses it again when you select a model
-      that can orchestrate.</p>
+    <p>The composer sends <code>true</code> only when the switch of the session is on and the model
+      of the session can orchestrate. The app keeps the stored switch, and uses it again when you
+      select a model that can orchestrate.</p>
     <p>The server makes the decision for the model that the turn uses, after the budget fallback (see
       <a href="arch-backends.html#model-fallback">Model fallback</a>). If a turn asks for Ultracode
       and its model cannot orchestrate, the turn runs with no orchestration. Then the
@@ -289,7 +293,7 @@ return { confirmed: results.flat().filter(f =&gt; f.verdict?.isReal) }</code></p
       <span class="callout__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1h6c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2Z"/></svg></span>
       <div class="callout__body"><p>Workflow subagents can reach every session-connected tool - the same
         <a href="arch-tools.html">tool router and executors</a> the chat pipeline uses - so a workflow agent
-        can read files, run the built-in VerifyChange tool, search the index, or drive the browser, exactly like a
+        can read files, run the built-in VerifyChange tool, search the files, or drive the browser, exactly like a
         hand-spawned <a href="arch-agents.html">sub-agent</a>.</p></div>
     </div>
 

@@ -148,6 +148,7 @@ async def run_headless_turn(
     system_hint: str | None = None,
     scope_id: str | None = None,
     cost_source: str = "headless",
+    effort_level: str | None = None,
 ) -> AsyncIterator[dict]:
     """Run one full agentic turn headlessly and yield progress/result events.
 
@@ -156,8 +157,8 @@ async def run_headless_turn(
         workspace_path: Workspace to run against for this call only (via the
             same context-local override worktree-isolated agents already use,
             server.workspace.state.set_workspace_override), never mutates
-            the process-wide connected workspace. None means "whatever
-            workspace is currently connected, if any" (same as an agent run).
+            the process-wide connected workspace. None means the folder of
+            the session (same as a chat turn of it).
         model_key: A ``chat_models`` config key. None resolves the user's
             default chat model via the exact fallback chain
             server.agents.runtime._resolve_agent_model already implements
@@ -190,6 +191,9 @@ async def run_headless_turn(
             f"exec:{session_id}".
         cost_source: The ``source`` recorded on this run's cost rows
             (server.costs.sources): the agent-report wake passes "wake".
+        effort_level: The thinking level to run at, clamped to the model's
+            ladder. None takes the configured ``effort_level``. The
+            agent-report wake passes the level of its session.
 
     Yields:
         Event dicts per the vocabulary documented in this module's docstring.
@@ -288,6 +292,16 @@ async def run_headless_turn(
 
     # ── Workspace override (this call only; never touches the global one) ──
     _ws_token = set_workspace_override(workspace_path) if workspace_path is not None else None
+    # An unpinned run works in the folder of its session, like a chat turn of
+    # it (a session that is not stored has no folder).
+    from server.infrastructure import session_paths
+    from server.workspace.state import bind_session_folder, unbind_session_folder
+
+    _folder_token = (
+        bind_session_folder(session_id, session_paths.session_folder(session_id) or "")
+        if workspace_path is None
+        else None
+    )
     if workspace_path is not None:
         # Same cwd-tracker scoping a worktree-isolated agent gets (see
         # server.agents.runtime.run_agent): without this, a shell tool call
@@ -361,12 +375,13 @@ async def run_headless_turn(
         # server/chat/routes.py and agents/runtime.py both use. ─────────────
         loop = asyncio.get_event_loop()
         _provider = _get_chat_model_meta().get(resolved_model_key, {}).get("provider", "anthropic")
-        # Same rule as cron: a headless turn reasons at the configured effort,
-        # clamped to its model. None here meant no ``thinking`` block at all,
-        # so headless work was quietly shallower than the same prompt in chat.
+        # Same rule as cron: a headless turn reasons at the configured effort
+        # (or the caller's level), clamped to its model. None here meant no
+        # ``thinking`` block at all, so headless work was quietly shallower
+        # than the same prompt in chat.
         from server.chat.infra import effort_for_model
 
-        _effort_label = effort_for_model(resolved_model_key)
+        _effort_label = effort_for_model(resolved_model_key, effort_level)
         if _provider == "openai_bedrock":
             from server.chat.engine.openai import OpenAIResponsesAdapter
 
@@ -574,6 +589,8 @@ async def run_headless_turn(
             "session_id": session_id,
         }
     finally:
+        if _folder_token is not None:
+            unbind_session_folder(_folder_token)
         if _ws_token is not None:
             reset_workspace_override(_ws_token)
         if workspace_path is not None:

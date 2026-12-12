@@ -23,8 +23,11 @@ const row = {
   segmentCount: 3,
   chatCount: 4,
   workspacePath: '/Users/demo/proj',
+  folderMissing: true,
   pinned: true,
   archived: false,
+  createdAt: '2026-10-30T09:00:00Z',
+  lastMessageAt: '2026-11-01T17:45:00Z',
 };
 
 describe('loadSessions', () => {
@@ -32,6 +35,13 @@ describe('loadSessions', () => {
     vi.mocked(sessionsApi.getSessions).mockResolvedValue([row]);
     await useSessionStore.getState().loadSessions();
     expect(useSessionStore.getState().sessions).toEqual([row]);
+  });
+
+  it('reads a session with no message as an empty last message time', async () => {
+    vi.mocked(sessionsApi.getSessions).mockResolvedValue([{ ...row, lastMessageAt: null }]);
+    await useSessionStore.getState().loadSessions();
+    expect(useSessionStore.getState().sessions[0]?.lastMessageAt).toBe('');
+    expect(useSessionStore.getState().sessions[0]?.createdAt).toBe(row.createdAt);
   });
 
   it('reports a list in another shape and keeps the old list', async () => {

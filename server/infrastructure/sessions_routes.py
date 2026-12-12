@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from fastapi import File, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
+from server.infrastructure import session_paths, session_settings
 from server.infrastructure import sessions as _s
 from server.infrastructure.old_stop_reasons import convert_agent_reports
 from server.infrastructure.sessions import (
@@ -281,26 +282,11 @@ async def get_session(session_id: str):
     return data
 
 
-@router.get("/api/sessions/{session_id}/grounding/{grounding_id}")
-async def get_answer_grounding(session_id: str, grounding_id: str):
-    """The passages behind one grounded answer ("Answer sources"): the
-    retrieve_grounding output persisted for the turn whose grounding SSE event
-    carried this id. 404 when unknown — an old answer whose row was trimmed, a
-    cleared database, or an id from another session (the lookup is
-    session-scoped) — and the chip degrades to its counts-only form."""
-    from server.infrastructure.grounding_store import get_grounding
-
-    sources = await asyncio.to_thread(get_grounding, session_id, grounding_id)
-    if sources is None:
-        return JSONResponse(status_code=404, content={"error": "not found"})
-    return {"id": grounding_id, "sources": sources}
-
-
 async def _save_session_body(session_id: str, body: dict) -> SaveResult:
     """Write one client save, the PUT and the unload beacon alike, so both
     follow the same rules (see _upsert_session for when updated_at moves).
-    A workspacePath in the body is ignored: the server records the folder
-    itself when a chat turn ends (record_session_workspace). The result says
+    The workspacePath of the first save is the folder the session starts in
+    (session_paths.folder_from_client); later saves cannot move it. The result says
     if the stored chat history is the one the save sent, and gives the new
     version of each stored row the save changed (_upsert_session)."""
     title = body.get("title", "Untitled Session")
@@ -334,6 +320,10 @@ async def _save_session_body(session_id: str, body: dict) -> SaveResult:
                 chat_history_frontend=chat_history_frontend,
                 speaker_names=speaker_names,
                 history_rev=history_rev,
+                folder=session_paths.folder_from_client(body.get("workspacePath")),
+                # Fill only: a key the session holds is changed by the picker
+                # (PATCH .../settings), never by a save.
+                model_settings=body.get("modelSettings"),
             ),
         )
 
@@ -393,6 +383,35 @@ async def patch_session_flags(session_id: str, request: Request):
     return {"ok": True}
 
 
+@router.patch("/api/sessions/{session_id}/settings")
+async def patch_session_settings(session_id: str, request: Request):
+    """Set the session's own model settings from its picker
+    (server/infrastructure/session_settings.py). The body is a part of the
+    modelSettings object: only the keys it names change, so a model change
+    cannot undo a level change sent at the same time. Never moves
+    updated_at: a settings change does not reorder the sidebar. 404 when the
+    session is not stored yet; its first save then stores the settings."""
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    given, reason = session_settings.checked(body)
+    if reason:
+        return JSONResponse({"error": reason}, status_code=400)
+
+    def set_settings(session):
+        settings = session_settings.merged(session.model_settings, given)
+        if settings is None:
+            return False
+        session.model_settings = settings
+        return True
+
+    session = await asyncio.to_thread(update_session, session_id, set_settings)
+    if session is None:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    return {"ok": True, "modelSettings": dict(session.model_settings)}
+
+
 # App allowlist for open-workspace. The workspace path comes from the index,
 # never the client; the client only picks one of these names.
 _OPEN_WORKSPACE_APPS = ("vscode", "kiro", "finder")
@@ -439,6 +458,45 @@ async def open_session_workspace(session_id: str, request: Request):
     return {"ok": True, "path": path}
 
 
+def _move_refusal(session_id: str) -> str | None:
+    """Why the session cannot move now, or None. Its files are in use while
+    a turn runs, a card of a paused turn waits, or a job it started (an
+    agent, a background command) has not ended."""
+    from server.chat import stream_slot
+    from server.chat.engine.pause import paused_sessions
+    from server.tasks.registry import list_tasks
+
+    if stream_slot.is_live(session_id):
+        return "The session is running. Stop it or wait for the turn to end, then move it."
+    if session_id in paused_sessions:
+        return "The session waits for an answer to a card. Answer it first, then move it."
+    if list_tasks(session_id=session_id, active=True, limit=1):
+        return "A job of this session is still running. Wait for it to end, then move it."
+    return None
+
+
+@router.post("/api/sessions/{session_id}/move")
+async def move_session(session_id: str, request: Request):
+    """Move the session to another folder ({"path": ""} for no folder) with
+    all of its files: the chat file, scratch, subagents, tool results,
+    rewind copies and versions. Its next turn works in the new folder."""
+    body = await request.json()
+    raw = body.get("path")
+    folder = session_paths.folder_from_client(raw)
+    if isinstance(raw, str) and raw.strip() and not folder:
+        return JSONResponse({"error": f"Folder not found: {raw}"}, status_code=404)
+    refusal = await asyncio.to_thread(_move_refusal, session_id)
+    if refusal:
+        return JSONResponse({"error": refusal}, status_code=409)
+    try:
+        session = await asyncio.to_thread(_s.move_stored_session, session_id, folder)
+    except FileNotFoundError:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    except FileExistsError as e:
+        return JSONResponse({"error": str(e)}, status_code=409)
+    return {"ok": True, "workspacePath": session.workspace_path}
+
+
 @router.post("/api/sessions/{session_id}/beacon")
 async def beacon_save_session(session_id: str, request: Request):
     """Save via navigator.sendBeacon (POST with JSON body), the same write
@@ -464,9 +522,13 @@ async def branch_session(session_id: str):
     branch_num = len(existing) + 1
     new_title = base_title + (" (branch)" if branch_num == 1 else f" (branch {branch_num})")
     branch = new_session(str(uuid.uuid4()), title=new_title)
+    # A branch starts in the folder of the session it comes from.
+    branch.workspace_path = source.workspace_path
     branch.segments = source.segments
     branch.chat_history = source.chat_history
     branch.speaker_names = source.speaker_names
+    # A branch goes on with the model and levels of the session it comes from.
+    branch.model_settings = dict(source.model_settings)
     await asyncio.to_thread(store_session, branch)
     # Both sessions now hold the rows of the same calls: their edit records
     # (the diff dialog) are not removed with the rows of one of them.
@@ -532,6 +594,7 @@ def _session_export_lines(session_id: str, session) -> tuple[str, list[str]]:
                 "title": title,
                 "exported_at": datetime.now(UTC).isoformat(),
                 "speaker_names": speaker_names,
+                "model_settings": session.model_settings,
             }
         )
     ]
@@ -678,6 +741,33 @@ def _parse_session_export(raw: str) -> tuple[str, list, list, dict]:
     return title, segments, chat_history, speaker_names
 
 
+def _export_model_settings(raw: str) -> dict:
+    """The session model settings of a portable export: the valid keys of
+    its export_meta line's ``model_settings`` (session_settings.valid). Empty
+    for a Claude Code transcript and an export from before sessions had
+    settings. Read apart from _parse_session_export, whose result its
+    callers unpack."""
+    from server.infrastructure import claude_code_import
+
+    if claude_code_import.is_transcript(raw):
+        return {}
+    start = 0
+    while start < len(raw):
+        end = raw.find("\n", start)
+        end = len(raw) if end < 0 else end
+        line = raw[start:end].strip()
+        start = end + 1
+        if not line:
+            continue
+        try:
+            obj = json.loads(line)
+        except (TypeError, ValueError):
+            return {}
+        if isinstance(obj, dict) and obj.get("type") == "export_meta":
+            return session_settings.valid(obj.get("model_settings"))
+    return {}
+
+
 def _imported_turn_settings(settings) -> dict | None:
     """The turn settings of an imported row as the app can send them again: a
     thinking level the app knows and the Ultracode switch as a boolean. None
@@ -735,12 +825,18 @@ async def import_session(request: Request):
     except ValueError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
 
-    new_id = _insert_imported_session(title, segments, chat_history, speaker_names)
+    new_id = _insert_imported_session(
+        title, segments, chat_history, speaker_names, _export_model_settings(raw)
+    )
     return {"new_session_id": new_id, "title": title}
 
 
 def _insert_imported_session(
-    title: str, segments: list, chat_history: list, speaker_names: dict
+    title: str,
+    segments: list,
+    chat_history: list,
+    speaker_names: dict,
+    model_settings: dict | None = None,
 ) -> str:
     """Store one new session from parsed export data, returning its id.
     Shared by the single-file and bulk import routes."""
@@ -750,6 +846,7 @@ def _insert_imported_session(
     session.segments = segments
     session.chat_history = chat_history
     session.speaker_names = speaker_names
+    session.model_settings = dict(model_settings or {})
     store_session(session)
     return session.id
 
@@ -789,7 +886,9 @@ async def bulk_import_sessions(files: list[UploadFile] = File(...)):
         except ValueError as e:
             failed.append({"filename": name, "error": str(e)})
             return
-        new_id = _insert_imported_session(title, segments, chat_history, speaker_names)
+        new_id = _insert_imported_session(
+            title, segments, chat_history, speaker_names, _export_model_settings(raw)
+        )
         imported.append({"new_session_id": new_id, "title": title, "filename": name})
 
     for f in files or []:

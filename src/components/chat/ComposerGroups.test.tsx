@@ -2,15 +2,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 
 // settingsStore imports the api client; stub so rendering is inert.
-vi.mock('@/api/client', () => ({ get: vi.fn(), put: vi.fn(() => Promise.resolve({})), post: vi.fn(), del: vi.fn() }));
+vi.mock('@/api/client', () => ({
+  get: vi.fn(), put: vi.fn(() => Promise.resolve({})), post: vi.fn(), del: vi.fn(),
+  patch: vi.fn(() => Promise.resolve({ ok: true })),
+}));
 // The Context row of an on-device model needs the theme provider; these tests
 // are about the rows around it.
 vi.mock('./LocalContextWindowSlider', () => ({ LocalContextWindowSlider: () => null }));
 
-import { PermissionGroup, ThinkGroup, WorkspaceGroup } from './ComposerGroups';
+import { PermissionGroup, ThinkGroup } from './ComposerGroups';
 import { put } from '@/api/client';
 import { getActiveChatStore } from '@/stores/sessionRuntimes';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { useSessionStore } from '@/stores/sessionStore';
+import type { ModelSettings, Session } from '@/types/session';
 import type { ModelEntry } from '@/types/settings';
 import { turnModelSettings } from '@/hooks/chatStream/turnSettings';
 import { EFFORT_NOTES, ULTRACODE_NOTE, ULTRACODE_UNAVAILABLE_NOTE } from '@/utils/effortNotes';
@@ -34,6 +39,7 @@ function setCloudModel(effortLevel = 'max', tiers: string[] = CLOUD_TIERS) {
 function renderThink(open = true) {
   return render(
     <ThinkGroup
+      sessionId={null}
       open={open}
       onToggle={vi.fn()}
       onClose={vi.fn()}
@@ -57,21 +63,6 @@ function renderPerm(props: Partial<React.ComponentProps<typeof PermissionGroup>>
   );
 }
 
-function renderWorkspace(props: Partial<React.ComponentProps<typeof WorkspaceGroup>> = {}) {
-  return render(
-    <WorkspaceGroup
-      open
-      onToggle={vi.fn()}
-      onClose={vi.fn()}
-      connected
-      wsPath="/Users/me/code/whisper-studio"
-      recentPaths={['/Users/me/code/whisper-studio', '/Users/me/code/other']}
-      onBrowse={vi.fn()}
-      onConnect={vi.fn()}
-      {...props}
-    />,
-  );
-}
 
 describe('ThinkGroup capsule', () => {
   beforeEach(() => setCloudModel());
@@ -103,7 +94,7 @@ describe('ThinkGroup capsule', () => {
     const { rerender } = renderThink(false);
     const capsule = () => screen.getByRole('button', { name: /^How it thinks:/ });
     const again = () => rerender(
-      <ThinkGroup open={false} onToggle={vi.fn()} onClose={vi.fn()} modelOpen={false} onToggleModel={vi.fn()} onSelectModel={vi.fn()} />,
+      <ThinkGroup sessionId={null} open={false} onToggle={vi.fn()} onClose={vi.fn()} modelOpen={false} onToggleModel={vi.fn()} onSelectModel={vi.fn()} />,
     );
     expect(screen.queryByTestId('ultracode-chip')).toBeNull();
     expect(capsule().getAttribute('aria-label')).not.toMatch(/Ultracode/);
@@ -169,11 +160,11 @@ describe('ThinkGroup Ultracode switch', () => {
       fireEvent.click(screen.getByTestId(`effort-option-${level}`));
       expect(useSettingsStore.getState().ultracode, level).toBe(true);
       // The turn carries the selected level and the switch, at every level.
-      expect(turnModelSettings(), level).toEqual({ model: LUNA.key, effort_level: level, ultracode: true });
+      expect(turnModelSettings(null), level).toEqual({ model: LUNA.key, effort_level: level, ultracode: true });
     }
     fireEvent.click(ultracodeSwitch());
     expect(useSettingsStore.getState().effortLevel).toBe(CLOUD_TIERS[CLOUD_TIERS.length - 1]);
-    expect(turnModelSettings().ultracode).toBe(false);
+    expect(turnModelSettings(null).ultracode).toBe(false);
   });
 
   it.each([
@@ -187,7 +178,7 @@ describe('ThinkGroup Ultracode switch', () => {
     expect(ultracodeSwitch()).not.toBeChecked();
     expect(screen.getByTestId('ultracode-note')).toHaveTextContent(ULTRACODE_UNAVAILABLE_NOTE);
     // The turn sends false, the stored choice is kept.
-    expect(turnModelSettings().ultracode).toBe(false);
+    expect(turnModelSettings(null).ultracode).toBe(false);
     expect(useSettingsStore.getState().ultracode).toBe(true);
     expect(vi.mocked(put)).not.toHaveBeenCalled();
   });
@@ -196,7 +187,7 @@ describe('ThinkGroup Ultracode switch', () => {
     useSettingsStore.setState({ ultracode: true });
     const { rerender } = renderThink();
     const again = () => rerender(
-      <ThinkGroup open onToggle={vi.fn()} onClose={vi.fn()} modelOpen={false} onToggleModel={vi.fn()} onSelectModel={vi.fn()} />,
+      <ThinkGroup sessionId={null} open onToggle={vi.fn()} onClose={vi.fn()} modelOpen={false} onToggleModel={vi.fn()} onSelectModel={vi.fn()} />,
     );
     useSettingsStore.getState().setSelectedModel(HAIKU.key);
     again();
@@ -205,19 +196,19 @@ describe('ThinkGroup Ultracode switch', () => {
     again();
     expect(ultracodeSwitch()).toBeChecked();
     expect(ultracodeSwitch()).toBeEnabled();
-    expect(turnModelSettings().ultracode).toBe(true);
+    expect(turnModelSettings(null).ultracode).toBe(true);
   });
 });
 
 describe('ThinkGroup panel', () => {
   beforeEach(() => setCloudModel('max'));
 
-  it('labels every row with what it controls', () => {
+  it('labels every row, with no description beside the obvious ones', () => {
     renderThink();
     const panel = screen.getByTestId('think-panel');
-    for (const text of ['Model', 'who answers', 'Thinking', 'how hard it works']) {
-      expect(panel).toHaveTextContent(text);
-    }
+    for (const text of ['Model', 'Thinking', 'Ultracode']) expect(panel).toHaveTextContent(text);
+    expect(panel.querySelector('.cg-row-label small')).toBeNull();
+    expect(panel.querySelector('.cg-note')).toBeNull();
   });
 
   it('sets the effort level and explains it', () => {
@@ -253,6 +244,64 @@ describe('ThinkGroup usage', () => {
   });
 });
 
+describe('ThinkGroup in a session', () => {
+  const session = (id: string, modelSettings?: ModelSettings): Session => ({
+    id, title: id, customTitle: false, generatedTitle: false, createdAt: '', updatedAt: 'then',
+    segments: [], chatHistory: [], speakerNames: {}, ...(modelSettings ? { modelSettings } : {}),
+  });
+  const think = (sessionId: string | null) => (
+    <ThinkGroup sessionId={sessionId} open onToggle={vi.fn()} onClose={vi.fn()} modelOpen={false} onToggleModel={vi.fn()} onSelectModel={vi.fn()} />
+  );
+  const shown = () => ({
+    model: screen.getByTitle(/^Model:/).textContent,
+    level: screen.getByRole('radio', { checked: true }).textContent,
+    ultracode: (screen.getByRole('switch', { name: 'Ultracode' }) as HTMLInputElement).checked,
+  });
+
+  beforeEach(() => {
+    setCloudModel('medium');
+    useSettingsStore.setState({ localThinkingLevel: 'medium' });
+    useSessionStore.setState({
+      liveSessions: {
+        A: session('A', { model: 'luna', effortLevel: 'max', localThinkingLevel: 'low', ultracode: true }),
+        B: session('B', { model: 'haiku', effortLevel: 'low', localThinkingLevel: 'low', ultracode: false }),
+        OLD: session('OLD'),
+      },
+    });
+  });
+
+  it('shows each session its own model, level and Ultracode switch', () => {
+    const { rerender } = render(think('A'));
+    expect(shown()).toEqual({ model: 'GPT-6 Luna', level: 'Max', ultracode: true });
+    rerender(think('B'));
+    expect(shown()).toEqual({ model: 'Haiku', level: 'Low', ultracode: false });
+    rerender(think('A'));
+    expect(shown()).toEqual({ model: 'GPT-6 Luna', level: 'Max', ultracode: true });
+  });
+
+  it('a change in one session leaves the other as it was', () => {
+    const { rerender } = render(think('A'));
+    fireEvent.click(screen.getByTestId('effort-option-low'));
+    fireEvent.click(screen.getByRole('switch', { name: 'Ultracode' }));
+    expect(shown()).toEqual({ model: 'GPT-6 Luna', level: 'Low', ultracode: false });
+    rerender(think('B'));
+    expect(shown()).toEqual({ model: 'Haiku', level: 'Low', ultracode: false });
+    expect(useSessionStore.getState().liveSessions.B.modelSettings).toEqual(
+      { model: 'haiku', effortLevel: 'low', localThinkingLevel: 'low', ultracode: false });
+  });
+
+  it('a session with no stored settings shows the latest pick, and its first change stores the full record', () => {
+    useSettingsStore.setState({ ultracode: true });
+    render(think('OLD'));
+    expect(shown()).toEqual({ model: 'GPT-6 Luna', level: 'Medium', ultracode: true });
+    fireEvent.click(screen.getByTestId('effort-option-high'));
+    expect(useSessionStore.getState().liveSessions.OLD.modelSettings).toEqual(
+      { model: 'luna', effortLevel: 'high', localThinkingLevel: 'medium', ultracode: true });
+    // The settings change does not reorder the session list.
+    expect(useSessionStore.getState().liveSessions.OLD.updatedAt).toBe('then');
+  });
+});
+
 describe('PermissionGroup', () => {
   it('shows the friendly mode label', () => {
     renderPerm({ open: false });
@@ -273,7 +322,10 @@ describe('PermissionGroup', () => {
     for (const value of ['default', 'auto', 'plan', 'acceptEdits', 'bypassPermissions', 'dontAsk']) {
       expect(screen.getByTestId(`mode-option-${value}`)).toBeTruthy();
     }
-    expect(screen.getByTestId('mode-option-plan')).toHaveTextContent(/changes come back as a proposal/);
+    // The explanation is in the "?" beside the option, not in the option.
+    expect(screen.getByTestId('mode-option-plan')).not.toHaveTextContent(/changes come back as a proposal/);
+    const tip = screen.getByTestId('mode-option-plan').parentElement!.querySelector('[role="tooltip"]');
+    expect(tip).toHaveTextContent(/changes come back as a proposal/);
     expect(screen.getByTestId('mode-option-default')).toHaveAttribute('aria-pressed', 'true');
   });
 
@@ -283,28 +335,5 @@ describe('PermissionGroup', () => {
     fireEvent.click(screen.getByTestId('mode-option-plan'));
     expect(onSelectMode).toHaveBeenCalledWith('plan');
     expect(onSelectMode).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('WorkspaceGroup', () => {
-  it('shows the workspace folder name', () => {
-    renderWorkspace({ open: false });
-    expect(screen.getByTitle('/Users/me/code/whisper-studio')).toHaveTextContent('whisper-studio');
-  });
-
-  it('says so when no workspace is connected', () => {
-    renderWorkspace({ open: false, connected: false, wsPath: '' });
-    expect(screen.getByTitle('No workspace connected')).toHaveTextContent('No workspace');
-  });
-
-  it('offers Browse and the other recent folders, not the connected one', () => {
-    const onConnect = vi.fn();
-    const onBrowse = vi.fn();
-    renderWorkspace({ onConnect, onBrowse });
-    expect(screen.queryByTestId('workspace-option-/Users/me/code/whisper-studio')).toBeNull();
-    fireEvent.click(screen.getByTestId('workspace-option-/Users/me/code/other'));
-    expect(onConnect).toHaveBeenCalledWith('/Users/me/code/other');
-    fireEvent.click(screen.getByTestId('workspace-option-browse'));
-    expect(onBrowse).toHaveBeenCalledTimes(1);
   });
 });

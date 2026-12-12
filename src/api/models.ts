@@ -2,7 +2,7 @@ import { del, get, post } from '@/api/client';
 
 /** Model download manager (/api/models/*) — Settings > Models tab. */
 
-export type ManagedModelGroup = 'transcription' | 'indexing' | 'local-chat';
+export type ManagedModelGroup = 'transcription' | 'local-chat';
 export type ManagedModelState = 'absent' | 'queued' | 'downloading' | 'installed' | 'error';
 
 /** The tool-call check a local chat model gets after its download

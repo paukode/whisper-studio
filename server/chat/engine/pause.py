@@ -7,7 +7,7 @@ messages plus placeholder tool_results, ends the stream, and the continuation
 turn (approved_tool_result) restores from here.
 
 In-memory by design: a backend restart drops in-flight pauses, which the
-frontend already treats as a resettable state (chat ⋯ menu).
+frontend already treats as a resettable state (the busy toast's Reset session).
 """
 
 from uuid import uuid4

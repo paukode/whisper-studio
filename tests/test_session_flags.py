@@ -113,9 +113,8 @@ def test_open_workspace_validation(tmp_path, monkeypatch):
         r = client.post(f"/api/sessions/{sid}/open-workspace", json={"app": "finder"})
         assert r.status_code == 400
 
-        # With a real folder, recorded the way a chat turn records it: launch
-        # is attempted with the mapped command.
-        sessions_mod.record_session_workspace(sid, str(tmp_path))
+        # Moved into a real folder: launch is attempted with the mapped command.
+        sessions_mod.move_stored_session(sid, str(tmp_path))
         calls = []
 
         class _Result:

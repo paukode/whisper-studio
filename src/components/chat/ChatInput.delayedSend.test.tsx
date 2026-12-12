@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { Header } from '@/components/layout/Header';
+import { NewSessionButton } from '@/components/layout/NewSessionButton';
 import { MAX_ACTIVE_SESSIONS } from '@/hooks/useChatStream';
 import { ThemeProvider } from '@/providers/ThemeProvider';
 import { useComposerAttachmentsStore } from '@/stores/composerAttachmentsStore';
@@ -21,9 +21,9 @@ function session(id: string): Session {
     segments: [], speakerNames: {}, chatHistory: [] };
 }
 
-function mount(withHeader = false) {
+function mount(withNewSession = false) {
   function Composer() {
-    return <>{withHeader && <Header />}<ChatInput sessionId={useSessionStore(s => s.currentSessionId)} /></>;
+    return <>{withNewSession && <NewSessionButton />}<ChatInput sessionId={useSessionStore(s => s.currentSessionId)} /></>;
   }
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><ThemeProvider><Composer /></ThemeProvider></QueryClientProvider>);
@@ -56,7 +56,7 @@ beforeEach(() => {
     }
     if (url === '/api/upload') return upload(((init?.body as FormData).get('files') as File).name);
     if (url === `/api/sessions/${A}` && (!init?.method || init.method === 'GET')) return Response.json(session(A));
-    return Response.json({ ok: true, indexes: [], agents: [] });
+    return Response.json({ ok: true, agents: [] });
   });
 });
 afterEach(() => { _resetRecoveries(); vi.restoreAllMocks(); });
@@ -150,7 +150,7 @@ it.each(['before', 'after'])('keeps the next draft when its upload finishes %s t
   }));
 });
 
-it('keeps a pending welcome upload with its send when New conversation opens another chat', async () => {
+it('keeps a pending welcome upload with its send when New session opens another chat', async () => {
   useSessionStore.setState({ currentSessionId: null });
   const first = heldResponse();
   upload.mockReturnValueOnce(first.promise);
@@ -160,7 +160,7 @@ it('keeps a pending welcome upload with its send when New conversation opens ano
   pressKey('Enter');
   const owner = useSessionStore.getState().currentSessionId;
   pressKey('Enter'); // Same submission after the welcome composer has rebound.
-  fireEvent.click(screen.getByRole('button', { name: 'New conversation' }));
+  fireEvent.click(screen.getByRole('button', { name: 'New session' }));
   const manual = useSessionStore.getState().currentSessionId;
   const manualText = editorOf().getText();
   const manualHadFile = screen.queryByText('original.txt') !== null;

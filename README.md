@@ -22,7 +22,7 @@ behind that one composer.*
 > dictated audio never leaves the laptop. In Local mode (the first-run default) every
 > model call stays on the Mac. In Hybrid and Cloud modes the app calls Amazon
 > Bedrock for cloud chat (Claude or GPT) and for background work such as
-> session titles, memory, compaction, and indexing. No audio goes to
+> session titles, memory, compaction, and summaries. No audio goes to
 > Bedrock. Model weights download from
 > Hugging Face on first use. No telemetry, no proxies, no per-minute
 > transcription fees.
@@ -32,8 +32,7 @@ behind that one composer.*
 Read the docs online at **[paukode.github.io/whisper-studio](https://paukode.github.io/whisper-studio/)**,
 published to GitHub Pages automatically on every push to `main` that changes
 `docs/`. The same
-site ships inside the app: open the **?** panel, or ground an answer in it
-with `@docs`.
+site ships inside the app: open the **?** panel.
 
 The docs are a self-contained static site in **[`docs/`](docs/)** (no build
 step, zero external network calls), so you can also browse them locally:
@@ -233,8 +232,7 @@ server uses only that copy. It does not use a llama.cpp build from Homebrew.
 
 Type `/` in the chat input to run a command, a skill, or an MCP prompt. Type
 `@` to add context: a workspace file or folder, a different session, or an
-MCP resource. Type `@agent-` and a type to give the task to an agent. Use
-`@docs` to get an answer from the documentation.
+MCP resource. Type `@agent-` and a type to give the task to an agent.
 
 To dictate, click the microphone icon. To send by voice, say "okay send",
 "send now", "fire away", or "send the message". The word "send" alone does
@@ -251,7 +249,7 @@ Each of these has a tutorial or reference page:
 - **[Tutorials](https://paukode.github.io/whisper-studio/tut-first-chat.html)**: first chat,
   meetings and dictation, documents, web research, the
   workspace IDE, permissions, memory & WHISPER.md, skills, sub-agents, cron,
-  indexing & search, MCP & plugins, and model modes.
+  MCP & plugins, and model modes.
 - **[Slash commands](https://paukode.github.io/whisper-studio/ref-slash-commands.html)** and
   **[Agent tools](https://paukode.github.io/whisper-studio/ref-tools.html)**: the complete reference for
   every `/` command and the full tool pool the assistant can call (the

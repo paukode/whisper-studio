@@ -7,7 +7,7 @@ vi.mock('@/api/client', () => api);
 
 import { FeatureFlagsPanel } from './FeatureFlagsPanel';
 
-const REASON = 'Off in Local mode: the rewrite runs on a cloud model.';
+const REASON = 'Off in Local mode: this feature runs on a cloud model.';
 
 function flag(extra: Record<string, unknown>) {
   return { enabled: true, default: false, description: 'desc', category: 'chat', source: 'config', ...extra };
@@ -29,14 +29,14 @@ beforeEach(() => {
 describe('FeatureFlagsPanel', () => {
   it('shows why a switched-on flag has no effect in the active mode', async () => {
     api.get.mockResolvedValue({
-      rag_query_rewrite: flag({ inactive_reason: REASON }),
-      rag_hybrid_search: flag({ inactive_reason: null }),
+      goal_loop: flag({ inactive_reason: REASON }),
+      git_context: flag({ inactive_reason: null }),
     });
     renderPanel();
     expect(await screen.findByText(REASON)).toBeInTheDocument();
     // Only the inactive flag carries a note; the switch still shows the setting.
     expect(screen.getAllByRole('note')).toHaveLength(1);
-    expect(screen.getByLabelText('Toggle rag_query_rewrite')).toBeChecked();
+    expect(screen.getByLabelText('Toggle goal_loop')).toBeChecked();
   });
 
   it('says what the active mode leaves out of a flag that stays on', async () => {

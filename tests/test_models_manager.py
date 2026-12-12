@@ -28,10 +28,6 @@ STATIC_KEYS = {
     "parakeet",
     "redimnet_speaker",
     "ecapa_speaker",
-    "qwen3_embed",
-    "qwen3_rerank",
-    "gliner",
-    "gliner2",
 }
 # Built-in local registry models exist regardless of config.json contents.
 BUILTIN_LOCAL_KEYS = {"local_gemma", "local_gemma_coder"}
@@ -144,12 +140,10 @@ def test_catalog_shape_and_groups(client):
     assert STATIC_KEYS | BUILTIN_LOCAL_KEYS <= set(by_key)
     for m in models:
         assert ENTRY_FIELDS <= set(m), f"missing fields on {m['key']}"
-        assert m["group"] in {"transcription", "indexing", "local-chat"}
+        assert m["group"] in {"transcription", "local-chat"}
     assert by_key["whisper_large_v3"]["group"] == "transcription"
     assert by_key["parakeet"]["group"] == "transcription"
     assert by_key["ecapa_speaker"]["group"] == "transcription"
-    for key in ("qwen3_embed", "qwen3_rerank", "gliner", "gliner2"):
-        assert by_key[key]["group"] == "indexing"
     for key in BUILTIN_LOCAL_KEYS:
         assert by_key[key]["group"] == "local-chat"
         assert by_key[key]["repo_id"]
@@ -162,21 +156,9 @@ def test_catalog_shape_and_groups(client):
 
 def test_catalog_sentinels_match_backend_modules():
     """The catalog must check the same files the ensure functions download."""
-    from server.index import config as ic
-
     assert get_entry("whisper_large_v3").dir_name == "whisper-large-v3"
     assert get_entry("parakeet").dir_name == "parakeet-tdt-0.6b-v3"
     assert get_entry("ecapa_speaker").dir_name == "spkrec-ecapa-voxceleb"
-    assert get_entry("qwen3_embed").sentinel_rel == os.path.relpath(
-        ic.EMBED_SENTINEL, ic.EMBED_MODEL_DIR
-    )
-    assert get_entry("gliner").sentinel_rel == os.path.relpath(
-        ic.GLINER_SENTINEL, ic.GLINER_MODEL_DIR
-    )
-    # GLiNER must go through the extractor's ensure (backbone tokenizer
-    # pre-cache), never a bare snapshot_download.
-    e = get_entry("gliner")
-    assert (e.ensure_module, e.ensure_func) == ("server.index.extractor", "ensure_gliner_model")
 
 
 def test_installed_detection_against_fake_home(client, home):
@@ -221,31 +203,31 @@ def test_download_beyond_cap_queues(client, fake_spawn):
     assert client.post("/api/models/whisper_large_v3/download").json()["started"] is True
     assert client.post("/api/models/parakeet/download").json()["started"] is True
     # Third request: no error — it queues, with a 1-based position.
-    r = client.post("/api/models/qwen3_embed/download")
+    r = client.post("/api/models/canary/download")
     assert r.status_code == 200
     body = r.json()
     assert body == {
         "started": False,
         "queued": True,
-        "key": "qwen3_embed",
+        "key": "canary",
         "state": "queued",
         "queue_position": 1,
     }
-    assert "qwen3_embed" not in fake_spawn  # no worker yet
-    st = client.get("/api/models/status").json()["models"]["qwen3_embed"]
+    assert "canary" not in fake_spawn  # no worker yet
+    st = client.get("/api/models/status").json()["models"]["canary"]
     assert st["state"] == "queued"
     assert st["queue_position"] == 1
     cat = {m["key"]: m for m in client.get("/api/models/catalog").json()["models"]}
-    assert cat["qwen3_embed"]["state"] == "queued"
-    assert cat["qwen3_embed"]["queue_position"] == 1
-    assert cat["qwen3_embed"]["installed"] is False
+    assert cat["canary"]["state"] == "queued"
+    assert cat["canary"]["queue_position"] == 1
+    assert cat["canary"]["installed"] is False
 
 
 def test_queue_is_fifo_and_pumps_on_completion(client, fake_spawn):
     """Three queued keys start in request order as slots free up."""
     for key in ("whisper_large_v3", "parakeet"):
         assert client.post(f"/api/models/{key}/download").json()["started"] is True
-    order = ["qwen3_embed", "gliner", "ecapa_speaker"]
+    order = ["canary", "voxlingua_lid", "ecapa_speaker"]
     for i, key in enumerate(order, start=1):
         body = client.post(f"/api/models/{key}/download").json()
         assert body["queued"] is True and body["queue_position"] == i
@@ -253,15 +235,15 @@ def test_queue_is_fifo_and_pumps_on_completion(client, fake_spawn):
     # First slot frees: the OLDEST queued key starts; the others move up.
     fake_spawn["whisper_large_v3"].rc = 0
     st = client.get("/api/models/status").json()["models"]
-    assert st["qwen3_embed"]["state"] == "downloading"
-    assert "qwen3_embed" in fake_spawn
-    assert st["gliner"]["state"] == "queued" and st["gliner"]["queue_position"] == 1
+    assert st["canary"]["state"] == "downloading"
+    assert "canary" in fake_spawn
+    assert st["voxlingua_lid"]["state"] == "queued" and st["voxlingua_lid"]["queue_position"] == 1
     assert st["ecapa_speaker"]["state"] == "queued" and st["ecapa_speaker"]["queue_position"] == 2
 
     # Second slot frees: next in line starts.
     fake_spawn["parakeet"].rc = 0
     st = client.get("/api/models/status").json()["models"]
-    assert st["gliner"]["state"] == "downloading"
+    assert st["voxlingua_lid"]["state"] == "downloading"
     assert st["ecapa_speaker"]["state"] == "queued" and st["ecapa_speaker"]["queue_position"] == 1
 
 
@@ -270,30 +252,30 @@ def test_queue_pumps_on_status_poll(client, fake_spawn):
     status poll after a worker exits, with no other endpoint involved."""
     client.post("/api/models/whisper_large_v3/download")
     client.post("/api/models/parakeet/download")
-    client.post("/api/models/qwen3_embed/download")
+    client.post("/api/models/canary/download")
     fake_spawn["whisper_large_v3"].rc = 0
     # Nothing but the poll runs; the queued key must still start.
     st = client.get("/api/models/status").json()["models"]
-    assert st["qwen3_embed"]["state"] == "downloading"
-    assert st["qwen3_embed"]["queue_position"] is None
+    assert st["canary"]["state"] == "downloading"
+    assert st["canary"]["queue_position"] is None
 
 
 def test_queue_pumps_when_running_download_is_cancelled(client, fake_spawn):
     client.post("/api/models/whisper_large_v3/download")
     client.post("/api/models/parakeet/download")
-    client.post("/api/models/qwen3_embed/download")
+    client.post("/api/models/canary/download")
     # Cancelling a RUNNING download frees its slot for the queued key at once.
     assert client.post("/api/models/whisper_large_v3/cancel").status_code == 200
-    assert "qwen3_embed" in fake_spawn
+    assert "canary" in fake_spawn
     st = client.get("/api/models/status").json()["models"]
-    assert st["qwen3_embed"]["state"] == "downloading"
+    assert st["canary"]["state"] == "downloading"
 
 
 def test_duplicate_download_while_queued_is_benign(client, fake_spawn):
     client.post("/api/models/whisper_large_v3/download")
     client.post("/api/models/parakeet/download")
-    client.post("/api/models/qwen3_embed/download")
-    r = client.post("/api/models/qwen3_embed/download")
+    client.post("/api/models/canary/download")
+    r = client.post("/api/models/canary/download")
     assert r.status_code == 200
     body = r.json()
     assert body["started"] is False
@@ -303,7 +285,7 @@ def test_duplicate_download_while_queued_is_benign(client, fake_spawn):
     fake_spawn["whisper_large_v3"].rc = 0
     fake_spawn["parakeet"].rc = 0
     st = client.get("/api/models/status").json()["models"]
-    assert st["qwen3_embed"]["state"] == "downloading"
+    assert st["canary"]["state"] == "downloading"
 
 
 def test_download_unknown_key_404(client):
@@ -311,9 +293,9 @@ def test_download_unknown_key_404(client):
 
 
 def test_worker_failure_surfaces_error_state(client, fake_spawn):
-    client.post("/api/models/gliner/download")
-    fake_spawn["gliner"].rc = 1
-    st = client.get("/api/models/status").json()["models"]["gliner"]
+    client.post("/api/models/voxlingua_lid/download")
+    fake_spawn["voxlingua_lid"].rc = 1
+    st = client.get("/api/models/status").json()["models"]["voxlingua_lid"]
     assert st["state"] == "error"
     assert st["error"]
 
@@ -347,13 +329,13 @@ def test_killed_worker_becomes_error_not_stuck(client, fake_spawn, monkeypatch):
 def test_worker_raises_surfaces_reason_and_exit_code(client, home, fake_spawn):
     """A worker that exits non-zero surfaces its ``DOWNLOAD FAILED:`` reason plus
     the exit code, not a bare traceback fragment."""
-    client.post("/api/models/gliner/download")
+    client.post("/api/models/voxlingua_lid/download")
     # The worker writes a traceback then its reason line, then exits 1.
-    with open(manager._log_path("gliner"), "w") as f:
+    with open(manager._log_path("voxlingua_lid"), "w") as f:
         f.write("Traceback (most recent call last):\n  ...\n")
         f.write("DOWNLOAD FAILED: repository not found on Hugging Face (check repo_id)\n")
-    fake_spawn["gliner"].rc = 1
-    st = client.get("/api/models/status").json()["models"]["gliner"]
+    fake_spawn["voxlingua_lid"].rc = 1
+    st = client.get("/api/models/status").json()["models"]["voxlingua_lid"]
     assert st["state"] == "error"
     assert "exit code 1" in st["error"]
     assert "repository not found" in st["error"]
@@ -424,12 +406,12 @@ def test_error_does_not_block_queue_pump(client, fake_spawn):
     same poll, exactly as a clean completion would."""
     client.post("/api/models/whisper_large_v3/download")
     client.post("/api/models/parakeet/download")
-    client.post("/api/models/qwen3_embed/download")  # queued (position 1)
+    client.post("/api/models/canary/download")  # queued (position 1)
     fake_spawn["whisper_large_v3"].rc = 1  # running download errors out
     st = client.get("/api/models/status").json()["models"]
     assert st["whisper_large_v3"]["state"] == "error"
-    assert st["qwen3_embed"]["state"] == "downloading"
-    assert "qwen3_embed" in fake_spawn  # the pump ran despite the error
+    assert st["canary"]["state"] == "downloading"
+    assert "canary" in fake_spawn  # the pump ran despite the error
 
 
 # ── cancel ───────────────────────────────────────────────────────────────
@@ -453,16 +435,16 @@ def test_cancel_when_not_downloading_409(client):
 def test_cancel_queued_dequeues_without_touching_partials(client, home, fake_spawn):
     """Cancel on a QUEUED model removes it from the queue; no worker ever ran,
     so partial files from an earlier attempt stay for hf resume."""
-    write_partial(home, "qwen3_embed", 500)
+    write_partial(home, "canary", 500)
     client.post("/api/models/whisper_large_v3/download")
     client.post("/api/models/parakeet/download")
-    client.post("/api/models/qwen3_embed/download")
-    r = client.post("/api/models/qwen3_embed/cancel")
+    client.post("/api/models/canary/download")
+    r = client.post("/api/models/canary/cancel")
     assert r.status_code == 200
     assert r.json()["cancelled"] is True
     assert r.json()["dequeued"] is True
-    assert "qwen3_embed" not in fake_spawn  # never started
-    st = client.get("/api/models/status").json()["models"]["qwen3_embed"]
+    assert "canary" not in fake_spawn  # never started
+    st = client.get("/api/models/status").json()["models"]["canary"]
     assert st["state"] == "absent"
     assert st["queue_position"] is None
     assert st["bytes_on_disk"] >= 500  # partials untouched
@@ -474,12 +456,12 @@ def test_cancel_queued_dequeues_without_touching_partials(client, home, fake_spa
 def test_cancel_queued_leaves_the_rest_of_the_queue_in_order(client, fake_spawn):
     client.post("/api/models/whisper_large_v3/download")
     client.post("/api/models/parakeet/download")
-    client.post("/api/models/qwen3_embed/download")
-    client.post("/api/models/gliner/download")
-    assert client.post("/api/models/qwen3_embed/cancel").status_code == 200
+    client.post("/api/models/canary/download")
+    client.post("/api/models/voxlingua_lid/download")
+    assert client.post("/api/models/canary/cancel").status_code == 200
     st = client.get("/api/models/status").json()["models"]
-    assert st["gliner"]["state"] == "queued"
-    assert st["gliner"]["queue_position"] == 1
+    assert st["voxlingua_lid"]["state"] == "queued"
+    assert st["voxlingua_lid"]["queue_position"] == 1
 
 
 def test_cancel_drops_early_sentinel_so_retry_works(client, home, fake_spawn):
@@ -496,10 +478,10 @@ def test_cancel_drops_early_sentinel_so_retry_works(client, home, fake_spawn):
 
 
 def test_failed_worker_drops_early_sentinel(client, home, fake_spawn):
-    client.post("/api/models/gliner/download")
-    sentinel = install_fake(home, "gliner")
-    fake_spawn["gliner"].rc = 1
-    st = client.get("/api/models/status").json()["models"]["gliner"]
+    client.post("/api/models/voxlingua_lid/download")
+    sentinel = install_fake(home, "voxlingua_lid")
+    fake_spawn["voxlingua_lid"].rc = 1
+    st = client.get("/api/models/status").json()["models"]["voxlingua_lid"]
     assert st["state"] == "error"
     assert not os.path.exists(sentinel)
 
@@ -564,12 +546,12 @@ def test_cancel_frees_the_slot_only_after_the_worker_exits(client, monkeypatch):
     monkeypatch.setattr(manager, "_spawn_worker", spawn)
     client.post("/api/models/whisper_large_v3/download")
     client.post("/api/models/parakeet/download")
-    client.post("/api/models/qwen3_embed/download")  # queued
+    client.post("/api/models/canary/download")  # queued
     assert client.post("/api/models/whisper_large_v3/cancel").status_code == 200
     # The queued key did not start while the cancelled worker was still alive,
     assert started_during_wait["keys"] == ["whisper_large_v3", "parakeet"]
     # and started as soon as it was gone.
-    assert spawned[-1] == "qwen3_embed"
+    assert spawned[-1] == "canary"
 
 
 def test_cancelled_worker_that_vanishes_unseen_ends_silently(client, monkeypatch):
@@ -607,12 +589,12 @@ def test_delete_refused_while_downloading(client, home, fake_spawn):
 
 
 def test_delete_installed_model(client, home):
-    sentinel = install_fake(home, "qwen3_embed")
-    r = client.delete("/api/models/qwen3_embed")
+    sentinel = install_fake(home, "canary")
+    r = client.delete("/api/models/canary")
     assert r.status_code == 200 and r.json()["deleted"] is True
     assert not os.path.exists(sentinel)
     assert not os.path.exists(os.path.dirname(sentinel))
-    st = client.get("/api/models/status").json()["models"]["qwen3_embed"]
+    st = client.get("/api/models/status").json()["models"]["canary"]
     assert st["state"] == "absent"
 
 
@@ -622,15 +604,15 @@ def test_delete_nothing_on_disk_409(client):
 
 def test_delete_queued_model_dequeues_then_deletes(client, home, fake_spawn):
     """Delete on a QUEUED model: out of the queue first, then disk cleanup."""
-    write_partial(home, "qwen3_embed", 700)
+    write_partial(home, "canary", 700)
     client.post("/api/models/whisper_large_v3/download")
     client.post("/api/models/parakeet/download")
-    client.post("/api/models/qwen3_embed/download")
-    r = client.delete("/api/models/qwen3_embed")
+    client.post("/api/models/canary/download")
+    r = client.delete("/api/models/canary")
     assert r.status_code == 200
     assert r.json()["deleted"] is True
     assert r.json()["dequeued"] is True
-    st = client.get("/api/models/status").json()["models"]["qwen3_embed"]
+    st = client.get("/api/models/status").json()["models"]["canary"]
     assert st["state"] == "absent"
     assert st["queue_position"] is None
     assert st["bytes_on_disk"] == 0
@@ -639,13 +621,13 @@ def test_delete_queued_model_dequeues_then_deletes(client, home, fake_spawn):
 def test_delete_queued_model_with_nothing_on_disk_is_a_dequeue(client, fake_spawn):
     client.post("/api/models/whisper_large_v3/download")
     client.post("/api/models/parakeet/download")
-    client.post("/api/models/qwen3_embed/download")
-    r = client.delete("/api/models/qwen3_embed")
+    client.post("/api/models/canary/download")
+    r = client.delete("/api/models/canary")
     # Honoring the delete meant dequeuing; nothing on disk is not a conflict.
     assert r.status_code == 200
     assert r.json()["deleted"] is False
     assert r.json()["dequeued"] is True
-    st = client.get("/api/models/status").json()["models"]["qwen3_embed"]
+    st = client.get("/api/models/status").json()["models"]["canary"]
     assert st["state"] == "absent"
 
 
@@ -831,12 +813,12 @@ def test_progress_is_none_while_queued(client, home, monkeypatch, fake_spawn):
     """A queued model has no run yet, so no progress — even with partial bytes
     on disk from an earlier attempt."""
     monkeypatch.setattr(sizes, "estimate", lambda e: 1000)
-    write_partial(home, "qwen3_embed", 400)
+    write_partial(home, "canary", 400)
     client.post("/api/models/whisper_large_v3/download")
     client.post("/api/models/parakeet/download")
-    client.post("/api/models/qwen3_embed/download")
-    assert manager.progress_of(get_entry("qwen3_embed")) is None
-    st = client.get("/api/models/status").json()["models"]["qwen3_embed"]
+    client.post("/api/models/canary/download")
+    assert manager.progress_of(get_entry("canary")) is None
+    st = client.get("/api/models/status").json()["models"]["canary"]
     assert st["progress"] is None
 
 
@@ -844,19 +826,19 @@ def test_progress_highwater_resets_on_dequeue_start(client, home, monkeypatch, f
     """Dequeue-start is a run boundary exactly like a direct start: a stale
     high-water mark (here written by a status poll over the absent-with-
     partials row) must not leak into the dequeued run."""
-    entry = get_entry("qwen3_embed")
+    entry = get_entry("canary")
     est = {"v": 1000}
     monkeypatch.setattr(sizes, "estimate", lambda e: est["v"])
-    write_partial(home, "qwen3_embed", 900)
+    write_partial(home, "canary", 900)
     # An idle status poll marks the absent row at 900/1000 = 0.9.
     assert manager.progress_of(entry) == 0.9
     # Fill both slots, queue the model, then free a slot so the pump starts it.
     client.post("/api/models/whisper_large_v3/download")
     client.post("/api/models/parakeet/download")
-    client.post("/api/models/qwen3_embed/download")
+    client.post("/api/models/canary/download")
     est["v"] = 9000  # honest revised estimate lands before the run starts
     fake_spawn["whisper_large_v3"].rc = 0
-    st = client.get("/api/models/status").json()["models"]["qwen3_embed"]
+    st = client.get("/api/models/status").json()["models"]["canary"]
     assert st["state"] == "downloading"
     # 900/9000 — derived from real bytes, not the stale 0.9 mark.
     assert manager.progress_of(entry) == 0.1

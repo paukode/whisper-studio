@@ -178,7 +178,7 @@ def is_local_model(key: str) -> bool:
 
 def build_recommended_entry(key: str) -> tuple[str, dict]:
     """(key, chat_models entry) for a curated Discover recommendation. Keyed by
-    its canonical registry key (``local_gemma`` etc.) so the index/summarization
+    its canonical registry key (``local_gemma`` etc.) so the summarization
     defaults that reference that key keep working once it is installed. Raises
     KeyError for an unknown recommendation key."""
     from server.local.registry import RECOMMENDED_LOCAL_MODELS
@@ -198,18 +198,18 @@ def build_recommended_entry(key: str) -> tuple[str, dict]:
 
 
 @config_mod.edits_user_config
-def adopt_local_index_llm() -> bool:
-    """After the user installs their first local chat model, point the index LLM
+def adopt_local_summary_llm() -> bool:
+    """After the user installs their first local chat model, point summary_llm
     at the active on-device model, but only while they are still on the untouched
-    ``backends.index_llm`` == "haiku" default a fresh install ships.
+    ``backends.summary_llm`` == "haiku" default a fresh install ships.
 
-    A fresh install seeds ``model_mode`` "local" with that cloud index_llm
+    A fresh install seeds ``model_mode`` "local" with that cloud summary_llm
     (``FIRST_RUN_USER_CONFIG`` in server/infrastructure/config.py): the app ships
     no local chat model, so a "local" key would point at nothing. The entry lies
     dormant while the mode is local (``resolve_backend`` hardwires the on-device
     backend there) and goes live the moment the user switches to hybrid, which is
-    exactly when a stale "haiku" would quietly send indexing to the cloud. So
-    both local and hybrid adopt; a user who explicitly chose "cloud" keeps Haiku.
+    exactly when a stale "haiku" would quietly send the summarize map step to
+    the cloud. So both local and hybrid adopt; a user who explicitly chose "cloud" keeps Haiku.
 
     Uses the ``"local"`` alias (follow the available on-device model) rather than a
     fixed key, so it stays valid as models are added or removed. Never overrides an
@@ -221,12 +221,12 @@ def adopt_local_index_llm() -> bool:
         return False
     raw = config_mod._load_user_config()
     backends = raw.get("backends")
-    if not isinstance(backends, dict) or backends.get("index_llm") != "haiku":
+    if not isinstance(backends, dict) or backends.get("summary_llm") != "haiku":
         return False
-    backends["index_llm"] = "local"
+    backends["summary_llm"] = "local"
     raw["backends"] = backends
     config_mod.save_config(raw)
-    log.info("First local install: index_llm adopted -> 'local' (follow on-device model).")
+    log.info("First local install: summary_llm adopted -> 'local' (follow on-device model).")
     return True
 
 

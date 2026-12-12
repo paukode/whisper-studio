@@ -53,8 +53,8 @@ export interface SessionMessagePayload {
   timestamp: string;
 }
 
-/** The per-turn model settings every /api/chat body carries (see
- *  hooks/chatStream/turnSettings). */
+/** The per-turn model settings every /api/chat body carries: those of the
+ *  session the turn runs in (see hooks/chatStream/turnSettings). */
 export interface TurnModelSettings {
   model: string;
   effort_level: string;
@@ -162,14 +162,6 @@ export interface ChatMessage {
    *  session. */
   _thinkingOpen?: boolean;
   _usage?: MessageUsage;
-  /** Index-grounding summary for this turn: how many indexed folders were
-   *  searched and how many passages were injected. `searched: 0` renders as
-   *  "no index searched", so a silent no-grounding can't masquerade as the
-   *  model failing to find data. Set from the `grounding` SSE event. `id`
-   *  keys the persisted passages behind this answer
-   *  (GET /api/sessions/{sid}/grounding/{id}) — when present, the chip is a
-   *  button that opens them. */
-  grounding?: { searched: number; passages: number; id?: string };
   /** Set when the user cut this turn short (Stop button or ESC). The
    *  content ends in "(Stopped)" and any toolUse entry that was still
    *  running carries status 'stopped'. */
@@ -222,7 +214,7 @@ export interface ChatMessage {
   }>;
   /** On the message that carries a question card or a workspace-folder
    *  prompt: the settings of the turn that paused on it. The answer resumes
-   *  that turn on exactly these, whatever the window-wide picker shows by
+   *  that turn on exactly these, whatever the session's own picker shows by
    *  the time the user answers. */
   turnSettings?: TurnModelSettings;
   /** Diagrams and charts from Visual.diagram / Visual.chart. A list: one
@@ -629,8 +621,8 @@ export interface SSEEventData {
   /** Auto-mode's classifier circuit breaker tripped for the rest of this
    *  turn (server.security.permissions.record_classifier_verdict). */
   auto_mode_breaker?: { reason?: string };
-  /** The turn changed these code files (absolute paths) and the Code tools
-   *  switch is on (server/code_tools/turn_checks.py). */
+  /** The turn changed these code files (absolute paths) in a project
+   *  (server/code_tools/turn_checks.py). */
   code_checks_offer?: { files: string[] };
   goal_eval?: { verdict?: GoalVerdict; feedback?: string; confidence?: number; attempt?: number; cap?: number };
   stop_hook_block?: { reason?: string; attempt?: number };
@@ -682,10 +674,6 @@ export interface SSEEventData {
 
   // Session
   error?: string;
-  /** Emitted once at the head of a turn: how many indexed folders were searched
-   *  and how many passages were injected as grounding for this question, plus
-   *  the persisted answer-sources id when passages were injected. */
-  grounding?: { searched: number; passages: number; id?: string };
   /** Emitted at the head of a turn that is NOT running what the composer
    *  shows: a budget fallback swapped the model, the resolved model could not
    *  honour the requested effort, and/or the turn asked for Ultracode and the

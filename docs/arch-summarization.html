@@ -76,8 +76,8 @@
       "[Transcript so far]" block and the transcript handed to the summary tools, so the first turn never
       overflows.</p>
     <ol class="steps">
-      <li><h4>Split</h4><p>The transcript is cut into overlapping, line-anchored chunks by the same
-        structure-aware chunker the workspace index uses. The count is capped at <code>max_chunks</code>
+      <li><h4>Split</h4><p>The transcript is cut into overlapping, line-anchored chunks by the
+        structure-aware chunker in <code class="path">server/summarize/chunker.py</code>. The count is capped at <code>max_chunks</code>
         (default 40): the split re-chunks coarser first, then hits a hard cap.</p></li>
       <li><h4>Map: extract, don't summarise</h4><p>Each chunk gets one fast, non-streaming extraction
         call. The prompt pulls out raw material (attendees and speakers, decisions, action items as
@@ -109,9 +109,9 @@
       (<code>loaded_key()</code>), else the first downloaded model, so a summary never evicts the chat
       model to load a fixed one, and an <code>is_downloaded</code> guard means a summary never triggers a
       silent multi-GB download.</p>
-    <p>The mode decides through the <code>index_llm</code> capability, the same switch the workspace
-      index uses, so hybrid mode reads it from the <code>backends</code> map and may name a specific
-      on-device model. When the hybrid one-shot writer is Off (<code>none</code>), no map runs, and an
+    <p>The mode decides through the <code>summary_llm</code> capability, the one-shot writer of
+      Settings &gt; Model mode. Thus hybrid mode reads it from the <code>backends</code> map, and the
+      value can name a specific on-device model. When the hybrid one-shot writer is Off (<code>none</code>), no map runs, and an
       oversized transcript is truncated to the reader's limit with a marker that says the one-shot
       writer is Off. Local mode never maps on Haiku, even when <code>engine</code> forces it.
       This routing is separate from <code>auxiliary_models</code>, which names the model for side tasks
@@ -136,7 +136,7 @@
         <tr><td><code>max_chunks</code></td><td><code>40</code></td><td>Cap on the number of chunks; re-chunk coarser, then hard-cap.</td></tr>
         <tr><td><code>max_output_chars</code></td><td><code>480000</code></td><td>Cap on the aggregate condensed output for cloud (about 120k tokens).</td></tr>
         <tr><td><code>local_max_output_chars</code></td><td><code>24000</code></td><td>Tighter aggregate cap for the small local window.</td></tr>
-        <tr><td><code>engine</code></td><td><code>"auto"</code></td><td>"auto" follows the <code>index_llm</code> backend of the model mode (Haiku, an on-device model, or Off); or force <code>"haiku"</code> / <code>"local"</code>. Local mode never maps on Haiku, even when forced.</td></tr>
+        <tr><td><code>engine</code></td><td><code>"auto"</code></td><td>"auto" follows the <code>summary_llm</code> backend of the model mode (Haiku, an on-device model, or Off); or force <code>"haiku"</code> / <code>"local"</code>. Local mode never maps on Haiku, even when forced.</td></tr>
       </tbody>
     </table></div>
     <p>See the <a href="ref-settings.html#map-reduce">Settings reference</a> for every key and the

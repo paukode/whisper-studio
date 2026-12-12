@@ -14,10 +14,10 @@ m027 = importlib.import_module("server.migrations.027_one_tool_namespace")
 # Tools the app had when migration 027 was written and has no more: git and
 # gh run through Bash now (the CI watch went with them), Tasks is one
 # whole-list call, memory is plain files, and Agent is the one way to start
-# agents (no teams, no saved inline types). A stored call of one stays in the
-# transcript.
+# agents (no teams, no saved inline types). The folder index and its search
+# tools are gone. A stored call of one stays in the transcript.
 _REMOVED_SINCE = ("Git.", "GitHub.", "CI.", "Tasks.", "Memory.", "Team.")
-_REMOVED_TOOLS = ("PromoteAgentType",)
+_REMOVED_TOOLS = ("PromoteAgentType", "SemanticSearch", "GraphQuery")
 
 
 def _still_a_tool(tool_id: str) -> bool:

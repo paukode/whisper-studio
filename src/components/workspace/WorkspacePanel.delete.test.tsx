@@ -24,7 +24,7 @@ beforeEach(() => {
   vi.mocked(get).mockImplementation(async (url) => {
     if (url.startsWith('/api/workspace/list-dir?')) return { entries: exists ? [file] : [] };
     if (url.startsWith('/api/workspace/file?')) return readFile();
-    return {}; // index status
+    return {};
   });
   vi.mocked(post).mockImplementation(async (url) => {
     if (url === '/api/workspace/delete') exists = false;

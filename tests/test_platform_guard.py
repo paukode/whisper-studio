@@ -1,13 +1,11 @@
 """The platform guard (server/infrastructure/platform_guard.py): Whisper Studio
 runs only on macOS on Apple silicon (arm64). Everywhere else it fails closed
-with one clear message, and both entrypoints (the server and the launchd index
-worker) make the check before they do anything else."""
+with one clear message, and the server makes the check before it does anything
+else."""
 
 import platform
-import runpy
 import subprocess
 import sys
-import warnings
 from pathlib import Path
 
 import pytest
@@ -93,21 +91,3 @@ def test_the_server_refuses_before_it_imports_any_third_party_module():
     )
 
     assert out.stdout.splitlines() == [_message("Linux", "x86_64"), "False"], out.stderr
-
-
-def test_the_index_worker_refuses_before_it_runs_any_action(monkeypatch, capsys):
-    """launchd runs `python -m server.index.agent run` on its own: on an
-    unsupported machine it exits with the guard's message and runs nothing."""
-    import server.index.agent  # noqa: F401 - loaded first, as `python -m` does
-
-    _pretend(monkeypatch, "linux", "Linux", "x86_64")
-    monkeypatch.setattr(sys, "argv", ["server.index.agent", "status"])
-
-    with warnings.catch_warnings():
-        # runpy warns that the module is already in sys.modules; expected here.
-        warnings.simplefilter("ignore", RuntimeWarning)
-        with pytest.raises(SystemExit) as exc:
-            runpy.run_module("server.index.agent", run_name="__main__")
-
-    assert exc.value.code == _message("Linux", "x86_64")
-    assert capsys.readouterr().out == ""

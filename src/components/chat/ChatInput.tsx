@@ -2,9 +2,10 @@ import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react'
 import { DRAFT_SESSION, useActiveChatStore, getChatStore } from '@/stores/sessionRuntimes';
 import { useComposerDraftStore } from '@/stores/composerDraftStore';
 import { useComposerAttachmentsStore } from '@/stores/composerAttachmentsStore';
-import { useSessionStore } from '@/stores/sessionStore';
+import { sessionFolder, useSessionStore } from '@/stores/sessionStore';
 import { connectedPrompts, connectedResources, useMcpStore } from '@/stores/mcpStore';
 import { chatModelBlockReason, useSettingsStore } from '@/stores/settingsStore';
+import { sessionModelView } from '@/stores/sessionModelSettings';
 import { useUIStore } from '@/stores/uiStore';
 import { ICON } from '@/components/chat/activityIcons';
 import { useChatStream } from '@/hooks/useChatStream';
@@ -15,28 +16,22 @@ import { useDictationInput } from '@/hooks/useDictationInput';
 import { getAttachments, useComposerAttachments, waitForUploads, type ComposerAttachment } from '@/hooks/useComposerAttachments';
 import { useComposerDraft } from '@/hooks/useComposerDraft';
 import { requestModelChange } from './dataRetentionConsent';
-import { post } from '@/api/client';
-import { useRecentWorkspaces } from '@/hooks/useRecentWorkspaces';
-import { useQuery } from '@tanstack/react-query';
-import { listIndexes, type IndexInfo } from '@/api/workspace';
-import { useIndexSearchStore } from '@/stores/indexSearchStore';
 import { toError } from '@/utils/toError';
 import { CHAT_INSERT_EVENT } from '@/utils/uiEvents';
-import { PermissionGroup, ThinkGroup, WorkspaceGroup } from './ComposerGroups';
+import { PermissionGroup, ThinkGroup } from './ComposerGroups';
+import { MemoryGroup } from './MemoryGroup';
 import {
   BASE_SLASH_COMMANDS,
   SUPPORTED_ATTACHMENT_SUMMARY,
   VOICE_SUBMIT_TRIGGERS,
   type SlashCommand,
 } from './chatInputConstants';
-import { parseSlashSend, skillCommand, SKILL_COMMAND_PLACEHOLDER } from './composerMenus';
+import { parseSlashSend, SKILL_COMMAND_PLACEHOLDER } from './composerMenus';
 import { ComposerEditor, type ComposerHandle, type ComposerKeyContext } from './composer/ComposerEditor';
 import { fetchAgentTypes, type AgentTypeInfo } from '@/api/agents';
 import { runMcpPrompt } from '@/api/mcp';
 import { sendWithWorkspaceRefs } from '@/hooks/chatStream/workspaceFileTurn';
 import { awaitRecovery } from '@/stores/reconnectRecovery';
-import { MoreMenu, type MoreSection } from './MoreMenu';
-import { reportConnectWarnings, settleWorkspaceOps } from '@/services/workspaceConnection';
 
 export interface ChatInputProps {
   sessionId: string | null;
@@ -59,11 +54,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
   // model list inside the first, and the More popover: one open at a time.
   const [thinkOpen, setThinkOpen] = useState(false);
   const [permOpen, setPermOpen] = useState(false);
-  const [workOpen, setWorkOpen] = useState(false);
+  const [memOpen, setMemOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
-  // More popover and which section inside it is expanded.
-  const [moreOpen, setMoreOpen] = useState(false);
-  const [moreSection, setMoreSection] = useState<MoreSection>(null);
 
   const composerRef = useRef<ComposerHandle>(null);
   const acRef = useRef<HTMLDivElement>(null);
@@ -86,50 +78,6 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
     pasteFiles,
   } = useComposerDragDrop(uploadFilesAsChips);
 
-  /* ── Workspace dropdown helpers ── */
-  // Every saved recent (the backend keeps ten); the panel scrolls within the window.
-  const recentPaths = useRecentWorkspaces(workOpen);
-
-  const connectToWorkspace = useCallback(async (wsPath: string) => {
-    try {
-      // Backend returns {path, entries, writable}. `writable` is a soft
-      // hint from os.access — when it's false we surface an info toast
-      // so the user gets early warning that writes may fail, without
-      // blocking the connection (os.access lies on network mounts /
-      // root / macOS extended ACLs, so we never refuse based on it).
-      // A disconnect clicked just before must reach the server first.
-      await settleWorkspaceOps();
-      const data = await post<{ path: string; writable?: boolean; warnings?: string[] }>(
-        '/api/workspace/connect',
-        { path: wsPath },
-      );
-      // Store the CANONICAL path the server resolved (~ expanded, symlinks
-      // and relative segments collapsed), not the raw input — everything
-      // downstream compares against the server's own notion of the
-      // workspace root, and an unexpanded "~/..." never matches it.
-      const connectedPath = data.path;
-      useUIStore.getState().setWsConnected(true, connectedPath);
-      reportConnectWarnings(data.warnings);
-      setWorkOpen(false);
-      const name = connectedPath.split('/').pop();
-      if (data.writable === false) {
-        useUIStore.getState().addToast({
-          type: 'info',
-          message: `Connected to ${name}. Folder may be read-only. Writes will be confirmed on first attempt.`,
-          duration: 5000,
-        });
-      } else {
-        useUIStore.getState().addToast({
-          type: 'success',
-          message: `Connected to ${name}`,
-          duration: 2000,
-        });
-      }
-    } catch (err) {
-      useUIStore.getState().addToast({ type: 'error', message: toError(err).message || 'Connection failed' });
-    }
-  }, []);
-
   // Close the composer's panels and popovers on a click outside all of them.
   useEffect(() => {
     const handler = (e: MouseEvent) => {
@@ -137,9 +85,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
       if (!target.closest('.toolbar-dropdown-wrap, .cg-wrap')) {
         setThinkOpen(false);
         setPermOpen(false);
-        setWorkOpen(false);
+        setMemOpen(false);
         setModelOpen(false);
-        setMoreOpen(false);
       }
     };
     document.addEventListener('mousedown', handler);
@@ -153,17 +100,16 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (!(thinkOpen || permOpen || workOpen || modelOpen || moreOpen)) return;
+      if (!(thinkOpen || permOpen || memOpen || modelOpen)) return;
       e.preventDefault();
       setThinkOpen(false);
       setPermOpen(false);
-      setWorkOpen(false);
+      setMemOpen(false);
       setModelOpen(false);
-      setMoreOpen(false);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [thinkOpen, permOpen, workOpen, modelOpen, moreOpen]);
+  }, [thinkOpen, permOpen, memOpen, modelOpen]);
 
   // Approve a saved plan: read its markdown, leave plan mode so writes are
   // allowed, and send an implementation turn. The full plan goes to the model;
@@ -243,6 +189,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
   const isStreaming = useActiveChatStore((s) => s.isStreaming);
 
   const wsConnected = useUIStore((s) => s.wsConnected);
+  // The folder of the session in view: its project memory lives there.
+  const folder = useSessionStore((s) => sessionFolder(s.currentSessionId));
   const wsPath = useUIStore((s) => s.wsPath);
 
   // Other sessions mentionable via @<slug> for the autocomplete popup. The
@@ -254,40 +202,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
     [allSessions, sessionId],
   );
 
-  // Index search picker: which indexed workspaces this session
-  // searches. Default = all indexed when no workspace is connected; empty (off)
-  // when one is. Sent as selected_search_indexes per turn.
-  const { data: indexListData } = useQuery({
-    queryKey: ['indexed-workspaces'],
-    queryFn: async () => (await listIndexes()).indexes,
-    staleTime: 30_000,
-  });
-  const indexes: IndexInfo[] = useMemo(() => indexListData ?? [], [indexListData]);
-  const indexSelection = useIndexSearchStore((s) => s.selectionBySession);
-  const setIndexSelection = useIndexSearchStore((s) => s.setSelection);
-  const allIndexPaths = useMemo(() => indexes.map((i) => i.path), [indexes]);
-  // When a workspace is connected, deprioritize the index: default to an empty
-  // selection so the model answers from the workspace and only searches the
-  // index on demand (SemanticSearch stays available). With no
-  // workspace, keep the RAG default of searching every index. `?? default` so
-  // an explicit deselect-all is still honored.
-  const defaultIndexSel = useMemo(() => (wsConnected ? [] : allIndexPaths), [wsConnected, allIndexPaths]);
-  const selectedIndexes = sessionId ? (indexSelection[sessionId] ?? defaultIndexSel) : defaultIndexSel;
-  useEffect(() => {
-    // Seed the picker to "all" only when NOT connected to a workspace; connected
-    // sessions stay empty (index off) until the user opts in.
-    if (!wsConnected && sessionId && indexes.length && indexSelection[sessionId] === undefined) {
-      setIndexSelection(sessionId, indexes.map((i) => i.path));
-    }
-  }, [wsConnected, sessionId, indexes, indexSelection, setIndexSelection]);
-  const toggleIndex = useCallback((path: string) => {
-    if (!sessionId) return;
-    const cur = indexSelection[sessionId] ?? indexes.map((i) => i.path);
-    setIndexSelection(sessionId, cur.includes(path) ? cur.filter((p) => p !== path) : [...cur, path]);
-  }, [sessionId, indexSelection, indexes, setIndexSelection]);
-
   const models = useSettingsStore((s) => s.models);
-  const selectedModel = useSettingsStore((s) => s.selectedModel);
 
   // Hydrate the slash-command list with the live model keys so /model
   // autocompletes against whatever's defined in the config.
@@ -303,7 +218,6 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
       ),
     [models],
   );
-  const setEffortLevel = useSettingsStore((s) => s.setEffortLevel);
   const setPermissionMode = useSettingsStore((s) => s.setPermissionMode);
   // Live permission mode for the Mode dropdown's current-state badge.
   // Falls back to 'default' to match the backend's initial value.
@@ -327,19 +241,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
     return () => { current = false; };
   }, [wsPath]);
 
-  const openWorkspaceConnect = useUIStore((s) => s.openWorkspaceConnect);
   const openSettings = useUIStore((s) => s.openSettings);
   const addToast = useUIStore((s) => s.addToast);
-  // wsConnected is declared earlier (used by the index-search default).
-
-  // One canonical connect flow: the in-page browser dialog (it has recents,
-  // sorting, and a native-picker fallback inside it). The `handleNativeBrowse`
-  // name is what the /browse slash-command wiring binds to.
-  const handleNativeBrowse = useCallback(() => {
-    setWorkOpen(false);
-    openWorkspaceConnect();
-  }, [openWorkspaceConnect]);
-
   /** Switch the permission mode. The server write goes first; a refused or
    *  failed write keeps the old mode on screen and says why. */
   const switchMode = useCallback(async (target: string) => {
@@ -389,14 +292,11 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
   // Slash-command dispatcher (/effort, /model, /doctor, /help, …).
   const { handleSlashCommand } = useSlashCommands({
     models,
-    setEffortLevel,
-    selectedModel,
     memoryOn,
     setMemoryOn,
     openSettings,
     addToast,
     sessionId,
-    handleNativeBrowse,
     handlePlanToggle,
     chatStream,
     slashCommands: SLASH_COMMANDS,
@@ -419,9 +319,11 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
       // resident, load it (behind the banner) before sending so the first turn
       // shows progress instead of a silent multi-second freeze. Abort the send
       // (keeping the typed text) if the load fails. Cloud models skip this.
+      // The model is the one of the session the message goes to.
       {
         const s = useSettingsStore.getState();
-        const sel = s.models.find((m) => m.key === s.selectedModel);
+        const own = sessionModelView(owner);
+        const sel = own.models.find((m) => m.key === own.selectedModel);
         if (sel?.is_local && s.loadedLocalModel !== sel.key) {
           const { loadLocalModel } = await import('@/api/localModel');
           const ready = await loadLocalModel(sel.key, sel.name, s.localContextWindow);
@@ -544,7 +446,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
     }
     const midTurn = sessionId !== null && getChatStore(sessionId).getState().isStreaming;
     if (!midTurn) {
-      const blocked = chatModelBlockReason(useSettingsStore.getState());
+      const blocked = chatModelBlockReason(sessionModelView(sessionId));
       if (blocked) {
         useUIStore.getState().addToast({ type: 'error', message: blocked, duration: 6000 });
         return;
@@ -789,67 +691,41 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
               <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/>
             </svg>
           </button>
-          {/* Composer controls: How it thinks, permissions, workspace (each
-           *  opens its labeled panel) and the round More button, left-aligned
-           *  on one row. */}
+          {/* Composer controls: How it thinks, permissions and memory (each
+           *  opens its labeled panel), left-aligned on one row. */}
           <div className="chat-toolbar" id="chatToolbar">
             <ThinkGroup
+              sessionId={sessionId}
               open={thinkOpen}
               onToggle={() => {
                 setThinkOpen((p) => !p);
-                setPermOpen(false); setWorkOpen(false); setMoreOpen(false); setModelOpen(false);
+                setPermOpen(false); setMemOpen(false); setModelOpen(false);
               }}
               onClose={() => { setThinkOpen(false); setModelOpen(false); }}
               modelOpen={modelOpen}
               onToggleModel={() => setModelOpen((p) => !p)}
-              onSelectModel={(key) => { setModelOpen(false); void requestModelChange(key); }}
+              onSelectModel={(key) => { setModelOpen(false); void requestModelChange(sessionId, key); }}
             />
 
             <PermissionGroup
               open={permOpen}
               onToggle={() => {
                 setPermOpen((p) => !p);
-                setThinkOpen(false); setWorkOpen(false); setMoreOpen(false); setModelOpen(false);
+                setThinkOpen(false); setMemOpen(false); setModelOpen(false);
               }}
               onClose={() => setPermOpen(false)}
               permissionMode={permissionMode}
               onSelectMode={handleSelectMode}
             />
 
-            <WorkspaceGroup
-              open={workOpen}
+            <MemoryGroup
+              open={memOpen}
               onToggle={() => {
-                setWorkOpen((p) => !p);
-                setThinkOpen(false); setPermOpen(false); setMoreOpen(false); setModelOpen(false);
+                setMemOpen((p) => !p);
+                setThinkOpen(false); setPermOpen(false); setModelOpen(false);
               }}
-              onClose={() => setWorkOpen(false)}
-              connected={wsConnected}
-              wsPath={wsPath}
-              recentPaths={recentPaths}
-              onBrowse={() => handleNativeBrowse()}
-              onConnect={(p) => void connectToWorkspace(p)}
-            />
-
-            <MoreMenu
-              open={moreOpen}
-              section={moreSection}
-              setSection={setMoreSection}
-              onToggle={() => {
-                setMoreOpen((p) => {
-                  const next = !p;
-                  if (next) { setThinkOpen(false); setPermOpen(false); setWorkOpen(false); setModelOpen(false); }
-                  return next;
-                });
-              }}
-              onClose={() => setMoreOpen(false)}
-              indexes={indexes}
-              selectedIndexes={selectedIndexes}
-              toggleIndex={toggleIndex}
-              wsConnected={wsConnected}
-              onInsertSkill={(name) => {
-                composerRef.current?.insertSkillAtStart(skillCommand(name));
-                setMoreOpen(false);
-              }}
+              onClose={() => setMemOpen(false)}
+              folder={folder}
             />
           </div>
           <div className="composer-actions">

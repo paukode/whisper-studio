@@ -123,7 +123,7 @@ describe('ChatModelVisibility', () => {
 
     await waitFor(() =>
       expect(useUIStore.getState().toasts.map((t) => t.message)).toEqual(
-        expect.arrayContaining([expect.stringContaining('Opus 4.8 was your selected chat model')]),
+        expect.arrayContaining([expect.stringContaining('Opus 4.8 was a selected chat model')]),
       ),
     );
   });

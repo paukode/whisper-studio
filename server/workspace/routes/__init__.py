@@ -12,7 +12,6 @@ is part of the public API.
     search          file-history / grep
     shell           stop the work of a stopped turn
     os_integration  open-with / reveal
-    recent          recent list read / remove / clear-unindexed
 """
 
 from . import (  # noqa: F401  (imported for @router side-effects)
@@ -21,7 +20,6 @@ from . import (  # noqa: F401  (imported for @router side-effects)
     edits,
     file_ops,
     os_integration,
-    recent,
     search,
     shell,
 )

@@ -17,6 +17,7 @@ import { registerStreamController, releaseStreamController } from './chatStream/
 import { dropRuntime, getChatStore, useRuntimeIndex } from '@/stores/sessionRuntimes';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useUIStore } from '@/stores/uiStore';
+import { loadedSessions } from '@/test/loadedSessions';
 
 const SID = 'sess-init-resend';
 const PATH = '/data/projects/northwind-1a2b3c4d/WHISPER.md';
@@ -40,13 +41,17 @@ describe('/init sent, then sent again', () => {
   const addToast = vi.fn();
   /** What GET /api/whisper-md answers now. Other reads of the send get {}. */
   let profile: unknown;
-  const profileReads = () => getMock.mock.calls.filter(([url]) => url === '/api/whisper-md').length;
+  const profileReads = () => getMock.mock.calls.filter(([url]) => String(url).startsWith('/api/whisper-md?')).length;
 
   beforeEach(() => {
     for (const id of useRuntimeIndex.getState().liveIds) dropRuntime(id);
-    useSessionStore.setState({ currentSessionId: SID, liveSessions: {}, sessions: [] });
+    useSessionStore.setState({
+      currentSessionId: SID,
+      liveSessions: loadedSessions(SID),
+      sessions: [{ id: SID, title: 'n', workspacePath: '/Users/me/code/northwind' } as ReturnType<typeof useSessionStore.getState>['sessions'][number]],
+    });
     getMock.mockReset();
-    getMock.mockImplementation(async (url: string) => (url === '/api/whisper-md' ? profile : {}));
+    getMock.mockImplementation(async (url: string) => (url.startsWith('/api/whisper-md?') ? profile : {}));
     addToast.mockReset();
     vi.mocked(runVersionsCut).mockClear();
     bodies = [];
@@ -110,7 +115,7 @@ describe('/init sent, then sent again', () => {
   });
 
   it.each([
-    ['no project is connected', { content: '', exists: false }, 'Connect a project folder'],
+    ['the server names no file', { content: '', exists: false }, 'has a project folder'],
     [
       'another project is connected',
       { content: '', exists: false, path: '/data/projects/tailspin-9f8e7d6c/WHISPER.md' },

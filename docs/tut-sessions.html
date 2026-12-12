@@ -45,7 +45,8 @@
       wiki page, and a ticket. Use the <b>portable backup</b> to move the session. For example, move
       it to a different Mac, attach it to a bug report, or keep it as a backup.</p>
     <p>The portable format is newline-delimited JSON. The first line is <code>export_meta</code>, with
-      the session ID, the title, the export time, and the speaker names. Then there is one
+      the session ID, the title, the export time, the speaker names, and the model settings of the
+      session (model, thinking levels, and Ultracode). Then there is one
       <code>segment</code> line for each transcript segment. Then there is one <code>message</code>
       line for each chat message. <a href="#branch">Branch</a> copies the same content, but into a
       new session of the app. The app does not shorten or summarize the content.</p>
@@ -55,7 +56,6 @@
     <ul>
       <li>The cost records of the session.</li>
       <li>The uploaded attachments.</li>
-      <li>The source passages of a grounded answer.</li>
       <li>The scheduled jobs of the session.</li>
     </ul>
 
@@ -75,7 +75,8 @@
       <li>
         <h4>Open the new session</h4>
         <p>The app makes a new session with a new ID and opens it. The app does not change the
-          original session.</p>
+          original session. If the file has model settings, the new session uses them. If not,
+          the new session uses your latest selection.</p>
       </li>
     </ol>
     <div class="callout">
@@ -159,7 +160,8 @@
       </li>
       <li>
         <h4>Open the new session</h4>
-        <p>The new session has the same chat history, transcript, and speaker names. Its title is
+        <p>The new session has the same chat history, transcript, and speaker names. It also has
+          the same model, thinking levels, and Ultracode switch. Its title is
           <code>&lt;original title&gt; (branch)</code>. The next forks of the same session get
           <code>(branch 2)</code>, <code>(branch 3)</code>, and the next numbers. The sidebar opens the
           new session, and a notice shows the new title.</p>
@@ -186,11 +188,100 @@
       </div>
     </div>
 
+    <h2 id="folders">Sessions and folders</h2>
+    <p>A session can belong to a folder. The session works in that folder. The sidebar shows each
+      folder as a row with its sessions. The folder rows and the sessions with no folder are in one
+      list.</p>
+    <ol class="steps">
+      <li>
+        <h4>Start a session with no folder</h4>
+        <p>Click <b>New session</b> at the top of the sidebar.</p>
+      </li>
+      <li>
+        <h4>Start a session in a folder</h4>
+        <p>Click the arrow of the <b>New session</b> button. Select a folder in the list, or click
+          "Choose folder…" and select a folder on the disk. You can also click <b>New session
+          here</b> in the menu of a folder row.</p>
+      </li>
+      <li>
+        <h4>Show the files of the folder</h4>
+        <p>A new session in a folder does not open the workspace panel. Open the menu of the folder
+          row, and click <b>Open workspace</b>. Refer to <a href="tut-workspace.html">The workspace
+          IDE</a>.</p>
+      </li>
+    </ol>
+    <p>To move a session to a different folder, or to no folder, open the row menu of the session
+      and click <b>Move to</b>.</p>
+
+    <h3 id="dates">The two dates of a session</h3>
+    <p>Each session row shows two dates, for example "Last message Today 4:43 PM" and "Created
+      Dec 9, 9:00 AM":</p>
+    <ul>
+      <li><b>Last message</b> is the date and time of the newest message from you or from the
+        assistant. Only a new message changes it. A rename, a pin, a model change, an archive or
+        a click on the session does not change it.</li>
+      <li><b>Created</b> is the date and time when the session started. It does not change.</li>
+    </ul>
+    <p>The date that the list sorts by shows in the normal text color. The other date is gray. When
+      you sort by Name, the two dates are gray. A session with no message from you or from the
+      assistant shows "No messages yet". A session with only other entries, for example the
+      results of scheduled runs, shows "No chat messages yet".</p>
+
+    <h3 id="sort">Sort the list</h3>
+    <p>The sort button is next to the <b>Conversations</b> heading. The button shows the sort key
+      and the order of the list, for example "Last message · Newest first". Click the button to open the sort menu.
+      The menu has these items:</p>
+    <ul>
+      <li><b>Sort by</b>: Last message, Created or Name. When you sort by Last message, a session
+        with no message uses its Created date.</li>
+      <li><b>Order</b>: Newest first or Oldest first for a date. A to Z or Z to A for Name. Each
+        sort key keeps its own order.</li>
+      <li><b>Group by date</b>: shows the date headers Today, Yesterday, Last week, Last month and
+        Older. The headers use the date of the sort. For Name, the headers use Last message, and
+        the sessions in each header are in name order.</li>
+    </ul>
+    <p>At the start, the list sorts by Last message, Newest first, and Group by date is off. When
+      Group by date is off, the list has no date headers.</p>
+    <p>You can use the keyboard in the menu. The arrow keys move between the items, and Enter or
+      the Space bar selects an item. A click outside the menu or the Escape key closes the
+      menu.</p>
+    <p>The sessions with no folder and the folders are in one sorted list. The sort key of a
+      folder is as follows:</p>
+    <ul>
+      <li>For Name, the key is the name of the folder.</li>
+      <li>For a date with Newest first, the key is the newest date of the sessions in the folder.</li>
+      <li>For a date with Oldest first, the key is the oldest date of the sessions in the folder.</li>
+    </ul>
+    <p>The key of a folder includes its archived sessions. The sessions in a folder use the same
+      sort as the list. A folder does not have a separate sort. When Group by date is on, a folder is under
+      the header of its key date. The sessions in the folder then also have date headers.</p>
+
+    <h3 id="pin">Pin sessions and folders</h3>
+    <p>Pinned sessions and pinned folders are at the top of the list. They use the same sort as
+      the list. When Group by date is on, they are under the <b>Pinned</b> header. A pinned session
+      in a folder is at the top of that folder. The folder stays in its own position in the list,
+      unless you pin the folder too. Archived sessions are at the bottom of the list and at the
+      bottom of each folder.</p>
+    <ol class="steps">
+      <li>
+        <h4>Pin a session</h4>
+        <p>Open the row menu of the session and click <b>Pin</b>. To remove the pin, click
+          <b>Unpin</b>.</p>
+      </li>
+      <li>
+        <h4>Pin a folder</h4>
+        <p>Open the menu of the folder row and click <b>Pin</b>. The folder row shows a pin icon.
+          To remove the pin, click <b>Unpin</b>.</p>
+      </li>
+    </ol>
+    <p>The app keeps the sort key, the order of each key, Group by date and the folder pins when
+      you restart it.</p>
+
     <h2 id="search">Find a session</h2>
     <p>The sidebar search box (<b>Search conversations…</b>) filters the sessions by title. When the
       box contains text, the <b>Search message content</b> checkbox shows below the box. Select the
       checkbox to also find text in messages and transcripts. Each result shows a snippet of the
-      matched text.</p>
+      matched text. The results use the same sort as the list.</p>
     <p>The content search uses a full-text index of all the sessions. The app updates the index after
       each change, so the search stays fast. If the list cannot show all the matches, the box shows
       "not all matches shown".</p>
@@ -225,7 +316,9 @@
       <dt><code class="path">server/infrastructure/sessions_routes.py</code></dt><dd>The six routes above, and the JSONL line function of the two export routes.</dd>
       <dt><code class="path">server/infrastructure/claude_code_import.py</code></dt><dd>Reads a Claude Code transcript into a chat history for the two import routes.</dd>
       <dt><code class="path">server/infrastructure/session_fts.py</code></dt><dd>The full-text index of the sidebar search and of the <code>SessionSearch</code> tool.</dd>
-      <dt><code class="path">src/components/layout/Sidebar.tsx</code></dt><dd>The row menu (Pin or Unpin, Rename, Branch, Export, Open workspace in, Archive or Unarchive, Delete), the search box, select mode, and the Import and Select toolbar. "Open workspace in" (VS Code, Kiro, Finder) shows only for a session that ran in a workspace.</dd>
+      <dt><code class="path">POST /api/sessions/&lt;id&gt;/move</code></dt><dd>Moves a session and all its files to a different folder, or to no folder. The server does not permit the move while a turn, a paused turn or a task of the session runs.</dd>
+      <dt><code class="path">src/components/layout/Sidebar.tsx</code></dt><dd>The session list. Folder rows and sessions with no folder are in one list, in the order of the sort menu (<code>SessionSortMenu.tsx</code>, <code>sessionSort.ts</code>). The row menu has Pin or Unpin, Rename, Branch, Move to, Export, Archive or Unarchive, and Delete. The folder menu has Pin or Unpin, New session here, Open workspace, Show in Finder, Open in VS Code, Open in Kiro, and Remove from list. Remove from list does not delete the folder or its sessions. They return to the list when the user opens the folder again.</dd>
+      <dt><code class="path">src/components/layout/NewSessionButton.tsx</code></dt><dd>The "New session" button at the top of the list. The main part starts a session with no folder. The arrow shows the folders and "Choose folder…".</dd>
     </div>
 
     <div class="callout callout--tip">

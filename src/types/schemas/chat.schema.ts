@@ -156,8 +156,8 @@ export const SSEEventDataSchema = z.object({
   auto_mode_breaker: z.object({
     reason: z.string().optional(),
   }).optional(),
-  // A chat turn that changed code files ended, and the Code tools switch is
-  // on: the chat asks whether to run the code checks on these files.
+  // A chat turn that changed code files in a project ended: the chat asks
+  // whether to run the code checks on these files.
   code_checks_offer: z.object({
     files: z.array(z.string()),
   }).optional(),
@@ -266,13 +266,6 @@ export const SSEEventDataSchema = z.object({
 
   // Session
   error: z.string().optional(),
-  grounding: z.object({
-    searched: z.number(),
-    passages: z.number(),
-    // Key for GET /api/sessions/{sid}/grounding/{id} — the persisted passages
-    // behind this answer. Absent when nothing was retrieved (or on old turns).
-    id: z.string().optional(),
-  }).optional(),
   // This turn is not running what the composer shows: a budget fallback
   // swapped the model, the resolved model could not honour the requested
   // effort, and/or the turn asked for Ultracode on a model that cannot

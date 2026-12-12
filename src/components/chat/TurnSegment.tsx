@@ -17,7 +17,6 @@ import { getActiveChatStore } from '@/stores/sessionRuntimes';
 import { useSessionStore } from '@/stores/sessionStore';
 import { findMatchingTeamReports } from '@/hooks/chatStream/teamProgress';
 import { UserQuestionCard, UserQuestionGroupCard } from '@/components/chat/UserQuestionCard';
-import { AnswerSources } from '@/components/chat/AnswerSources';
 
 /** Saves the user's open or closed choice for one row's thinking box with
  *  the session, so it holds across reloads and session switches. */
@@ -43,7 +42,7 @@ export interface TurnSegmentProps {
 
 /**
  * Everything one run of a turn's rows shows inside the turn's bubble, in
- * order: the thinking block and the grounding chip of its first row, the tool
+ * order: the thinking block of its first row, the tool
  * traces of every row as one list, the agent rows, then the prose, question,
  * picture, plan and artifact cards of its last row (traceRuns puts rows in
  * one run only when nothing else is drawn between their traces, so only the
@@ -99,17 +98,6 @@ const TurnSegmentView: React.FC<TurnSegmentProps> = ({ rows }) => {
           </summary>
           <div className="thinking-body">{head._thinkingText}</div>
         </details>
-      )}
-
-      {/* Index-grounding summary: makes it visible whether this turn was
-       *  answered from the workspace index (and how much), so a silent
-       *  no-grounding can't be mistaken for "the model couldn't find it".
-       *  Only present when at least one index was searched (the backend
-       *  omits it otherwise), so users without indexes never see a chip.
-       *  When the turn persisted its sources (grounding.id), the chip is a
-       *  button that opens the passages behind the answer. */}
-      {head.grounding && head.grounding.searched > 0 && (
-        <AnswerSources grounding={head.grounding} />
       )}
 
       {/* Tool traces. Two-pass grouping:

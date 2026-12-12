@@ -22,8 +22,6 @@ import { UpdateNotice } from '@/components/common/UpdateNotice';
 import { SettingsModal } from '@/components/settings/SettingsModal';
 import { TranscriptionPanel } from '@/components/transcription/TranscriptionPanel';
 import { ChatPanel } from '@/components/chat/ChatPanel';
-import { WorkspaceConnectDialog } from '@/components/workspace/WorkspaceConnectDialog';
-import { IndexExplorer } from '@/components/workspace/explorer/IndexExplorer';
 import { WorkspacePanel } from '@/components/workspace/WorkspacePanel';
 import { TerminalPanel } from '@/components/terminal/TerminalPanel';
 import { RightDock } from '@/components/preview/RightDock';
@@ -394,8 +392,6 @@ const AppShell: React.FC = () => {
       <ModelLoadingBanner />
       <ToastContainer />
       <SettingsModal />
-      <WorkspaceConnectDialog />
-      <IndexExplorer />
       <BuddyWidget />
       <MemoryEditorModal isOpen={memoryEditorOpen} onClose={() => useUIStore.getState().closeMemoryEditor()} />
       <MemoryViewerModal isOpen={memoryViewerOpen} onClose={() => useUIStore.getState().closeMemoryViewer()} />

@@ -552,7 +552,7 @@ def drop_old_schema(conn: sqlite3.Connection) -> None:
     conn.execute("DELETE FROM sessions")
     for name, path in session_store.stored():
         try:
-            _index_row(conn, session_store.read_file(path, name))
+            _index_row(conn, session_store.read_session(path, name))
         except (OSError, ValueError) as e:
             log.error("storage migration: %s is not readable and is not indexed (%s)", path, e)
     present = _columns(conn, "sessions")

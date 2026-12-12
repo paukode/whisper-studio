@@ -25,24 +25,21 @@ def test_flags_registry_holds_only_live_flags():
         "companion",
         # Live preview is always on: no flag, no Settings toggle.
         "preview_tools",
-        # The verify-on-stop nudge is gone: the Code tools switch offers the checks.
+        # The verify-on-stop nudge is gone: a turn that changed code offers the checks.
         "verify_on_stop",
+        # The code checks are always on: no switch.
+        "code_checks",
     }
     live = {
         "git_context",
         "prompt_caching",
         "progressive_tools",
-        "rag_hybrid_search",
-        "rag_reranker",
-        "rag_query_rewrite",
         "goal_loop",
         "cron_verify",
         # Hermes adoptions: each is read by is_enabled/_flag_on at its call site.
         "skill_self_improvement",
         "SessionSearch",
         "tool_loop_guard",
-        # Read by turn_checks.enabled in server/code_tools/turn_checks.py.
-        "code_checks",
     }
     assert names & removed == set(), f"no-op flags back in the registry: {names & removed}"
     assert names == live, f"registry drift: extra={names - live} missing={live - names}"

@@ -1,5 +1,12 @@
 import React, { useMemo, useRef } from 'react';
+import { HelpTip } from '@/components/common/HelpTip';
 import { activeUltracode, modelCanOrchestrate, useSettingsStore } from '@/stores/settingsStore';
+import {
+  setSessionEffortLevel,
+  setSessionLocalThinkingLevel,
+  setSessionUltracode,
+  useSessionModelSettings,
+} from '@/stores/sessionModelSettings';
 import { useDismiss } from '@/hooks/useDismiss';
 import { usePanelRoom } from '@/hooks/usePanelRoom';
 import { effortLabel, thinkingLabel } from '@/utils/effort';
@@ -12,7 +19,7 @@ import { TokenCounter } from './TokenCounter';
 /**
  * The composer's controls. Collapsed, each is a capsule: "How it thinks"
  * (model and thinking in short segments, and Ultracode when it is on), then
- * permissions, then the workspace. A click opens the capsule's labeled panel above the composer,
+ * then permissions (the Memory capsule is in MemoryGroup). A click opens the capsule's labeled panel above the composer,
  * where every setting is named and explained. The parent owns which panel is
  * open, so opening one closes the others and the More menu.
  */
@@ -29,11 +36,6 @@ const Icon = {
       <path d="M15 3a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1" />
     </svg>
   ),
-  folder: (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-    </svg>
-  ),
   shield: (
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
@@ -48,6 +50,9 @@ const modeTone = (mode: string): string => {
 };
 
 interface ThinkGroupProps {
+  /** The session this composer sends into (null: the welcome composer, which
+   *  shows and sets the latest pick). */
+  sessionId: string | null;
   open: boolean;
   onToggle: () => void;
   onClose: () => void;
@@ -57,19 +62,20 @@ interface ThinkGroupProps {
 }
 
 export const ThinkGroup: React.FC<ThinkGroupProps> = ({
-  open, onToggle, onClose, modelOpen, onToggleModel, onSelectModel,
+  sessionId, open, onToggle, onClose, modelOpen, onToggleModel, onSelectModel,
 }) => {
-  const models = useSettingsStore((s) => s.models);
-  const selectedModel = useSettingsStore((s) => s.selectedModel);
+  // The composer's session's own settings (the latest pick for a key it has
+  // not stored). The same resolver feeds turnModelSettings and the status strip.
+  const view = useSessionModelSettings(sessionId);
+  const { models, selectedModel } = view;
   const loadedLocalModel = useSettingsStore((s) => s.loadedLocalModel);
-  const cloudLevel = useSettingsStore((s) => s.effortLevel);
-  const setCloudLevel = useSettingsStore((s) => s.setEffortLevel);
-  const localLevel = useSettingsStore((s) => s.localThinkingLevel);
-  const setLocalLevel = useSettingsStore((s) => s.setLocalThinkingLevel);
-  // What a turn on the selected model sends: the stored switch, gated on the
-  // model. The same selector feeds turnModelSettings and the status strip.
-  const ultracodeOn = useSettingsStore(activeUltracode);
-  const setUltracode = useSettingsStore((s) => s.setUltracode);
+  const cloudLevel = view.effortLevel;
+  const localLevel = view.localThinkingLevel;
+  const setCloudLevel = (lv: string) => setSessionEffortLevel(sessionId, lv);
+  const setLocalLevel = (lv: string) => setSessionLocalThinkingLevel(sessionId, lv);
+  // What a turn on the session's model sends: the stored switch, gated on the model.
+  const ultracodeOn = activeUltracode(view);
+  const setUltracode = (on: boolean) => setSessionUltracode(sessionId, on);
   const ref = useRef<HTMLDivElement>(null);
   useDismiss(ref, onClose, { enabled: open });
 
@@ -111,7 +117,7 @@ export const ThinkGroup: React.FC<ThinkGroupProps> = ({
         <div className="cg-panel cg-panel-think" role="group" aria-label="How it thinks" data-testid="think-panel">
           <div className="cg-panel-title">How it thinks</div>
           <div className="cg-row">
-            <div className="cg-row-label"><b>Model</b><small>who answers</small></div>
+            <div className="cg-row-label"><b>Model</b></div>
             <ModelDropdown
               models={models}
               selectedModel={selectedModel}
@@ -123,7 +129,7 @@ export const ThinkGroup: React.FC<ThinkGroupProps> = ({
           </div>
           {levels.length > 0 ? (
             <div className="cg-row cg-row-stack">
-              <div className="cg-row-label"><b>Thinking</b><small>how hard it works</small></div>
+              <div className="cg-row-label"><b>Thinking</b><HelpTip text={note} testId="effort-note" /></div>
               <div className="cg-segctl" role="radiogroup" aria-label="Thinking level">
                 {levels.map((lv) => (
                   <button
@@ -139,11 +145,10 @@ export const ThinkGroup: React.FC<ThinkGroupProps> = ({
                   </button>
                 ))}
               </div>
-              <div className="cg-note" data-testid="effort-note">{note}</div>
             </div>
           ) : (
             <div className="cg-row">
-              <div className="cg-row-label"><b>Thinking</b><small>how hard it works</small></div>
+              <div className="cg-row-label"><b>Thinking</b></div>
               <span className="cg-muted">This model has no thinking levels</span>
             </div>
           )}
@@ -152,17 +157,16 @@ export const ThinkGroup: React.FC<ThinkGroupProps> = ({
            *  reason, so the switch never seems to be lost. The stored choice
            *  is kept and applies again on a model that can. */}
           <div className="cg-row" data-testid="ultracode-row">
-            <div className="cg-row-label"><b id="ultracodeLabel">Ultracode</b><small>how it splits work</small></div>
+            <div className="cg-row-label">
+              <b id="ultracodeLabel">Ultracode</b>
+              <HelpTip text={canOrchestrate ? ULTRACODE_NOTE : ULTRACODE_UNAVAILABLE_NOTE} testId="ultracode-note" />
+            </div>
             <div className={`cg-switch${canOrchestrate ? '' : ' off'}`}>
-              <span className="cg-note" id="ultracodeNote" data-testid="ultracode-note">
-                {canOrchestrate ? ULTRACODE_NOTE : ULTRACODE_UNAVAILABLE_NOTE}
-              </span>
               <label className="toggle-switch">
                 <input
                   type="checkbox"
                   role="switch"
                   aria-labelledby="ultracodeLabel"
-                  aria-describedby="ultracodeNote"
                   data-testid="ultracode-switch"
                   checked={ultracodeOn}
                   disabled={!canOrchestrate}
@@ -174,14 +178,14 @@ export const ThinkGroup: React.FC<ThinkGroupProps> = ({
           </div>
           {local && (
             <div className="cg-row">
-              <div className="cg-row-label"><b>Context</b><small>memory it reads</small></div>
-              <LocalContextWindowSlider />
+              <div className="cg-row-label"><b>Context</b><HelpTip text="How much of this chat the on-device model reads each turn. More context uses more memory." /></div>
+              <LocalContextWindowSlider sessionId={sessionId} />
             </div>
           )}
           {/* This chat's tokens, context and cost (renders nothing before the
            *  first turn, and the section hides with it). */}
           <div className="cg-usage">
-            <div className="cg-row-label"><b>This chat</b><small>tokens and cost so far</small></div>
+            <div className="cg-row-label"><b>This chat</b></div>
             <TokenCounter />
           </div>
         </div>
@@ -189,8 +193,6 @@ export const ThinkGroup: React.FC<ThinkGroupProps> = ({
     </div>
   );
 };
-
-const baseName = (p: string): string => p.split('/').filter(Boolean).pop() || p;
 
 interface PermissionGroupProps {
   open: boolean;
@@ -226,20 +228,22 @@ export const PermissionGroup: React.FC<PermissionGroupProps> = ({
         <div ref={panelRef} className="cg-panel" role="group" aria-label="Permissions" data-testid="perm-panel">
           <div className="cg-panel-title">Permissions</div>
           <div className="cg-row cg-row-stack">
-            <div className="cg-row-label"><b>What runs without asking</b><small>applies to every chat</small></div>
+            <div className="cg-row-label"><b>What runs without asking</b><HelpTip text="The mode applies to every chat." /></div>
             <div className="cg-modes">
               {PERMISSION_MODES.map((m) => (
-                <button
-                  type="button"
-                  key={m.value}
-                  className={`cg-opt cg-mode tone-${modeTone(m.value)}${permissionMode === m.value ? ' on' : ''}`}
-                  data-testid={`mode-option-${m.value}`}
-                  aria-pressed={permissionMode === m.value}
-                  onClick={() => void onSelectMode(m.value)}
-                >
-                  <span className="cg-mode-icon">{Icon.shield}</span>
-                  <span><b>{m.label}</b><small>{m.help}</small></span>
-                </button>
+                <div className={`cg-opt-row${permissionMode === m.value ? ' on' : ''}`} key={m.value}>
+                  <button
+                    type="button"
+                    className={`cg-opt cg-mode tone-${modeTone(m.value)}${permissionMode === m.value ? ' on' : ''}`}
+                    data-testid={`mode-option-${m.value}`}
+                    aria-pressed={permissionMode === m.value}
+                    onClick={() => void onSelectMode(m.value)}
+                  >
+                    <span className="cg-mode-icon">{Icon.shield}</span>
+                    <b>{m.label}</b>
+                  </button>
+                  <HelpTip text={m.help} />
+                </div>
               ))}
             </div>
           </div>
@@ -249,57 +253,3 @@ export const PermissionGroup: React.FC<PermissionGroupProps> = ({
   );
 };
 
-interface WorkspaceGroupProps {
-  open: boolean;
-  onToggle: () => void;
-  onClose: () => void;
-  connected: boolean;
-  wsPath: string;
-  recentPaths: string[];
-  onBrowse: () => void;
-  onConnect: (path: string) => void;
-}
-
-export const WorkspaceGroup: React.FC<WorkspaceGroupProps> = ({
-  open, onToggle, onClose, connected, wsPath, recentPaths, onBrowse, onConnect,
-}) => {
-  const ref = useRef<HTMLDivElement>(null);
-  useDismiss(ref, onClose, { enabled: open });
-  const panelRef = useRef<HTMLDivElement>(null);
-  usePanelRoom(panelRef, open);
-  const wsName = connected && wsPath ? baseName(wsPath) : 'No workspace';
-
-  return (
-    <div className="cg-wrap" ref={ref}>
-      <button
-        type="button"
-        className={`cg-group${open ? ' open' : ''}`}
-        id="workspaceGroup"
-        aria-expanded={open}
-        aria-label={`Workspace: ${wsName}`}
-        onClick={onToggle}
-      >
-        <span className={`cg-seg cg-ws${connected ? ' on' : ''}`} title={connected ? wsPath : 'No workspace connected'}>{Icon.folder}<span className="cg-t">{wsName}</span></span>
-      </button>
-      {open && (
-        <div ref={panelRef} className="cg-panel" role="group" aria-label="Workspace" data-testid="workspace-panel">
-          <div className="cg-panel-title">Workspace</div>
-          <div className="cg-row cg-row-stack">
-            <div className="cg-row-label"><b>Files it can see</b><small>{connected ? 'connected folder' : 'no folder connected'}</small></div>
-            {connected && <div className="cg-ws-current" title={wsPath}>{wsPath}</div>}
-            <div className="cg-ws-list">
-              <button type="button" className="cg-opt" data-testid="workspace-option-browse" onClick={onBrowse}>
-                <b>Browse…</b><small>Folder browser with recents and sorting</small>
-              </button>
-              {recentPaths.filter((p) => p !== wsPath).map((p) => (
-                <button type="button" key={p} className="cg-opt" title={p} data-testid={`workspace-option-${p}`} onClick={() => onConnect(p)}>
-                  <b>{baseName(p)}</b><small>{p}</small>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-};

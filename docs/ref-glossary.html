@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Glossary - Whisper Studio Docs</title>
-  <meta name="description" content="Definitions of the terms used across Whisper Studio: ASR, Bedrock, GraphRAG, MCP, permission mode, sandbox-exec, SSE, voiceprints, the agent flight recorder, sub-agents, WHISPER.md, and more.">
+  <meta name="description" content="Definitions of the terms used across Whisper Studio: ASR, Bedrock, MCP, permission mode, sandbox-exec, SSE, voiceprints, the agent flight recorder, sub-agents, WHISPER.md, and more.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23c4841d'/%3E%3Cg stroke='white' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M7 16h1'/%3E%3Cpath d='M12 11v10'/%3E%3Cpath d='M16 7v18'/%3E%3Cpath d='M20 11v10'/%3E%3Cpath d='M24 16h1'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="stylesheet" href="assets/theme.css">
   <link rel="stylesheet" href="assets/site.css">
@@ -234,19 +234,6 @@
             <a href="ref-security.html#mcp-trust">Security model</a>.</td>
         </tr>
         <tr>
-          <td>embedding</td>
-          <td>A numeric vector that represents the meaning of a chunk of text so similar passages sit
-            close together. Used by the index to find relevant context for grounding. The embedder
-            depends on model mode: Cohere Embed v4 in cloud, Qwen3 on-device in local. See
-            <a href="arch-index.html">Index / GraphRAG &amp; search</a>.</td>
-        </tr>
-        <tr>
-          <td>entity</td>
-          <td>A named thing (person, file, project, concept) extracted from your indexed content and
-            wired into the knowledge graph. Entities are extracted by Claude Haiku in cloud mode and by
-            GLiNER on-device. See <a href="arch-index.html">Index / GraphRAG &amp; search</a>.</td>
-        </tr>
-        <tr>
           <td>event bus</td>
           <td>The per-session publish/subscribe channel (<code class="path">server/agents/event_bus.py</code>)
             that fans sub-agent activity out to the browser over SSE. Spawns, progress, and
@@ -268,12 +255,6 @@
       <thead><tr><th>Term</th><th>Definition</th></tr></thead>
       <tbody>
         <tr>
-          <td><code>GLiNER</code></td>
-          <td>An on-device model used for entity extraction when the app runs in local mode (the cloud
-            equivalent is Claude Haiku). It feeds the knowledge graph without any network call. See
-            <a href="arch-index.html">Index / GraphRAG &amp; search</a>.</td>
-        </tr>
-        <tr>
           <td>goal / goal gate</td>
           <td>A per-session objective the assistant works toward. Set it with <code>/goal</code> (and
             <code>/goal clear</code> to end it); it is stored on the session row and a goal banner shows
@@ -285,20 +266,6 @@
             (<code>goal_max_consecutive_blocks</code>). Gated by the <code>goal_loop</code> feature
             flag. See <a href="arch-goals.html">The goal loop &amp; completion gate</a>, and compare
             <b>quality gate</b>, the deterministic check that runs inside the same gate.</td>
-        </tr>
-        <tr>
-          <td>GraphRAG</td>
-          <td>Retrieval-augmented generation that combines vector search over embeddings with a graph
-            of entities and their relationships, rather than plain nearest-neighbour lookup. It powers
-            workspace indexing and the grounding chip shown during a turn. See
-            <a href="arch-index.html">Index / GraphRAG &amp; search</a>.</td>
-        </tr>
-        <tr>
-          <td>grounding</td>
-          <td>Injecting passages retrieved from a selected workspace index into the prompt so the answer
-            is anchored to your own documents. A "grounding" chip over SSE reports which folders were
-            searched and how many passages were retrieved. See
-            <a href="arch-index.html">Index / GraphRAG &amp; search</a>.</td>
         </tr>
       </tbody>
     </table></div>
@@ -325,12 +292,10 @@
         </tr>
         <tr>
           <td>hybrid mode</td>
-          <td>One of three model modes. In hybrid mode you pick a backend per capability (embeddings,
-            reranker, entity extraction, the one-shot writer), mixing cloud and on-device; the
-            on-device weights download on first use. A fresh install is seeded to <b>local</b>, not
-            hybrid, but with the hybrid backend map already filled in, so switching to hybrid picks up
-            on-device embeddings and reranking (Qwen3), GLiNER entity extraction and cloud Haiku as the
-            one-shot writer. Compare cloud and local. See
+          <td>One of three model modes. In hybrid mode, the picker shows cloud and on-device chat
+            models, and you select the one-shot writer (<code>backends.summary_llm</code>). A new install
+            starts in <b>local</b> mode, with cloud Haiku as the one-shot writer for hybrid mode.
+            Compare cloud and local. See
             <a href="tut-model-modes.html">Model modes</a> and
             <a href="arch-backends.html">Model backends &amp; modes</a>.</td>
         </tr>
@@ -432,12 +397,10 @@
         </tr>
         <tr>
           <td>model mode</td>
-          <td>Where indexing and retrieval run: <code>cloud</code>, <code>hybrid</code>, or
-            <code>local</code>. <code>cloud</code> is the shipped SYSTEM value, but a fresh install
+          <td>The setting that selects which chat models the picker shows and where the one-shot
+            writer runs: <code>cloud</code>, <code>hybrid</code>, or <code>local</code>. <code>cloud</code> is the shipped SYSTEM value, but a fresh install
             (setup.sh or the Mac app alike) seeds <code>local</code> into the user layer, which
-            outranks it, so <code>local</code> is what a new install runs. This is separate from the
-            chat-model choice in the toolbar. Cohere embed/rerank run in the Bedrock Region from
-            Settings, like chat (embed through its global profile). See <a href="tut-model-modes.html">Model modes</a> and
+            outranks it, so <code>local</code> is what a new install runs. See <a href="tut-model-modes.html">Model modes</a> and
             <a href="ref-settings.html#model-selection">Settings &amp; config keys</a>.</td>
         </tr>
       </tbody>
@@ -527,12 +490,6 @@
             the goal instead of looping. See <a href="arch-goals.html">The goal loop &amp; completion
             gate</a>.</td>
         </tr>
-        <tr>
-          <td>Qwen3</td>
-          <td>The on-device model family used for embeddings and reranking in local mode (Qwen3 embedder
-            and Qwen3 Reranker). It lets indexing and retrieval run without any cloud call. See
-            <a href="arch-index.html">Index / GraphRAG &amp; search</a>.</td>
-        </tr>
       </tbody>
     </table></div>
 
@@ -550,13 +507,6 @@
             that it downloads on first use. When it cannot load, speaker labelling stops with a visible
             error; it does not switch to <b>ECAPA</b>. See
             <a href="arch-transcription.html">Transcription &amp; diarization</a>.</td>
-        </tr>
-        <tr>
-          <td>reranker</td>
-          <td>A second-pass model that reorders retrieved passages by relevance to the query, sharpening
-            what actually reaches the prompt. Cohere Rerank 3.5 in cloud mode, Qwen3 Reranker on-device.
-            Off by default (the <code>rag_reranker</code> feature flag turns it on).
-            See <a href="arch-index.html">Index / GraphRAG &amp; search</a>.</td>
         </tr>
         <tr>
           <td>salvage report</td>

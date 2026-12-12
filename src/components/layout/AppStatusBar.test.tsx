@@ -149,4 +149,31 @@ describe('AppStatusBar', () => {
     const seg = container.querySelector('.asb-git-error');
     expect(seg?.getAttribute('title')).toBe('git status failed: fatal: index file corrupt');
   });
+
+  it('shows the model settings of the session in view, each session its own', () => {
+    useSettingsStore.setState({
+      models: [
+        { key: 'opus4.8', name: 'Claude Opus 4.8', effort_levels: ['low', 'high', 'max'], supports_ultracode: true },
+        { key: 'sonnet', name: 'Claude Sonnet', effort_levels: ['low', 'high'] },
+      ],
+    });
+    const live = (id: string, modelSettings: object) => ({
+      id, title: id, customTitle: false, generatedTitle: false, createdAt: '', updatedAt: '',
+      segments: [], chatHistory: [], speakerNames: {}, modelSettings,
+    });
+    useSessionStore.setState({
+      currentSessionId: 'A',
+      liveSessions: {
+        A: live('A', { model: 'opus4.8', effortLevel: 'max', ultracode: true }),
+        B: live('B', { model: 'sonnet', effortLevel: 'low', ultracode: false }),
+      },
+    });
+    const { container, rerender } = render(<AppStatusBar />, { wrapper });
+    const seg = (cls: string) => container.querySelector(cls)?.textContent ?? null;
+    expect([seg('.asb-model'), seg('.asb-effort'), seg('.asb-ultracode')]).toEqual(['Claude Opus 4.8', 'max', 'Ultracode']);
+    useSessionStore.setState({ currentSessionId: 'B' });
+    rerender(<AppStatusBar />);
+    expect([seg('.asb-model'), seg('.asb-effort'), seg('.asb-ultracode')]).toEqual(['Claude Sonnet', 'low', null]);
+    useSessionStore.setState({ currentSessionId: null, liveSessions: {} });
+  });
 });

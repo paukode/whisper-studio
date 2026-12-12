@@ -13,13 +13,13 @@ import { NotebookViewer } from '@/components/viewers/NotebookViewer';
 import { MarkdownPreview } from '@/components/viewers/MarkdownPreview';
 
 /**
- * FilePanel — renders a chat "source" file opened in the dock (from an index
- * answer's #wsfile source link), with the same viewer coverage as the
+ * FilePanel: renders a chat file opened in the dock (from a #wsfile link in
+ * a chat answer), with the same viewer coverage as the
  * workspace panel: mammoth docx, browser pdf, exceljs grid, zoomable images,
  * CSV table, notebook cells, markdown preview, and read-only Monaco with
  * syntax highlighting for code. Content comes from /api/workspace/source-file,
- * which resolves the absolute paths grounded citations use against the
- * *indexed* folders, not just the connected workspace. Formats with no native
+ * which also takes an absolute path inside the connected workspace or a
+ * session's scratch folder. Formats with no native
  * viewer (.doc/.xls/.pptx/.epub/…) fall back to server-side text extraction —
  * richer than the workspace tab, which shows only a "binary file" notice.
  */
@@ -53,7 +53,7 @@ function extOf(path: string): string {
 const MUTED: React.CSSProperties = { color: 'var(--text-muted)', fontSize: 14, padding: 12 };
 
 /** Size-guard wrapper: HEAD the raw URL first and refuse to hand a huge
- *  workbook to exceljs (indexed folders can hold spreadsheets far bigger than
+ *  workbook to exceljs (a linked file can be a spreadsheet far bigger than
  *  anything a workspace tab would open). */
 const GuardedSpreadsheet: React.FC<{ path: string; rawUrl: string }> = ({ path, rawUrl }) => {
   const [state, setState] = useState<'checking' | 'ok' | 'too-big'>('checking');
@@ -100,7 +100,7 @@ const TextContent: React.FC<{ path: string; mode: TextMode; reveal?: LineTarget 
     let alive = true;
     get<SourceFile>(`/api/workspace/source-file?path=${encodeURIComponent(path)}`)
       .then((d) => { if (alive) setData(d); })
-      .catch(() => { if (alive) setError('Could not load this file from the workspace or indexed folders.'); });
+      .catch(() => { if (alive) setError('Could not load this file from the workspace or a session folder.'); });
     return () => { alive = false; };
   }, [path]);
 

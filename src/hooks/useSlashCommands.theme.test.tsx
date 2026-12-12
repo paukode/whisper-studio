@@ -19,14 +19,11 @@ import { useSlashCommands, type UseSlashCommandsOptions } from './useSlashComman
 function makeOpts(overrides: Partial<UseSlashCommandsOptions> = {}): UseSlashCommandsOptions {
   const opts = {
     models: [],
-    setEffortLevel: vi.fn(),
-    selectedModel: '',
     memoryOn: false,
     setMemoryOn: vi.fn(),
     openSettings: vi.fn(),
     addToast: vi.fn(),
     sessionId: null,
-    handleNativeBrowse: vi.fn(),
     handlePlanToggle: vi.fn(),
     chatStream: {} as UseSlashCommandsOptions['chatStream'],
     slashCommands: [],

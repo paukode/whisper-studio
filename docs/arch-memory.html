@@ -63,8 +63,8 @@
     <div class="table-wrap"><table>
       <thead><tr><th>Memory</th><th>Folder</th><th>Available when</th><th>Contents</th></tr></thead>
       <tbody>
-        <tr><td><b>Global</b></td><td><code class="path">data/memory/</code></td><td>In each turn, also in a chat with no workspace</td><td>Facts about the user and about how the user wants the assistant to work</td></tr>
-        <tr><td><b>Project</b></td><td><code class="path">data/projects/&lt;project&gt;/memory/</code></td><td>A workspace is connected</td><td>Facts about one workspace: goals, constraints, decisions, and pointers to its systems</td></tr>
+        <tr><td><b>Global</b></td><td><code class="path">data/memory/</code></td><td>In each turn, also in a session with no folder</td><td>Facts about the user and about how the user wants the assistant to work</td></tr>
+        <tr><td><b>Project</b></td><td><code class="path">data/projects/&lt;project&gt;/memory/</code></td><td>The session has a folder</td><td>Facts about one folder: goals, constraints, decisions, and pointers to its systems</td></tr>
       </tbody>
     </table></div>
     <p>The name of a project folder is the name of the workspace folder and 8 characters from a
@@ -91,36 +91,62 @@ type: user | feedback | project | reference
       <thead><tr><th>Rule</th><th>Where</th></tr></thead>
       <tbody>
         <tr><td>A write or a delete in a memory folder of the turn needs no approval card, in each permission mode.</td><td><code class="path">server/security/permissions.py</code></td></tr>
-        <tr><td>The file tools can reach the memory folders of the turn: the global folder, and the project folder of the connected workspace.</td><td><code class="path">server/workspace/paths.py</code></td></tr>
+        <tr><td>The file tools can reach the memory folders of the turn: the global folder, and the project folder of the session folder.</td><td><code class="path">server/workspace/paths.py</code></td></tr>
         <tr><td>A file tool can write to a memory folder in plan mode.</td><td><code class="path">server/tool_executor.py</code></td></tr>
         <tr><td>A write to a memory folder that contains a secret is refused. The message gives the rule and the line, not the value.</td><td><code class="path">server/approval/executors.py</code>, <code class="path">server/memory/secret_scanner.py</code></td></tr>
       </tbody>
     </table></div>
 
     <h3 id="what-to-save">What the assistant saves</h3>
-    <p>The memory instructions tell the model when to save a fact. The model saves a fact that it
-      learns in a session and that will be important in a subsequent session. Examples are:</p>
+    <p>The memory instructions (<code>instructions()</code> in
+      <code class="path">server/memory/memdir.py</code>) tell the model to save a fact immediately
+      when one of these occurs:</p>
     <ul>
-      <li>A decision and its reason.</li>
-      <li>A correction of how the assistant worked.</li>
-      <li>A constraint.</li>
-      <li>A pointer to a system or a document.</li>
-      <li>A fact that the user asks the assistant to keep.</li>
+      <li>The user tells it something about their role, their knowledge, or their preferences.</li>
+      <li>The user corrects its approach, or confirms that an approach worked (a
+        <code>feedback</code> fact).</li>
+      <li>The user tells it a decision, a deadline, or a constraint.</li>
+      <li>The user points it to an outside system.</li>
+      <li>The user tells it to remember something that is true.</li>
+      <li>The work gives a result that a later session needs: a root cause, a setup that works, or
+        an approach that failed.</li>
     </ul>
-    <p>Before it saves, the model looks in the index for a file on the same subject and updates
-      that file.</p>
+    <p>A fact about the user goes to global memory. A fact about the folder of the session goes
+      to project memory. Before it saves, the model looks in the index for a file on the same
+      subject and updates that file. It writes each date as an absolute date. When the user tells
+      it to forget a fact, or a fact is wrong, it corrects or deletes the file and its index
+      line.</p>
     <p>The instructions also tell the model what not to save:</p>
     <ul>
-      <li>A rule or a behavior that the user tells it to obey. That goes to <code>Remember</code>.</li>
-      <li>Data that the workspace files or git already record.</li>
+      <li>An explicit rule (always, never, from now on). That goes to <code>Remember</code>. A
+        correction that the user did not state as a rule is a <code>feedback</code> fact.</li>
+      <li>Data that the code, git, or <code>WHISPER.md</code> already record.</li>
       <li>The steps or the status of the current task.</li>
+      <li>Information that is important only in the current conversation.</li>
       <li>A secret (a password, a key, a token).</li>
     </ul>
+    <h3 id="memory-check">The memory check at the end of a turn</h3>
+    <p>The instructions alone do not make the model save. Thus, the runner
+      (<code class="path">server/chat/engine/runner.py</code>) calls <code>nudge()</code> in
+      <code class="path">server/memory/turn_check.py</code> before a chat turn ends. The check
+      sends the turn back one time when all these conditions are true:</p>
+    <ul>
+      <li>Memory is on.</li>
+      <li>The turn did 5 or more rounds of tool calls (<code>MIN_TOOL_ROUNDS</code>).</li>
+      <li>The turn wrote no file in a memory folder and recorded no rule with
+        <code>Remember</code>.</li>
+      <li>The turn is not an agent run, and it is not the last round.</li>
+      <li>The turn was not sent back by the check before.</li>
+    </ul>
+    <p>The check adds an engine row (<code>[completion gate] [memory check] ...</code>). The model
+      then saves a fact or ends the turn with no more text. The check costs one more round, only on
+      long turns that saved nothing.</p>
     <p>A fact was true when the assistant wrote it. The instructions tell the model to make sure
       that a file, a function or a setting that a fact names still exists.</p>
 
     <h3 id="the-switch">The Memory switch</h3>
-    <p>The "Memory" row of the More menu in the composer is the only switch. Its config key is
+    <p>The switch in the panel of the Memory chip in the composer is the only switch. The chip
+      shows "Memory on" or "Memory off". Its config key is
       <code>memory</code>, and the default is on. You can also type <code>/memory on</code> or
       <code>/memory off</code>.</p>
     <ul>
@@ -130,7 +156,8 @@ type: user | feedback | project | reference
     </ul>
 
     <h3 id="removed">What the app does not do</h3>
-    <p>The app has no <code>Memory</code> tool. It has no background job that writes memory: no
+    <p>The app has no <code>Memory</code> tool. It has no background job that writes memory (the
+      memory check sends a turn back to the same model, in the same turn): no
       extraction after a turn, no learning review, and no automatic consolidation. It keeps no
       summary for each session, and no model selects memory files before a turn. The feature
       flags <code>auto_memory</code>, <code>session_memory</code>, <code>dream_consolidation</code>
@@ -156,7 +183,7 @@ type: user | feedback | project | reference
       next request. The <code>Remember</code> tool
       (<code class="path">server/rules_tools.py</code>) appends or rewrites these files when the user
       says "remember this". The routing is in the <code>Remember</code> tool description
-      (project rules by default, global rules on "always" or with no workspace, facts to the matching
+      (project rules by default, global rules on "always" or in a session with no folder, facts to the matching
       <code>WHISPER.md</code>); the <code>rules_capture</code> prompt section only tells the model to
       use <code>Remember</code> for a rule and to name the file it wrote.</p>
     <p><code>AGENTS.md</code>, the instructions filename other coding tools maintain, is honored live
@@ -165,16 +192,17 @@ type: user | feedback | project | reference
       note ("where this conflicts with <code>WHISPER.md</code> above, <code>WHISPER.md</code> wins")
       and skipped entirely when its text already appears verbatim inside the project file, which is
       the post-import state, so the same text is never billed twice.</p>
-    <p>These files are fully under your control. The in-app
-      <b>Project instructions (WHISPER.md)</b> dialog, opened from the More menu row
-      <b>Project memory</b>, is backed by a small CRUD API. Each call acts on the connected project's
-      <code>WHISPER.md</code> in <code class="path">~/.whisper/data/projects/&lt;project&gt;/</code>:</p>
+    <p>These files are fully under your control. The in-app <b>Project memory</b> editor
+      (<code class="path">src/components/settings/MemoryEditorModal.tsx</code>) opens from the
+      <b>Project memory</b> row in the panel of the Memory chip. It is a rich text editor: it shows
+      the formatted text and saves Markdown. Two endpoints serve it. Each call names the folder of
+      the session, and acts on the <code>WHISPER.md</code> of that folder in
+      <code class="path">~/.whisper/data/projects/&lt;project&gt;/</code>:</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Endpoint</th><th>Action</th></tr></thead>
       <tbody>
-        <tr><td><code>GET /api/whisper-md</code></td><td>Read the current file (returns content, whether it exists, and its path).</td></tr>
-        <tr><td><code>PUT /api/whisper-md</code></td><td>Save new content. Returns 400 when no workspace is connected.</td></tr>
-        <tr><td><code>DELETE /api/whisper-md</code></td><td>Remove the file. Returns 400 when no workspace is connected.</td></tr>
+        <tr><td><code>GET /api/whisper-md?folder=...</code></td><td>Read the current file (returns content, whether it exists, and its path). Returns 400 when the folder is not an existing folder.</td></tr>
+        <tr><td><code>PUT /api/whisper-md</code></td><td>Save new content for the <code>folder</code> of the body. Returns 400 when the folder is not an existing folder.</td></tr>
       </tbody>
     </table></div>
     <p>Because it is read every turn and never summarized, keep it tight. It is a good home for stable
@@ -203,7 +231,8 @@ type: user | feedback | project | reference
       (<code class="path">server/memory/router.py</code>, mounted at <code>/api/memory</code>). It
       is the backend of the <b>Memory Viewer</b> dialog
       (<code class="path">src/components/settings/MemoryViewerModal.tsx</code>). Open it from the
-      More menu (the round ··· button) in the composer with <b>Memory files</b>. The router does a
+      panel of the Memory chip in the composer with <b>Memory files</b>. Its Project tab shows the
+      memory of the folder of the session in view. The router does a
       path check and a secret scan on each write. It does not let you edit or delete
       <code>MEMORY.md</code>. After each change, it makes the index of the folder agree with the
       fact files (<code>memdir.sync_index</code>). It removes the line of a file that is gone.
@@ -211,7 +240,7 @@ type: user | feedback | project | reference
     <div class="table-wrap"><table>
       <thead><tr><th>Endpoint</th><th>Action</th></tr></thead>
       <tbody>
-        <tr><td><code>GET /api/memory</code></td><td>List the two folders: the fact files and the index of each (the project folder only when a workspace is connected).</td></tr>
+        <tr><td><code>GET /api/memory</code></td><td>List the two folders: the fact files and the index of each (the project folder only when the <code>folder</code> parameter names an existing folder).</td></tr>
         <tr><td><code>GET /api/memory/file</code></td><td>Read the content of one file, by <code>scope</code> and <code>filename</code>.</td></tr>
         <tr><td><code>PUT /api/memory/file</code></td><td>Save the content of a file (the header included). The router does the secret scan, then updates the index.</td></tr>
         <tr><td><code>DELETE /api/memory/file</code></td><td>Delete a file and update the index of its folder.</td></tr>
@@ -226,7 +255,7 @@ type: user | feedback | project | reference
       <dt><code class="path">server/memory/secret_scanner.py</code></dt><dd>The secret rules. A memory write that contains a credential is refused.</dd>
       <dt><code class="path">server/memory/router.py</code></dt><dd>The <code>/api/memory</code> router of the Memory Viewer.</dd>
       <dt><code class="path">server/infrastructure/session_paths.py</code></dt><dd>The one owner of the folder layout: the global memory folder and the project folders.</dd>
-      <dt><code class="path">server/whisper_md.py</code></dt><dd>Loads the connected project's <code>WHISPER.md</code> and rule files from <code class="path">~/.whisper/data/projects/&lt;project&gt;/</code>, plus the repo's <code>AGENTS.md</code> supplement. (The CRUD router is declared in <code class="path">server/skills.py</code>; its handlers live in <code class="path">server/skills_routes.py</code>.)</dd>
+      <dt><code class="path">server/whisper_md.py</code></dt><dd>Loads the <code>WHISPER.md</code> of the session folder and rule files from <code class="path">~/.whisper/data/projects/&lt;project&gt;/</code>, plus the repo's <code>AGENTS.md</code> supplement. (The CRUD router is declared in <code class="path">server/skills.py</code>; its handlers live in <code class="path">server/skills_routes.py</code>.)</dd>
       <dt><code class="path">server/prompts/rules.py</code>, <code class="path">server/rules_tools.py</code></dt><dd>The global layer (profile and global rules) and the <code>Remember</code> tool.</dd>
     </div>
 

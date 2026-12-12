@@ -81,7 +81,9 @@
         catalog, default model, effort level, the Ultracode switch, permission mode) is snapshotted at the first
         turn of a session and frozen for its lifetime. Changing them mid-conversation in Settings takes
         effect on your next new session, not the one already running. This keeps a live turn stable and
-        avoids invalidating prompt caches. See <a href="arch-chat-pipeline.html">Chat &amp; tool
+        avoids invalidating prompt caches. The latched model, effort level and Ultracode switch
+        apply only when the request and the stored settings of the session do not give a value.
+        See <a href="arch-chat-pipeline.html">Chat &amp; tool
         orchestration</a>.</p></div>
     </div>
 
@@ -97,10 +99,7 @@
     <div class="code-block"><pre><code>{
   "model_mode": "local",
   "backends": {
-    "embed": "qwen3",
-    "rerank": "qwen3",
-    "ner": "gliner",
-    "index_llm": "haiku"
+    "summary_llm": "haiku"
   }
 }</code></pre></div>
     <p>So a new install starts in <b>local</b> mode: none of your data leaves the machine until you
@@ -190,12 +189,11 @@ source ~/.zshrc</code></pre></div>
       <tbody>
         <tr><td rowspan="2"><b>General</b></td><td>General</td><td>-</td><td>The fields listed below.</td></tr>
         <tr><td>Appearance</td><td>-</td><td>The theme and its color palette.</td></tr>
-        <tr><td rowspan="2"><b>Chat and models</b></td><td>Model mode</td><td>-</td><td>The <code>cloud</code> / <code>hybrid</code> / <code>local</code> dial and, in hybrid, one backend picker per capability.</td></tr>
-        <tr><td>Models</td><td>Chat, Discover, Transcription, Indexing</td><td>The chat-model catalog and its visibility toggles, the on-device model browser, and the speech and index weights you have on disk.</td></tr>
+        <tr><td rowspan="2"><b>Chat and models</b></td><td>Model mode</td><td>-</td><td>The <code>cloud</code> / <code>hybrid</code> / <code>local</code> dial and, in hybrid, the picker of the one-shot writer.</td></tr>
+        <tr><td>Models</td><td>Chat, Discover, Transcription</td><td>The chat-model catalog and its visibility toggles, the on-device model browser, and the speech weights you have on disk.</td></tr>
         <tr><td rowspan="7"><b>Tools and automation</b></td><td>Skills</td><td>-</td><td>Your skill folders.</td></tr>
         <tr><td>Plugins</td><td>-</td><td>Opt-in Python plugins.</td></tr>
         <tr><td>MCP servers</td><td>-</td><td>Local stdio and remote HTTP MCP servers.</td></tr>
-        <tr><td>Code tools</td><td>-</td><td>Each linter and language server the app runs (ruff, pylsp, the workspace's ESLint, typescript-language-server): what it powers, whether it works for the connected workspace, its version, and why not. The switch "Check the assistant's code" is at the top of the page. Its default is off. While it is on, the app runs the linters and formatters on the code that the assistant writes, and a chat turn that changed code files ends with a card that asks to run the checks.</td></tr>
         <tr><td>Hooks</td><td>-</td><td>The Pre/Post/Stop tool hooks.</td></tr>
         <tr><td>Scheduled tasks</td><td>-</td><td>Cron jobs.</td></tr>
         <tr><td>Import project</td><td>-</td><td>Migrate a Claude Code or Codex CLI project (see below).</td></tr>
@@ -230,10 +228,18 @@ source ~/.zshrc</code></pre></div>
 
     <h3 id="session-controls">Controls that live in the composer, not in Settings</h3>
     <p>Three controls are in the <b>How it thinks</b> panel below the chat input, and not in the
-      Settings panel. You change them during a conversation. The app keeps the model in its
-      browser storage. The thinking level starts from <code>effort_level</code>, and the Ultracode
-      switch starts from <code>ultracode</code>. The composer saves each change of these two
-      controls to its key.</p>
+      Settings panel. You change them during a conversation. Each session keeps its own model,
+      thinking levels and Ultracode switch in its session file (<code>modelSettings</code>). A
+      change in one session does not change a different session, and it does not move the session
+      in the sidebar.</p>
+    <p>The app also keeps your latest selection in any session. A new session starts with it. The
+      app keeps the latest model in its browser storage. The latest cloud thinking level is
+      <code>effort_level</code>, and the latest state of the Ultracode switch is
+      <code>ultracode</code>. The composer saves each change of these two controls to its key.</p>
+    <p>A branch copies the settings of its source session. A session from an older version shows your
+      latest selection, and keeps it from its next turn. An automatic turn in a session, for
+      example the answer after agent reports, uses the settings of that session. A scheduled job
+      keeps its own model.</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Control</th><th>Values</th><th>What it does</th></tr></thead>
       <tbody>
@@ -292,13 +298,11 @@ source ~/.zshrc</code></pre></div>
     <h3 id="model-mode-and-flags">Model Mode and Feature Flags</h3>
     <p>These two deserve a note because they behave a little differently from the rest.</p>
     <ul>
-      <li><b>Model Mode</b> changes which stack runs embeddings, reranking, and entity extraction.
-        Switching it prompts a reload so the app re-initializes cleanly in the new mode. In
-        <code>hybrid</code>, you then pick a backend per capability (embed, rerank, NER, index LLM);
-        anything you leave unset falls back to the cloud backend. Each embedder keeps its own index, so
-        switching mode never rebuilds the other one. See <a href="tut-model-modes.html">Model modes</a>.</li>
-      <li><b>Feature Flags</b> toggle features such as hybrid search, the reranker, query rewrite, and
-        prompt caching without editing <code class="path">config.user.json</code>. A toggle is written
+      <li><b>Model Mode</b> changes which chat models the picker shows and where the one-shot writer
+        runs. A change shows a reload banner, so the app starts again in the new mode. In
+        <code>hybrid</code>, you also select the one-shot writer (<code>summary_llm</code>). If it has
+        no value, the app uses the cloud backend. See <a href="tut-model-modes.html">Model modes</a>.</li>
+      <li><b>Feature Flags</b> toggle features such as prompt caching and the loop guard without editing <code class="path">config.user.json</code>. A toggle is written
         surgically (only that one boolean changes) and persists immediately, so aligned formatting and
         the rich <code>chat_models</code> shape in your config file are preserved.</li>
     </ul>

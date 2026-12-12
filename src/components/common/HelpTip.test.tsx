@@ -30,4 +30,17 @@ describe('HelpTip', () => {
     fireEvent.keyDown(btn, { key: 'Escape' });
     expect(document.activeElement).not.toBe(btn);
   });
+
+  it('shows the bubble on the page body while hovered, and none while hidden', () => {
+    const { container } = render(<div style={{ overflow: 'auto' }}><HelpTip text="Plan first." /></div>);
+    const btn = screen.getByRole('button', { name: 'Help' });
+    // Hidden: no bubble anywhere, so a scrolling panel gets no extra width.
+    expect(document.querySelector('.help-tip-bubble')).toBeNull();
+    fireEvent.mouseEnter(btn);
+    const bubble = document.querySelector('.help-tip-bubble') as HTMLElement;
+    expect(bubble).toHaveTextContent('Plan first.');
+    expect(container.contains(bubble)).toBe(false);
+    fireEvent.keyDown(btn, { key: 'Escape' });
+    expect(document.querySelector('.help-tip-bubble')).toBeNull();
+  });
 });

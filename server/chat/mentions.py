@@ -8,8 +8,6 @@ The composer's @ menu inserts them (src/hooks/useChatAutocomplete.ts):
   that agent with Agent (agent_hint). The mention stays in the text.
 - ``@<session>`` is another chat session. Its recent conversation goes into
   the message (server/agent_tools/cross_session.py).
-- ``@index`` and ``@docs`` are read earlier, by the grounding router
-  (server/index/query_gate.py).
 
 Files and folders are not mentions in the text: the composer attaches them.
 A mention that names nothing real stays in the text as typed.

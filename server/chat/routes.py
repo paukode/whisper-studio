@@ -8,7 +8,7 @@ Endpoints:
 - POST /api/chat: the main streaming chat endpoint
 
 ``/api/chat`` is turn ASSEMBLY only: request parsing, model resolution,
-transcript condensation, grounding, attachment re-injection, system prompt
+transcript condensation, attachment re-injection, system prompt
 building, and the local/cloud dispatch split. The agentic loop itself
 (rounds, compaction, tool execution, pauses) lives in ``server/chat/engine``
 (one loop shared by every provider) and is handed the assembled TurnContext
@@ -19,11 +19,9 @@ import asyncio
 import functools
 import json
 import logging
-import os
 import sqlite3
 import threading as _threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 
 from fastapi import Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -39,64 +37,44 @@ from server.workspace import (
     get_workspace_path,
     is_plan_mode,
 )
-from server.workspace.state import latch_workspace, reset_turn_latch, set_turn_latch
+from server.workspace.state import bind_session_folder, latch_workspace
 
 from . import executor, router, stream_slot
-
-# Dedicated pool for index grounding so its (embedder-bound, self-serializing)
-# work never consumes the shared Bedrock streaming workers. A few workers (not
-# one) so a single timed-out/hung grounding call can't poison the pool and
-# silently disable retrieval for every later turn in the session.
-_GROUNDING_EXECUTOR = ThreadPoolExecutor(max_workers=3, thread_name_prefix="index-grounding")
-_GROUNDING_TIMEOUT_S = 20  # cold budget: covers the embedder's first in-process load; best-effort
-_GROUNDING_WARM_TIMEOUT_S = 8  # warm budget: embedder resident (or remote) — retrieval is seconds
-_QUERY_REWRITE_TIMEOUT_S = (
-    6  # Tier 3 rewrite cap so a slow/offline Bedrock connect can't stall a turn
-)
-_RERANK_COLD_BUDGET_S = 40  # extra grounding headroom for the reranker's first-turn cold model load
-_DOCS_COLD_BUDGET_S = 160  # first @docs use builds the manual index (cold embedder + ~300 sections)
-
-
-from .compaction import (  # noqa: E402
+from .compaction import (
     compact_messages_with_claude,
     estimate_message_size,
     limit_tool_pictures,
     sanitize_tool_pairs,
     thresholds_for,
 )
-from .infra import (  # noqa: E402
+from .infra import (
     _get_bedrock_client,
     _get_chat_models,
     _get_default_model,
     _turn_catalog,
 )
-from .local_refusals import unknown_model_message  # noqa: E402
+from .local_refusals import unknown_model_message
 
 log = logging.getLogger("whisper-studio")
 
 
-def _prepend_grounding_event(resp, meta, downgrade=None):
-    """Emit one ``grounding`` SSE frame at the head of a local turn's stream so
-    the UI can show "grounded in N folders / M passages". Wrapping the
-    response's body iterator avoids threading the meta through the local stream
-    function. ``meta`` is None on approval-resume turns (grounding isn't
-    recomputed there) and when nothing was searched. ``downgrade`` is the
-    ``turn_downgrade`` frame of a local turn that asked for Ultracode (an
-    on-device model never orchestrates); None for every other local turn.
-    With neither, the response passes through untouched. The cloud path emits
-    both frames from inside ``guarded_stream`` instead. Either way the
-    session's busy slot is released by ``staged_stream``, which wraps both.
+def _prepend_downgrade_event(resp, downgrade):
+    """Emit the ``turn_downgrade`` frame at the head of a local turn's stream.
+    ``downgrade`` is the frame of a local turn that asked for Ultracode (an
+    on-device model never orchestrates); None for every other local turn, and
+    then the response passes through untouched. Wrapping the response's body
+    iterator avoids threading the frame through the local stream function.
+    The cloud path emits the frame from inside ``guarded_stream`` instead.
+    Either way the session's busy slot is released by ``staged_stream``,
+    which wraps both.
     """
-    if not meta and not downgrade:
+    if not downgrade:
         return resp
     inner = resp.body_iterator
 
     async def _gen():
         try:
-            if meta:
-                yield f"data: {ndjson_dumps({'grounding': meta})}\n\n"
-            if downgrade:
-                yield f"data: {ndjson_dumps({'turn_downgrade': downgrade})}\n\n"
+            yield f"data: {ndjson_dumps({'turn_downgrade': downgrade})}\n\n"
             async for chunk in inner:
                 yield chunk
         finally:
@@ -104,143 +82,6 @@ def _prepend_grounding_event(resp, meta, downgrade=None):
 
     resp.body_iterator = _gen()
     return resp
-
-
-async def _rewrite_query_for_retrieval(
-    question: str, history: list[dict], session_id: str = ""
-) -> str | None:
-    """Tier 3 retrieval (behind the ``rag_query_rewrite`` flag): condense a
-    follow-up + recent history into a single standalone search query using a fast
-    model (Haiku), resolving pronouns/references. Returns None on any failure so
-    the caller falls back to the heuristic contextualization path."""
-    try:
-        from server.infrastructure.auxiliary import aux_model_id
-
-        models = _get_chat_models()
-        model_id = aux_model_id("query_rewrite", fallback_id=models.get("sonnet5.5"), models=models)
-        if not model_id:
-            return None
-        from server.index.pipeline import message_text
-
-        recent = [m for m in history if m.get("role") in ("user", "assistant")][-6:]
-        convo = "\n".join(f"{m['role']}: {message_text(m)[:600]}" for m in recent)
-        prompt = (
-            "Rewrite the user's latest message into a single standalone search query "
-            "for a document index. Resolve pronouns and references using the "
-            "conversation, and keep the key entities and intent. Output ONLY the "
-            "query text, with no quotes and no preamble.\n\n"
-            f"Conversation:\n{convo}\n\nLatest message: {question}\n\nStandalone query:"
-        )
-        body = json.dumps(
-            {
-                "anthropic_version": "bedrock-2023-05-31",
-                "max_tokens": 80,
-                "messages": [{"role": "user", "content": prompt}],
-            }
-        )
-        client = _get_bedrock_client()
-
-        def _call():
-            from server.costs.calls import invoke_claude
-
-            payload = invoke_claude(
-                client,
-                model_id=model_id,
-                body=body,
-                source="query_rewrite",
-                session_id=session_id,
-            )
-            return (payload["content"][0]["text"] or "").strip()
-
-        rewritten = await asyncio.get_event_loop().run_in_executor(None, _call)
-        return rewritten or None
-    except Exception as e:  # noqa: BLE001 — best effort; fall back to heuristics
-        log.warning("Query rewrite (Tier 3) failed: %s", e)
-        return None
-
-
-def _grounding_budget_s() -> float:
-    """Per-turn grounding budget: tight when the query embedder is already
-    resident (or remote), generous only when a cold in-process model load is
-    ahead of the query, plus the reranker's own first-turn cold load when that
-    flag is on. Retrieval runs in parallel with the rest of turn setup, so the
-    budget bounds the worst-case wait at the injection point, not the typical
-    one (a warm parallel retrieval usually finishes before setup does)."""
-    budget = float(_GROUNDING_WARM_TIMEOUT_S)
-    try:
-        from server.infrastructure.model_mode import resolve_backend
-
-        if resolve_backend("embed") != "cohere":
-            from server.index import embedder
-
-            if not embedder.is_loaded():
-                budget = float(_GROUNDING_TIMEOUT_S)
-    except Exception:  # noqa: BLE001 — resolver unavailable: assume cold
-        budget = float(_GROUNDING_TIMEOUT_S)
-    try:
-        from server.index import reranker
-        from server.infrastructure.feature_flags import is_enabled
-
-        if is_enabled("rag_reranker") and not reranker.is_loaded():
-            budget += _RERANK_COLD_BUDGET_S
-    except Exception:  # noqa: BLE001 — reranker probe is best-effort
-        pass
-    return budget
-
-
-async def _run_grounding(
-    selected_indexes: list[str],
-    question: str,
-    history: list[dict],
-    forced: bool,
-    session_id: str = "",
-):
-    """One turn's index retrieval, run as a background task so it overlaps the
-    rest of turn setup. Returns ``retrieve_grounding``'s ``(block, meta)``.
-
-    ``question`` is the user's message with @-triggers stripped but BEFORE
-    the @ mentions are resolved (server/chat/mentions.py): the raw question
-    is the retrieval signal, and an inlined resource or session would drown
-    it. ``forced`` marks an @index
-    turn: automatic turns self-mute when nothing in the corpus is on-topic,
-    forced turns keep the loose noise floor (the user asked for a search).
-    """
-    from server.index.pipeline import build_context_query, retrieve_grounding
-    from server.infrastructure.feature_flags import is_enabled
-
-    # Context-aware retrieval query (prior turns are in ``history``).
-    #  - rag_query_rewrite ON  -> Tier 3: a fast LLM rewrites the follow-up
-    #    into a standalone query, used ALONE.
-    #  - OFF (default)         -> Tier 1+2: a heuristic context query fused
-    #    with the raw question via reciprocal-rank fusion.
-    primary_query = question
-    extra_queries: list[str] = []
-    if is_enabled("rag_query_rewrite") and history:
-        try:
-            rewritten = await asyncio.wait_for(
-                _rewrite_query_for_retrieval(question, history, session_id),
-                timeout=_QUERY_REWRITE_TIMEOUT_S,
-            )
-        except TimeoutError:
-            log.warning("Query rewrite (Tier 3) timed out; using heuristic context")
-            rewritten = None
-        if rewritten:
-            primary_query = rewritten
-    if primary_query == question:  # not rewritten -> Tier 1+2
-        ctx = build_context_query(question, history)
-        if ctx and ctx != question:
-            extra_queries = [ctx]
-
-    return await asyncio.get_running_loop().run_in_executor(
-        _GROUNDING_EXECUTOR,
-        functools.partial(
-            retrieve_grounding,
-            selected_indexes,
-            primary_query,
-            extra_queries=extra_queries or None,
-            forced=forced,
-        ),
-    )
 
 
 # Paused-session store: when a turn stops on a ws_approval pause, the engine
@@ -266,30 +107,36 @@ def _skill_call_hint(skill: str, ultracode: bool, model_key: str) -> str:
     return call_now_hint(skill, schemas, skill in core_names(), uses_dispatcher(model_key))
 
 
-async def _record_turn_workspace(session_id: str, latch) -> None:
-    """Remember the folder this session's turn ran in, for the sidebar's "Open
-    workspace in". Read as the turn's stream closes rather than when it starts:
-    a session begun from the empty composer creates its row in the same
-    instant as its first turn. It is read through the turn's workspace latch,
-    as the turn's own tools see it, so a folder the turn connected itself
-    (OpenFolder) counts, while a turn whose folder the user let go of mid-turn
-    (a disconnect, or another folder connected from the UI, perhaps for
-    another session) records nothing. A turn with no folder keeps the last."""
-    token = set_turn_latch(latch)
-    try:
-        ws = get_workspace_path()
-    finally:
-        reset_turn_latch(token)
-    if not ws or not os.path.isdir(ws):
+def _turn_folder(session_id: str, body: dict) -> str:
+    """The folder of the session a turn is for ("" for none). A session that
+    is not stored yet gets its home now, in the folder the client started it
+    in (``session_folder``, "" for none)."""
+    from server.infrastructure import session_paths
+
+    folder = session_paths.session_folder(session_id)
+    if folder is None:
+        folder = session_paths.folder_from_client(body.get("session_folder"))
+        session_paths.home_of(session_id, folder)
+    return folder
+
+
+async def _move_to_opened_folder(session_id: str) -> None:
+    """A turn that opened a folder (OpenFolder) worked in it from then on.
+    Now that the turn is over, its session moves into that folder with all
+    of its files (move_stored_session), so its next turn starts there too."""
+    from server.workspace.state import session_folder_binding
+
+    bound = session_folder_binding()
+    if bound is None or not bound.path or bound.path == bound.start:
         return
-    from server.infrastructure.sessions import record_session_workspace
+    from server.infrastructure.sessions import move_stored_session
 
     try:
-        # Shielded so a stream closed by Stop or a lost client still records
-        # the folder; the client already shows it on the session's row.
-        await asyncio.shield(asyncio.to_thread(record_session_workspace, session_id, ws))
-    except sqlite3.Error:
-        log.warning("Could not record the workspace of session %s", session_id, exc_info=True)
+        # Shielded so a stream closed by Stop or a lost client still moves it.
+        await asyncio.shield(asyncio.to_thread(move_stored_session, session_id, bound.path))
+        bound.start = bound.path
+    except (OSError, sqlite3.Error):
+        log.exception("Could not move session %s into %s", session_id, bound.path)
 
 
 @router.post("/api/chat/sessions/{session_id}/reset")
@@ -873,6 +720,11 @@ async def chat_endpoint(request: Request):
     model_key = body.get("model")
     force_skill = body.get("force_skill")
     session_id = body.get("session_id", "default")
+    # The session's own folder is the workspace of this request and of every
+    # task and thread it starts, so the turn works in it whatever the UI
+    # connects meanwhile. Bound on the loop: a set in a worker thread stays
+    # there. Left bound until the request ends.
+    bind_session_folder(session_id, await asyncio.to_thread(_turn_folder, session_id, body))
     # Denial tracking per session (passed from frontend)
     session_denials = body.get("session_denials", {})
     # Session-scoped tool approvals (categories pre-approved by user)
@@ -902,8 +754,8 @@ async def chat_endpoint(request: Request):
 
     # Same-session double-stream guard, claimed HERE — synchronously, before
     # any `await` past parsing the body, and before ANY of the turn's own
-    # setup work (transcript condensation, attachment/PDF analysis, index
-    # grounding, hooks) runs. That setup can easily take seconds on a
+    # setup work (transcript condensation, attachment/PDF analysis, hooks)
+    # runs. That setup can easily take seconds on a
     # heavier turn; a message sent during it must find the slot held and join
     # the running turn instead of starting its own: the busy/queued decision
     # below is made before either turn's setup has had a chance to run.
@@ -1040,8 +892,8 @@ async def chat_endpoint(request: Request):
     def _heartbeat() -> None:
         stream_slot.beat(session_id, stream_token)
 
-    # Stream from byte zero: everything below (transcript condensation, index
-    # grounding, hooks, provider dispatch) can take long seconds, and with the
+    # Stream from byte zero: everything below (transcript condensation, hooks,
+    # provider dispatch) can take long seconds, and with the
     # old shape the HTTP response did not even START until it finished — the
     # client stared at a silent "Thinking…" with zero bytes on the wire.
     # _build_turn now does that work while the already-open stream carries
@@ -1052,8 +904,7 @@ async def chat_endpoint(request: Request):
     def _status(stage: str) -> None:
         status_q.put_nowait(stage)
 
-    # The workspace latch _build_turn takes as the turn starts; the stream's
-    # finally records the session's folder through it.
+    # The workspace latch _build_turn takes as the turn starts.
     ws_latch = None
 
     async def _build_turn():
@@ -1071,53 +922,13 @@ async def chat_endpoint(request: Request):
         ws_latch = latch_workspace(get_workspace_path)
         ws_path = ws_latch.path
 
-        # ── Grounding router + parallel retrieval kickoff ─────────────────────
-        # Route index-vs-LLM instantly (regex plus one index listing; no model
-        # calls, no embedder), then start retrieval NOW so it runs concurrently
-        # with the rest of turn setup (condensation, prompt
-        # build) instead of serializing in front of the provider invoke. The
-        # task is awaited at the injection point below with whatever budget
-        # remains. @index/@docs markers are extracted here so the router sees
-        # them and they never reach the model prompt.
-        from server.index.query_gate import (
-            extract_docs_trigger,
-            extract_index_trigger,
-            route_grounding,
-        )
-
-        force_index, question = extract_index_trigger(question)
-        force_docs, question = extract_docs_trigger(question)
-        grounding_task: asyncio.Task | None = None
-        grounding_note = "off (continuation)"
-        _ground_t0 = 0.0
-        if not approved_tool_result:
-            _ground_sel, _route_reason = route_grounding(
-                body.get("selected_search_indexes"),
-                bool(ws_path),
-                question,
-                force_index=force_index,
-                force_docs=force_docs,
-            )
-            grounding_note = f"off ({_route_reason})"
-            if _ground_sel:
-                _ground_t0 = time.monotonic()
-                grounding_task = asyncio.create_task(
-                    _run_grounding(_ground_sel, question, chat_history, force_index, session_id)
-                )
-                # Mark a pre-await failure observed, so a setup error between
-                # kickoff and the await below can't add "exception was never
-                # retrieved" noise on top of the real error.
-                grounding_task.add_done_callback(lambda t: None if t.cancelled() else t.exception())
-                grounding_note = _route_reason
-
         def _log_setup() -> None:
             # The one greppable line for "why was this turn slow before the
-            # model": total setup wall time plus the grounding route/outcome.
+            # model": total setup wall time.
             log.info(
-                "Turn setup %.2fs (model=%s, grounding=%s)",
+                "Turn setup %.2fs (model=%s)",
                 time.monotonic() - _setup_t0,
                 model_key,
-                grounding_note,
             )
 
         # Latch config for this session: latched fields are frozen at session start
@@ -1128,6 +939,11 @@ async def chat_endpoint(request: Request):
         # default just because it is newer than the session.
         session_config = latch_session(session_id, workspace_path=ws_path)
         chat_models, _turn_meta = _turn_catalog(session_config, ws_path)
+        # The session's own model settings: what the body leaves out comes
+        # from them before the latched config (session_settings.requested_*).
+        from server.infrastructure import session_settings
+
+        _own = await asyncio.to_thread(session_settings.stored, session_id)
         from server.infrastructure.model_mode import (
             current_mode,
             mode_default_model,
@@ -1147,7 +963,7 @@ async def chat_endpoint(request: Request):
         # No model named means the mode's default. A named model this catalog
         # does not know (removed, or never installed) is refused with a reason
         # below, never swapped for the default behind the user's back.
-        model_key = body.get("model") or default_model
+        model_key = session_settings.requested_model(body, _own, default_model)
         _requested_model_key = model_key
         model_id = ""
         _refusal, _refusal_code = None, ""
@@ -1194,8 +1010,6 @@ async def chat_endpoint(request: Request):
             _refusal = user_refusal(force_skill)
             _refusal_code = "SKILL_NOT_USER_INVOCABLE"
         if _refusal:
-            if grounding_task is not None:
-                grounding_task.cancel()
             log.info("Turn refused (%s, model=%s, mode=%s)", _refusal_code, model_key, _model_mode)
             return JSONResponse({"error": _refusal, "error_code": _refusal_code}, status_code=409)
         # The turn will run: a wake answering agent reports in this session
@@ -1233,22 +1047,27 @@ async def chat_endpoint(request: Request):
         _model_meta = _turn_meta.get(model_key) or {}
         _allowed_effort = effort_levels_for(_model_meta, model_key)
         _requested_effort = normalize_effort(
-            body.get("effort_level")
-            or session_config.get("effort_level")
-            or default_effort_for(_model_meta, model_key)
+            session_settings.requested_level(
+                body,
+                _own,
+                on_device=_runs_on_device(model_key),
+                latched=session_config.get("effort_level"),
+                default=default_effort_for(_model_meta, model_key),
+            )
         )
         effort_label = clamp_effort(_requested_effort, _allowed_effort)  # None ⇒ no effort
 
         # The Ultracode switch. A key in the body wins, an explicit false
         # included (never "body or config": false would fall through to a true
-        # in config); with no key the latched config value applies. Only the
-        # JSON value true is on. The switch then holds only for a model that
-        # can orchestrate, checked on the model the turn really runs on (after
-        # the budget fallback above): this is the one place the turn decides,
-        # and TurnContext.ultracode carries it to the engine.
-        _ultracode_requested = (
-            body.get("ultracode") if "ultracode" in body else session_config.get("ultracode")
-        ) is True
+        # in config); with no key the session's switch, then the latched config
+        # value applies. Only the JSON value true is on. The switch then holds
+        # only for a model that can orchestrate, checked on the model the turn
+        # really runs on (after the budget fallback above): this is the one
+        # place the turn decides, and TurnContext.ultracode carries it to the
+        # engine.
+        _ultracode_requested = session_settings.requested_ultracode(
+            body, _own, session_config.get("ultracode")
+        )
         ultracode_active = _ultracode_requested and can_orchestrate(_model_meta, model_key)
 
         # A budget fallback swaps the model BEFORE effort is resolved, so the
@@ -1370,9 +1189,6 @@ async def chat_endpoint(request: Request):
 
         question, agent_mentions = await resolve_mentions(question, session_id, ws_path)
 
-        # (@index/@docs extraction and the grounding kickoff happened at the
-        # top of turn setup — see the grounding router block above.)
-
         # Resolve this turn's attachments (rendering + per-file caps live in
         # attachment_context, shared with the history rebuild above). A missing id
         # yields an explicit unavailability marker, never a silent skip. Binding
@@ -1423,9 +1239,6 @@ async def chat_endpoint(request: Request):
                 ),
             )
 
-        # Grounding state for this turn. Set in the fresh-turn branch below; stays
-        # None on approval-resume turns (grounding isn't recomputed there).
-        grounding_meta: dict | None = None
         # The adapter of the turn this request continues (tool_rounds.py).
         _latched_turn = None
 
@@ -1477,81 +1290,6 @@ async def chat_endpoint(request: Request):
             parts = []
             if attachment_texts:
                 parts.extend(attachment_texts)
-            # @docs: answer from the app's own manual under a strict contract
-            # (answer only from the passages, cite pages, decline when the
-            # manual has nothing). Replaces workspace-index grounding for the
-            # turn. First use builds the small docs index (cold embedder load),
-            # hence the generous timeout.
-            if force_docs and question.strip():
-                try:
-                    from server import docs_qa
-
-                    _status("searching")
-                    docs_block, _docs_n = await asyncio.wait_for(
-                        asyncio.get_event_loop().run_in_executor(
-                            _GROUNDING_EXECUTOR, docs_qa.grounding_block, question
-                        ),
-                        timeout=_GROUNDING_TIMEOUT_S + _DOCS_COLD_BUDGET_S,
-                    )
-                    if docs_block:
-                        parts.append(docs_block)
-                except TimeoutError:
-                    log.warning("@docs lookup timed out; answering without it")
-                except Exception as e:  # noqa: BLE001 — docs lookup is best-effort
-                    log.warning("@docs lookup failed: %s", e)
-            # Index-first grounding: the router at the top of turn
-            # setup decided whether this turn retrieves and kicked the search
-            # off in parallel with everything above. Collect it here with
-            # whatever remains of its budget and inject the passages as cited
-            # context. A hung retrieval drops grounding, never the turn — and
-            # since executor threads outlive the wait, a timed-out cold
-            # embedder load still completes and leaves the next turn warm.
-            if grounding_task is not None:
-                _budget = _grounding_budget_s()
-                _remaining = max(1.0, _budget - (time.monotonic() - _ground_t0))
-                try:
-                    if not grounding_task.done():
-                        _status("searching")
-                    grounding, _gmeta = await asyncio.wait_for(grounding_task, timeout=_remaining)
-                    grounding_note = (
-                        f"{time.monotonic() - _ground_t0:.2f}s, {_gmeta['passages']} passages"
-                    )
-                    if _gmeta.get("dense_muted"):
-                        # Auto-mute fired: the corpus is off-topic for this
-                        # question (best dense cosine under the on-topic floor).
-                        grounding_note += f" (muted off-topic, best {_gmeta.get('best_score')})"
-                    # Surface the grounding chip only when at least one index was
-                    # actually searched — never for users who have no indexes, and
-                    # not on a timeout/error (leave meta None → no chip).
-                    if _gmeta["folders"] > 0:
-                        grounding_meta = {
-                            "searched": _gmeta["folders"],
-                            "passages": _gmeta["passages"],
-                        }
-                        # Persist the passages behind this answer and ride the row's
-                        # id on the grounding event, so the chip can open the actual
-                        # sources later (GET /api/sessions/{id}/grounding/{gid}).
-                        # Best-effort: on failure the chip stays counts-only.
-                        if _gmeta.get("sources"):
-                            from server.infrastructure.grounding_store import save_grounding
-
-                            try:
-                                grounding_meta["id"] = await asyncio.to_thread(
-                                    save_grounding, session_id, _gmeta["sources"]
-                                )
-                            except Exception as e:  # noqa: BLE001 — never break the turn
-                                log.warning("Failed to persist grounding sources: %s", e)
-                    if grounding:
-                        parts.append(grounding)
-                except TimeoutError:
-                    grounding_note = f"timed out ({_budget:.0f}s budget)"
-                    log.warning(
-                        "Index grounding timed out (%.0fs); answering without it",
-                        _budget,
-                    )
-                except Exception as e:  # noqa: BLE001 — grounding is best-effort
-                    grounding_note = "failed"
-                    log.warning("Index grounding failed: %s", e)
             if transcript.strip():
                 parts.append(f"[Transcript so far]\n{transcript}")
             # Files sent with no text: the attachments are the whole message.
@@ -1667,9 +1405,7 @@ async def chat_endpoint(request: Request):
             # An on-device turn never orchestrates. When it asked for
             # Ultracode, say so; its other differences are not reported on
             # this path.
-            return _prepend_grounding_event(
-                _local_resp, grounding_meta, _downgrade if _ultracode_dropped else None
-            )
+            return _prepend_downgrade_event(_local_resp, _downgrade if _ultracode_dropped else None)
 
         # OpenAI models run on the SAME engine path as Claude below: the
         # provider split happens at adapter selection, and the compaction
@@ -1833,8 +1569,6 @@ async def chat_endpoint(request: Request):
             # tool batch is cancelled) has run by the time the slot opens.
             turn = stream_slot.with_heartbeat(run_turn(turn_ctx), _heartbeat)
             try:
-                if grounding_meta:
-                    yield f"data: {ndjson_dumps({'grounding': grounding_meta})}\n\n"
                 # Tell the UI when this turn is NOT running what the composer
                 # shows: a budget fallback swapped the model, the resolved model
                 # could not honour the requested effort, or it cannot run
@@ -1926,11 +1660,10 @@ async def chat_endpoint(request: Request):
                     if isinstance(_resp, StreamingResponse):
                         await stream_slot.aclose(_resp.body_iterator)
             finally:
-                stream_slot.release(session_id, stream_token, stopped=not finished)
-                # Last, once the slot is freed: on a cancelled stream the
-                # cancellation lands on this await, and anything after it
-                # would be skipped.
-                if turn_ran:
-                    await _record_turn_workspace(session_id, ws_latch)
+                try:
+                    if turn_ran:
+                        await _move_to_opened_folder(session_id)
+                finally:
+                    stream_slot.release(session_id, stream_token, stopped=not finished)
 
     return StreamingResponse(staged_stream(), media_type="text/event-stream")

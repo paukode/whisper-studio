@@ -198,11 +198,7 @@ def test_fit_verdict_none_when_a_size_is_unknown(size_bytes, total_mem_bytes):
 # ── service: runtime memory measurement + companion reservation ─────────────
 #
 # Only the ACTIVE transcription backend (never both) plus the small speaker
-# model are reserved. The workspace-index models (embed/GLiNER/GLiNER2/rerank)
-# unload right after each indexing pass and are NOT counted — reserving their
-# full on-disk size as if permanently resident was the reported bug: it could
-# shrink the budget so far that a 6 GB model the machine easily runs, or even
-# an already-installed working model, was graded "won't fit".
+# model are reserved.
 def test_reserved_companion_bytes_zero_when_no_companion_dirs_exist(tmp_path, monkeypatch):
     missing = str(tmp_path / "does-not-exist")
     monkeypatch.setattr(cfg, "load_config", lambda: {"transcription_backend": "whisper"})
@@ -237,27 +233,6 @@ def test_reserved_companion_bytes_counts_only_the_active_asr_backend(tmp_path, m
 
     monkeypatch.setattr(cfg, "load_config", lambda: {"transcription_backend": "whisper"})
     assert service._reserved_companion_bytes() == 9000  # whisper only
-
-
-def test_reserved_companion_bytes_never_counts_index_models(tmp_path, monkeypatch):
-    """embed/GLiNER/GLiNER2/rerank unload after each indexing pass and must
-    never be added to the reservation, no matter how large they are on disk."""
-    missing = str(tmp_path / "does-not-exist")
-    monkeypatch.setattr(cfg, "load_config", lambda: {"transcription_backend": "whisper"})
-    monkeypatch.setattr("server.asr.whisper_backend.WHISPER_MODEL_DIR", missing)
-    monkeypatch.setattr("server.diarization.embedder.ECAPA_MODEL_DIR", missing)
-    monkeypatch.setattr("server.diarization.embedder.REDIMNET_CACHE_DIR", missing)
-    big_index_model = tmp_path / "huge-index-model"
-    big_index_model.mkdir()
-    (big_index_model / "weights.bin").write_bytes(b"z" * 20_000)
-    for target in (
-        "server.index.config.EMBED_MODEL_DIR",
-        "server.index.config.GLINER_MODEL_DIR",
-        "server.index.config.GLINER2_MODEL_DIR",
-        "server.index.config.RERANK_MODEL_DIR",
-    ):
-        monkeypatch.setattr(target, str(big_index_model))
-    assert service._reserved_companion_bytes() == 0
 
 
 # ── search: arch filtering, dedup, ranking ───────────────────────────
@@ -461,7 +436,7 @@ def _stub_hf_and_queue(monkeypatch, arch="qwen3", ctx=40960):
 
     # get_entry is stubbed to (a) prove the registry picked the entry up and
     # (b) hand start_download a lightweight object instead of building the heavy
-    # real catalog (which imports the ASR/index stacks).
+    # real catalog (which imports the ASR stacks).
     from server.local import registry
 
     class _Entry:
@@ -673,63 +648,62 @@ def test_recommended_rows_carry_fit_for_the_running_machine(monkeypatch):
     assert gemma["fit"] == "ok"
 
 
-def test_install_recommended_writes_canonical_entry_and_adopts_index_llm(
+def test_install_recommended_writes_canonical_entry_and_adopts_summary_llm(
     isolated_home, monkeypatch
 ):
     _stub_hf_and_queue(monkeypatch)
-    # Hybrid mode still carrying the untouched index_llm=haiku default.
+    # Hybrid mode still carrying the untouched summary_llm=haiku default.
     (isolated_home / "config.user.json").write_text(
-        json.dumps({"model_mode": "hybrid", "backends": {"index_llm": "haiku"}})
+        json.dumps({"model_mode": "hybrid", "backends": {"summary_llm": "haiku"}})
     )
     cfg._invalidate_cache()
 
     out = service.install_recommended("local_gemma")
     assert out["key"] == "local_gemma"  # canonical key, not repo-derived
-    assert out["adopted_index_llm"] is True
+    assert out["adopted_summary_llm"] is True
 
     data = json.loads((isolated_home / "config.user.json").read_text())
     entry = data["chat_models"]["local_gemma"]
     assert entry["is_local"] is True
     assert entry["repo_id"] == "google/gemma-4-12B-it-qat-q4_0-gguf"
     # First local install flips the index LLM to follow the on-device model.
-    assert data["backends"]["index_llm"] == "local"
+    assert data["backends"]["summary_llm"] == "local"
 
 
-def test_install_recommended_does_not_override_explicit_index_llm(isolated_home, monkeypatch):
+def test_install_recommended_does_not_override_explicit_summary_llm(isolated_home, monkeypatch):
     _stub_hf_and_queue(monkeypatch)
     # A user who already chose a local index LLM must not be overridden.
     (isolated_home / "config.user.json").write_text(
-        json.dumps({"model_mode": "hybrid", "backends": {"index_llm": "local_gemma_coder"}})
+        json.dumps({"model_mode": "hybrid", "backends": {"summary_llm": "local_gemma_coder"}})
     )
     cfg._invalidate_cache()
 
     out = service.install_recommended("local_gemma")
-    assert out["adopted_index_llm"] is False
+    assert out["adopted_summary_llm"] is False
     data = json.loads((isolated_home / "config.user.json").read_text())
-    assert data["backends"]["index_llm"] == "local_gemma_coder"
+    assert data["backends"]["summary_llm"] == "local_gemma_coder"
 
 
-def test_install_recommended_adopts_index_llm_on_a_fresh_local_install(isolated_home, monkeypatch):
+def test_install_recommended_adopts_summary_llm_on_a_fresh_local_install(
+    isolated_home, monkeypatch
+):
     _stub_hf_and_queue(monkeypatch)
     # The REAL first-run seed, so this tracks whatever a fresh install ships:
     # local mode with the index writer parked on cloud Haiku (no local chat
     # model is bundled, so a "local" key would point at nothing yet).
     # A copy, so an assertion below can never read a mutated module constant.
     seed = json.loads(json.dumps(cfg.FIRST_RUN_USER_CONFIG))
-    assert seed["backends"]["index_llm"] == "haiku", "first-run seed no longer parks on haiku"
+    assert seed["backends"]["summary_llm"] == "haiku", "first-run seed no longer parks on haiku"
     assert seed["model_mode"] == "local", "first-run seed no longer starts in local mode"
     (isolated_home / "config.user.json").write_text(json.dumps(seed))
     cfg._invalidate_cache()
 
     out = service.install_recommended("local_gemma")
-    assert out["adopted_index_llm"] is True
+    assert out["adopted_summary_llm"] is True
 
     data = json.loads((isolated_home / "config.user.json").read_text())
     # Dormant under local mode, but correct the moment the user picks hybrid.
-    assert data["backends"]["index_llm"] == "local"
-    # The other capabilities keep the seed's choices.
-    assert data["backends"]["embed"] == seed["backends"]["embed"]
-    assert data["backends"]["ner"] == seed["backends"]["ner"]
+    assert data["backends"]["summary_llm"] == "local"
 
 
 def test_install_recommended_keeps_haiku_in_cloud_mode(isolated_home, monkeypatch):
@@ -737,31 +711,31 @@ def test_install_recommended_keeps_haiku_in_cloud_mode(isolated_home, monkeypatc
     # Cloud is never the first-run default, so it is an explicit user choice:
     # installing an on-device model must not move the index writer off Haiku.
     (isolated_home / "config.user.json").write_text(
-        json.dumps({"model_mode": "cloud", "backends": {"index_llm": "haiku"}})
+        json.dumps({"model_mode": "cloud", "backends": {"summary_llm": "haiku"}})
     )
     cfg._invalidate_cache()
 
     out = service.install_recommended("local_gemma")
-    assert out["adopted_index_llm"] is False
+    assert out["adopted_summary_llm"] is False
     data = json.loads((isolated_home / "config.user.json").read_text())
-    assert data["backends"]["index_llm"] == "haiku"
+    assert data["backends"]["summary_llm"] == "haiku"
 
 
-def test_install_recommended_does_not_override_explicit_index_llm_in_local_mode(
+def test_install_recommended_does_not_override_explicit_summary_llm_in_local_mode(
     isolated_home, monkeypatch
 ):
     _stub_hf_and_queue(monkeypatch)
     # Widening the mode gate must not weaken the "untouched haiku only" guard:
     # a deliberate pick stands in local mode exactly as it does in hybrid.
     (isolated_home / "config.user.json").write_text(
-        json.dumps({"model_mode": "local", "backends": {"index_llm": "none"}})
+        json.dumps({"model_mode": "local", "backends": {"summary_llm": "none"}})
     )
     cfg._invalidate_cache()
 
     out = service.install_recommended("local_gemma")
-    assert out["adopted_index_llm"] is False
+    assert out["adopted_summary_llm"] is False
     data = json.loads((isolated_home / "config.user.json").read_text())
-    assert data["backends"]["index_llm"] == "none"
+    assert data["backends"]["summary_llm"] == "none"
 
 
 def test_install_recommended_rejects_unknown_key(isolated_home, monkeypatch):

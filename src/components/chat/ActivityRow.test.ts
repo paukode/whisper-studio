@@ -258,7 +258,7 @@ describe('tool icon coverage', () => {
     'Agent', 'SendMessage.agent', 'Notify',
     'AwsCli', 'Config.set', 'McpResources.list', 'Sleep',
     'SessionSearch', 'ListSessions', 'NotebookEdit', 'ToolScript',
-    'Worktree.create', 'Worktree.diff', 'GraphQuery',
+    'Worktree.create', 'Worktree.diff',
     'WebSearch', 'WebFetch',
   ];
 

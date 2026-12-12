@@ -94,7 +94,6 @@ def test_an_unreadable_whisper_md_is_an_error_not_empty_content(tmp_path, monkey
     ws = str(tmp_path)
     path = project_profile_path(ws)
     _write(path, "keep me")
-    monkeypatch.setattr("server.workspace.get_workspace_path", lambda: ws)
     real_open = builtins.open
 
     def refuse(p, *a, **kw):
@@ -103,6 +102,39 @@ def test_an_unreadable_whisper_md_is_an_error_not_empty_content(tmp_path, monkey
         return real_open(p, *a, **kw)
 
     monkeypatch.setattr(builtins, "open", refuse)
-    resp = asyncio.run(skills_routes.get_whisper_md())
+    resp = asyncio.run(skills_routes.get_whisper_md(folder=ws))
     assert resp.status_code == 500
     assert "Permission denied" in _json.loads(resp.body)["error"]
+
+
+def test_the_editor_names_the_session_folder(tmp_path, monkeypatch):
+    """WHISPER.md is read and saved for the folder the request names, never
+    for the folder the workspace panel shows."""
+    import asyncio
+
+    from server import skills_routes
+
+    shown, mine = tmp_path / "shown", tmp_path / "mine"
+    shown.mkdir()
+    mine.mkdir()
+    monkeypatch.setattr("server.workspace.get_workspace_path", lambda: str(shown))
+
+    class Req:
+        async def json(self):
+            return {"folder": str(mine), "content": "# mine"}
+
+    saved = asyncio.run(skills_routes.save_whisper_md(Req()))
+    assert saved["path"] == project_profile_path(str(mine))
+    got = asyncio.run(skills_routes.get_whisper_md(folder=str(mine)))
+    assert got["content"] == "# mine"
+    assert not os.path.exists(project_profile_path(str(shown)))
+
+
+def test_a_session_with_no_folder_has_no_whisper_md(tmp_path):
+    import asyncio
+
+    from server import skills_routes
+
+    for folder in ("", "relative/dir", str(tmp_path / "gone")):
+        resp = asyncio.run(skills_routes.get_whisper_md(folder=folder))
+        assert resp.status_code == 400

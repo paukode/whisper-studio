@@ -3,9 +3,12 @@ set -e
 
 # Installs and starts Whisper Studio from this checkout, with the same pieces
 # the Mac app bundles (macapp/build_app.sh): Python 3.13 with requirements.txt,
-# the Playwright browser, llama-server, ffmpeg/ffprobe, Node and the always-on
-# speech models. The app opens in your default browser. Every step either
-# works or stops the script with an error; nothing is skipped with a warning.
+# the Playwright browser, llama-server, ffmpeg/ffprobe, Node, the JS/TS code
+# tools (code-tools/) and the always-on speech models, plus the capture helper
+# the Mac app's shell provides. The app opens in your default browser. Only the
+# parts of the Mac app's own window (Apple translation, the title bar) are not
+# here. Every step either works or stops the script with an error; nothing is
+# skipped with a warning.
 
 VENV_DIR="venv"
 NODE_MODULES_DIR="node_modules"
@@ -146,7 +149,7 @@ for arg in "$@"; do
             ;;
         -h|--help)
             echo "Usage: bash setup.sh [--new] [--dev|--prod] [--no-open]"
-            echo "  --new       Delete venv/, node_modules/, static/dist/ and vendor/ and reinstall"
+            echo "  --new       Delete venv/, node_modules/, code-tools/node_modules/, static/dist/ and vendor/ and reinstall"
             echo "              them. Also backs up pricing.json (timestamped) and removes it, so"
             echo "              rates come from pricing.example.json. config.user.json is never"
             echo "              touched."
@@ -159,8 +162,8 @@ for arg in "$@"; do
             echo "The only weights this script fetches are the always-on speech models the"
             echo "Mac app ships inside its bundle (language ID and the speaker encoders)."
             echo "Everything else behaves like the Mac app's first launch: transcription"
-            echo "models download on your first recording, index models on your first index"
-            echo "build, and chat models are installed on demand from Settings > Models > Discover."
+            echo "models download on your first recording, and chat models are installed on"
+            echo "demand from Settings > Models > Discover."
             echo "A fresh install starts in Local mode, the Mac app's first-run default:"
             echo "nothing leaves the machine until you switch to Hybrid or Cloud in"
             echo "Settings > Model mode."
@@ -192,7 +195,7 @@ if [ "$FRESH" -eq 1 ]; then
         rm -f pricing.json
         echo "Backed up pricing.json to $pricing_backup and removed it (rates come from pricing.example.json)."
     fi
-    for dir in "$VENV_DIR" "$NODE_MODULES_DIR" static/dist vendor; do
+    for dir in "$VENV_DIR" "$NODE_MODULES_DIR" code-tools/node_modules static/dist vendor; do
         if [ -d "$dir" ]; then
             echo "Removing $dir/..."
             rm -rf "$dir"
@@ -203,17 +206,9 @@ fi
 # ── Python ─────────────────────────────────────────────────────────────────
 # The venv is built from Homebrew's Python 3.13, called by its full path (the
 # Mac app ships CPython 3.13, and the user's default python3 and shell files
-# are never changed). It must be an arm64 build (the mlx wheels are arm64 only)
-# and its sqlite3 must load extensions, because the index stores its vectors
-# with sqlite-vec. A kept venv gets the same checks on every run.
+# are never changed). It must be an arm64 build (the mlx wheels are arm64 only).
+# A kept venv gets the same checks on every run.
 BREW_PYTHON="$(brew --prefix)/opt/python@3.13/bin/python3.13"
-
-_python_loads_extensions() {
-    "$1" - >/dev/null 2>&1 <<'PYEOF'
-import sqlite3
-sqlite3.connect(":memory:").enable_load_extension(True)
-PYEOF
-}
 
 # $2 is the advice printed with the error.
 _require_venv_python() {
@@ -224,10 +219,6 @@ _require_venv_python() {
     fi
     if ! "$py" -c 'import sys; sys.exit(sys.version_info[:2] != (3, 13))' >/dev/null 2>&1; then
         echo "ERROR: $py is not Python 3.13. $advice" >&2
-        exit 1
-    fi
-    if ! _python_loads_extensions "$py"; then
-        echo "ERROR: $py cannot load SQLite extensions, which the index needs (sqlite-vec). $advice" >&2
         exit 1
     fi
 }
@@ -255,6 +246,11 @@ else
     run_quiet "Installing Python dependencies" pip install -r requirements.txt
     echo "$REQ_SHA" > "$REQ_STAMP"
 fi
+# pip never removes a package that requirements.txt dropped. Remove them, so a
+# kept venv holds what a fresh one holds (macapp/build_app.sh prunes its cached
+# runtime with the same script).
+run_quiet "Removing packages requirements.txt no longer needs" \
+    python macapp/prune_packages.py requirements.txt
 
 # Live-preview browser: the Playwright pip package does not bundle the browser
 # binary, so fetch the Chromium build the pinned version expects. Runs every
@@ -265,9 +261,10 @@ mkdir -p data
 
 # ── Node ───────────────────────────────────────────────────────────────────
 # Node lives inside the venv (nodeenv). It builds the frontend and, at runtime,
-# runs the workflow harness and the workspace's own ESLint for the assistant's
-# JS/TS checks (macapp/build_app.sh bundles the same version for the app). The
-# app itself never calls npm or npx.
+# runs the workflow harness and the JS/TS code tools: a project's own ESLint
+# and Prettier, else the app's own in code-tools/, and the TypeScript language
+# server (macapp/build_app.sh bundles the same version for the app). The app
+# itself never calls npm or npx.
 if [ -x "$VENV_DIR/bin/node" ]; then
     if [ "$("$VENV_DIR/bin/node" --version)" != "v$NODE_VERSION" ]; then
         echo "ERROR: $VENV_DIR/bin/node is $("$VENV_DIR/bin/node" --version), .nvmrc asks for v$NODE_VERSION. Delete $VENV_DIR/ and re-run: bash setup.sh" >&2
@@ -288,6 +285,20 @@ if [ -f "$LOCK_STAMP" ] && [ "$(cat "$LOCK_STAMP")" = "$LOCK_SHA" ]; then
 else
     run_quiet "Installing npm dependencies" npm ci
     echo "$LOCK_SHA" > "$LOCK_STAMP"
+fi
+
+# The app's own JS/TS code tools (ESLint and its default config, Prettier, the
+# TypeScript language server) from code-tools/package-lock.json, the same
+# packages macapp/build_app.sh bundles. The app runs them with the venv's node
+# (server/code_tools/commands.py).
+CODE_TOOLS_STAMP="code-tools/node_modules/.package-lock.sha256"
+CODE_TOOLS_SHA="$(shasum -a 256 code-tools/package-lock.json | awk '{print $1}')"
+if [ -f "$CODE_TOOLS_STAMP" ] && [ "$(cat "$CODE_TOOLS_STAMP")" = "$CODE_TOOLS_SHA" ]; then
+    echo "Code tools match code-tools/package-lock.json."
+else
+    run_quiet "Installing the code tools (ESLint, Prettier, TypeScript)" \
+        npm ci --prefix code-tools --omit=dev --ignore-scripts --no-audit --no-fund
+    echo "$CODE_TOOLS_SHA" > "$CODE_TOOLS_STAMP"
 fi
 
 # ── Command-line tools from Homebrew ───────────────────────────────────────
@@ -468,14 +479,11 @@ _ensure_redimnet_files()
 # ./models (idempotent, resumable):
 #   * transcription engines, on your first recording (or pre-pull them from
 #     Settings > Models > Transcription),
-#   * on-device index weights (Qwen3 embed/rerank, GLiNER), on your first index
-#     build in hybrid/local mode,
 #   * on-device chat models, installed from Settings > Models > Discover
 #     (the app ships with none).
 echo ""
 echo "Other model weights download on demand: transcription engines on your"
-echo "  first recording, index models on your first index build, and chat"
-echo "  models from Settings > Models > Discover."
+echo "  first recording, and chat models from Settings > Models > Discover."
 
 echo ""
 echo "Setup complete. Starting server..."
@@ -516,6 +524,12 @@ fi
 export WHISPER_FFMPEG_PATH="$PWD/$FFMPEG_HOME/ffmpeg"
 export WHISPER_FFPROBE_PATH="$PWD/$FFMPEG_HOME/ffprobe"
 export WHISPER_NODE_PATH="$PWD/$VENV_DIR/bin/node"
+# The Mac app puts its bin/ (llama-server, ffmpeg, ffprobe, node, ruff) first on
+# PATH. Do the same with these copies: a library that runs a bare "ffmpeg"
+# (mlx_whisper reading an audio or video file) and the assistant's commands
+# then find the pinned builds. node and ruff are in the venv's bin/, already
+# first on PATH.
+export PATH="$PWD/$FFMPEG_HOME:$PWD/$LLAMA_HOME/bin:$PATH"
 
 # Only the packaged macOS shell owns the backend parent-watchdog contract.
 # A dev server launched from an app terminal can inherit its outer shell's

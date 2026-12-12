@@ -12,6 +12,7 @@ import { clearSessionGoal, setSessionGoal } from '@/api/goals';
 import { renameSession } from '@/api/sessions';
 import { toError } from '@/utils/toError';
 import { activeEffortLevel, activeUltracode, modelCanOrchestrate, noChatModelHint, useSettingsStore } from '@/stores/settingsStore';
+import { sessionModelView, setSessionLevel, setSessionUltracode } from '@/stores/sessionModelSettings';
 import type { SettingsState } from '@/stores/settingsStore';
 import type { UseChatStreamReturn } from '@/hooks/useChatStream';
 import { requestModelChange } from '@/components/chat/dataRetentionConsent';
@@ -31,14 +32,14 @@ import {
 
 export interface UseSlashCommandsOptions {
   models: ModelOption[];
-  setEffortLevel: SettingsState['setEffortLevel'];
-  selectedModel: string;
   memoryOn: boolean;
   setMemoryOn: SettingsState['setMemoryOn'];
   openSettings: UIState['openSettings'];
   addToast: UIState['addToast'];
+  /** The composer's session: /model, /effort, /ultracode, /workflow and
+   *  /compact read and change its own model settings (null: the welcome
+   *  composer, the latest pick). */
   sessionId: string | null;
-  handleNativeBrowse: () => Promise<void> | void;
   handlePlanToggle: () => Promise<void> | void;
   chatStream: UseChatStreamReturn;
   /** Already-hydrated slash command list. */
@@ -61,14 +62,11 @@ export interface UseSlashCommandsResult {
 export function useSlashCommands(opts: UseSlashCommandsOptions): UseSlashCommandsResult {
   const {
     models,
-    setEffortLevel,
-    selectedModel,
     memoryOn,
     setMemoryOn,
     openSettings,
     addToast,
     sessionId,
-    handleNativeBrowse,
     handlePlanToggle,
     chatStream,
     slashCommands: SLASH_COMMANDS,
@@ -87,14 +85,15 @@ export function useSlashCommands(opts: UseSlashCommandsOptions): UseSlashCommand
 
     switch (cmd) {
       case 'effort': {
-        const picked = models.find((m) => m.key === selectedModel);
+        const own = sessionModelView(sessionId);
+        const picked = own.models.find((m) => m.key === own.selectedModel);
         const allowed = picked?.effort_levels ?? [];
         // On an on-device model /effort sets its Thinking level (Off to Max),
         // never the cloud effort.
         const local = !!picked?.is_local;
         const kind = local ? 'Thinking' : 'Effort';
         const label = local ? thinkingLabel : effortLabel;
-        const setLevel = local ? useSettingsStore.getState().setLocalThinkingLevel : setEffortLevel;
+        const setLevel = (lv: string) => setSessionLevel(sessionId, lv);
         if (allowed.length === 0) {
           addToast({ type: 'info', message: `This model has no ${kind.toLowerCase()} level`, duration: 2500, persist: false });
           return true;
@@ -125,7 +124,7 @@ export function useSlashCommands(opts: UseSlashCommandsOptions): UseSlashCommand
           // Confirm with the version label ("Sonnet 5.5"), matching the model
           // box and the autocomplete, not the raw key ("sonnet5.5").
           const pickedLabel = models.find((m) => m.key === arg)?.name ?? arg;
-          void requestModelChange(arg).then((switched) => {
+          void requestModelChange(sessionId, arg).then((switched) => {
             if (switched) {
               addToast({ type: 'success', message: `Model set to ${pickedLabel}`, duration: 2000, persist: false });
             }
@@ -259,11 +258,11 @@ export function useSlashCommands(opts: UseSlashCommandsOptions): UseSlashCommand
           return true;
         }
         void (async () => {
-          // Launch on the composer's CURRENT model and effort, so a saved
+          // Launch on the session's CURRENT model and effort, so a saved
           // workflow behaves the same however it was started.
-          const settings = useSettingsStore.getState();
-          const { selectedModel } = settings;
-          const effortLevel = activeEffortLevel(settings);
+          const own = sessionModelView(sessionId);
+          const { selectedModel } = own;
+          const effortLevel = activeEffortLevel(own);
           try {
             const r = await launchRun({
               name: wfName,
@@ -398,22 +397,22 @@ export function useSlashCommands(opts: UseSlashCommandsOptions): UseSlashCommand
       case 'ultracode': {
         // The same switch as the Ultracode row of the "How it thinks" panel,
         // with the same rule: it turns on only for a model that can run
-        // workflows. Off is always allowed. The store is read at call time,
-        // so the command and the panel can never disagree.
-        const settings = useSettingsStore.getState();
-        const capable = modelCanOrchestrate(settings.models.find((m) => m.key === settings.selectedModel));
+        // workflows. Off is always allowed. The session's settings are read at
+        // call time, so the command and the panel can never disagree.
+        const own = sessionModelView(sessionId);
+        const capable = modelCanOrchestrate(own.models.find((m) => m.key === own.selectedModel));
         if (arg === 'on') {
           if (!capable) {
             addToast({ type: 'info', message: ULTRACODE_UNAVAILABLE_NOTE, duration: 3000, persist: false });
           } else {
-            settings.setUltracode(true);
+            setSessionUltracode(sessionId, true);
             addToast({ type: 'success', message: 'Ultracode on', duration: 2000, persist: false });
           }
         } else if (arg === 'off') {
-          settings.setUltracode(false);
+          setSessionUltracode(sessionId, false);
           addToast({ type: 'success', message: 'Ultracode off', duration: 2000, persist: false });
         } else if (arg === 'status') {
-          const message = activeUltracode(settings)
+          const message = activeUltracode(own)
             ? 'Ultracode is on'
             : capable ? 'Ultracode is off' : `Ultracode is off. ${ULTRACODE_UNAVAILABLE_NOTE}`;
           addToast({ type: 'info', message, duration: 2500, persist: false });
@@ -453,7 +452,7 @@ export function useSlashCommands(opts: UseSlashCommandsOptions): UseSlashCommand
       case 'compact': {
         if (sessionId) {
           const note = input.trim().slice('/compact'.length).trim();
-          void runCompact(sessionId, note, selectedModel, addToast);
+          void runCompact(sessionId, note, sessionModelView(sessionId).selectedModel, addToast);
         }
         return true;
       }
@@ -471,10 +470,6 @@ export function useSlashCommands(opts: UseSlashCommandsOptions): UseSlashCommand
       }
       case 'settings': {
         openSettings('general');
-        return true;
-      }
-      case 'workspace': {
-        void handleNativeBrowse();
         return true;
       }
       case 'notify': {
@@ -499,7 +494,7 @@ export function useSlashCommands(opts: UseSlashCommandsOptions): UseSlashCommand
       default:
         return false;
     }
-  }, [setEffortLevel, setTheme, openSettings, addToast, selectedModel, memoryOn, setMemoryOn, sessionId, handleNativeBrowse, handlePlanToggle, chatStream, SLASH_COMMANDS, models]);
+  }, [setTheme, openSettings, addToast, memoryOn, setMemoryOn, sessionId, handlePlanToggle, chatStream, SLASH_COMMANDS, models]);
 
   return { handleSlashCommand };
 }

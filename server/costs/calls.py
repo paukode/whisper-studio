@@ -1,8 +1,7 @@
 """Record the side-task model calls the turn engine never sees.
 
 Titles, compaction summaries, the auto-mode classifier, the permission
-explainer, query rewriting, the goal evaluator, index passes
-(including Cohere embed and rerank), OCR, transcript condensation,
+explainer, the goal evaluator, OCR, transcript condensation,
 structured-output distillation and the like call Bedrock directly. Each is
 billed like a chat round, so each is logged once, here, with its ``source``,
 the counts from its own response payload (or characters / 4 of what was
@@ -96,28 +95,6 @@ def invoke_claude(
         response, payload, model_id=model_id, body=body, source=source, session_id=session_id
     )
     return payload
-
-
-def invoke_input_billed(
-    client, *, model_id: str, body: str, source: str, session_id: str = ""
-) -> dict:
-    """``client.invoke_model`` for a model billed on its input only (Cohere
-    embed and rerank), logged; returns the parsed payload. A call that
-    returned is logged even when its body cannot be read."""
-    require_source(source)
-    response = client.invoke_model(modelId=model_id, body=body)
-    payload: dict = {}
-    try:
-        payload = json.loads(response["body"].read())
-        return payload
-    finally:
-        try:
-            counts = capture.input_billed_counts(response, payload, body)
-            record_counts(
-                counts, model_key=model_key_for(model_id), source=source, session_id=session_id
-            )
-        except Exception as e:  # noqa: BLE001 - a cost write never breaks the call
-            log.error("Cost log: could not record a %s call: %s", source, e)
 
 
 def record_responses(

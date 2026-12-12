@@ -48,8 +48,8 @@
       (<code class="path">Splitter.test.tsx</code> pins the regression).</p>
     <p>The shell also mounts a persistent bottom status strip,
       <code class="path">src/components/layout/AppStatusBar.tsx</code>, that reads only from
-      existing stores to show the active model, its effort (or Thinking level on an on-device model),
-      an "Ultracode" segment while Ultracode is active for the selected model,
+      existing stores to show the model of the session in view, its effort (or Thinking level on an
+      on-device model), an "Ultracode" segment while Ultracode is active for that model,
       the permission mode, the git branch with dirty and ahead/behind counts, and a
       running background-task pill. Tokens, cost, and the context meter live in the composer's
       token counter instead. The <code>Header</code> carries its own running-count pill that opens the
@@ -85,7 +85,7 @@
       <code class="path">src/components/preview/RightDock.tsx</code>. Five kinds of panel can be
       open: a <b>live preview</b> of a running dev server (titled <code>Live &middot; &lt;name&gt;</code>, or
       <b>Live preview</b> when a localhost link in the chat routed into it), a <b>plan</b>, a
-      workspace <b>file</b> opened from a citation link, <b>Documentation</b>, and an
+      workspace <b>file</b> opened from a file link, <b>Documentation</b>, and an
       <b>agent</b> pane (<code class="path">src/components/preview/AgentPanel.tsx</code>).
       Panels stack vertically with their own drag handles, each header carries a colored dot for its
       kind and a close button, and closing the live panel leaves a <b>Live preview</b> chip in the
@@ -167,15 +167,15 @@
       <tbody>
         <tr><td><code>chatStore</code></td><td>per-session</td><td>Messages, streaming buffers, tool traces, pending approvals, team reports, the version switchers (<code>forks</code>) and the version count (<code>historyRev</code>) of the chat history.</td></tr>
         <tr><td><code>transcriptionStore</code></td><td>per-session</td><td>Diarized segments and speaker names for that session's recording.</td></tr>
-        <tr><td><code>sessionStore</code></td><td>singleton</td><td>The session list, <code>currentSessionId</code>, switching, titling, and saves.</td></tr>
+        <tr><td><code>sessionStore</code></td><td>singleton</td><td>The session list, <code>currentSessionId</code>, switching, titling, saves, and the model settings of each session (<code>modelSettings</code>). Surfaces read and change them through <code class="path">src/stores/sessionModelSettings.ts</code>.</td></tr>
+        <tr><td><code>sessionPaneStore</code></td><td>singleton</td><td>The sort of the session list: the sort key (<code>lastMessage</code>, <code>created</code> or <code>name</code>), the order of each key, the Group by date switch, and the paths of the pinned folders. It keeps them in <code>localStorage</code>, as <code>hiddenFoldersStore</code> keeps the removed folders. <code class="path">src/components/layout/sessionSort.ts</code> arranges the list from these values.</td></tr>
         <tr><td><code>workspaceStore</code></td><td>singleton</td><td>File tree, editor tabs, and dirty state for the connected repo.</td></tr>
         <tr><td><code>uiStore</code>, <code>layoutStore</code>, <code>dockStore</code></td><td>singleton</td><td>Panel visibility, persisted split fractions, and the right-side dock panels.</td></tr>
-        <tr><td><code>settingsStore</code></td><td>singleton</td><td>Config, model list, selected model, effort level, the Ultracode switch (<code>ultracode</code>, <code>setUltracode</code>), data retention, and the skill catalogue (<code>loadSkills</code>).</td></tr>
+        <tr><td><code>settingsStore</code></td><td>singleton</td><td>Config, model list, the latest selection (selected model, effort level, on-device thinking level, the Ultracode switch <code>ultracode</code>) that a new session starts with, data retention, and the skill catalogue (<code>loadSkills</code>).</td></tr>
         <tr><td><code>mcpStore</code></td><td>singleton</td><td>The one MCP server list, with live status, tool counts and pending elicitations. Settings &gt; Tools and automation &gt; MCP servers, the composer's <code>/</code> menu (MCP prompts) and <code>@</code> menu (MCP resources), and the import panel all read it. The backend's <code>mcp_changed</code> events fetch it again.</td></tr>
         <tr><td><code>taskStore</code>, <code>recordingStore</code>, <code>cronUnreadStore</code></td><td>singleton</td><td>The live task list, the shared mic, and cron badges.</td></tr>
         <tr><td><code>composerAttachmentsStore</code></td><td>singleton</td><td>The composer's attachment chips, kept per session.</td></tr>
         <tr><td><code>agentFeedStore</code></td><td>singleton</td><td>The agent pane's records: the journal read once, the live tail merged by <code>seq</code>, and the status readout.</td></tr>
-        <tr><td><code>indexSearchStore</code></td><td>singleton</td><td>Per-session selection of which indexed workspaces a turn should search (<code>selected_search_indexes</code>), persisted to <code>localStorage</code> so a session's choice survives a reload.</td></tr>
         <tr><td><code>backgroundTaskStore</code>, <code>workflowStore</code>, <code>goalStore</code></td><td>singleton</td><td>The background-task registry + <code>runningCount</code>, <a href="arch-ultracode.html">workflow</a> runs keyed by <code>run_id</code>, and the active goal + last verdict per session.</td></tr>
       </tbody>
     </table></div>
@@ -202,10 +202,12 @@
       <li><h4>Build the request body</h4><p>The user message is appended, history is capped to 40
         entries, and UI-only rows (<code>role='cron_event'</code>) are filtered out before the wire. The
         body carries the question, transcript, model, effort level, the <code>ultracode</code>
-        boolean, session id, attachment ids, and the selected search indexes.</p>
+        boolean, session id, and attachment ids.</p>
         <p>The model, the effort level and the <code>ultracode</code> boolean are the turn settings
-        (<code>TurnModelSettings</code>). The app calculates <code>ultracode</code> when it reads
-        the store: the stored switch must be on, and the selected model must have
+        (<code>TurnModelSettings</code>). The app reads them from the settings of the session
+        (<code class="path">src/stores/sessionModelSettings.ts</code>). The app calculates
+        <code>ultracode</code> when it reads them. The switch of the session must be on, and the
+        model of the session must have
         <code>supports_ultracode</code>. Thus a request cannot send <code>true</code> for a model
         that cannot orchestrate. A message that stops on a card records the turn settings, and
         the continuation sends the recorded values.</p></li>
@@ -253,8 +255,7 @@
         MCP servers of <code>mcpStore</code> as <code>/server:prompt</code>. A skill with the name of
         a built-in command is not in the list.</li>
       <li><b>The <code>@</code> menu</b> lists the agent types of <code>GET /api/agents/types</code>,
-        the sessions, the MCP resources of <code>mcpStore</code>, <code>@index</code>, and
-        <code>@docs</code>. The workspace files and folders come from
+        the sessions, and the MCP resources of <code>mcpStore</code>. The workspace files and folders come from
         <code>GET /api/workspace/search-files?folders=true</code>. A file or a folder inserts no
         text. It adds a chip that holds only the path.</li>
     </ul>
@@ -384,7 +385,6 @@
         <tr><td><code>usage</code></td><td>Updates token counters and the cost estimate. <code>total_prompt</code> and <code>total_cache_read</code> give the token line its "new in" and "cached in" numbers. The frame also carries <code>context_used</code>/<code>context_max</code> for the composer's context meter.</td></tr>
         <tr><td><code>midturn_read</code></td><td>Commits the text and tool rows before this point as a row, then moves the message with the label "Queued" below it (<code>takeMidTurnNote</code>). The answer to the message streams in a new bubble.</td></tr>
         <tr><td><code>round_discarded</code></td><td>Removes the reasoning text of the stopped round from the answer that streams (<code>replaceLiveThinking</code>).</td></tr>
-        <tr><td><code>grounding</code></td><td>Records how many folders were searched and passages injected this turn, plus the persisted-sources id that lets the chip expand into the answer-sources panel.</td></tr>
         <tr><td><code>status</code></td><td>Turn-setup stage before the first token; renders "Preparing…", "Searching your workspace…", or "Waiting for the model…" in the streaming header, cleared on the first real output.</td></tr>
         <tr><td><code>cron_event</code></td><td>Appends a live cron card that renders identically to the persisted, resumed one.</td></tr>
         <tr><td><code>session_message</code></td><td>Appends a live <code>SessionMessageCard</code> for a message pushed in from another session while this one is streaming; renders identically to the persisted, resumed row.</td></tr>
@@ -570,20 +570,20 @@
         <a href="ref-security.html">security model</a>.</p></div>
     </div>
 
-    <h3 id="chat-links">Chat links: citations, created files, path mentions, and localhost</h3>
+    <h3 id="chat-links">Chat links: file links, created files, path mentions, and localhost</h3>
     <p>A rendered message can contain four kinds of link the app intercepts instead of letting the
       browser handle them, all wired through one delegated click handler,
       <code>attachWsFileHandlers</code> in <code class="path">src/utils/wsFileLinks.ts</code> (delegated
       so it survives the streaming <code>innerHTML</code> swaps that would otherwise detach a
       per-anchor listener):</p>
     <ul>
-      <li><b>Citation links</b> from index/semantic search use a
+      <li><b>File links</b> use a
         <code>#wsfile=&lt;url-encoded path&gt;&amp;L=&lt;start&gt;-&lt;end&gt;</code> fragment (chosen
         because a fragment survives HTML sanitization). A plain click opens the file in the dock at
         those lines, deduping by path; a modifier-click (Cmd or Alt) reveals it in Finder via
         <code>POST /api/workspace/reveal</code> instead.</li>
       <li><b>Created-file links</b> mark a file the assistant just wrote rather than an existing one it is
-        citing: <code>created_file_link()</code> in <code class="path">server/index/citations.py</code>
+        citing: <code>created_file_link()</code> in <code class="path">server/workspace/file_links.py</code>
         (emitted from the save and approval paths in <code class="path">server/approval/executors.py</code>)
         produces the same scheme with <code>&amp;open=os</code> instead of an <code>&amp;L=</code> range.
         A plain click opens it with the default macOS app (there is no in-app dock view for a brand-new
@@ -592,7 +592,7 @@
       <li><b>Path mentions</b> are workspace paths that the assistant writes as plain text, for
         example <code>server/goals/gate.py:40-44</code>. Before <code>marked</code> parses the text,
         <code>linkifyPaths</code> in <code class="path">src/utils/pathLinks.ts</code> changes each
-        mention to a citation link with the same <code>#wsfile=</code> fragment. A <code>:line</code>
+        mention to a file link with the same <code>#wsfile=</code> fragment. A <code>:line</code>
         or <code>:start-end</code> suffix gives the <code>&amp;L=</code> range. The function does not
         change code (fences, code spans, and the <code>pre</code>, <code>code</code>,
         <code>kbd</code> and <code>samp</code> elements), links, or web addresses. When no workspace
@@ -628,7 +628,7 @@
       <li><b>The feature-flags panel.</b> <code class="path">src/components/settings/FeatureFlagsPanel.tsx</code>
         lists every backend feature flag from <code>GET /api/feature-flags</code> with its default and
         source (config or default), and flips one with <code>PUT /api/feature-flags/{name}</code>.
-        Memory is not a feature flag: the "Memory" row of the More menu writes the
+        Memory is not a feature flag: the switch in the panel of the Memory chip writes the
         <code>memory</code> config key through the settings store.</li>
     </ul>
 
@@ -646,7 +646,7 @@
       <dt><code class="path">src/hooks/chatStream/approvalContinuation.ts</code></dt><dd>The approval-continuation pump.</dd>
       <dt><code class="path">src/hooks/chatStream/sseEventCards.ts</code></dt><dd>Declarative one-card-per-frame SSE events split out of <code>sseStream.ts</code> (<code>plan_blocked</code>, <code>security_blocked</code>, <code>hook_blocked</code>, <code>goal_eval</code>, and more).</dd>
       <dt><code class="path">src/utils/sanitizeHtml.ts</code></dt><dd>Safe Markdown rendering (marked + DOMPurify).</dd>
-      <dt><code class="path">src/utils/wsFileLinks.ts</code></dt><dd>Delegated click handling for citation, created-file, and localhost links in rendered messages.</dd>
+      <dt><code class="path">src/utils/wsFileLinks.ts</code></dt><dd>Delegated click handling for file, created-file, and localhost links in rendered messages.</dd>
       <dt><code class="path">src/components/chat/WorkspacePromptCard.tsx</code></dt><dd>The workspace-connect-only prompt card and its answers-array resume.</dd>
       <dt><code class="path">src/components/chat/ChatMessage.tsx</code></dt><dd>The user bubble and the card roles, and the version switcher of a user message.</dd>
       <dt><code class="path">src/hooks/chatStream/versions.ts</code></dt><dd>Each cut of the transcript (edit, regenerate, delete, switch version): stop, save, preview, the dialog, the operation.</dd>
@@ -670,7 +670,6 @@
         <a href="arch-chat-pipeline.html">Chat &amp; tool orchestration</a> (the backend this consumes),
         <a href="arch-transcription.html">Transcription &amp; diarization</a>,
         <a href="arch-agents.html">Sub-agents &amp; the event bus</a>,
-        <a href="arch-index.html">Index / GraphRAG &amp; search</a> (citation links),
         <a href="arch-preview.html">Live preview</a> (localhost links), and
         <a href="arch-ultracode.html">The ultracode workflow runtime</a>.</p></div>
     </div>

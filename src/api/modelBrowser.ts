@@ -92,8 +92,7 @@ export interface BrowseRepoDetail {
   mem_total_bytes?: number | null;
   /** Slice of total RAM a chat model can claim, after the budget fraction and
    *  whatever else stays resident alongside it (the configured ASR backend +
-   *  diarization — the workspace-index models unload right after each
-   *  indexing pass, so they are not counted here). */
+   *  diarization). */
   mem_budget_bytes?: number | null;
   /** Bytes already reserved by those other resident models. */
   mem_reserved_bytes?: number | null;
@@ -108,9 +107,9 @@ export interface InstallResult {
   supports_tools: boolean;
   /** models-manager start result: "started" | "queued" | "already_installed" | … */
   download: string;
-  /** True when this (first) local install flipped the index LLM to follow the
-   *  on-device model (fresh installs default index_llm to cloud Haiku). */
-  adopted_index_llm?: boolean;
+  /** True when this (first) local install made the one-shot writer follow
+   *  the on-device model (fresh installs default summary_llm to cloud Haiku). */
+  adopted_summary_llm?: boolean;
 }
 
 /** A curated on-device model the Discover tab recommends for one-click install.

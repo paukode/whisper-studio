@@ -2,7 +2,7 @@
 
 Runs ONE model download to completion in its own process by calling the same
 ensure_* function the app uses lazily (see catalog.py), so the on-disk result
-is identical, including GLiNER's backbone-tokenizer pre-cache. Being a
+is identical. Being a
 separate process is the whole point: the manager cancels a download by
 terminating it, which no thread-based approach can do against a blocking
 huggingface_hub call.

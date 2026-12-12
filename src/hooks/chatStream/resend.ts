@@ -24,7 +24,7 @@
  */
 import { newRowId } from '@/stores/chatStore';
 import { getChatStore } from '@/stores/sessionRuntimes';
-import { useSessionStore } from '@/stores/sessionStore';
+import { sessionFolder, useSessionStore } from '@/stores/sessionStore';
 import { useUIStore } from '@/stores/uiStore';
 import { initNote, initRequest } from '../initCommand';
 import { sendChatTurn, type SendOptions } from '../useChatStream';
@@ -53,7 +53,7 @@ export async function resendUserMessage(index: number, content?: string): Promis
   const initPath = note !== null ? message.command?.path : undefined;
   // A check before the cut: a project that cannot be read, or another
   // project, refuses before anything changes.
-  if (note !== null && !(await initRequest(note, useUIStore.getState().addToast, initPath))) return false;
+  if (note !== null && !(await initRequest(note, useUIStore.getState().addToast, sessionFolder(sessionId), initPath))) return false;
 
   const rowId = newRowId();
   if (!(await runVersionsCut(sessionId, 'edit', { row_id: message.id, new_head_id: rowId }))) return false;
@@ -82,7 +82,7 @@ export async function resendUserMessage(index: number, content?: string): Promis
     // undoes the removed turn's writes, so a WHISPER.md that turn created is
     // gone again. The cut can also wait on a dialog, during which another
     // project can be connected: then nothing is sent.
-    const request = await initRequest(note, useUIStore.getState().addToast, initPath);
+    const request = await initRequest(note, useUIStore.getState().addToast, sessionFolder(sessionId), initPath);
     if (!request) {
       keepRow(message.command);
       return true;

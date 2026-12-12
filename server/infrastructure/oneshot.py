@@ -43,7 +43,7 @@ def resolve_map_engine(config: dict | None = None) -> str:
     from server.infrastructure.model_mode import resolve_backend
     from server.local import registry as local_registry
 
-    engine = resolve_backend("index_llm", config)
+    engine = resolve_backend("summary_llm", config)
     if engine in ("haiku", "local", OFF) or engine in local_registry.local_models():
         return engine
     raise RuntimeError(
@@ -156,7 +156,7 @@ def one_shot(
 
 
 def _local_one_shot(key: str, system: str, user: str, *, max_tokens: int) -> str:
-    """Keep local finish metadata until validated, unlike runtime.complete's text API."""
+    """Keep local finish metadata until validated."""
     import httpx
 
     from server.local import llama_server, serving

@@ -7,8 +7,12 @@ export const SessionSummarySchema = z.object({
   segmentCount: z.number().optional().default(0),
   chatCount: z.number().optional().default(0),
   workspacePath: z.string().optional().default(''),
+  folderMissing: z.boolean().optional().default(false),
   pinned: z.boolean().optional().default(false),
   archived: z.boolean().optional().default(false),
+  createdAt: z.string().optional().default(''),
+  /** The newest user or assistant message ('' when there is none). */
+  lastMessageAt: z.string().nullish().transform((v) => v ?? ''),
 });
 
 export const SessionListResponseSchema = z.array(SessionSummarySchema);

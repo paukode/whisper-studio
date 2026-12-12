@@ -3,6 +3,7 @@ import { useSessionStore } from '@/stores/sessionStore';
 import { useActiveChatStore, getActiveChatStore, getChatStore } from '@/stores/sessionRuntimes';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useUIStore } from '@/stores/uiStore';
+import { pickFolder } from '@/services/workspaceConnection';
 import { getActiveTranscriptionStore } from '@/stores/sessionRuntimes';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
 import { ChatMessage } from './ChatMessage';
@@ -479,15 +480,15 @@ export const ChatPanel: React.FC = () => {
             <button
               type="button"
               className="welcome-action"
-              title="Workspace: Chat with your code"
-              onClick={() => useUIStore.getState().openWorkspaceConnect()}
+              title="Folder: start a session in a project folder"
+              onClick={() => void pickFolder().then((folder) => { if (folder) useSessionStore.getState().createSession(folder); })}
             >
               <span className="welcome-action-icon" aria-hidden="true">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
                 </svg>
               </span>
-              <strong>Workspace</strong>
+              <strong>Folder</strong>
               <span>Chat with your code</span>
             </button>
             <button

@@ -36,7 +36,12 @@ const renderChatInput = () => {
 
 describe('ChatInput autocomplete heading', () => {
   beforeEach(() => {
-    useSessionStore.setState({ currentSessionId: 'ac', liveSessions: {}, sessions: [] });
+    // Another session gives the @ menu something to list.
+    useSessionStore.setState({
+      currentSessionId: 'ac',
+      liveSessions: {},
+      sessions: [{ id: 'other', title: 'Docs plan', date: '', segmentCount: 0, chatCount: 0 } as never],
+    });
     useSettingsStore.setState({
       skills: [{ name: 'translate-text', description: 'Translate text', enabled: true }],
     });

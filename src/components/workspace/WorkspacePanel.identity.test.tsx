@@ -11,7 +11,6 @@ const { getMock } = vi.hoisted(() => ({ getMock: vi.fn() }));
 vi.mock('@/api/client', () => ({ get: getMock, post: vi.fn().mockResolvedValue({}), put: vi.fn() }));
 vi.mock('@/api/workspace', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/workspace')>()),
-  indexStatus: vi.fn(async () => ({ indexed: false, building: false })),
   openInDefaultApp: vi.fn(),
 }));
 vi.mock('./FileTree', () => ({
