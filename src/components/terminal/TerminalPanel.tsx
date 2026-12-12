@@ -38,7 +38,13 @@ export const TerminalPanel: React.FC = () => {
   // Set when POST /api/terminal/create fails, so the panel shows why it is
   // empty instead of a silent blank pane. Cleared on the next success.
   const [createError, setCreateError] = useState<string | null>(null);
-  const [collapsed, setCollapsed] = useState(true);
+  // Open or closed lives in the UI store, so View > Show Terminal can read
+  // and flip it. The panel mounts collapsed, as before the store held it.
+  const collapsed = !useUIStore((s) => s.terminalOpen);
+  const setCollapsed = useCallback((next: boolean) => {
+    useUIStore.getState().setTerminalOpen(!next);
+  }, []);
+  useEffect(() => () => useUIStore.getState().setTerminalOpen(false), []);
   const [panelHeight, setPanelHeight] = useState(300);
   // Bumped on drag end; the effect below refits after the height commits.
   const [dragGen, setDragGen] = useState(0);
@@ -151,7 +157,7 @@ export const TerminalPanel: React.FC = () => {
     if (session && collapsed) {
       setCollapsed(false);
     }
-  }, [createNewSession, collapsed]);
+  }, [createNewSession, collapsed, setCollapsed]);
 
   const handleCloseTab = useCallback(
     (id: string) => {
@@ -174,7 +180,7 @@ export const TerminalPanel: React.FC = () => {
         return updated;
       });
     },
-    [activeTabId],
+    [activeTabId, setCollapsed],
   );
 
   const handleSwitchTab = useCallback((id: string) => {
@@ -182,7 +188,7 @@ export const TerminalPanel: React.FC = () => {
   }, []);
 
   const toggleCollapsed = useCallback(() => {
-    setCollapsed((prev) => !prev);
+    useUIStore.getState().toggleTerminal();
   }, []);
 
   // Create the first session only after the expanded body has rendered,
@@ -307,7 +313,7 @@ export const TerminalPanel: React.FC = () => {
         useUIStore.getState().setTerminalLive(true);
       }
       setActiveTabId(terminalId);
-      setCollapsed(false);
+      useUIStore.getState().setTerminalOpen(true);
       useUIStore.getState().clearTerminalShow(seq);
     };
     const unsubscribe = useUIStore.subscribe((state, prev) => {

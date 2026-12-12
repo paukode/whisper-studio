@@ -144,6 +144,11 @@ export interface UIState {
    *  belong to the session, and unmounting the panel kills them. */
   terminalLive: boolean;
   setTerminalLive: (live: boolean) => void;
+  /** The terminal panel is expanded. The panel mounts collapsed and resets
+   *  this when it unmounts; Ctrl+` and View > Show Terminal flip it. */
+  terminalOpen: boolean;
+  setTerminalOpen: (open: boolean) => void;
+  toggleTerminal: () => void;
   /** A terminal the assistant runs a command in (server/terminal.py,
    *  terminal_show): the panel mounts, opens and shows its tab, adding one
    *  when it has none. `seq` tells two requests for one terminal apart. */
@@ -280,6 +285,13 @@ export const useUIStore = create<UIState>()((set, get) => ({
   wsConnected: false,
   wsPath: '',
   wsEpoch: 0,
+  terminalOpen: false,
+  setTerminalOpen: (open) => {
+    set((s) => (s.terminalOpen === open ? s : { terminalOpen: open }));
+  },
+  toggleTerminal: () => {
+    set((s) => ({ terminalOpen: !s.terminalOpen }));
+  },
   terminalLive: false,
   setTerminalLive: (live) => {
     set((s) => (s.terminalLive === live ? s : { terminalLive: live }));
