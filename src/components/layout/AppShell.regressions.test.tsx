@@ -43,6 +43,7 @@ vi.mock('@/components/common/Dialog', () => ({ DialogHost: () => <div data-testi
 vi.mock('@/components/common/CommandPalette', () => ({ CommandPalette: () => <div data-testid="palette" /> }));
 vi.mock('@/hooks/useDockLiveWatcher', () => ({ useDockLiveWatcher: () => {} }));
 vi.mock('@/hooks/useSessionPersistence', () => ({ useSessionPersistence: () => {} }));
+vi.mock('@/hooks/useAppMenu', () => ({ useAppMenu: () => {} }));
 vi.mock('@/services/recordingController', () => ({ initRecordingControllerEvents: () => {} }));
 
 import AppShell from './AppShell';

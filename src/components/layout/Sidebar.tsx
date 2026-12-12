@@ -24,8 +24,10 @@ import { NewSessionButton } from './NewSessionButton';
 import { useRevealCurrentSession } from './useRevealCurrentSession';
 import { SessionFolderHeader, folderMenuItems, moveToItems } from './SessionFolderHeader';
 import { SessionIcon, VerticalDots } from './SessionIcon';
+import { onAppMenuAction } from '@/services/appMenuBridge';
 
 type ExportFormat = 'conversation-txt' | 'transcript-txt' | 'combined-md';
+const EXPORT_FORMATS: readonly string[] = ['conversation-txt', 'transcript-txt', 'combined-md'];
 
 export interface SidebarProps {
   collapsed: boolean;
@@ -368,6 +370,30 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
       'session';
     downloadUrl(sessionsApi.exportSessionUrl(id), `session-export-${slug}.jsonl`);
   }, []);
+
+  // File > Import Sessions, Export Session and Rename Session in the Mac
+  // app's menu bar act here, on the session in view, as the pane's own
+  // controls do (macapp/shell/AppMenu.swift).
+  useEffect(
+    () =>
+      onAppMenuAction((action, arg) => {
+        if (action === 'import-sessions') {
+          importInputRef.current?.click();
+          return;
+        }
+        const { sessions: all, currentSessionId } = useSessionStore.getState();
+        const current = all.find((s) => s.id === currentSessionId);
+        if (!current) return;
+        if (action === 'export-session') {
+          if (arg === 'portable') handleExportPortable(current.id, current.title);
+          else if (EXPORT_FORMATS.includes(arg)) void handleExport(current.id, current.title, arg as ExportFormat);
+        } else if (action === 'rename-session') {
+          if (useUIStore.getState().sidebarCollapsed) useUIStore.getState().toggleSidebar();
+          startRename(current.id, current.title);
+        }
+      }),
+    [handleExport, handleExportPortable, startRename],
+  );
 
   const handleDelete = useCallback(
     (id: string, title: string) => {

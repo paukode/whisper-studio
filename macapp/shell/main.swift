@@ -105,6 +105,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     // across launches (PageZoom.swift).
     private let pageZoom = PageZoom()
 
+    // The menu bar and its bridge to the page (AppMenu.swift).
+    private lazy var appMenu = AppMenu(pageZoom: pageZoom)
+
     // MARK: Lifecycle
 
     /// A raw SIGTERM/SIGINT (logout, `kill`) skips AppKit's terminate flow, so
@@ -414,6 +417,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         nativeMicBridge.install(into: config)
         nativeTranslationBridge.install(into: config)
         externalHTMLBridge.install(into: config)
+        appMenu.install(into: config)
 
         let view = WKWebView(
             frame: NSRect(x: 0, y: 0, width: 1440, height: 900), configuration: config)
@@ -422,6 +426,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         nativeTranslationBridge.webView = view
         downloadHandler.webView = view
         pageZoom.webView = view
+        appMenu.webView = view
         view.uiDelegate = self
         view.navigationDelegate = self
         view.allowsBackForwardNavigationGestures = true
@@ -458,98 +463,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     // MARK: Menu
 
     private func buildMainMenu() {
-        let mainMenu = NSMenu()
-
-        // Application menu
-        let appItem = NSMenuItem()
-        let appMenu = NSMenu()
-        appMenu.addItem(
-            withTitle: "About Whisper Studio",
-            action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
-            keyEquivalent: "")
-        appMenu.addItem(NSMenuItem.separator())
-        appMenu.addItem(
-            withTitle: "Hide Whisper Studio",
-            action: #selector(NSApplication.hide(_:)),
-            keyEquivalent: "h")
-        appMenu.addItem(NSMenuItem.separator())
-        appMenu.addItem(
-            withTitle: "Quit Whisper Studio",
-            action: #selector(NSApplication.terminate(_:)),
-            keyEquivalent: "q")
-        appItem.submenu = appMenu
-        mainMenu.addItem(appItem)
-
-        // Edit menu, required so the web view keeps standard keyboard shortcuts.
-        let editItem = NSMenuItem()
-        let editMenu = NSMenu(title: "Edit")
-        editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
-        editMenu.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
-        editMenu.addItem(NSMenuItem.separator())
-        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        editMenu.addItem(
-            withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        editMenu.addItem(
-            withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
-        editItem.submenu = editMenu
-        mainMenu.addItem(editItem)
-
-        // View menu
-        let viewItem = NSMenuItem()
-        let viewMenu = NSMenu(title: "View")
-        viewMenu.addItem(
-            withTitle: "Reload", action: #selector(AppDelegate.reloadPage(_:)), keyEquivalent: "r")
-        viewMenu.addItem(NSMenuItem.separator())
-        for zoomItem in pageZoom.menuItems() {
-            viewMenu.addItem(zoomItem)
-        }
-        viewItem.submenu = viewMenu
-        mainMenu.addItem(viewItem)
-
-        // Whisper Studio menu
-        let studioItem = NSMenuItem()
-        let studioMenu = NSMenu(title: "Whisper Studio")
-        studioMenu.addItem(
-            withTitle: "Check for Updates\u{2026}",
-            action: #selector(AppDelegate.checkForUpdates(_:)),
-            keyEquivalent: "")
-        studioMenu.addItem(NSMenuItem.separator())
-        studioMenu.addItem(
-            withTitle: "Open in Browser",
-            action: #selector(AppDelegate.openInBrowser(_:)),
-            keyEquivalent: "")
-        studioMenu.addItem(
-            withTitle: "Show Logs",
-            action: #selector(AppDelegate.showLogs(_:)),
-            keyEquivalent: "")
-        studioItem.submenu = studioMenu
-        mainMenu.addItem(studioItem)
-
-        NSApp.mainMenu = mainMenu
-    }
-
-    @objc func reloadPage(_ sender: Any?) {
-        webView?.reload()
-    }
-
-    /// Asks the page to check GitHub for a newer release now, past the
-    /// backend's cache (src/components/common/UpdateNotice.tsx listens for
-    /// the event). The page shows the Update notice or a toast with the answer.
-    @objc func checkForUpdates(_ sender: Any?) {
-        NSApp.activate(ignoringOtherApps: true)
-        webView?.window?.makeKeyAndOrderFront(nil)
-        webView?.evaluateJavaScript(
-            "window.dispatchEvent(new Event('ws-check-for-updates'))", completionHandler: nil)
-    }
-
-    @objc func openInBrowser(_ sender: Any?) {
-        guard let url = webView?.url ?? baseURL else { return }
-        NSWorkspace.shared.open(url)
-    }
-
-    @objc func showLogs(_ sender: Any?) {
-        revealLogs()
+        appMenu.revealLogs = { [weak self] in self?.revealLogs() }
+        NSApp.mainMenu = appMenu.build()
     }
 
     private func revealLogs() {

@@ -34,6 +34,7 @@ vi.mock('@/components/common/Dialog', () => ({ DialogHost: () => <div /> }));
 vi.mock('@/components/common/CommandPalette', () => ({ CommandPalette: () => <div /> }));
 vi.mock('@/hooks/useDockLiveWatcher', () => ({ useDockLiveWatcher: () => {} }));
 vi.mock('@/hooks/useSessionPersistence', () => ({ useSessionPersistence: () => {} }));
+vi.mock('@/hooks/useAppMenu', () => ({ useAppMenu: () => {} }));
 vi.mock('@/services/recordingController', () => ({ initRecordingControllerEvents: () => {} }));
 
 // The real WorkspacePanel, with its heavy children stubbed.
