@@ -8,7 +8,6 @@ import { STORAGE_KEYS } from '@/utils/storageKeys';
 import { trackSheen } from '@/utils/sheen';
 import { GeneralSettings } from './GeneralSettings';
 import { MCPSettings } from './MCPSettings';
-import { CodeToolsPanel } from './CodeToolsPanel';
 import { ImportPanel } from './ImportPanel';
 import { SkillsPanel } from './SkillsPanel';
 import { CostsPanel } from './CostsPanel';
@@ -33,7 +32,6 @@ export type SettingsTabId =
   | 'mcp'
   | 'import'
   | 'hooks'
-  | 'code-tools'
   | 'cron'
   | 'plugins'
   | 'costs'
@@ -56,7 +54,6 @@ export const SETTINGS_TABS: SettingsTab[] = [
   { id: 'mcp', label: 'MCP servers' },
   { id: 'import', label: 'Import project' },
   { id: 'hooks', label: 'Hooks' },
-  { id: 'code-tools', label: 'Code tools' },
   { id: 'cron', label: 'Scheduled tasks' },
   { id: 'plugins', label: 'Plugins' },
   { id: 'costs', label: 'Costs' },
@@ -76,7 +73,6 @@ type RailItemId =
   | 'skills'
   | 'plugins'
   | 'mcp'
-  | 'code-tools'
   | 'hooks'
   | 'cron'
   | 'import'
@@ -182,12 +178,6 @@ const RAIL_GROUPS: RailGroup[] = [
         label: 'MCP servers',
         icon: icon(<><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>),
         subTabs: [{ id: 'mcp', label: 'MCP servers', render: () => <MCPSettings /> }],
-      },
-      {
-        id: 'code-tools',
-        label: 'Code tools',
-        icon: icon(<><path d="M8 7l-5 5 5 5" /><path d="M16 7l5 5-5 5" /><path d="M14 4l-4 16" /></>),
-        subTabs: [{ id: 'code-tools', label: 'Code tools', render: () => <CodeToolsPanel /> }],
       },
       {
         id: 'hooks',

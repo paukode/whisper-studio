@@ -2,16 +2,22 @@
 
 Contracts pinned here:
 - Python diagnostics run ruff with the app's own interpreter, in the
-  workspace, and a ruff that cannot run is reported as such, never as a clean
-  file or as a finding. The workspace never shadows the tool: a project file
+  project, and a ruff that cannot run is reported as such, never as a clean
+  file or as a finding. The project never shadows the tool: a project file
   named ruff.py or logging.py does not run in the app's interpreter.
-- JS/TS diagnostics run the workspace's own ESLint with the app's node and the
-  json formatter (never npx); a workspace without ESLint, or an ESLint that
-  fails to start, is a status, not the file's diagnostics.
+- JS/TS diagnostics run the project's own ESLint with the app's node and the
+  json formatter (never npx) when the project has ESLint and a config it
+  reads; otherwise the app's own ESLint runs with its default rules, and the
+  result says why. An ESLint that fails to start is a status, not the file's
+  diagnostics.
+- Diagnostics take a path relative to the session's folder or an absolute
+  one, and find the file's project.
+- The editor's TypeScript language server is the app's own, run with its node.
 """
 
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -103,7 +109,7 @@ def test_a_workspace_module_never_shadows_the_python_language_server(tmp_path):
     # How the editor proxy runs it: from the workspace.
     run = subprocess.run([*argv, "--version"], cwd=tmp_path, capture_output=True, text=True)
     assert run.returncode == 0, run.stderr
-    assert commands.parse_version(run.stdout)
+    assert re.search(r"\d+\.\d+", run.stdout)
     assert not [m for m in markers if m.exists()]
 
 
@@ -111,8 +117,8 @@ def test_the_ruff_config_must_be_inside_the_workspace(tmp_path):
     (tmp_path / "pyproject.toml").write_text(RUFF_PYPROJECT)
     inner = tmp_path / "inner"
     inner.mkdir()
-    assert commands.workspace_ruff_config(str(inner), str(inner)) is None
-    assert commands.workspace_ruff_config(str(tmp_path), str(inner)) == os.path.realpath(
+    assert commands.project_ruff_config(str(inner), str(inner)) is None
+    assert commands.project_ruff_config(str(tmp_path), str(inner)) == os.path.realpath(
         tmp_path / "pyproject.toml"
     )
 
@@ -165,11 +171,62 @@ def test_js_diagnostics_run_the_workspaces_eslint_with_the_apps_node(ws, monkeyp
     assert "src/a.ts:1:1: error 'x' is not defined. (no-undef)" in out
 
 
-def test_a_workspace_without_eslint_is_a_status_not_diagnostics(ws, monkeypatch):
+@pytest.fixture
+def app_tools(tmp_path, monkeypatch):
+    """The app's own code tools: a stand-in ESLint in a code-tools folder."""
+    tools = tmp_path / "app-code-tools"
+    tools.mkdir()
+    entry = _fake_eslint(tools)
+    monkeypatch.setattr(commands, "code_tools_dir", lambda: str(tools))
+    monkeypatch.setattr(eslint, "node_path", lambda: "/app/bin/node")
+    return tools, os.path.realpath(entry)
+
+
+def _clean_run(seen):
+    def fake_run(argv, *, cwd=None, timeout=10.0):
+        seen.update(argv=argv, cwd=cwd)
+        return ToolRun(0, "[]", "")
+
+    return fake_run
+
+
+def test_a_project_without_eslint_gets_the_apps_eslint_and_default_rules(
+    ws, app_tools, monkeypatch
+):
+    tools, entry = app_tools
+    seen = {}
+    monkeypatch.setattr(eslint, "run_tool", _clean_run(seen))
+    (ws / "a.js").write_text("x = 1\n")
+    out = lsp.execute_lsp_tool("Diagnostics", {"path": "a.js"})
+    assert seen["argv"][:4] == [
+        "/app/bin/node",
+        entry,
+        "--config",
+        str(tools / "eslint.config.mjs"),
+    ]
+    assert seen["cwd"] == os.path.realpath(ws)
+    assert out == (
+        "ESLint 10.2.1 with the app's default rules (the project has no ESLint of its own): "
+        "no issues in a.js."
+    )
+
+
+def test_a_config_with_no_installed_eslint_says_to_install_the_packages(ws, app_tools, monkeypatch):
+    monkeypatch.setattr(eslint, "run_tool", _clean_run({}))
+    (ws / "eslint.config.js").write_text("export default [];\n")
+    (ws / "a.js").write_text("x = 1\n")
+    out = lsp.execute_lsp_tool("Diagnostics", {"path": "a.js"})
+    assert "the project has eslint.config.js but no installed ESLint" in out
+    assert "install the project's packages" in out
+
+
+def test_a_missing_app_eslint_is_a_status_not_diagnostics(ws, tmp_path, monkeypatch):
+    monkeypatch.setattr(commands, "code_tools_dir", lambda: str(tmp_path / "missing"))
     monkeypatch.setattr(eslint, "run_tool", lambda *a, **k: pytest.fail("must not run anything"))
     (ws / "a.js").write_text("x = 1\n")
     out = lsp.execute_lsp_tool("Diagnostics", {"path": "a.js"})
-    assert "not available" in out
+    assert "ESLint is not available: the app's own ESLint is missing" in out
+    assert "Run `bash setup.sh` again" in out
     assert "not a finding about the file" in out
 
 
@@ -190,22 +247,21 @@ def _failing_eslint(monkeypatch, stderr: str) -> None:
     monkeypatch.setattr(eslint, "run_tool", lambda *a, **k: ToolRun(2, "", stderr))
 
 
-def test_an_eslint_that_fails_to_start_is_a_status_not_diagnostics(ws, monkeypatch):
+def test_a_project_eslint_with_no_config_falls_back_to_the_apps_rules(ws, app_tools, monkeypatch):
     _fake_eslint(ws)
     (ws / "a.js").write_text("x = 1\n")
-    _failing_eslint(monkeypatch, NO_FLAT_CONFIG_STDERR)
+    seen = {}
+    monkeypatch.setattr(eslint, "run_tool", _clean_run(seen))
     out = lsp.execute_lsp_tool("Diagnostics", {"path": "a.js"})
-    assert "could not lint a.js (exit status 2): the project has no ESLint config" in out
-    assert "chat/help" not in out
-    assert ".." not in out
-    assert "not a finding about the file" in out
+    assert seen["argv"][1] == app_tools[1]
+    assert "the project's ESLint 10.2.1 cannot lint it: the project has no ESLint config" in out
 
 
-def test_eslint_names_a_legacy_config_it_ignores(ws, monkeypatch):
+def test_eslint_names_a_legacy_config_it_ignores(ws, app_tools, monkeypatch):
     _fake_eslint(ws)
     (ws / ".eslintrc.json").write_text("{}\n")
     (ws / "a.js").write_text("x = 1\n")
-    _failing_eslint(monkeypatch, NO_FLAT_CONFIG_STDERR)
+    monkeypatch.setattr(eslint, "run_tool", _clean_run({}))
     out = lsp.execute_lsp_tool("Diagnostics", {"path": "a.js"})
     assert "only a legacy .eslintrc.json, which ESLint 10.2.1 ignores" in out
     assert "migrate it to eslint.config.js" in out
@@ -232,7 +288,7 @@ def test_the_eslint_config_is_the_one_that_eslint_version_reads(tmp_path, monkey
     sub.mkdir(parents=True)
 
     def install(version):
-        return commands.EslintInstall(str(tmp_path), "eslint.js", version)
+        return commands.NodePackage(str(tmp_path), "eslint.js", version)
 
     # ESLint 8 reads the legacy file; 9 and 10 ignore it.
     assert commands.eslint_config_file(install("8.57.0")) == ".eslintrc.json"
@@ -274,8 +330,83 @@ def test_the_python_language_server_is_the_apps_interpreter_not_a_console_script
     assert server.argv == [sys.executable, "-P", "-m", "pylsp"]
 
 
-def test_a_missing_typescript_language_server_says_how_to_install_it(monkeypatch):
-    monkeypatch.setattr(commands.shutil, "which", lambda name: None)
+def test_the_typescript_language_server_is_the_apps_own(tmp_path, monkeypatch):
+    tools = tmp_path / "code-tools"
+    pkg = tools / "node_modules" / "typescript-language-server"
+    (pkg / "lib").mkdir(parents=True)
+    (pkg / "package.json").write_text(
+        json.dumps({"version": "6.1.0", "bin": {"typescript-language-server": "lib/cli.mjs"}})
+    )
+    (pkg / "lib" / "cli.mjs").write_text("// stand-in\n")
+    monkeypatch.setattr(commands, "code_tools_dir", lambda: str(tools))
+    monkeypatch.setattr(commands, "node_path", lambda: "/app/bin/node")
+    server = commands.language_server("typescript")
+    assert server.argv == ["/app/bin/node", str(pkg / "lib" / "cli.mjs"), "--stdio"]
+
+
+def test_a_missing_typescript_language_server_says_how_to_get_it_back(tmp_path, monkeypatch):
+    monkeypatch.setattr(commands, "code_tools_dir", lambda: str(tmp_path / "missing"))
+    monkeypatch.delenv("WHISPER_HOME", raising=False)
     server = commands.language_server("typescript")
     assert server.argv is None
-    assert "npm install -g typescript-language-server" in server.reason
+    assert "Run `bash setup.sh` again" in server.reason
+    monkeypatch.setenv("WHISPER_HOME", str(tmp_path))
+    assert "Install the app again" in commands.language_server("typescript").reason
+
+
+# ── Which project a file belongs to ─────────────────────────────────────────
+
+
+def test_the_project_is_the_session_folder_else_the_nearest_marked_folder(tmp_path):
+    folder = tmp_path / "folder"
+    (folder / "pkg").mkdir(parents=True)
+    (folder / "pkg" / "package.json").write_text("{}\n")
+    f = folder / "pkg" / "a.js"
+    f.write_text("x\n")
+    # Inside the session's folder, the folder wins over a nearer marker.
+    assert commands.project_root(str(f), str(folder)) == os.path.realpath(folder)
+    # With no folder, or outside it, the nearest marked folder is the project.
+    assert commands.project_root(str(f), None) == os.path.realpath(folder / "pkg")
+    assert commands.project_root(str(f), str(tmp_path / "other")) == os.path.realpath(
+        folder / "pkg"
+    )
+    for marker in (".git", "pyproject.toml"):
+        d = tmp_path / marker.strip(".").replace(".", "-")
+        (d / "src").mkdir(parents=True)
+        (d / marker).mkdir() if marker == ".git" else (d / marker).write_text("")
+        assert commands.project_root(str(d / "src" / "b.py"), None) == os.path.realpath(d)
+    loose = tmp_path / "loose"
+    loose.mkdir()
+    assert commands.project_root(str(loose / "c.py"), None) is None
+
+
+def test_diagnostics_take_an_absolute_path_in_a_session_with_no_folder(tmp_path, monkeypatch):
+    monkeypatch.setattr(workspace, "get_workspace_path", lambda: None)
+    project = tmp_path / "proj"
+    (project / "src").mkdir(parents=True)
+    (project / "pyproject.toml").write_text(RUFF_PYPROJECT)
+    f = project / "src" / "d.py"
+    f.write_text("import os\n")
+    out = lsp.execute_lsp_tool("Diagnostics", {"path": str(f)})
+    assert "src/d.py:1:8: F401" in out
+    relative = lsp.execute_lsp_tool("Diagnostics", {"path": "src/d.py"})
+    assert "this session has no folder: give the file's absolute path" in relative
+
+
+# ── The app's own ESLint and its default rules, for real ────────────────────
+
+
+def test_the_apps_default_rules_lint_typescript_and_jsx(tmp_path):
+    node = commands.node_path()
+    if node is None or commands.bundled_package("eslint", "bin/eslint.js") is None:
+        pytest.skip("node or code-tools/node_modules is not installed (bash setup.sh)")
+    (tmp_path / "package.json").write_text("{}\n")
+    ts = tmp_path / "a.ts"
+    ts.write_text("const x: any = 1;\nexport const y = 2;\n")
+    jsx = tmp_path / "b.jsx"
+    jsx.write_text("export const el = <div>{missing}</div>;\n")
+    issues, text = eslint.check(str(tmp_path), str(ts), "a.ts")
+    assert issues and "@typescript-eslint/no-explicit-any" in text, text
+    assert "@typescript-eslint/no-unused-vars" in text
+    issues, text = eslint.check(str(tmp_path), str(jsx), "b.jsx")
+    assert issues == 1 and "'missing' is not defined. (no-undef)" in text, text

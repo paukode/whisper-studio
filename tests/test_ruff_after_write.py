@@ -1,13 +1,13 @@
 """ruff after every assistant write of a Python file.
 
-Every successful write, create or edit of a Python file (in the workspace
-through the approval executor _do_write, to an absolute path through
-_do_save_to_path, on every approval path) is checked by ruff, and the findings
-ride in the note only the model reads (ApprovalOutcome.model_note). Only a
-workspace that
-configures ruff (pyproject.toml [tool.ruff], ruff.toml or .ruff.toml) gets the
-file fixed and formatted, and the result states what changed. A ruff that
-cannot run is said so; the write itself stands.
+Every successful write, create or edit of a Python file in a project (in the
+session's folder through the approval executor _do_write, to an absolute path
+through _do_save_to_path, on every approval path) is checked by ruff, and the
+findings ride in the note only the model reads (ApprovalOutcome.model_note).
+Only a project that configures ruff (pyproject.toml [tool.ruff], ruff.toml or
+.ruff.toml) gets the file fixed and formatted, and the result states what
+changed. A file in no project gets no checks. A ruff that cannot run is said
+so; the write itself stands.
 """
 
 import asyncio
@@ -22,13 +22,6 @@ from server.code_tools.commands import ToolRun
 
 DIRTY = "import os\nimport sys\n\n\ndef f( x ):\n    return  x+1\n\n\nprint(sys.argv, f(1))\n"
 RUFF_PYPROJECT = '[tool.ruff]\nline-length = 100\n\n[tool.ruff.lint]\nselect = ["F"]\n'
-
-
-@pytest.fixture(autouse=True)
-def code_checks_on(monkeypatch):
-    """Every test here is about the checks running: the Code tools switch is
-    on (it is off by default, tests/test_code_checks.py)."""
-    monkeypatch.setattr("server.code_tools.turn_checks.enabled", lambda: True)
 
 
 @pytest.fixture
@@ -169,12 +162,29 @@ def test_save_file_of_python_into_the_workspace_is_checked(ws, tmp_path, monkeyp
     assert (ws / "c.py").read_text() == DIRTY  # no ruff config: checked only
 
 
-def test_python_saved_outside_the_workspace_is_only_checked(ws, tmp_path, monkeypatch):
-    # Even beside a ruff config: outside the workspace nothing opts in to fixes.
+def test_python_saved_into_another_project_uses_that_projects_config(ws, tmp_path, monkeypatch):
+    other = tmp_path / "other"
+    (other / ".git").mkdir(parents=True)
+    (other / "ruff.toml").write_text('[lint]\nselect = ["F"]\n')
+    monkeypatch.setattr("server.workspace.state.get_workspace_path", lambda: str(ws))
+    out = _save(
+        tmp_path,
+        monkeypatch,
+        "SaveFile",
+        {"filename": "d.py", "destination_path": str(other / "d.py"), "content": DIRTY},
+    )
+    assert "import os" not in (other / "d.py").read_text()
+    assert "This project configures ruff (ruff.toml)" in out
+
+
+def test_python_saved_into_no_project_gets_no_checks(ws, tmp_path, monkeypatch):
+    # A ruff config alone does not make a project: no .git, pyproject.toml or
+    # package.json above the file.
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     (elsewhere / "ruff.toml").write_text('[lint]\nselect = ["F"]\n')
-    monkeypatch.setattr("server.workspace.state.get_workspace_path", lambda: str(ws))
+    monkeypatch.setattr("server.workspace.state.get_workspace_path", lambda: None)
+    monkeypatch.setattr(ruff, "run_tool", lambda *a, **k: pytest.fail("ruff ran"))
     out = _save(
         tmp_path,
         monkeypatch,
@@ -182,8 +192,7 @@ def test_python_saved_outside_the_workspace_is_only_checked(ws, tmp_path, monkey
         {"filename": "d.py", "destination_path": str(elsewhere / "d.py"), "content": DIRTY},
     )
     assert (elsewhere / "d.py").read_text() == DIRTY
-    assert "d.py:1:8: F401" in out
-    assert "saved outside the connected workspace" in out
+    assert out == ""
 
 
 # ── a config that sets `fix = true` never turns a check into a fix ───────────

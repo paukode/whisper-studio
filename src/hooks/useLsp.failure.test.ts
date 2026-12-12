@@ -11,7 +11,7 @@ const PROXY_FAILURE = {
   params: {
     type: 1,
     message:
-      'typescript-language-server is not installed. The app does not ship it: install it with `npm install -g typescript-language-server typescript`, then reopen the file.',
+      'Node.js was not found, and the TypeScript language server runs on it.',
     source: 'whisper-studio',
   },
 };

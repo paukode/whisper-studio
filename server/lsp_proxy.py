@@ -8,7 +8,8 @@ plain JSON on the WebSocket side.
 The command comes from server/code_tools/commands.py::language_server:
   - Python: the app's own interpreter, ``python -P -m pylsp`` (safe path, so
     a workspace module never shadows pylsp's imports)
-  - JS/TS:  typescript-language-server --stdio, found on PATH
+  - JS/TS:  the app's own typescript-language-server (code-tools/), run with
+    the app's node
 
 When the server cannot start, or stops on its own, the proxy tells the editor
 why with a JSON-RPC ``window/showMessage`` notification (type 1, Error) before

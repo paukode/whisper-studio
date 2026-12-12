@@ -3,7 +3,7 @@
  *
  * server/lsp_proxy.py sends a JSON-RPC `window/showMessage` notification with
  * type 1 (Error) and `source: 'whisper-studio'` when the server cannot start
- * (pylsp missing, typescript-language-server not installed) or stops on its
+ * (pylsp missing, the app's TypeScript language server missing) or stops on its
  * own, then closes the socket with code 1011 and a shortened copy of the text
  * as the close reason. The notification carries the full text; the close
  * reason is the fallback when only the close arrives. A live language server
