@@ -103,6 +103,8 @@ def test_the_list_comes_from_the_index_and_the_session_from_its_file():
         "folderMissing": True,
         "pinned": True,
         "archived": False,
+        # The rows' timestamps ("t1") are no times.
+        "lastMessageAt": "",
     }
     with sessions._get_conn() as conn:
         columns = {r["name"] for r in conn.execute("PRAGMA table_info(sessions)")}

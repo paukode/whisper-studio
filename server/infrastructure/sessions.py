@@ -75,6 +75,9 @@ _INDEX_COLUMNS = (
     ("archived", "INTEGER DEFAULT 0"),
     ("segment_count", "INTEGER DEFAULT 0"),
     ("chat_count", "INTEGER DEFAULT 0"),
+    # The time of the newest user or assistant row ('' for none). Migration
+    # 037 fills it for the rows an older checkout made.
+    ("last_message_at", "TEXT DEFAULT ''"),
 )
 
 
@@ -132,20 +135,35 @@ def load_session(session_id: str) -> Session | None:
     return session_store.load(session_id) if session_id else None
 
 
+def last_message_at(history: list) -> str:
+    """The timestamp of the newest user or assistant row of ``history``, as
+    the row stores it, or '' when there is none. Only a message moves it: a
+    rename, a flag or a model change leaves the rows as they are."""
+    newest: tuple[datetime, str] | None = None
+    for row in history:
+        if not isinstance(row, dict) or row.get("role") not in PROMPT_ROLES:
+            continue
+        at = _row_time(row)
+        if at is not None and (newest is None or at > newest[0]):
+            newest = (at, row["timestamp"])
+    return newest[1] if newest else ""
+
+
 def _index_row(conn, session: Session) -> None:
     """Write the index row and the search rows of ``session``."""
     conn.execute(
         """
         INSERT INTO sessions (id, title, custom_title, generated_title, created_at,
                               updated_at, workspace_path, pinned, archived,
-                              segment_count, chat_count)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                              segment_count, chat_count, last_message_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
             title=excluded.title, custom_title=excluded.custom_title,
             generated_title=excluded.generated_title, created_at=excluded.created_at,
             updated_at=excluded.updated_at, workspace_path=excluded.workspace_path,
             pinned=excluded.pinned, archived=excluded.archived,
-            segment_count=excluded.segment_count, chat_count=excluded.chat_count
+            segment_count=excluded.segment_count, chat_count=excluded.chat_count,
+            last_message_at=excluded.last_message_at
         """,
         (
             session.id,
@@ -159,6 +177,7 @@ def _index_row(conn, session: Session) -> None:
             int(session.archived),
             len(session.segments),
             len(session.chat_history),
+            last_message_at(session.chat_history),
         ),
     )
     from server.infrastructure.session_fts import reindex_session
@@ -258,7 +277,9 @@ def session_to_dict(session: Session) -> dict:
 def list_session_summaries() -> list[dict]:
     """Sidebar rows for every session, newest first, from the index alone:
     no session file is opened for the list. ``folderMissing`` marks a
-    session whose folder is no longer on disk (moved or deleted)."""
+    session whose folder is no longer on disk (moved or deleted).
+    ``lastMessageAt`` is the time of the newest user or assistant message
+    ('' for a session with none)."""
     exists: dict[str, bool] = {}
 
     def missing(path: str) -> bool:
@@ -272,7 +293,8 @@ def list_session_summaries() -> list[dict]:
         rows = conn.execute(
             """
             SELECT id, title, custom_title, generated_title, created_at, updated_at,
-                   workspace_path, pinned, archived, segment_count, chat_count
+                   workspace_path, pinned, archived, segment_count, chat_count,
+                   last_message_at
             FROM sessions ORDER BY updated_at DESC
             """
         ).fetchall()
@@ -290,6 +312,7 @@ def list_session_summaries() -> list[dict]:
             "folderMissing": missing(r["workspace_path"] or ""),
             "pinned": bool(r["pinned"]),
             "archived": bool(r["archived"]),
+            "lastMessageAt": r["last_message_at"] or "",
         }
         for r in rows
     ]
