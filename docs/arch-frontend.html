@@ -333,7 +333,9 @@
       (<code>reloadHistory</code> in <code class="path">src/stores/sessionStore.ts</code>). Thus a
       second window of the session shows the result of an operation that another window ran. The
       Clear button and <code>/clear</code> call <code>POST /api/sessions/{id}/versions/clear</code>
-      (<code class="path">src/hooks/chatStream/clearConversation.ts</code>), so the earlier
+      (<code class="path">src/hooks/chatStream/clearConversation.ts</code>). The Clear button asks
+      first (<code class="path">src/services/clearActions.ts</code>), and so do the Clear button of
+      the transcript and Record &gt; Clear Transcript. The earlier
       versions go with the chat. If the server cannot clear the chat, the chat stays and an error
       toast shows.</p>
     <p>A user message that has more than one version shows the switcher

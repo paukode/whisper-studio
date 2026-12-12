@@ -57,7 +57,7 @@ cwd = `Contents/Resources/backend` and this environment:
 | `PYTHONPYCACHEPREFIX` | `~/Library/Caches/WhisperStudio/pycache` (bytecode caches never land inside the signed bundle) |
 
 Backend stdout/stderr are appended to `$WHISPER_HOME/logs/backend.log` with a
-timestamp line per launch ("Show Logs" in the Whisper Studio menu reveals it).
+timestamp line per launch (Help > Troubleshooting > Show Logs reveals it).
 The shell polls `/health` for up to 120 s before showing the UI, and on quit
 sends SIGTERM, waits up to 15 s, then SIGKILLs the backend.
 
@@ -305,8 +305,8 @@ git checkout the build stops.
   finds them too.
 - `gh` and `git` tooling is not bundled; those features need Command Line
   Tools / Homebrew installs on the host.
-- Chrome-tab capture stays in the browser: use "Open in Browser" from the
-  Whisper Studio menu for flows that need a real Chrome tab. Inside the
+- Chrome-tab capture stays in the browser: use Help > Troubleshooting >
+  Open in Browser for flows that need a real Chrome tab. Inside the
   shell, native system/app capture (see "Audio sources" above) covers the
   meeting use case instead, so the tab row is hidden there.
 - Intel Macs are unsupported (arm64-only binaries throughout).

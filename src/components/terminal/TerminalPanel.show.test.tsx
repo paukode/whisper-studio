@@ -85,3 +85,27 @@ describe('TerminalPanel and terminal_show', () => {
     expect(view.getAllByTestId(/^tab-/)).toHaveLength(2);
   });
 });
+
+describe('TerminalPanel open state', () => {
+  it('opens when the UI store says so (View > Show Terminal) and starts its first shell', async () => {
+    createTerminalSession.mockResolvedValue({ id: 't1', cwd: '/w' });
+    const view = mount();
+    expect(view.container.querySelector('.ws-terminal-panel')).toBeNull();
+    await act(async () => {
+      useUIStore.getState().toggleTerminal();
+    });
+    expect(view.container.querySelector('.ws-terminal-panel')).not.toBeNull();
+    expect(createTerminalSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('Ctrl+` flips the store, and the panel closes it when it unmounts', async () => {
+    createTerminalSession.mockResolvedValue({ id: 't1', cwd: '/w' });
+    const view = mount();
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: '`', ctrlKey: true }));
+    });
+    expect(useUIStore.getState().terminalOpen).toBe(true);
+    view.unmount();
+    expect(useUIStore.getState().terminalOpen).toBe(false);
+  });
+});

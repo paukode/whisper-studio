@@ -146,19 +146,51 @@
     </table></div>
 
     <h2 id="mac-app">Mac app menu</h2>
-    <p>The Mac app adds the standard menu bar keys on top of everything above: <kbd>Cmd</kbd>
-      <kbd>R</kbd> reloads the view, <kbd>Cmd</kbd> <kbd>0</kbd> resets the zoom to actual size,
-      <kbd>Cmd</kbd> <kbd>+</kbd> (or <kbd>Cmd</kbd> <kbd>=</kbd>) zooms in, <kbd>Cmd</kbd> <kbd>-</kbd>
-      zooms out (the app remembers the zoom level), <kbd>Cmd</kbd> <kbd>H</kbd> hides the app, <kbd>Cmd</kbd>
-      <kbd>Q</kbd> quits it, and the Edit menu carries the usual <kbd>Cmd</kbd> <kbd>Z</kbd>,
-      <kbd>Shift</kbd> <kbd>Cmd</kbd> <kbd>Z</kbd>, <kbd>Cmd</kbd> <kbd>X</kbd>, <kbd>Cmd</kbd>
-      <kbd>C</kbd>, <kbd>Cmd</kbd> <kbd>V</kbd>, and <kbd>Cmd</kbd> <kbd>A</kbd>. Open in Browser and
-      Show Logs sit in the Whisper Studio menu with no key of their own.</p>
+    <p>The Mac app shows a menu bar with seven menus: Whisper Studio, File, Edit, View, Record,
+      Window, and Help. The keys in the sections above also work in the Mac app. The menu shows the key of each
+      action next to the action.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Keys</th><th>Action</th></tr></thead>
+      <tbody>
+        <tr><td><kbd>Cmd</kbd> <kbd>N</kbd></td><td>Start a new session with no folder.</td></tr>
+        <tr><td><kbd>Shift</kbd> <kbd>Cmd</kbd> <kbd>O</kbd></td><td>Select a folder, then start a new session in that folder.</td></tr>
+        <tr><td><kbd>Shift</kbd> <kbd>Cmd</kbd> <kbd>R</kbd></td><td>Start a recording in the session that you see, or stop it.</td></tr>
+        <tr><td><kbd>Cmd</kbd> <kbd>/</kbd></td><td>Open this page in the documentation pane.</td></tr>
+        <tr><td><kbd>Ctrl</kbd> <kbd>Cmd</kbd> <kbd>F</kbd></td><td>Enter or exit full screen.</td></tr>
+        <tr><td><kbd>Cmd</kbd> <kbd>M</kbd></td><td>Minimize the window.</td></tr>
+        <tr><td><kbd>Cmd</kbd> <kbd>R</kbd></td><td>Reload the view.</td></tr>
+        <tr><td><kbd>Cmd</kbd> <kbd>0</kbd></td><td>Set the zoom to actual size.</td></tr>
+        <tr><td><kbd>Cmd</kbd> <kbd>+</kbd> (or <kbd>Cmd</kbd> <kbd>=</kbd>)</td><td>Zoom in. The app keeps the zoom level after it restarts.</td></tr>
+        <tr><td><kbd>Cmd</kbd> <kbd>-</kbd></td><td>Zoom out.</td></tr>
+        <tr><td><kbd>Cmd</kbd> <kbd>H</kbd></td><td>Hide the app.</td></tr>
+        <tr><td><kbd>Option</kbd> <kbd>Cmd</kbd> <kbd>H</kbd></td><td>Hide the other apps.</td></tr>
+        <tr><td><kbd>Cmd</kbd> <kbd>Q</kbd></td><td>Quit the app.</td></tr>
+      </tbody>
+    </table></div>
+    <p>The Edit menu contains the standard keys for undo, redo, cut, copy, paste, and select all.</p>
+    <p>Some actions in the menus do not have a key:</p>
+    <ul>
+      <li><b>File</b>: "New Session in Folder" shows the folders of the session pane. The other
+        items of the File menu act on the session that you see.</li>
+      <li><b>View</b>: show or hide the workspace, the terminal, the background tasks, the
+        documentation, and the live preview. A pane item is not available when the app cannot show
+        the pane now. "Theme" sets the theme to System, Light, or Dark.</li>
+      <li><b>Record</b>: show or hide the transcript, and go to the session that records.
+        "Audio Source" sets the microphone, the system audio, and the app audio for the next
+        recording. "Transcription Model", "Translation", "Translation Language", and "Speakers" have
+        the same values as the transcript header. "Clear Transcript" removes all the lines of the
+        transcript. You cannot undo this action, so the app first shows a question with "Clear" and "Cancel".</li>
+      <li><b>Help</b>: open the online documentation, the release notes on GitHub, or a new GitHub
+        issue. "Troubleshooting" contains "Show Logs" and "Open in Browser".</li>
+    </ul>
+    <p>"Close Window" does not have a key. The app stops when its window closes, and this also stops
+      a recording.</p>
 
     <h2 id="beyond-keys">Beyond keys</h2>
     <p>Whisper Studio deliberately keeps a small, memorable set of shortcuts rather than a large one.
-      Recording, the notifications bell, the right-hand dock, and the docs panel
-      behind the header's <b>?</b> button are all click-only on purpose. Most actions are reachable two
+      The notifications bell, the right-hand dock, and the docs panel
+      behind the header's <b>?</b> button are all click-only on purpose. Recording has a key only in
+      the Mac app menu. Most actions are reachable two
       other ways that need nothing to memorize:</p>
     <div class="cols-2">
       <div class="card">

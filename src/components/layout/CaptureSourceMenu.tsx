@@ -6,6 +6,7 @@ import {
   listNativeAudioSources,
   type NativeAudioSourceInfo,
 } from '@/services/nativeAudioSource';
+import { onAppMenuAction } from '@/services/appMenuBridge';
 
 // In-app audio-source picker.
 //
@@ -146,6 +147,18 @@ export const CaptureSourceMenu: React.FC = () => {
         if (seq === scanSeq.current) setNativeScanning(false);
       });
   }, []);
+
+  // Record > Audio Source > Choose App Audio in the Mac app's menu bar opens
+  // this menu, with a fresh list of the apps that play audio.
+  useEffect(
+    () =>
+      onAppMenuAction((action) => {
+        if (action !== 'open-audio-sources') return;
+        refreshNativeSources();
+        setOpen(true);
+      }),
+    [refreshNativeSources],
+  );
 
   const handleToggle = useCallback(() => {
     if (!open) refreshNativeSources();

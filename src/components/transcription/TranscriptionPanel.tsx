@@ -10,27 +10,14 @@ import { useUIStore } from '@/stores/uiStore';
 import { toError } from '@/utils/toError';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useChatStream } from '@/hooks/useChatStream';
-import { put } from '@/api/client';
 import { enrollSpeaker } from '@/api/speakers';
 import { TranscriptSegment, getSpeakerClass } from './TranscriptSegment';
 import { TranscriptSearchBar } from './TranscriptSearchBar';
 import { useTranscriptSearch } from '@/hooks/useTranscriptSearch';
 import { downloadFile } from '@/utils/downloadFile';
 import { isNativeTranslationAvailable, translateNative } from '@/services/nativeTranslation';
-
-/** Custom event src/services/recordingController.ts listens for to
- *  live-switch the ASR engine on the active recording's WebSocket (no
- *  reconnect). Carries { backend }. */
-const SET_MODEL_EVENT = 'whisper-set-model';
-/** Custom event src/services/recordingController.ts relays to the recording
- *  WebSocket as a participant-count hint for diarization. Carries { count }
- *  where 0 means automatic estimation. The user usually knows how many people
- *  are in the call; with the hint, speaker clustering cuts at exactly that
- *  count. */
-const SET_SPEAKERS_EVENT = 'whisper-set-speakers';
-/** Custom event src/services/recordingController.ts relays to the recording
- *  WebSocket as `set_translate` — the Translate dropdown. Carries { mode }. */
-const SET_TRANSLATE_EVENT = 'whisper-set-translate';
+import { setSpeakerCount, setTranscriptionModel, setTranslation } from '@/services/transcriptSettings';
+import { confirmClearTranscript } from '@/services/clearActions';
 
 /** The unified model list: one option per concrete model, shared verbatim by
  *  Settings > General (GeneralSettings.tsx). value === the transcription_backend config. */
@@ -323,7 +310,6 @@ export const TranscriptionPanel: React.FC = () => {
     (s) => s.completeSegmentRetranslation,
   );
   const renameSpeaker = useActiveTranscriptionStore((s) => s.renameSpeaker);
-  const clearSegments = useActiveTranscriptionStore((s) => s.clearSegments);
   const currentSessionId = useSessionStore((s) => s.currentSessionId);
   const transcriptionBackend = useSettingsStore((s) => s.config.transcriptionBackend);
   const translateMode = useSettingsStore((s) => s.config.translateMode);
@@ -492,50 +478,23 @@ export const TranscriptionPanel: React.FC = () => {
   }, [segments, getSpeakerDisplayName, currentSessionId]);
 
   const handleClear = useCallback(() => {
-    clearSegments();
-  }, [clearSegments]);
+    void confirmClearTranscript(currentSessionId);
+  }, [currentSessionId]);
 
   const handleModelChange = useCallback((value: string) => {
     const option = MODEL_OPTIONS.find((o) => o.value === value) ?? MODEL_OPTIONS[0];
-    // 1) Reflect immediately in the shared config (so the Settings dropdown
-    //    and a later reconnect agree). 2) Persist so the choice sticks for
-    //    the next recording. 3) Live-switch the active stream — the
-    //    controller relays this to the open WebSocket; it's a no-op when
-    //    not recording.
-    useSettingsStore.getState().updateConfig({ transcriptionBackend: option.backend });
-    put('/api/config', { transcription_backend: option.backend }).catch((err: unknown) => {
-      useUIStore.getState().addToast({
-        type: 'error',
-        message: `Could not save the transcription engine (it applies until the app restarts): ${toError(err).message}`,
-      });
-    });
-    window.dispatchEvent(
-      new CustomEvent(SET_MODEL_EVENT, { detail: { backend: option.backend } }),
-    );
+    setTranscriptionModel(option.backend);
   }, []);
 
-  // Translate dropdown + target. Mirrors the model switch: reflect in shared
-  // config, persist, relay to a live recording socket.
+  // Translate dropdown + target, and the diarization participant count
+  // (0 = auto). Both live outside this panel (transcriptSettings.ts).
   const handleTranslateChange = useCallback((mode: string, target: string) => {
-    useSettingsStore.getState().updateConfig({ translateMode: mode, translateTarget: target });
-    put('/api/config', { translate_mode: mode, translate_target: target }).catch((err: unknown) => {
-      useUIStore.getState().addToast({
-        type: 'error',
-        message: `Could not save the translation setting (it applies until the app restarts): ${toError(err).message}`,
-      });
-    });
-    window.dispatchEvent(new CustomEvent(SET_TRANSLATE_EVENT, { detail: { mode, target } }));
+    setTranslation(mode, target);
   }, []);
 
-  // Diarization participant-count hint. 0 = auto. The value lives in
-  // recordingStore, not in this component: hiding the transcript unmounts
-  // the panel, and the hint must survive that because recordingController
-  // keeps sending it on the recording WebSocket (relayed live on change,
-  // and read at connect for hints set beforehand).
   const speakerCount = useRecordingStore((s) => s.speakerCount);
   const handleSpeakerCountChange = useCallback((count: number) => {
-    useRecordingStore.getState().setSpeakerCount(count);
-    window.dispatchEvent(new CustomEvent(SET_SPEAKERS_EVENT, { detail: { count } }));
+    setSpeakerCount(count);
   }, []);
 
   const hasSegments = segments.length > 0;

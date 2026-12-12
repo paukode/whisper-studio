@@ -376,8 +376,13 @@ bash "$MACAPP_DIR/shell/build_shell.sh"
 rm -rf "$APP_DIR"
 mkdir -p "$CONTENTS_DIR/MacOS" "$RES_DIR/bin"
 
-# f.1: Info.plist from the template.
+# f.1: Info.plist from the template. The About window shows the commit and
+# its date; outside a git checkout both stay empty and the window leaves
+# them out.
+COMMIT="$(git -C "$REPO_ROOT" rev-parse --short=8 HEAD 2>/dev/null || true)"
+COMMIT_DATE="$(git -C "$REPO_ROOT" log -1 --format=%cs 2>/dev/null || true)"
 sed -e "s|@@BUNDLE_ID@@|$BUNDLE_ID|g" -e "s|@@VERSION@@|$VERSION|g" \
+    -e "s|@@COMMIT@@|$COMMIT|g" -e "s|@@COMMIT_DATE@@|$COMMIT_DATE|g" \
     "$MACAPP_DIR/Info.plist" > "$CONTENTS_DIR/Info.plist"
 plutil -lint -s "$CONTENTS_DIR/Info.plist" || die "generated Info.plist is invalid"
 

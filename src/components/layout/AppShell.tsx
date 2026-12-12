@@ -7,6 +7,7 @@ import { useLayoutStore } from '@/stores/layoutStore';
 import { useDockStore } from '@/stores/dockStore';
 import { useDockLiveWatcher } from '@/hooks/useDockLiveWatcher';
 import { useKeyboardShortcut } from '@/hooks/useKeyboardShortcut';
+import { useAppMenu } from '@/hooks/useAppMenu';
 import { useSessionPersistence } from '@/hooks/useSessionPersistence';
 import { killSessionStream } from '@/hooks/chatStream/streamControl';
 import { openEventChannel, useActiveChatStore } from '@/stores/sessionRuntimes';
@@ -189,6 +190,9 @@ const AppShell: React.FC = () => {
   // This hook only adds the cross-runtime safety nets: periodic 30s
   // saves and the beforeunload beacon per live session.
   useSessionPersistence();
+
+  // The Mac app's menu bar: its state and its actions (useAppMenu.ts).
+  useAppMenu();
 
   // Global keyboard shortcuts. mod = Cmd.
   useKeyboardShortcut('mod+,', () => {
