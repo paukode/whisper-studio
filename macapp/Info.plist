@@ -22,6 +22,10 @@
 	<string>@@VERSION@@</string>
 	<key>CFBundleVersion</key>
 	<string>@@VERSION@@</string>
+	<key>WSCommit</key>
+	<string>@@COMMIT@@</string>
+	<key>WSCommitDate</key>
+	<string>@@COMMIT_DATE@@</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>LSApplicationCategoryType</key>
