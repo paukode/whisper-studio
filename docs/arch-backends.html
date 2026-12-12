@@ -83,7 +83,7 @@
       <tbody>
         <tr><td>Fable 5.2, Opus 5.5, Sonnet 5.5, Haiku 5.5</td><td>1,000,000 tokens</td></tr>
         <tr><td>GPT-6.2 Astra, GPT-6.2 Sol, GPT-6.1 Terra</td><td>922,000 tokens</td></tr>
-        <tr><td>GPT-6 Luna</td><td>278,528 tokens (the cap the mantle deployment enforces)</td></tr>
+        <tr><td>GPT-6.3 Astra, GPT-6 Luna</td><td>278,528 tokens (the cap the mantle deployment enforces)</td></tr>
         <tr><td>Any other Claude id</td><td>1,000,000 tokens for a 1M-context family, otherwise 200,000 (the Anthropic default)</td></tr>
         <tr><td>Any other GPT id</td><td>278,528 tokens (the OpenAI-on-Bedrock default)</td></tr>
         <tr><td>On-device models</td><td>The running context size, then the size you last asked for, then the registry <code>ctx</code></td></tr>
@@ -414,7 +414,7 @@
     <div class="table-wrap"><table>
       <thead><tr><th>Model</th><th>us-east-1</th><th>us-east-2</th><th>us-west-2</th></tr></thead>
       <tbody>
-        <tr><td>GPT-6.2 Astra, GPT-6.2 Sol, GPT-6.1 Terra, GPT-6 Luna</td><td>served</td><td>404</td><td>404</td></tr>
+        <tr><td>GPT-6.3 Astra, GPT-6.2 Astra, GPT-6.2 Sol, GPT-6.1 Terra, GPT-6 Luna</td><td>served</td><td>404</td><td>404</td></tr>
       </tbody>
     </table></div>
 
@@ -487,7 +487,7 @@
       failing silently back to the default model. A newer version wins outright, so <code>gpt6</code>
       never means GPT-6 Luna. Keys that tie on version, such as
       <code>gpt6.2-astra</code> and <code>gpt6.2-sol</code>, go to the first one listed: the catalog lists
-      each family's flagship first, so <code>gpt6</code> means GPT-6.2 Astra and a tie never goes to a
+      each family's flagship first, so <code>gpt6</code> means GPT-6.3 Astra and a tie never goes to a
       smaller sibling that was added later. An override that still does not resolve, or that names
       an on-device model without tool support, falls back to the default and says why.</p>
 
