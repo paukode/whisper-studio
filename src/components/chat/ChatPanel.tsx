@@ -27,7 +27,7 @@ import { useTaskStore } from '@/stores/taskStore';
 import { fetchSessionTasks } from '@/api/tasks';
 import { permissionModeLabel } from '@/utils/permissionModes';
 import { useFollowBottom } from '@/hooks/useFollowBottom';
-import { clearConversation } from '@/hooks/chatStream/clearConversation';
+import { confirmClearChat } from '@/services/clearActions';
 
 /**
  * The streaming reply. The only subscriber to the streamed text, so a token
@@ -236,7 +236,7 @@ export const ChatPanel: React.FC = () => {
   const renderLive = useCallback(() => <LiveReply embedded />, []);
 
   const handleClear = useCallback(() => {
-    if (currentSessionId) void clearConversation(currentSessionId);
+    if (currentSessionId) void confirmClearChat(currentSessionId);
   }, [currentSessionId]);
 
   // Fork the current conversation into a new session. Mirrors the Sidebar
