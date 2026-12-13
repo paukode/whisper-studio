@@ -407,11 +407,6 @@ substep "copying python runtime"
 rsync -a --delete --exclude '__pycache__/' --exclude '*.pyc' \
     "$PY_DIR/" "$RES_DIR/python/"
 rm -f "$RES_DIR/python/.requirements.sha256"
-# SpeechRecognition (pulled in by markitdown's audio extra) ships prebuilt
-# FLAC encoders for every platform. The app transcribes with its own engines
-# and never calls them, and Apple's notary service rejects the macOS one
-# (built against an SDK older than 10.9), so they stay out of the bundle.
-rm -f "$RES_DIR"/python/lib/python3*/site-packages/speech_recognition/flac-*
 # Playwright ships its own node to run its driver. The bundle already has
 # bin/node, and the shell points PLAYWRIGHT_NODEJS_PATH at it, so the second
 # copy stays out.
