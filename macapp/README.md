@@ -51,6 +51,7 @@ cwd = `Contents/Resources/backend` and this environment:
 | `WHISPER_FFPROBE_PATH` | `Resources/bin/ffprobe` |
 | `WHISPER_NODE_PATH` | `Resources/bin/node` |
 | `PLAYWRIGHT_BROWSERS_PATH` | `Resources/pw-browsers` (bundled Chromium for Live Preview; inherited by preview workers, so no runtime browser download ever happens) |
+| `PLAYWRIGHT_NODEJS_PATH` | `Resources/bin/node` (the Playwright driver runs on the bundled node; the bundle leaves out Playwright's own copy) |
 | `WHISPER_PARENT_PID` | the shell's own pid, so the backend shuts itself down when the shell dies without a signal |
 | `PATH` | `Resources/bin` prepended to the inherited PATH |
 | `PYTHONUNBUFFERED` | `1` |

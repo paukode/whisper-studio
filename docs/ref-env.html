@@ -275,6 +275,12 @@ HOST=0.0.0.0 PORT=8080 python -m server.main</code></pre></div>
             inside the bundle.</td>
         </tr>
         <tr>
+          <td><code>PLAYWRIGHT_NODEJS_PATH</code></td>
+          <td>Playwright's own node</td>
+          <td>The node that runs the Playwright driver. The Mac app points it at its bundled node and
+            does not ship Playwright's copy.</td>
+        </tr>
+        <tr>
           <td><code>PYTHONPYCACHEPREFIX</code></td>
           <td><span class="badge badge--muted">unset</span></td>
           <td>Where <code class="path">.pyc</code> files are written. The Mac app points it at a cache

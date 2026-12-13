@@ -412,6 +412,10 @@ rm -f "$RES_DIR/python/.requirements.sha256"
 # and never calls them, and Apple's notary service rejects the macOS one
 # (built against an SDK older than 10.9), so they stay out of the bundle.
 rm -f "$RES_DIR"/python/lib/python3*/site-packages/speech_recognition/flac-*
+# Playwright ships its own node to run its driver. The bundle already has
+# bin/node, and the shell points PLAYWRIGHT_NODEJS_PATH at it, so the second
+# copy stays out.
+rm -f "$RES_DIR"/python/lib/python3*/site-packages/playwright/driver/node
 
 # f.4b: Playwright browsers for Live Preview. The shell points the backend at
 # this directory via PLAYWRIGHT_BROWSERS_PATH, so the preview feature works
