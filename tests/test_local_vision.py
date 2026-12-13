@@ -252,7 +252,9 @@ def test_mlx_vision_model_starts_mlx_vlm_and_sends_its_path(monkeypatch, tmp_pat
     try:
         assert started[0][1:3] == ["-m", "mlx_vlm.server"]
         assert warmed == [str(tmp_path / "d")]
-        assert mlx_server.wire_model() == str(tmp_path / "d")
+        assert mlx_server.wire_model("k") == str(tmp_path / "d")
+        with pytest.raises(RuntimeError):
+            mlx_server.wire_model("other")
         assert mlx_server._state["vision"] is True and mlx_server._state["key"] == "k"
     finally:
         mlx_server._state.update(key=None, port=None, vlm=False, vision=False, model_dir=None)

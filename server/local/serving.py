@@ -244,7 +244,7 @@ def wire_model(key: str) -> str:
     own --model path (mlx_server.wire_model). llama-server
     serves a single pinned model and only echoes the name back.
     """
-    return mlx_server.wire_model() if engine_of(key) == "mlx" else key
+    return mlx_server.wire_model(key) if engine_of(key) == "mlx" else key
 
 
 def supports_tool_choice(key: str) -> bool:

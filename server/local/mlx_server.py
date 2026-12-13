@@ -192,12 +192,15 @@ def resident_vision() -> tuple[str, bool] | None:
         return _state["key"], bool(_state["vision"])
 
 
-def wire_model() -> str:
-    """The ``model`` field for the running server: mlx_lm maps
+def wire_model(key: str) -> str:
+    """The ``model`` field for ``key`` on the running server: mlx_lm maps
     ``default_model`` to its --model path; mlx_vlm loads the path it is sent,
-    so it gets its own --model path (already loaded, so nothing is fetched)."""
+    so it gets its own --model path (already loaded, so nothing is fetched).
+    Raises when mlx_vlm serves another model: its path would load that one."""
     with _lock:
-        if _state["vlm"] and _state["model_dir"]:
+        if _state["vlm"]:
+            if _state["key"] != key or not _state["model_dir"]:
+                raise RuntimeError(f"{key} is not the model mlx_vlm is serving.")
             return _state["model_dir"]
     return WIRE_MODEL
 

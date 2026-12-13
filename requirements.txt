@@ -93,6 +93,9 @@ playwright==1.61.0
 # MLX vision models (config.json with vision_config) are served by
 # `python -m mlx_vlm.server` instead of mlx_lm (server/local/mlx_server.py).
 mlx-vlm==0.8.4
+# transformers builds a vision model's image processor only with torchvision
+# beside torch; without it mlx_vlm cannot load the model.
+torchvision==0.29.2
 
 # mlx-lm needs the transformers runtime (mlx-lm 0.32 requires
 # transformers >= 5.7).
