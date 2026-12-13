@@ -284,13 +284,19 @@ def _sample_video_frames(path: str) -> tuple[str, list[dict]]:
     interval = _frame_interval(_video_duration(path))
     tmpdir = tempfile.mkdtemp(prefix="frames_")
     try:
+        # round=up puts frame i at the last input frame at or before
+        # i * interval, so its timestamp below is exact and the frame at t=0
+        # always exists. The default (round=near) takes the frame half an
+        # interval later and writes none for a clip shorter than half an
+        # interval. start_time=0 keeps slot 0 at t=0 when the video stream
+        # starts after the audio.
         cmd = [
             _required_binary("ffmpeg", "WHISPER_FFMPEG_PATH"),
             "-nostdin",
             "-i",
             path,
             "-vf",
-            f"fps=1/{interval}",
+            f"fps=1/{interval}:round=up:start_time=0",
             "-frames:v",
             str(_MAX_FRAMES),
             os.path.join(tmpdir, "f%03d.png"),

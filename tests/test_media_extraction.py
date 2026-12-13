@@ -272,6 +272,39 @@ def test_a_failed_frame_is_noted_and_the_rest_kept(monkeypatch):
     assert len(frames) == 2
 
 
+def test_real_frames_land_on_their_timestamps(tmp_path, monkeypatch):
+    """A clip shorter than one interval still gets its frame at 00:00, and a
+    frame is taken at each labelled time up to the end of the clip."""
+    import subprocess
+
+    import server.extract.ocr as ocr
+
+    ffmpeg = media.resolve_binary("ffmpeg", "WHISPER_FFMPEG_PATH")
+    if not ffmpeg:
+        pytest.skip("no ffmpeg on this machine")
+    monkeypatch.setattr(ocr, "_ocr_with_apple_vision", lambda imgs: "")
+    for seconds, expected in ((3, [0.0]), (12, [0.0, 10.0])):
+        clip = tmp_path / f"clip{seconds}.mp4"
+        subprocess.run(
+            [
+                ffmpeg,
+                "-nostdin",
+                "-f",
+                "lavfi",
+                "-i",
+                f"color=c=black:s=64x64:r=5:d={seconds}",
+                "-pix_fmt",
+                "yuv420p",
+                str(clip),
+            ],
+            capture_output=True,
+            check=True,
+        )
+        notes, frames = media._sample_video_frames(str(clip))
+        assert notes == ""
+        assert [f["timestamp"] for f in frames] == expected
+
+
 def test_a_failed_ffmpeg_pass_is_noted_and_written_frames_kept(monkeypatch):
     from PIL import Image
 
