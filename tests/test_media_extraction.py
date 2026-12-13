@@ -226,7 +226,17 @@ def test_video_duration_matches_a_real_clip(tmp_path):
         pytest.skip("no ffmpeg on this machine")
     clip = tmp_path / "clip.mp4"
     subprocess.run(
-        [ffmpeg, "-nostdin", "-f", "lavfi", "-i", "color=c=black:s=64x64:d=3", "-pix_fmt", "yuv420p", str(clip)],
+        [
+            ffmpeg,
+            "-nostdin",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=64x64:d=3",
+            "-pix_fmt",
+            "yuv420p",
+            str(clip),
+        ],
         capture_output=True,
         check=True,
     )
