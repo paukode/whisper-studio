@@ -16,6 +16,8 @@ export const STORAGE_KEYS = {
   MAC_PAGE_ZOOM: 'whisper_mac_page_zoom',
   /** Sidebar collapsed boolean */
   SIDEBAR_COLLAPSED: 'whisper_sidebar_collapsed',
+  /** Session pane width in px, from the last drag of its edge */
+  SIDEBAR_WIDTH: 'whisper_sidebar_width',
   /** Git diff viewer size + position (resizable popup) */
   GIT_DIFF_GEOMETRY: 'whisper_git_diff_geometry',
   /** Settings dialog size + position (resizable popup) */

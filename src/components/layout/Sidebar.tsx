@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { openFolder, useSessionStore } from '@/stores/sessionStore';
 import { useSessionActivity } from '@/stores/sessionRuntimes';
@@ -19,7 +19,7 @@ import { knownFolders, type SessionGroup } from './sessionGroups';
 import { arrangeSessions, folderGroupKey, folderKey, isCollapsed, sectionKey, type PaneEntry, type PaneFolder } from './sessionSort';
 import { SessionSortMenu } from './SessionSortMenu';
 import { useSessionPaneStore, type SessionSortKey } from '@/stores/sessionPaneStore';
-import { formatSessionTime } from '@/utils/sessionDates';
+import { formatSessionShortTime, formatSessionTime } from '@/utils/sessionDates';
 import { NewSessionButton } from './NewSessionButton';
 import { useRevealCurrentSession } from './useRevealCurrentSession';
 import { SessionFolderHeader, folderMenuItems, moveToItems } from './SessionFolderHeader';
@@ -33,50 +33,37 @@ export interface SidebarProps {
   collapsed: boolean;
 }
 
-/** The two dates of a session row: Last message (with the message count)
- *  and Created. The date the list sorts by is in the normal text color, the
- *  other one muted. A session with no user or assistant message (for example
- *  the cron inbox, which holds only run events) still shows the Last message
- *  part. */
-const SessionRowDates: React.FC<{
-  session: { id: string; date: string; createdAt?: string; lastMessageAt?: string; chatCount: number; pinned: boolean; archived: boolean };
-  sortKey: SessionSortKey;
-}> = ({ session, sortKey }) => {
+type RowSession = {
+  id: string; date: string; createdAt?: string; lastMessageAt?: string; chatCount: number; pinned: boolean; archived: boolean;
+};
+
+/** The full details of a session row, one per line, for its tooltip:
+ *  Pinned, Last message, Created and the message count. A session with no
+ *  user or assistant message (for example the cron inbox, which holds only
+ *  run events) says so in place of Last message. */
+function sessionRowDetails(session: RowSession): string {
   const last = session.lastMessageAt
     ? `Last message ${formatSessionTime(session.lastMessageAt)}`
     : session.chatCount === 0 ? 'No messages yet' : 'No chat messages yet';
-  const lead = [session.pinned && !session.archived ? 'Pinned' : '', last].filter(Boolean);
-  // The count sits on the shorter Created line, so the Last message line
-  // fits a narrow sidebar on one line.
   const count = session.chatCount > 0
-    ? ` · ${session.chatCount} ${session.chatCount === 1 ? 'message' : 'messages'}`
+    ? `${session.chatCount} ${session.chatCount === 1 ? 'message' : 'messages'}`
     : '';
-  return (
-    <>
-      <div className="session-item-meta session-item-dates" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-        {/* Pin marker so pinned rows stay recognizable when search
-          * force-expands all groups and mixes them together. */}
-        <span>
-          {lead.map((part, i) => (
-            <React.Fragment key={part}>
-              {i > 0 && ' · '}
-              {part === last
-                ? <span className={`session-item-date${sortKey === 'lastMessage' ? ' is-key' : ''}`}>{part}</span>
-                : part}
-            </React.Fragment>
-          ))}
-        </span>
-        <SessionCronBadge sessionId={session.id} />
-      </div>
-      <div className="session-item-meta session-item-dates">
-        <span className={`session-item-date${sortKey === 'created' ? ' is-key' : ''}`}>
-          Created {formatSessionTime(session.createdAt || session.date)}
-        </span>
-        {count && <span className="session-item-count">{count}</span>}
-      </div>
-    </>
-  );
-};
+  return [
+    session.pinned && !session.archived ? 'Pinned' : '',
+    last,
+    `Created ${formatSessionTime(session.createdAt || session.date)}`,
+    count,
+  ].filter(Boolean).join('\n');
+}
+
+/** The short date at the end of a session row: the date the list sorts by
+ *  (Last message for the Name sort). A session with no chat message shows
+ *  its Created date, which is also the date it sorts by. */
+function sessionRowTime(session: RowSession, sortKey: SessionSortKey): string {
+  const created = session.createdAt || session.date;
+  const at = sortKey === 'created' ? created : session.lastMessageAt || created;
+  return formatSessionShortTime(at);
+}
 
 /** A collapsible group header: Pinned, a date window or Archived. */
 const GroupHeader: React.FC<{ label: SessionGroup; count: number; collapsed: boolean; onToggle: () => void }> = ({
@@ -158,7 +145,6 @@ const SessionCronBadge: React.FC<{ sessionId: string }> = ({ sessionId }) => {
  *       div.sidebar-brand (svg + h2)
  *     div.session-list#sessionList
  *       div.session-item (for each session)
- *     div.sidebar-resize-handle#sidebarResizeHandle
  */
 export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
   const sessions = useSessionStore((s) => s.sessions);
@@ -183,17 +169,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
   const pinnedFolders = useSessionPaneStore((s) => s.pinnedFolders);
   const setFolderPinned = useSessionPaneStore((s) => s.setFolderPinned);
   const setSessionGroupCollapsed = useUIStore((s) => s.setSessionGroupCollapsed);
-  const [resizing, setResizing] = useState(false);
-  const sidebarRef = useRef<HTMLElement>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
   const selectAllCheckboxRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   useRevealCurrentSession(listRef);
-  // Remember the user's chosen width across collapse/expand cycles.
-  // Without this, expanding after a collapse would reset to the CSS
-  // default (272px) instead of returning to whatever the user dragged
-  // to. ``null`` means the user hasn't resized yet — use CSS default.
-  const resizedWidthRef = useRef<number | null>(null);
 
   // Inline rename state
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -530,46 +509,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
     [importSession, importSessions],
   );
 
-  // Sidebar resize handle. Writes the chosen width as an inline style
-  // for immediate effect and also stashes it in a ref so we can
-  // restore it after a collapse/expand cycle.
-  useEffect(() => {
-    if (!resizing) return;
-    const handleMouseMove = (e: MouseEvent) => {
-      if (sidebarRef.current) {
-        const width = Math.max(200, Math.min(500, e.clientX));
-        sidebarRef.current.style.width = `${width}px`;
-        resizedWidthRef.current = width;
-      }
-    };
-    const handleMouseUp = () => setResizing(false);
-    document.addEventListener('mousemove', handleMouseMove);
-    document.addEventListener('mouseup', handleMouseUp);
-    return () => {
-      document.removeEventListener('mousemove', handleMouseMove);
-      document.removeEventListener('mouseup', handleMouseUp);
-    };
-  }, [resizing]);
-
-  // Reconcile inline width with the collapsed state. Critical because
-  // an inline ``style.width`` from a previous drag beats the
-  // ``.sidebar.collapsed { width: 0 }`` CSS selector — without this
-  // effect the sidebar's content fades out but the container stays at
-  // its dragged width. useLayoutEffect runs before the browser paints
-  // so the CSS transition animates in a single step instead of two.
-  useLayoutEffect(() => {
-    const el = sidebarRef.current;
-    if (!el) return;
-    if (collapsed) {
-      // Drop the inline override so ``.sidebar.collapsed`` can win.
-      el.style.width = '';
-    } else if (resizedWidthRef.current !== null) {
-      // Restore the user's chosen width on expand.
-      el.style.width = `${resizedWidthRef.current}px`;
-    }
-    // else: no remembered width — leave the inline style empty so the
-    // CSS default (272px) applies.
-  }, [collapsed]);
 
   // Search filter, shared by the list rendering and Select-all (which
   // operates on what the user can currently see, not the whole store).
@@ -682,8 +621,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
 
   return (
     <aside
-      ref={sidebarRef}
-      className={`sidebar${collapsed ? ' collapsed' : ''}${resizing ? ' dragging' : ''}`}
+      className={`sidebar${collapsed ? ' collapsed' : ''}`}
       id="sidebar"
     >
       <div className="sidebar-header">
@@ -861,6 +799,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
               className={`session-item${inFolder ? ' in-folder' : ''}${session.archived ? ' archived' : ''}${
                 session.id === currentSessionId ? ' active' : ''
               }${selectMode && selected.has(session.id) ? ' selected' : ''}`}
+              title={sessionRowDetails(session)}
               onClick={() =>
                 selectMode ? toggleSelected(session.id) : handleSwitchSession(session.id)
               }
@@ -875,35 +814,43 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
                   aria-label={`Select session ${session.title}`}
                 />
               )}
-              {renamingId === session.id ? (
-                <input
-                  className="session-rename-input"
-                  value={renameValue}
-                  onChange={(e) => setRenameValue(e.target.value)}
-                  onBlur={handleRenameCommit}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleRenameCommit();
-                    if (e.key === 'Escape') { e.preventDefault(); setRenamingId(null); }
-                  }}
-                  autoFocus
-                  onClick={(e) => e.stopPropagation()}
-                />
-              ) : (
-                <div
-                  className="session-item-title"
-                  onDoubleClick={() => startRename(session.id, session.title)}
-                >
-                  {/* Display-only markdown strip: auto-derived titles are the
-                    * first message text, so leaked "#" / "**" tokens show up
-                    * literally. Rename still edits the raw stored title. */}
-                  {stripMarkdownTitle(session.title)}
-                </div>
-              )}
-              <SessionRowDates session={session} sortKey={sortKey} />
+              <div className="session-item-line">
+                {session.pinned && !session.archived && (
+                  <span className="session-item-pin" aria-label="Pinned">
+                    <SessionIcon name="pin" size={12} />
+                  </span>
+                )}
+                {renamingId === session.id ? (
+                  <input
+                    className="session-rename-input"
+                    value={renameValue}
+                    onChange={(e) => setRenameValue(e.target.value)}
+                    onBlur={handleRenameCommit}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handleRenameCommit();
+                      if (e.key === 'Escape') { e.preventDefault(); setRenamingId(null); }
+                    }}
+                    autoFocus
+                    onClick={(e) => e.stopPropagation()}
+                  />
+                ) : (
+                  <div
+                    className="session-item-title"
+                    onDoubleClick={() => startRename(session.id, session.title)}
+                  >
+                    {/* Display-only markdown strip: auto-derived titles are the
+                      * first message text, so leaked "#" / "**" tokens show up
+                      * literally. Rename still edits the raw stored title. */}
+                    {stripMarkdownTitle(session.title)}
+                  </div>
+                )}
+                <SessionCronBadge sessionId={session.id} />
+                <SessionActivityBadge sessionId={session.id} />
+                {!selectMode && <span className="session-item-time">{sessionRowTime(session, sortKey)}</span>}
+              </div>
               {q !== '' && contentMatches.has(session.id) && (
                 <div className="session-item-snippet">{contentMatches.get(session.id)}</div>
               )}
-              <SessionActivityBadge sessionId={session.id} />
               {!selectMode && (
                 <button
                   className={`session-menu-btn${menuFor?.id === session.id ? ' active' : ''}`}
@@ -1028,12 +975,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
           className="ws-context-menu--compact ws-context-menu--icons"
         />
       )}
-
-      <div
-        className="sidebar-resize-handle"
-        id="sidebarResizeHandle"
-        onMouseDown={() => setResizing(true)}
-      ></div>
     </aside>
   );
 };

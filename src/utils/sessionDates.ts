@@ -42,3 +42,22 @@ export function formatSessionTime(dateStr: string | undefined, now: Date = new D
   }
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
+
+/** The short date at the end of a session row: the time for today,
+ *  "Yesterday", "Dec 9" in this year, "Dec 9, 2024" before it. '' for no
+ *  date. The full date is in the row's tooltip (formatSessionTime). */
+export function formatSessionShortTime(dateStr: string | undefined, now: Date = new Date()): string {
+  if (!dateStr) return '';
+  const d = new Date(dateStr);
+  if (isNaN(d.getTime())) return '';
+  const sameDay = (a: Date, b: Date) =>
+    a.getDate() === b.getDate() && a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear();
+  if (sameDay(d, now)) return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (sameDay(d, yesterday)) return 'Yesterday';
+  if (d.getFullYear() === now.getFullYear()) {
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  }
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}

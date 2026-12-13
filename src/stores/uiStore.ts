@@ -182,6 +182,7 @@ export interface UIState {
 
   // Actions
   toggleSidebar: () => void;
+  setSidebarCollapsed: (collapsed: boolean) => void;
   openCommandPalette: () => void;
   closeCommandPalette: () => void;
   openSettings: (tab?: string) => void;
@@ -323,6 +324,12 @@ export const useUIStore = create<UIState>()((set, get) => ({
       persistSidebarCollapsed(next);
       return { sidebarCollapsed: next };
     });
+  },
+
+  setSidebarCollapsed: (collapsed: boolean) => {
+    if (get().sidebarCollapsed === collapsed) return;
+    persistSidebarCollapsed(collapsed);
+    set({ sidebarCollapsed: collapsed });
   },
 
   setSessionGroupCollapsed: (bucket: string, collapsed: boolean) => {
