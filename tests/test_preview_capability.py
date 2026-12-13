@@ -17,11 +17,11 @@ from server.preview import capability
 
 def _make_bundled_browsers(root):
     """Create the exact versioned dirs + INSTALLATION_COMPLETE markers the
-    pinned playwright expects, the way `playwright install chromium` (and
-    therefore the bundle) lays them out."""
+    pinned playwright expects, the way `playwright install --only-shell
+    chromium` (and therefore the bundle) lays them out."""
     required = capability._required_browser_dirs()
     assert required, "playwright registry should be readable in the venv"
-    assert len(required) == 2, "expected full chromium + headless shell"
+    assert len(required) == 1, "expected the headless shell only"
     for d in required:
         (root / d).mkdir(parents=True)
         (root / d / "INSTALLATION_COMPLETE").write_text("")
@@ -33,12 +33,12 @@ def _make_bundled_browsers(root):
 # ---------------------------------------------------------------------------
 
 
-def test_registry_names_both_chromium_builds():
-    """headless=True launches the headless shell; the probe must require it
-    alongside full chromium, at exact revisions from playwright's registry."""
+def test_registry_names_the_headless_shell_only():
+    """headless=True launches the headless shell; the probe requires it, at
+    the exact revision from playwright's registry, and not full chromium."""
     required = capability._required_browser_dirs()
     names = sorted(d.rsplit("-", 1)[0] for d in required)
-    assert names == ["chromium", "chromium_headless_shell"]
+    assert names == ["chromium_headless_shell"]
     assert all(d.rsplit("-", 1)[1].isdigit() for d in required)
 
 
@@ -59,8 +59,8 @@ def test_stale_revision_does_not_count(tmp_path, monkeypatch):
 
 
 def test_missing_headless_shell_not_ready(tmp_path, monkeypatch):
-    """Full chromium alone is not enough: headless launches execute the
-    chromium-headless-shell build on this playwright version."""
+    """Headless launches execute the chromium-headless-shell build on this
+    playwright version, so without it the preview is not ready."""
     monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(tmp_path))
     required = _make_bundled_browsers(tmp_path)
     shell = next(d for d in required if "headless_shell" in d)

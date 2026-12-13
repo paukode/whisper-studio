@@ -203,7 +203,8 @@ bash setup.sh</code></pre></div>
         run. Python packages are reinstalled whenever <code class="path">requirements.txt</code>
         changes. Your default <code>python3</code> and shell config are left untouched.</p></li>
       <li><h4>Fetches Playwright Chromium</h4><p>The Playwright pip package carries no browser, so the
-        script runs <code>playwright install chromium</code> for the live-preview browser tools. An
+        script runs <code>playwright install --only-shell chromium</code> for the live-preview browser tools
+        (the headless build, which is the only one the preview launches). An
         existing build is reused.</p></li>
       <li><h4>Installs Node inside the venv</h4><p>Uses <code>nodeenv</code> to put the version
         pinned in <code class="path">.nvmrc</code> into the venv, then runs <code>npm ci</code>

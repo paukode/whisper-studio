@@ -253,9 +253,11 @@ run_quiet "Removing packages requirements.txt no longer needs" \
     python macapp/prune_packages.py requirements.txt
 
 # Live-preview browser: the Playwright pip package does not bundle the browser
-# binary, so fetch the Chromium build the pinned version expects. Runs every
-# time, so a Playwright bump fetches its build; an existing build is reused.
-run_quiet "Installing Playwright Chromium (live preview)" python -m playwright install chromium
+# binary, so fetch the Chromium build the pinned version expects. Only the
+# headless shell: preview launches headless, and nothing runs full Chromium.
+# Runs every time, so a Playwright bump fetches its build; an existing build is
+# reused.
+run_quiet "Installing Playwright Chromium (live preview)" python -m playwright install --only-shell chromium
 
 mkdir -p data
 

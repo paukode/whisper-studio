@@ -239,22 +239,22 @@ substep "removing packages requirements.txt no longer needs"
 # Stage b2: Playwright browsers (Live Preview)
 # ---------------------------------------------------------------------------
 # server/preview drives chromium.launch(headless=True); on the pinned
-# playwright this executes the chromium-headless-shell build, and `playwright
-# install chromium` ships the full Chrome for Testing build (plus playwright's
-# small ffmpeg) alongside it. Installing the plain `chromium` target therefore
-# covers everything the preview needs, with zero downloads at app runtime.
-# The versioned install dirs come from playwright's own dry-run, so a
+# playwright this executes the chromium-headless-shell build, so `playwright
+# install --only-shell chromium` installs that build (plus playwright's small
+# ffmpeg) and not the full Chrome for Testing build, which nothing launches.
+# That covers everything the preview needs, with zero downloads at app
+# runtime. The versioned install dirs come from playwright's own dry-run, so a
 # requirements.txt playwright bump automatically re-installs the matching
-# browser build on the next run.
+# browser build on the next run, and the prune below removes the rest.
 
-log "[b2] Playwright browsers (chromium + headless shell, for Live Preview)"
+log "[b2] Playwright browser (chromium headless shell, for Live Preview)"
 PW_BROWSERS_DIR="$BUILD_DIR/pw-browsers"
 mkdir -p "$PW_BROWSERS_DIR"
 PW_EXPECTED_DIRS="$(PLAYWRIGHT_BROWSERS_PATH="$PW_BROWSERS_DIR" \
-    "$PY_BIN" -m playwright install --dry-run chromium \
+    "$PY_BIN" -m playwright install --dry-run --only-shell chromium \
     | sed -n 's/^[[:space:]]*Install location:[[:space:]]*//p')"
 [[ -n "$PW_EXPECTED_DIRS" ]] \
-    || die "playwright install --dry-run chromium reported no install locations"
+    || die "playwright install --dry-run --only-shell chromium reported no install locations"
 
 pw_dirs_complete() {
     local d
@@ -267,13 +267,14 @@ pw_dirs_complete() {
 if pw_dirs_complete; then
     substep "already installed: $(echo "$PW_EXPECTED_DIRS" | xargs -n1 basename | tr '\n' ' ')"
 else
-    substep "playwright install chromium (into $PW_BROWSERS_DIR)"
-    PLAYWRIGHT_BROWSERS_PATH="$PW_BROWSERS_DIR" "$PY_BIN" -m playwright install chromium
+    substep "playwright install --only-shell chromium (into $PW_BROWSERS_DIR)"
+    PLAYWRIGHT_BROWSERS_PATH="$PW_BROWSERS_DIR" "$PY_BIN" -m playwright install --only-shell chromium
     pw_dirs_complete || die "playwright browser install incomplete under $PW_BROWSERS_DIR"
 fi
 
-# Prune builds a previous playwright version left behind, so the bundle only
-# ships the revisions the pinned playwright actually launches.
+# Prune builds a previous playwright version (or an earlier full chromium
+# install) left behind, so the bundle only ships what the pinned playwright
+# actually launches.
 for existing in "$PW_BROWSERS_DIR"/*/; do
     [[ -d "$existing" ]] || continue
     keep=0
@@ -575,20 +576,6 @@ while IFS= read -r -d '' f; do
 done < <(find "$RES_DIR" -type f -print0)
 substep "signed $SIGNED Mach-O files"
 
-# Nested bundles (Chrome for Testing's .app, its .framework and its helper
-# apps) carry their own seal over their resources. Signing their binaries one
-# by one above breaks that seal, and the notary service rejects the browser,
-# so each bundle is signed again as a bundle, deepest first: a framework's
-# helper apps before the framework, the framework before its app.
-substep "signing nested bundles"
-NESTED=0
-while IFS=$'\t' read -r _ bundle; do
-    codesign_retry "${SIGN_ARGS[@]}" "$bundle" || die "signing failed: $bundle"
-    NESTED=$((NESTED + 1))
-done < <(find "$RES_DIR" -type d \( -name '*.app' -o -name '*.framework' -o -name '*.xpc' -o -name '*.appex' \) \
-    | awk -F/ '{ print NF "\t" $0 }' | sort -rn)
-substep "signed $NESTED nested bundles"
-
 substep "signing main executable"
 codesign_retry "${SIGN_ARGS[@]}" "$CONTENTS_DIR/MacOS/WhisperStudio" \
     || die "signing the main executable failed"
@@ -596,11 +583,7 @@ codesign_retry "${SIGN_ARGS[@]}" "$CONTENTS_DIR/MacOS/WhisperStudio" \
 substep "signing app bundle"
 codesign_retry "${SIGN_ARGS[@]}" "$APP_DIR" || die "signing the app bundle failed"
 
-codesign --verify "$APP_DIR" || die "codesign verification failed"
-while IFS= read -r bundle; do
-    codesign --verify --deep --strict "$bundle" \
-        || die "nested bundle signature invalid: $bundle"
-done < <(find "$RES_DIR" -type d -name '*.app' -prune)
+codesign --verify --deep --strict "$APP_DIR" || die "codesign verification failed"
 
 log "Done: $APP_DIR"
 substep "launch:      open \"$APP_DIR\""
