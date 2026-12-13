@@ -25,9 +25,11 @@ export const NewSessionButton: React.FC = () => {
     if (folder) createSession(folder);
   }, [createSession]);
 
+  // The menu opens under the arrow: its right edge meets the arrow's right
+  // edge and it grows toward the left, so the pointer stays where it clicked.
   const openMenu = useCallback((e: React.MouseEvent) => {
-    const rect = (e.currentTarget.parentElement ?? e.currentTarget).getBoundingClientRect();
-    setMenuAt((open) => (open ? null : { x: rect.left, y: rect.bottom + 4 }));
+    const rect = e.currentTarget.getBoundingClientRect();
+    setMenuAt((open) => (open ? null : { x: rect.right, y: rect.bottom + 4 }));
   }, []);
 
   const items: MenuItem[] = [
@@ -77,6 +79,7 @@ export const NewSessionButton: React.FC = () => {
         <ContextMenu
           items={items}
           position={menuAt}
+          align="end"
           onClose={() => setMenuAt(null)}
           className="ws-context-menu--compact ws-context-menu--icons"
         />
