@@ -12,23 +12,23 @@ bash macapp/build_app.sh    # produces dist-app/Whisper Studio.app
 bash macapp/make_dmg.sh     # produces dist-app/WhisperStudio-<version>.dmg
 ```
 
-Downloads (Python runtime, llama-server, ffmpeg/ffprobe, node) are cached in
+Downloads (Python runtime, llama-server, ffmpeg, node) are cached in
 `build-app/downloads/` and stages are skipped when already done; re-runs are
 fast. Versions and checksums are pinned at the top of `build_app.sh`, except
 the ones shared with `setup.sh`: llama.cpp in `server/local/llama_pin.env`,
-ffmpeg/ffprobe in `macapp/ffmpeg_pin.env`, and the Node version in `.nvmrc`
+ffmpeg in `macapp/ffmpeg_pin.env`, and the Node version in `.nvmrc`
 (its checksum stays in `build_app.sh`).
 
 The bundle also ships the Playwright browsers for Live Preview (stage b2):
-`playwright install chromium` runs once with the standalone runtime into
-`build-app/pw-browsers/` (versions follow the `playwright` pin in
+`playwright install --only-shell chromium` runs once with the standalone
+runtime into `build-app/pw-browsers/` (versions follow the `playwright` pin in
 `requirements.txt`; a bump re-installs the matching builds automatically and
 prunes stale ones), and the cache is copied to `Resources/pw-browsers/`. This
-covers full Chrome for Testing, the Chrome Headless Shell build (the binary
-a `headless=True` launch actually executes), and Playwright's small ffmpeg,
-so Live Preview works offline with zero runtime downloads. Size impact:
-~540 MB uncompressed in the .app, roughly 250 MB after DMG compression.
-The browsers add ~18 Mach-O files to the signing stage.
+covers the Chrome Headless Shell build (the binary a `headless=True` launch
+executes) and Playwright's small ffmpeg, not full Chrome for Testing, which
+nothing launches. Live Preview works offline with zero runtime downloads.
+Size impact: ~195 MB uncompressed in the .app, roughly 85 MB after DMG
+compression.
 
 The compiled shell lives at `build-app/shell/WhisperStudio`; rebuild it alone
 with `bash macapp/shell/build_shell.sh`.
@@ -48,9 +48,9 @@ cwd = `Contents/Resources/backend` and this environment:
 | `WHISPER_BIN_DIR` | `Contents/Resources/bin` (the shell puts it first on PATH) |
 | `WHISPER_LLAMA_SERVER_PATH` | `Resources/bin/llama-server` |
 | `WHISPER_FFMPEG_PATH` | `Resources/bin/ffmpeg` |
-| `WHISPER_FFPROBE_PATH` | `Resources/bin/ffprobe` |
 | `WHISPER_NODE_PATH` | `Resources/bin/node` |
 | `PLAYWRIGHT_BROWSERS_PATH` | `Resources/pw-browsers` (bundled Chromium for Live Preview; inherited by preview workers, so no runtime browser download ever happens) |
+| `PLAYWRIGHT_NODEJS_PATH` | `Resources/bin/node` (the Playwright driver runs on the bundled node; the bundle leaves out Playwright's own copy) |
 | `WHISPER_PARENT_PID` | the shell's own pid, so the backend shuts itself down when the shell dies without a signal |
 | `PATH` | `Resources/bin` prepended to the inherited PATH |
 | `PYTHONUNBUFFERED` | `1` |

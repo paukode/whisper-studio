@@ -2,7 +2,7 @@
 # Whisper Studio: macOS app bundle assembler.
 #
 # Builds dist-app/Whisper Studio.app: frontend, standalone Python runtime,
-# Playwright Chromium (Live Preview), llama-server, ffmpeg/ffprobe, node, the
+# Playwright Chromium (Live Preview), llama-server, ffmpeg, node, the
 # JS/TS code tools (code-tools/), the compiled Swift shell, and signs
 # everything. Idempotent: downloads are cached
 # in build-app/downloads/ and completed stages are skipped on re-runs.
@@ -32,14 +32,13 @@ PYTHON_SHA256="aa2a054f5e04bde63ae199e3bb6bbb634e457423efd294842deeb1299e7e5932"
 LLAMA_ASSET="llama-${LLAMA_TAG}-bin-macos-arm64.tar.gz"
 LLAMA_URL="https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_TAG}/${LLAMA_ASSET}"
 
-# ffmpeg/ffprobe: the build in macapp/ffmpeg_pin.env, which setup.sh installs
+# ffmpeg: the build in macapp/ffmpeg_pin.env, which setup.sh installs
 # for a source checkout too.
 # shellcheck source=ffmpeg_pin.env
 . "$(dirname "${BASH_SOURCE[0]}")/ffmpeg_pin.env"
 # codesign_retry: signing that survives an unanswered timestamp request.
 . "$(dirname "${BASH_SOURCE[0]}")/sign_retry.sh"
 FFMPEG_ZIP_URL="${FFMPEG_BASE_URL}/ffmpeg.zip"
-FFPROBE_ZIP_URL="${FFMPEG_BASE_URL}/ffprobe.zip"
 
 # Node.js official arm64 macOS build (only bin/node is bundled). The version is
 # the one in .nvmrc, which setup.sh installs into the venv too; NODE_SHA256 is
@@ -239,22 +238,22 @@ substep "removing packages requirements.txt no longer needs"
 # Stage b2: Playwright browsers (Live Preview)
 # ---------------------------------------------------------------------------
 # server/preview drives chromium.launch(headless=True); on the pinned
-# playwright this executes the chromium-headless-shell build, and `playwright
-# install chromium` ships the full Chrome for Testing build (plus playwright's
-# small ffmpeg) alongside it. Installing the plain `chromium` target therefore
-# covers everything the preview needs, with zero downloads at app runtime.
-# The versioned install dirs come from playwright's own dry-run, so a
+# playwright this executes the chromium-headless-shell build, so `playwright
+# install --only-shell chromium` installs that build (plus playwright's small
+# ffmpeg) and not the full Chrome for Testing build, which nothing launches.
+# That covers everything the preview needs, with zero downloads at app
+# runtime. The versioned install dirs come from playwright's own dry-run, so a
 # requirements.txt playwright bump automatically re-installs the matching
-# browser build on the next run.
+# browser build on the next run, and the prune below removes the rest.
 
-log "[b2] Playwright browsers (chromium + headless shell, for Live Preview)"
+log "[b2] Playwright browser (chromium headless shell, for Live Preview)"
 PW_BROWSERS_DIR="$BUILD_DIR/pw-browsers"
 mkdir -p "$PW_BROWSERS_DIR"
 PW_EXPECTED_DIRS="$(PLAYWRIGHT_BROWSERS_PATH="$PW_BROWSERS_DIR" \
-    "$PY_BIN" -m playwright install --dry-run chromium \
+    "$PY_BIN" -m playwright install --dry-run --only-shell chromium \
     | sed -n 's/^[[:space:]]*Install location:[[:space:]]*//p')"
 [[ -n "$PW_EXPECTED_DIRS" ]] \
-    || die "playwright install --dry-run chromium reported no install locations"
+    || die "playwright install --dry-run --only-shell chromium reported no install locations"
 
 pw_dirs_complete() {
     local d
@@ -267,13 +266,14 @@ pw_dirs_complete() {
 if pw_dirs_complete; then
     substep "already installed: $(echo "$PW_EXPECTED_DIRS" | xargs -n1 basename | tr '\n' ' ')"
 else
-    substep "playwright install chromium (into $PW_BROWSERS_DIR)"
-    PLAYWRIGHT_BROWSERS_PATH="$PW_BROWSERS_DIR" "$PY_BIN" -m playwright install chromium
+    substep "playwright install --only-shell chromium (into $PW_BROWSERS_DIR)"
+    PLAYWRIGHT_BROWSERS_PATH="$PW_BROWSERS_DIR" "$PY_BIN" -m playwright install --only-shell chromium
     pw_dirs_complete || die "playwright browser install incomplete under $PW_BROWSERS_DIR"
 fi
 
-# Prune builds a previous playwright version left behind, so the bundle only
-# ships the revisions the pinned playwright actually launches.
+# Prune builds a previous playwright version (or an earlier full chromium
+# install) left behind, so the bundle only ships what the pinned playwright
+# actually launches.
 for existing in "$PW_BROWSERS_DIR"/*/; do
     [[ -d "$existing" ]] || continue
     keep=0
@@ -294,33 +294,37 @@ log "[c] llama-server ($LLAMA_TAG)"
 LLAMA_DIR="$BUILD_DIR/llama"
 LLAMA_BIN_DIR="$LLAMA_DIR/bin"
 download "$LLAMA_URL" "$DL_DIR/$LLAMA_ASSET" "$LLAMA_SHA256"
-# The stamp names the build in bin/, so a new pin re-extracts instead of
-# reusing the previous build's binary.
-if [[ -x "$LLAMA_BIN_DIR/llama-server" && "$(cat "$LLAMA_DIR/.tag" 2>/dev/null)" == "$LLAMA_TAG" ]]; then
+# The stamp names the build in bin/ and the rule for which files it keeps, so
+# a new pin (or a new rule) re-extracts instead of reusing the previous files.
+LLAMA_STAMP="$LLAMA_TAG llama-server files only"
+if [[ -x "$LLAMA_BIN_DIR/llama-server" && "$(cat "$LLAMA_DIR/.tag" 2>/dev/null)" == "$LLAMA_STAMP" ]]; then
     substep "already extracted: $LLAMA_BIN_DIR"
 else
     rm -rf "$LLAMA_DIR"
     mkdir -p "$LLAMA_DIR/src" "$LLAMA_BIN_DIR"
     tar -xzf "$DL_DIR/$LLAMA_ASSET" -C "$LLAMA_DIR/src"
-    # llama-server plus every dylib/metallib travel together (@rpath-relative).
+    # llama-server plus its dylibs/metallib travel together (@rpath-relative).
     # cp -RP keeps the versioned-symlink chains (libggml.dylib -> libggml.0.dylib
     # -> libggml.0.18.0.dylib) that the loader resolves; a plain -type f copy
-    # drops them and llama-server fails at dyld time.
+    # drops them and llama-server fails at dyld time. The other tools'
+    # libllama-*-impl.dylib files (bench, cli, quantize...) stay out:
+    # llama-server links only its own (setup.sh keeps the same files).
     find "$LLAMA_DIR/src" \( -type f -o -type l \) \
-        \( -name 'llama-server' -o -name '*.dylib' -o -name '*.metallib' \) \
+        \( -name 'llama-server' -o -name 'libllama-server-impl.dylib' -o -name '*.metallib' \
+           -o \( -name '*.dylib' ! -name '*-impl.dylib' \) \) \
         -exec cp -RP {} "$LLAMA_BIN_DIR/" \;
     [[ -f "$LLAMA_BIN_DIR/llama-server" ]] \
         || die "llama-server not found inside $LLAMA_ASSET"
     chmod +x "$LLAMA_BIN_DIR/llama-server"
     rm -rf "$LLAMA_DIR/src"
-    echo "$LLAMA_TAG" > "$LLAMA_DIR/.tag"
+    echo "$LLAMA_STAMP" > "$LLAMA_DIR/.tag"
 fi
 
 # ---------------------------------------------------------------------------
-# Stage d: ffmpeg / ffprobe (static arm64 release builds)
+# Stage d: ffmpeg (static arm64 release build)
 # ---------------------------------------------------------------------------
 
-log "[d] ffmpeg + ffprobe ($FFMPEG_BUILD_ID)"
+log "[d] ffmpeg ($FFMPEG_BUILD_ID)"
 FFMPEG_DIR="$BUILD_DIR/ffmpeg"
 # The stamp names the build, so a new pin unzips again instead of reusing the
 # previous binaries.
@@ -329,19 +333,16 @@ if [[ "$(cat "$FFMPEG_DIR/.tag" 2>/dev/null)" != "$FFMPEG_BUILD_ID" ]]; then
 fi
 mkdir -p "$FFMPEG_DIR"
 download "$FFMPEG_ZIP_URL" "$DL_DIR/ffmpeg-$FFMPEG_BUILD_ID.zip" "$FFMPEG_ZIP_SHA256"
-download "$FFPROBE_ZIP_URL" "$DL_DIR/ffprobe-$FFMPEG_BUILD_ID.zip" "$FFPROBE_ZIP_SHA256"
-for tool in ffmpeg ffprobe; do
-    if [[ ! -x "$FFMPEG_DIR/$tool" ]]; then
-        unzip -o -q "$DL_DIR/$tool-$FFMPEG_BUILD_ID.zip" -d "$FFMPEG_DIR"
-        [[ -f "$FFMPEG_DIR/$tool" ]] || die "$tool missing after unzip"
-        chmod +x "$FFMPEG_DIR/$tool"
-    fi
-    file "$FFMPEG_DIR/$tool" | grep -q 'Mach-O.*arm64' \
-        || die "$tool is not an arm64 Mach-O binary"
-    "$FFMPEG_DIR/$tool" -version >/dev/null 2>&1 \
-        || die "$tool failed to run ($tool -version)"
-    substep "$tool ok ($("$FFMPEG_DIR/$tool" -version 2>/dev/null | head -1 | cut -d' ' -f1-3))"
-done
+if [[ ! -x "$FFMPEG_DIR/ffmpeg" ]]; then
+    unzip -o -q "$DL_DIR/ffmpeg-$FFMPEG_BUILD_ID.zip" -d "$FFMPEG_DIR"
+    [[ -f "$FFMPEG_DIR/ffmpeg" ]] || die "ffmpeg missing after unzip"
+    chmod +x "$FFMPEG_DIR/ffmpeg"
+fi
+file "$FFMPEG_DIR/ffmpeg" | grep -q 'Mach-O.*arm64' \
+    || die "ffmpeg is not an arm64 Mach-O binary"
+"$FFMPEG_DIR/ffmpeg" -version >/dev/null 2>&1 \
+    || die "ffmpeg failed to run (ffmpeg -version)"
+substep "ffmpeg ok ($("$FFMPEG_DIR/ffmpeg" -version 2>/dev/null | head -1 | cut -d' ' -f1-3))"
 echo "$FFMPEG_BUILD_ID" > "$FFMPEG_DIR/.tag"
 
 # ---------------------------------------------------------------------------
@@ -398,15 +399,37 @@ cp "$MACAPP_DIR/icon/AppIcon.icns" "$RES_DIR/AppIcon.icns"
 # runtime .pyc writes to WHISPER_HOME via PYTHONPYCACHEPREFIX (a post-signing
 # write inside Resources/ would break the bundle seal), and with that prefix
 # set Python ignores in-tree __pycache__ anyway, they'd be dead weight.
+# Also left out, because nothing in the app uses them at run time:
+#   - the packages' own test folders (tests/ and test/ directories, which only
+#     site-packages has; a module file named tests.py, such as jinja2's,
+#     stays; two folders of type stubs named test, which the code editor's
+#     Python completion reads, are kept). The patterns avoid "**", which
+#     macOS's openrsync does not match;
+#   - C and C++ headers (python/include, torch/include, mlx/include): the app
+#     builds no extension and calls no torch.compile;
+#   - torch's protoc compiler;
+#   - pytest, a test-only pin in requirements.txt (with its iniconfig).
 substep "copying python runtime"
 rsync -a --delete --exclude '__pycache__/' --exclude '*.pyc' \
+    --include 'django-stubs/django-stubs/test/' --include 'braintree/braintree/test/' \
+    --exclude 'tests/' --exclude 'test/' \
+    --exclude '/include/' \
+    --exclude 'site-packages/torch/include/' --exclude 'site-packages/mlx/include/' \
+    --exclude 'site-packages/torch/bin/protoc*' \
+    --exclude 'site-packages/pytest/' --exclude 'site-packages/_pytest/' \
+    --exclude 'site-packages/pytest-*.dist-info/' --exclude 'site-packages/py.py' \
+    --exclude 'site-packages/iniconfig/' --exclude 'site-packages/iniconfig-*.dist-info/' \
+    --exclude '/bin/pytest' --exclude '/bin/py.test' \
     "$PY_DIR/" "$RES_DIR/python/"
 rm -f "$RES_DIR/python/.requirements.sha256"
-# SpeechRecognition (pulled in by markitdown's audio extra) ships prebuilt
-# FLAC encoders for every platform. The app transcribes with its own engines
-# and never calls them, and Apple's notary service rejects the macOS one
-# (built against an SDK older than 10.9), so they stay out of the bundle.
-rm -f "$RES_DIR"/python/lib/python3*/site-packages/speech_recognition/flac-*
+# Playwright ships its own node to run its driver. The bundle already has
+# bin/node, and the shell points PLAYWRIGHT_NODEJS_PATH at it, so the second
+# copy stays out.
+rm -f "$RES_DIR"/python/lib/python3*/site-packages/playwright/driver/node
+# magika (markitdown's file-type detector) installs a 27 MB command-line
+# binary next to the interpreter. markitdown uses the Python package and its
+# onnx model, never this binary.
+rm -f "$RES_DIR/python/bin/magika"
 
 # f.4b: Playwright browsers for Live Preview. The shell points the backend at
 # this directory via PLAYWRIGHT_BROWSERS_PATH, so the preview feature works
@@ -414,12 +437,14 @@ rm -f "$RES_DIR"/python/lib/python3*/site-packages/speech_recognition/flac-*
 substep "copying playwright browsers (pw-browsers)"
 rsync -a --delete "$PW_BROWSERS_DIR/" "$RES_DIR/pw-browsers/"
 
-# f.5: backend tree.
+# f.5: backend tree. The frontend's source maps (static/dist/**/*.map) stay
+# out: only a debugger reads them, and a source checkout keeps them.
 substep "copying backend (server/, static/, skills/, plugins/, docs/, configs)"
 mkdir -p "$RES_DIR/backend"
 rsync -a --delete \
     --exclude '__pycache__/' \
     --exclude '*.pyc' \
+    --exclude '*.map' \
     --exclude '.git' \
     --exclude 'tests/' \
     --exclude 'venv/' \
@@ -528,11 +553,12 @@ fi
 # ESLint and Prettier, else the bundled code-tools/ above, and the TypeScript
 # language server (server/code_tools; setup.sh parity: nodeenv puts node in
 # the venv).
-substep "copying bin/ (llama-server + dylibs/metallib, ffmpeg, ffprobe, node)"
-cp "$LLAMA_BIN_DIR"/* "$RES_DIR/bin/"
-cp "$FFMPEG_DIR/ffmpeg" "$FFMPEG_DIR/ffprobe" "$NODE_DIR/node" "$RES_DIR/bin/"
-chmod +x "$RES_DIR/bin/llama-server" "$RES_DIR/bin/ffmpeg" \
-         "$RES_DIR/bin/ffprobe" "$RES_DIR/bin/node"
+substep "copying bin/ (llama-server + dylibs/metallib, ffmpeg, node)"
+# -RP keeps the dylib symlinks as links: a plain cp follows them and ships each
+# library three times.
+cp -RP "$LLAMA_BIN_DIR"/ "$RES_DIR/bin/"
+cp "$FFMPEG_DIR/ffmpeg" "$NODE_DIR/node" "$RES_DIR/bin/"
+chmod +x "$RES_DIR/bin/llama-server" "$RES_DIR/bin/ffmpeg" "$RES_DIR/bin/node"
 
 # ruff and rg on the app's PATH (Resources/bin is prepended to it), so a
 # `ruff check` or an `rg` search the assistant runs in its shell finds the same
@@ -569,20 +595,6 @@ while IFS= read -r -d '' f; do
 done < <(find "$RES_DIR" -type f -print0)
 substep "signed $SIGNED Mach-O files"
 
-# Nested bundles (Chrome for Testing's .app, its .framework and its helper
-# apps) carry their own seal over their resources. Signing their binaries one
-# by one above breaks that seal, and the notary service rejects the browser,
-# so each bundle is signed again as a bundle, deepest first: a framework's
-# helper apps before the framework, the framework before its app.
-substep "signing nested bundles"
-NESTED=0
-while IFS=$'\t' read -r _ bundle; do
-    codesign_retry "${SIGN_ARGS[@]}" "$bundle" || die "signing failed: $bundle"
-    NESTED=$((NESTED + 1))
-done < <(find "$RES_DIR" -type d \( -name '*.app' -o -name '*.framework' -o -name '*.xpc' -o -name '*.appex' \) \
-    | awk -F/ '{ print NF "\t" $0 }' | sort -rn)
-substep "signed $NESTED nested bundles"
-
 substep "signing main executable"
 codesign_retry "${SIGN_ARGS[@]}" "$CONTENTS_DIR/MacOS/WhisperStudio" \
     || die "signing the main executable failed"
@@ -590,11 +602,7 @@ codesign_retry "${SIGN_ARGS[@]}" "$CONTENTS_DIR/MacOS/WhisperStudio" \
 substep "signing app bundle"
 codesign_retry "${SIGN_ARGS[@]}" "$APP_DIR" || die "signing the app bundle failed"
 
-codesign --verify "$APP_DIR" || die "codesign verification failed"
-while IFS= read -r bundle; do
-    codesign --verify --deep --strict "$bundle" \
-        || die "nested bundle signature invalid: $bundle"
-done < <(find "$RES_DIR" -type d -name '*.app' -prune)
+codesign --verify --deep --strict "$APP_DIR" || die "codesign verification failed"
 
 log "Done: $APP_DIR"
 substep "launch:      open \"$APP_DIR\""

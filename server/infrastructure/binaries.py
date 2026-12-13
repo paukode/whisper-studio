@@ -1,4 +1,4 @@
-"""Resolve the external binaries the server spawns (ffmpeg, ffprobe, node).
+"""Resolve the external binaries the server spawns (ffmpeg, node).
 
 llama-server has its own pinned resolver (server/local/llama_server.py).
 

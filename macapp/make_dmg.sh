@@ -50,10 +50,12 @@ if [[ "$SIGN_IDENTITY" == "-" && -f "$README_SRC" ]]; then
 fi
 
 echo "==> Creating $DMG_PATH"
+# ULMO (lzma) instead of UDZO (zlib level 1): about a third smaller for this
+# bundle. It needs macOS 10.15 or later to open, and the app needs 14.
 hdiutil create \
     -volname "Whisper Studio" \
     -srcfolder "$STAGING" \
-    -format UDZO \
+    -format ULMO \
     -ov \
     "$DMG_PATH"
 

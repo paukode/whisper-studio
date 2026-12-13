@@ -44,16 +44,17 @@ def is_playwright_importable() -> bool:
 
 @functools.lru_cache(maxsize=1)
 def _required_browser_dirs() -> tuple[str, ...]:
-    """Directory names (under the browsers root) of the Chromium builds the
+    """Directory names (under the browsers root) of the Chromium build the
     installed playwright version launches, read from playwright's own registry
     (``playwright/driver/package/browsers.json``).
 
     ``chromium.launch(headless=True)``, the only launch in server/preview,
     executes the *chromium-headless-shell* build on playwright 1.6x (verified:
-    removing that directory breaks the launch), and ``playwright install
-    chromium`` always installs the full chromium build alongside it. Require
-    both, at the exact pinned revision, so a stale cache left over from an
-    older playwright does not report ready and then fail at launch time.
+    removing that directory breaks the launch, and the launch works with no
+    full chromium build installed). setup.sh and the bundle install it alone
+    with ``playwright install --only-shell chromium``. Require it at the exact
+    pinned revision, so a stale cache left over from an older playwright does
+    not report ready and then fail at launch time.
 
     Returns an empty tuple when the registry cannot be read (unexpected
     playwright layout, logged with the path): then Chromium does not count as
@@ -65,7 +66,7 @@ def _required_browser_dirs() -> tuple[str, ...]:
     try:
         with open(registry_path, encoding="utf-8") as f:
             registry = json.load(f)
-        wanted = {"chromium", "chromium-headless-shell"}
+        wanted = {"chromium-headless-shell"}
         dirs = tuple(
             f"{b['name'].replace('-', '_')}-{b['revision']}"
             for b in registry.get("browsers", [])
@@ -87,8 +88,8 @@ def is_chromium_installed() -> bool:
     varies across Playwright versions and channels (e.g. newer downloads are
     branded "Google Chrome for Testing.app", not "Chromium.app"), but the
     marker file's presence and meaning is Playwright's own stable contract.
-    The set of required directories (full chromium + the headless shell that
-    ``headless=True`` actually executes) comes from playwright's own registry
+    The required directory (the headless shell that ``headless=True``
+    executes) comes from playwright's own registry
     at the exact pinned revisions; if that registry cannot be read, no build
     counts as installed (an older revision would report ready and then fail
     at launch)."""

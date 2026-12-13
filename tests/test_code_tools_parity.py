@@ -86,7 +86,7 @@ def test_both_installs_prune_what_requirements_txt_dropped():
 
 
 def test_a_source_install_puts_the_pinned_binaries_first_on_path():
-    # The Mac app prepends Resources/bin (llama-server, ffmpeg, ffprobe, node,
+    # The Mac app prepends Resources/bin (llama-server, ffmpeg, node,
     # ruff, rg); setup.sh prepends the same pinned copies.
     setup = _read("setup.sh")
     assert 'export PATH="$PWD/$FFMPEG_HOME:$PWD/$LLAMA_HOME/bin:$PATH"' in setup
