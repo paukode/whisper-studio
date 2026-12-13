@@ -171,15 +171,22 @@ def ensure_downloaded(key: str) -> str:
 def _ensure_downloaded(key: str) -> str:
     if is_mlx_model(key):
         return _ensure_mlx_downloaded(key)
+    from huggingface_hub import hf_hub_download
+
+    m = LOCAL_MODELS[key]
+    local_dir = os.path.join(MODELS_DIR, m["dir"])
+    # The vision projector first: the weight file is the installed sentinel,
+    # so a model never reads as installed while its projector is missing. An
+    # entry that gained a projector after its weights landed gets it here too.
+    projector = m.get("mmproj")
+    if projector and not os.path.exists(os.path.join(local_dir, projector)):
+        log.info("Downloading the vision projector %s for %s ...", projector, key)
+        hf_hub_download(repo_id=m["repo_id"], filename=projector, local_dir=local_dir)
     path = gguf_path(key)
     if os.path.exists(path):
         # Positive confirmation so "did it download or just load?" is obvious.
         log.info("Local model %s already present at %s, loading from disk.", key, path)
         return path
-    from huggingface_hub import hf_hub_download
-
-    m = LOCAL_MODELS[key]
-    local_dir = os.path.join(MODELS_DIR, m["dir"])
     from server.model_browser.compat import shard_filenames
 
     # llama-server is handed the FIRST shard and finds the rest by naming
@@ -196,6 +203,17 @@ def _ensure_downloaded(key: str) -> str:
         hf_hub_download(repo_id=m["repo_id"], filename=fn, local_dir=local_dir)
     log.info("Local model %s download complete.", key)
     return path
+
+
+def mmproj_path(key: str) -> str | None:
+    """The vision projector file of GGUF model ``key`` when its entry names one
+    and it is on disk, else None."""
+    m = LOCAL_MODELS.get(key) or {}
+    projector = m.get("mmproj")
+    if not projector or m.get("engine") == "mlx":
+        return None
+    path = os.path.join(MODELS_DIR, m["dir"], projector)
+    return path if os.path.exists(path) else None
 
 
 def _ensure_mlx_downloaded(key: str) -> str:

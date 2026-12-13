@@ -58,15 +58,28 @@ def _missing_marker(name: str) -> str:
 def render_attachment_blocks(
     attachment_ids: list[str],
     attachment_names: list[str] | None = None,
+    *,
+    model_key: str | None,
 ) -> tuple[list[str], list[dict]]:
-    """Render attachment ids into ``(text_parts, image_blocks)``.
+    """Render attachment ids into ``(text_parts, image_blocks)`` for the chat
+    model ``model_key``.
+
+    A model that sees images (every cloud model, an on-device model with a
+    vision projector, server/local/vision.py) gets each picture as an image
+    block and no OCR text: it reads the picture itself, and the OCR text
+    would repeat it. A text-only model gets no image block and the OCR text
+    in its place.
 
     Every attachment yields at least one text part (documents their content,
-    images a ``[Image: name]`` marker with any OCR text) so presence in a
-    rebuilt context is always detectable by filename marker — that is what
+    images a ``[Image: name]`` marker) so presence in a rebuilt context is
+    always detectable by filename marker, which is what
     ``ensure_attachments_present`` keys on. Unresolvable ids yield an explicit
     unavailability marker instead of silence.
     """
+    from server.local.vision import model_sees_images, video_frame_cap
+
+    sees_images = model_sees_images(model_key)
+    frame_cap = video_frame_cap(model_key)
     names = attachment_names or []
     attachment_texts: list[str] = []
     image_blocks: list[dict] = []
@@ -78,25 +91,26 @@ def render_attachment_blocks(
             attachment_texts.append(_missing_marker(name))
             continue
         if att["kind"] == "image":
-            image_blocks.append(
-                {
-                    "type": "image",
-                    "source": {
-                        "type": "base64",
-                        "media_type": att["media_type"],
-                        "data": att["data"],
-                    },
-                }
-            )
-            # Text-only models (some on-device models) can't read the pixels,
-            # so surface any OCR'd text as a sibling text part. Vision models
-            # still get the image block above. The marker is emitted even with
-            # no OCR text so the image's presence is detectable in the context.
+            marker = f"[Image: {att['filename']}]"
+            if sees_images:
+                image_blocks.append(
+                    {
+                        "type": "image",
+                        "source": {
+                            "type": "base64",
+                            "media_type": att["media_type"],
+                            "data": att["data"],
+                        },
+                    }
+                )
+                attachment_texts.append(marker)
+                continue
+            # A text-only model cannot read the pixels: the OCR text stands
+            # in for the picture. The marker is emitted even with no OCR text
+            # so the image's presence is detectable in the context.
             ocr_text = att.get("ocr_text")
             if ocr_text:
-                attachment_texts.append(
-                    f"[Image: {att['filename']} — transcribed text]\n{ocr_text}"
-                )
+                attachment_texts.append(f"[Image: {att['filename']}, transcribed text]\n{ocr_text}")
             else:
                 # No text was read. While Local mode keeps the image off the
                 # cloud reader, say so (rendered now, never stored as the
@@ -104,10 +118,14 @@ def render_attachment_blocks(
                 from server.extract.ocr import local_mode_note
 
                 note = local_mode_note()
-                marker = f"[Image: {att['filename']}]"
                 attachment_texts.append(f"{marker}\n{note}" if note else marker)
         elif att["kind"] == "document":
             doc_text = att["text"]
+            if sees_images and att.get("frames"):
+                # The model sees the frames: their OCR section would repeat them.
+                from server.extract.media import FRAME_TEXT_HEADING
+
+                doc_text = doc_text.split(f"\n\n{FRAME_TEXT_HEADING}\n\n", 1)[0]
             full_len = len(doc_text)
             if full_len > MAX_ATTACHMENT_CHARS:
                 # Lead with the heading outline + the first slice, and point
@@ -136,11 +154,13 @@ def render_attachment_blocks(
                     "with Python (pandas), never from the text above.]"
                 )
             attachment_texts.append(f"[File: {att['filename']}]\n{doc_text}")
-            # Video documents carry retained keyframes — surface them as image
-            # blocks so vision models can see the actual frames (hybrid video
-            # understanding), on top of the transcript + OCR text above. The
-            # sampler already bounds this to <= 20 frames per video.
-            for fr in att.get("frames", []):
+            # Video documents carry retained keyframes: a model that sees
+            # images gets them as image blocks on top of the transcript and
+            # frame text above. The sampler keeps at most 20 a video; an
+            # on-device model takes fewer (video_frame_cap).
+            if not sees_images:
+                continue
+            for fr in _spread(att.get("frames", []), frame_cap):
                 image_blocks.append(
                     {
                         "type": "image",
@@ -154,16 +174,29 @@ def render_attachment_blocks(
     return attachment_texts, image_blocks
 
 
-def rebuild_history_message(msg: dict) -> dict:
-    """A persisted history row → a prompt message, with any attachments the
-    row references re-injected ahead of the typed text (the same layout the
-    live attach turn produced)."""
+def _spread(frames: list, cap: int) -> list:
+    """At most ``cap`` of ``frames``, spread evenly over the video so the
+    kept frames still cover it from start to end."""
+    if len(frames) <= cap:
+        return frames
+    if cap <= 1:
+        return frames[:cap]
+    step = (len(frames) - 1) / (cap - 1)
+    return [frames[round(i * step)] for i in range(cap)]
+
+
+def rebuild_history_message(msg: dict, *, model_key: str | None) -> dict:
+    """A persisted history row → a prompt message for ``model_key``, with any
+    attachments the row references re-injected ahead of the typed text (the
+    same layout the live attach turn produced)."""
     role = msg.get("role", "user")
     content = msg.get("content", "")
     ids = msg.get("attachmentIds") or []
     if role != "user" or not ids or not isinstance(content, str):
         return {"role": role, "content": content}
-    texts, image_blocks = render_attachment_blocks(ids, msg.get("attachmentNames") or [])
+    texts, image_blocks = render_attachment_blocks(
+        ids, msg.get("attachmentNames") or [], model_key=model_key
+    )
     # Same layout as the live turn: text the user did not type adds no part.
     user_text = "\n\n".join([*texts, content] if content.strip() else texts) if texts else content
     if image_blocks:
@@ -195,7 +228,7 @@ def _message_text(msg: dict) -> str:
     return ""
 
 
-def ensure_attachments_present(messages: list, session_id: str) -> list:
+def ensure_attachments_present(messages: list, session_id: str, *, model_key: str | None) -> list:
     """Re-inject any session attachment whose content is no longer in the
     context (its attach-turn message was compacted away or fell off the
     frontend's history cap) as one leading user message.
@@ -223,7 +256,7 @@ def ensure_attachments_present(messages: list, session_id: str) -> list:
     ]
     if not missing:
         return messages
-    texts, image_blocks = render_attachment_blocks(missing)
+    texts, image_blocks = render_attachment_blocks(missing, model_key=model_key)
     if not texts and not image_blocks:
         return messages
     log.info(

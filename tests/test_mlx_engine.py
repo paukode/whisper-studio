@@ -248,7 +248,7 @@ def test_mlx_server_spawns_the_module_server_and_warms_up(monkeypatch, tmp_path)
     monkeypatch.setattr(mlx_server, "_wait_healthy", lambda port, proc, deadline: True)
     warmed: dict = {}
 
-    def fake_warmup(port, deadline):
+    def fake_warmup(port, deadline, model):
         warmed["port"] = port
         return None
 
@@ -287,7 +287,7 @@ def test_mlx_server_warmup_failure_stops_and_raises(monkeypatch, tmp_path):
     monkeypatch.setattr(runtime, "ensure_downloaded", lambda key: str(tmp_path / "d"))
     monkeypatch.setattr(mlx_server.subprocess, "Popen", lambda cmd, **kw: _FakeProc())
     monkeypatch.setattr(mlx_server, "_wait_healthy", lambda port, proc, deadline: True)
-    monkeypatch.setattr(mlx_server, "_warmup", lambda port, deadline: "boom")
+    monkeypatch.setattr(mlx_server, "_warmup", lambda port, deadline, model: "boom")
     with pytest.raises(RuntimeError, match="could not load"):
         mlx_server.ensure_serving("local_mlx")
     assert not mlx_server.is_running()
@@ -444,7 +444,8 @@ def test_mlx_arch_gate(monkeypatch):
     monkeypatch.setattr(engine_archs, "mlx_archs", lambda: frozenset({"qwen3", "gemma4"}))
     assert compat.mlx_arch_supported("qwen3")
     assert compat.mlx_arch_supported("Gemma4")
-    assert not compat.mlx_arch_supported("deepseek_v41")  # this mlx-lm lacks it
+    monkeypatch.setattr(engine_archs, "vlm_archs", lambda: frozenset())
+    assert not compat.mlx_arch_supported("deepseek_v41")  # neither engine has it
     assert not compat.mlx_arch_supported(None)
 
 

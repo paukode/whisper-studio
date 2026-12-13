@@ -100,7 +100,7 @@ def test_the_model_is_told_to_compute_from_the_file_not_the_sample(store, monkey
     monkeypatch.setattr(attachment_context, "_hot_cache", {})
     path = _save(store, "sheet", filename="sales.xlsx", text="[Large spreadsheet: ...]")
 
-    texts, _ = attachment_context.render_attachment_blocks(["sheet"])
+    texts, _ = attachment_context.render_attachment_blocks(["sheet"], model_key=None)
     body = texts[0]
     assert "[File: sales.xlsx]" in body, "filename marker drives re-injection"
     assert path in body
@@ -116,7 +116,7 @@ def test_documents_with_no_kept_bytes_render_unchanged(store, monkeypatch):
     monkeypatch.setattr(attachment_context, "_hot_cache", {})
     store.save_attachment("plain", {"kind": "document", "filename": "n.txt", "text": "hi"})
 
-    (body,), _ = attachment_context.render_attachment_blocks(["plain"])
+    (body,), _ = attachment_context.render_attachment_blocks(["plain"], model_key=None)
     assert body == "[File: n.txt]\nhi"
 
 

@@ -134,6 +134,18 @@ def _gguf_files(root: str) -> list[str]:
     return sorted(out)
 
 
+def _mmproj_files(root: str) -> list[str]:
+    """Complete vision projector files under ``root`` (paths relative to it)."""
+    out: list[str] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+        for name in filenames:
+            rel = os.path.relpath(os.path.join(dirpath, name), root)
+            if name.lower().endswith(".gguf") and compat.is_mmproj(rel):
+                out.append(rel)
+    return sorted(out)
+
+
 def _claimed() -> tuple[set[str], set[tuple[str, str]]]:
     """(whole folders owned by an entry, (folder, file) pairs owned by a GGUF
     entry). Static catalog entries (speech) own their top folder."""
@@ -186,11 +198,13 @@ def _orphans() -> list[tuple[str, dict]]:
         repo = rec[1]["repo_id"] if rec else _repo_from_dir(dir_name)
         if repo is None:
             continue
+        # A projector already on disk makes the adopted entry a vision one.
+        mmproj = compat.pick_mmproj(_mmproj_files(path))
         for filename in _gguf_files(path):
             if (dir_name, filename) in files:
                 continue
             if rec and filename == rec[1]["filename"]:
-                key, entry = install.build_recommended_entry(rec[0])
+                key, entry = install.build_recommended_entry(rec[0], mmproj=mmproj)
             else:
                 quant = compat.parse_quant(os.path.basename(filename))
                 if quant is None:
@@ -202,6 +216,7 @@ def _orphans() -> list[tuple[str, dict]]:
                     label=None,
                     n_ctx=None,
                     header_ctx=_header_ctx(os.path.join(path, filename)),
+                    mmproj=mmproj,
                 )
                 entry["dir"] = dir_name
             if key in taken:

@@ -240,10 +240,11 @@ def wire_model(key: str) -> str:
 
     mlx_lm maps the ``default_model`` sentinel to its ``--model`` path and
     treats ANY other name as a new repo/path to load, so sending the registry
-    key would make it try to download the key from the Hub. llama-server
+    key would make it try to download the key from the Hub. mlx_vlm gets its
+    own --model path (mlx_server.wire_model). llama-server
     serves a single pinned model and only echoes the name back.
     """
-    return mlx_server.WIRE_MODEL if engine_of(key) == "mlx" else key
+    return mlx_server.wire_model(key) if engine_of(key) == "mlx" else key
 
 
 def supports_tool_choice(key: str) -> bool:

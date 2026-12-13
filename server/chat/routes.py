@@ -1180,7 +1180,7 @@ async def chat_endpoint(request: Request):
         # earlier turn is still literally in the context now (attachments are
         # session state, not turn state).
         _visible_history = visible_chat_history(chat_history)
-        messages = [rebuild_history_message(msg) for msg in _visible_history]
+        messages = [rebuild_history_message(msg, model_key=model_key) for msg in _visible_history]
 
         # Resolve the @ mentions: MCP resources and other sessions go into the
         # message, and the agent types it names are asked for below
@@ -1196,7 +1196,7 @@ async def chat_endpoint(request: Request):
         # 30-day retention window; it must happen before the local/OpenAI dispatch
         # below so their tool paths see the files via the durable store.
         attachment_texts, image_blocks = render_attachment_blocks(
-            attachment_ids, body.get("attachment_names", [])
+            attachment_ids, body.get("attachment_names", []), model_key=model_key
         )
         _referenced_ids = collect_history_attachment_ids(_visible_history) + attachment_ids
         if _referenced_ids:
@@ -1361,7 +1361,7 @@ async def chat_endpoint(request: Request):
             # paused message list, which already carries whatever it carried.
             # Presence detection is by filename marker, so the live message we just
             # appended (and every rebuilt history row) is never duplicated.
-            messages = ensure_attachments_present(messages, session_id)
+            messages = ensure_attachments_present(messages, session_id, model_key=model_key)
             if skipped_cards:
                 messages = resume_with_message(messages, skipped_cards, paused)
 
@@ -1429,7 +1429,7 @@ async def chat_endpoint(request: Request):
         # does not stop the turn here: the request goes out with the cleared
         # history, and a prompt the provider then rejects goes to the overflow
         # rescue in runner.py, which fails closed.
-        messages = limit_tool_pictures(messages)
+        messages = limit_tool_pictures(messages, model_key)
         if estimate_message_size(messages, model_key) > thresholds_for(model_key)[0]:
             _status("Compacting conversation history...")
             messages = await compact_messages_with_claude(
@@ -1437,7 +1437,7 @@ async def chat_endpoint(request: Request):
             )
             # Compaction can summarize an attach-turn message away; restore any
             # session attachment that no longer appears in the context.
-            messages = ensure_attachments_present(messages, session_id)
+            messages = ensure_attachments_present(messages, session_id, model_key=model_key)
 
         # Final safety net: drop any orphaned tool_use/tool_result blocks left by an
         # interrupted turn or a compaction that split a pair. Bedrock rejects the

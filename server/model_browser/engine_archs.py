@@ -121,3 +121,32 @@ def mlx_archs() -> frozenset[str]:
     except Exception as e:
         log.warning("Could not read the mlx-lm model types in %s: %s", package_dir, e)
         return frozenset()
+
+
+@functools.lru_cache(maxsize=4)
+def _vlm_archs_of(package_dir: str, mtime_ns: int) -> frozenset[str]:
+    models_dir = os.path.join(package_dir, "models")
+    modules = {
+        name
+        for name in os.listdir(models_dir)
+        if not name.startswith(("_", "."))
+        and os.path.isfile(os.path.join(models_dir, name, "__init__.py"))
+    }
+    remapped = {
+        k for k, v in _remapping(os.path.join(package_dir, "utils.py")).items() if v in modules
+    }
+    return frozenset(modules | remapped)
+
+
+def vlm_archs() -> frozenset[str]:
+    """Every config ``model_type`` the installed mlx-vlm serves (vision MLX
+    models); empty when mlx-vlm is not installed."""
+    spec = importlib.util.find_spec("mlx_vlm")
+    if spec is None or not spec.submodule_search_locations:
+        return frozenset()
+    package_dir = list(spec.submodule_search_locations)[0]
+    try:
+        return _vlm_archs_of(package_dir, os.stat(os.path.join(package_dir, "models")).st_mtime_ns)
+    except Exception as e:
+        log.warning("Could not read the mlx-vlm model types in %s: %s", package_dir, e)
+        return frozenset()
