@@ -2,7 +2,7 @@
 # Whisper Studio: macOS app bundle assembler.
 #
 # Builds dist-app/Whisper Studio.app: frontend, standalone Python runtime,
-# Playwright Chromium (Live Preview), llama-server, ffmpeg/ffprobe, node, the
+# Playwright Chromium (Live Preview), llama-server, ffmpeg, node, the
 # JS/TS code tools (code-tools/), the compiled Swift shell, and signs
 # everything. Idempotent: downloads are cached
 # in build-app/downloads/ and completed stages are skipped on re-runs.
@@ -32,14 +32,13 @@ PYTHON_SHA256="aa2a054f5e04bde63ae199e3bb6bbb634e457423efd294842deeb1299e7e5932"
 LLAMA_ASSET="llama-${LLAMA_TAG}-bin-macos-arm64.tar.gz"
 LLAMA_URL="https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_TAG}/${LLAMA_ASSET}"
 
-# ffmpeg/ffprobe: the build in macapp/ffmpeg_pin.env, which setup.sh installs
+# ffmpeg: the build in macapp/ffmpeg_pin.env, which setup.sh installs
 # for a source checkout too.
 # shellcheck source=ffmpeg_pin.env
 . "$(dirname "${BASH_SOURCE[0]}")/ffmpeg_pin.env"
 # codesign_retry: signing that survives an unanswered timestamp request.
 . "$(dirname "${BASH_SOURCE[0]}")/sign_retry.sh"
 FFMPEG_ZIP_URL="${FFMPEG_BASE_URL}/ffmpeg.zip"
-FFPROBE_ZIP_URL="${FFMPEG_BASE_URL}/ffprobe.zip"
 
 # Node.js official arm64 macOS build (only bin/node is bundled). The version is
 # the one in .nvmrc, which setup.sh installs into the venv too; NODE_SHA256 is
@@ -322,10 +321,10 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Stage d: ffmpeg / ffprobe (static arm64 release builds)
+# Stage d: ffmpeg (static arm64 release build)
 # ---------------------------------------------------------------------------
 
-log "[d] ffmpeg + ffprobe ($FFMPEG_BUILD_ID)"
+log "[d] ffmpeg ($FFMPEG_BUILD_ID)"
 FFMPEG_DIR="$BUILD_DIR/ffmpeg"
 # The stamp names the build, so a new pin unzips again instead of reusing the
 # previous binaries.
@@ -334,19 +333,16 @@ if [[ "$(cat "$FFMPEG_DIR/.tag" 2>/dev/null)" != "$FFMPEG_BUILD_ID" ]]; then
 fi
 mkdir -p "$FFMPEG_DIR"
 download "$FFMPEG_ZIP_URL" "$DL_DIR/ffmpeg-$FFMPEG_BUILD_ID.zip" "$FFMPEG_ZIP_SHA256"
-download "$FFPROBE_ZIP_URL" "$DL_DIR/ffprobe-$FFMPEG_BUILD_ID.zip" "$FFPROBE_ZIP_SHA256"
-for tool in ffmpeg ffprobe; do
-    if [[ ! -x "$FFMPEG_DIR/$tool" ]]; then
-        unzip -o -q "$DL_DIR/$tool-$FFMPEG_BUILD_ID.zip" -d "$FFMPEG_DIR"
-        [[ -f "$FFMPEG_DIR/$tool" ]] || die "$tool missing after unzip"
-        chmod +x "$FFMPEG_DIR/$tool"
-    fi
-    file "$FFMPEG_DIR/$tool" | grep -q 'Mach-O.*arm64' \
-        || die "$tool is not an arm64 Mach-O binary"
-    "$FFMPEG_DIR/$tool" -version >/dev/null 2>&1 \
-        || die "$tool failed to run ($tool -version)"
-    substep "$tool ok ($("$FFMPEG_DIR/$tool" -version 2>/dev/null | head -1 | cut -d' ' -f1-3))"
-done
+if [[ ! -x "$FFMPEG_DIR/ffmpeg" ]]; then
+    unzip -o -q "$DL_DIR/ffmpeg-$FFMPEG_BUILD_ID.zip" -d "$FFMPEG_DIR"
+    [[ -f "$FFMPEG_DIR/ffmpeg" ]] || die "ffmpeg missing after unzip"
+    chmod +x "$FFMPEG_DIR/ffmpeg"
+fi
+file "$FFMPEG_DIR/ffmpeg" | grep -q 'Mach-O.*arm64' \
+    || die "ffmpeg is not an arm64 Mach-O binary"
+"$FFMPEG_DIR/ffmpeg" -version >/dev/null 2>&1 \
+    || die "ffmpeg failed to run (ffmpeg -version)"
+substep "ffmpeg ok ($("$FFMPEG_DIR/ffmpeg" -version 2>/dev/null | head -1 | cut -d' ' -f1-3))"
 echo "$FFMPEG_BUILD_ID" > "$FFMPEG_DIR/.tag"
 
 # ---------------------------------------------------------------------------
@@ -536,13 +532,12 @@ fi
 # ESLint and Prettier, else the bundled code-tools/ above, and the TypeScript
 # language server (server/code_tools; setup.sh parity: nodeenv puts node in
 # the venv).
-substep "copying bin/ (llama-server + dylibs/metallib, ffmpeg, ffprobe, node)"
+substep "copying bin/ (llama-server + dylibs/metallib, ffmpeg, node)"
 # -RP keeps the dylib symlinks as links: a plain cp follows them and ships each
 # library three times.
 cp -RP "$LLAMA_BIN_DIR"/ "$RES_DIR/bin/"
-cp "$FFMPEG_DIR/ffmpeg" "$FFMPEG_DIR/ffprobe" "$NODE_DIR/node" "$RES_DIR/bin/"
-chmod +x "$RES_DIR/bin/llama-server" "$RES_DIR/bin/ffmpeg" \
-         "$RES_DIR/bin/ffprobe" "$RES_DIR/bin/node"
+cp "$FFMPEG_DIR/ffmpeg" "$NODE_DIR/node" "$RES_DIR/bin/"
+chmod +x "$RES_DIR/bin/llama-server" "$RES_DIR/bin/ffmpeg" "$RES_DIR/bin/node"
 
 # ruff and rg on the app's PATH (Resources/bin is prepended to it), so a
 # `ruff check` or an `rg` search the assistant runs in its shell finds the same

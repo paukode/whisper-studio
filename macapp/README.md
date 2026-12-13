@@ -12,11 +12,11 @@ bash macapp/build_app.sh    # produces dist-app/Whisper Studio.app
 bash macapp/make_dmg.sh     # produces dist-app/WhisperStudio-<version>.dmg
 ```
 
-Downloads (Python runtime, llama-server, ffmpeg/ffprobe, node) are cached in
+Downloads (Python runtime, llama-server, ffmpeg, node) are cached in
 `build-app/downloads/` and stages are skipped when already done; re-runs are
 fast. Versions and checksums are pinned at the top of `build_app.sh`, except
 the ones shared with `setup.sh`: llama.cpp in `server/local/llama_pin.env`,
-ffmpeg/ffprobe in `macapp/ffmpeg_pin.env`, and the Node version in `.nvmrc`
+ffmpeg in `macapp/ffmpeg_pin.env`, and the Node version in `.nvmrc`
 (its checksum stays in `build_app.sh`).
 
 The bundle also ships the Playwright browsers for Live Preview (stage b2):
@@ -48,7 +48,6 @@ cwd = `Contents/Resources/backend` and this environment:
 | `WHISPER_BIN_DIR` | `Contents/Resources/bin` (the shell puts it first on PATH) |
 | `WHISPER_LLAMA_SERVER_PATH` | `Resources/bin/llama-server` |
 | `WHISPER_FFMPEG_PATH` | `Resources/bin/ffmpeg` |
-| `WHISPER_FFPROBE_PATH` | `Resources/bin/ffprobe` |
 | `WHISPER_NODE_PATH` | `Resources/bin/node` |
 | `PLAYWRIGHT_BROWSERS_PATH` | `Resources/pw-browsers` (bundled Chromium for Live Preview; inherited by preview workers, so no runtime browser download ever happens) |
 | `PLAYWRIGHT_NODEJS_PATH` | `Resources/bin/node` (the Playwright driver runs on the bundled node; the bundle leaves out Playwright's own copy) |

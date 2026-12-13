@@ -3,7 +3,7 @@ set -e
 
 # Installs and starts Whisper Studio from this checkout, with the same pieces
 # the Mac app bundles (macapp/build_app.sh): Python 3.13 with requirements.txt,
-# the Playwright browser, llama-server, ffmpeg/ffprobe, Node, the JS/TS code
+# the Playwright browser, llama-server, ffmpeg, Node, the JS/TS code
 # tools (code-tools/) and the always-on speech models, plus the capture helper
 # the Mac app's shell provides. The app opens in your default browser. Only the
 # parts of the Mac app's own window (Apple translation, the title bar) are not
@@ -315,10 +315,12 @@ if ! command -v aws >/dev/null 2>&1; then
     echo "  Run 'aws configure' to set your access keys + Bedrock region."
 fi
 
-# ── ffmpeg / ffprobe ───────────────────────────────────────────────────────
-# The same static arm64 builds the Mac app bundles (macapp/ffmpeg_pin.env),
+# ── ffmpeg ─────────────────────────────────────────────────────────────────
+# The same static arm64 build the Mac app bundles (macapp/ffmpeg_pin.env),
 # installed into vendor/ffmpeg and handed to the server through the same
-# WHISPER_FFMPEG_PATH / WHISPER_FFPROBE_PATH variables the app sets.
+# WHISPER_FFMPEG_PATH variable the app sets. The stamp names the build and
+# what vendor/ffmpeg holds (ffmpeg only), so a folder from an older layout is
+# installed again.
 . macapp/ffmpeg_pin.env
 FFMPEG_HOME="vendor/ffmpeg"
 
@@ -338,14 +340,14 @@ install_ffmpeg_tool() {
     "$FFMPEG_HOME/$tool" -version >/dev/null 2>&1
 }
 
-if [ "$(cat "$FFMPEG_HOME/.build" 2>/dev/null)" = "$FFMPEG_BUILD_ID" ] \
-    && [ -x "$FFMPEG_HOME/ffmpeg" ] && [ -x "$FFMPEG_HOME/ffprobe" ]; then
+FFMPEG_STAMP="$FFMPEG_BUILD_ID ffmpeg only"
+if [ "$(cat "$FFMPEG_HOME/.build" 2>/dev/null)" = "$FFMPEG_STAMP" ] \
+    && [ -x "$FFMPEG_HOME/ffmpeg" ]; then
     echo "ffmpeg $FFMPEG_BUILD_ID present at $FFMPEG_HOME."
 else
     rm -rf "$FFMPEG_HOME"
     run_quiet "Installing ffmpeg $FFMPEG_BUILD_ID into $FFMPEG_HOME" install_ffmpeg_tool ffmpeg "$FFMPEG_ZIP_SHA256"
-    run_quiet "Installing ffprobe $FFMPEG_BUILD_ID into $FFMPEG_HOME" install_ffmpeg_tool ffprobe "$FFPROBE_ZIP_SHA256"
-    echo "$FFMPEG_BUILD_ID" > "$FFMPEG_HOME/.build"
+    echo "$FFMPEG_STAMP" > "$FFMPEG_HOME/.build"
 fi
 
 # ── Capture helper ─────────────────────────────────────────────────────────
@@ -527,9 +529,8 @@ fi
 # The binaries the server spawns, pinned the way the Mac app pins its bundled
 # copies (macapp/shell/main.swift). llama-server is found in vendor/llama.
 export WHISPER_FFMPEG_PATH="$PWD/$FFMPEG_HOME/ffmpeg"
-export WHISPER_FFPROBE_PATH="$PWD/$FFMPEG_HOME/ffprobe"
 export WHISPER_NODE_PATH="$PWD/$VENV_DIR/bin/node"
-# The Mac app puts its bin/ (llama-server, ffmpeg, ffprobe, node, ruff) first on
+# The Mac app puts its bin/ (llama-server, ffmpeg, node, ruff) first on
 # PATH. Do the same with these copies: a library that runs a bare "ffmpeg"
 # (mlx_whisper reading an audio or video file) and the assistant's commands
 # then find the pinned builds. node and ruff are in the venv's bin/, already

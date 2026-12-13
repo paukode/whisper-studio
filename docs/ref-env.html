@@ -301,13 +301,13 @@ HOST=0.0.0.0 PORT=8080 python -m server.main</code></pre></div>
         </tr>
         <tr>
           <td><code>WHISPER_LLAMA_SERVER_PATH</code>, <code>WHISPER_FFMPEG_PATH</code>,
-            <code>WHISPER_FFPROBE_PATH</code>, <code>WHISPER_NODE_PATH</code></td>
+            <code>WHISPER_NODE_PATH</code></td>
           <td>llama-server: <code class="path">vendor/llama/bin/llama-server</code> (from
             <code>setup.sh</code>), never one from <code>PATH</code>. The others: resolved from
             <code>PATH</code></td>
-          <td>Explicit paths to the four pinned binaries: llama-server, ffmpeg, ffprobe and Node. The
-            Mac app sets all four to its own bundled copies, and <code>setup.sh</code> sets ffmpeg,
-            ffprobe and Node to the copies it installs, so neither needs them installed on the machine.
+          <td>Explicit paths to the three pinned binaries: llama-server, ffmpeg and Node. The
+            Mac app sets all three to its own bundled copies, and <code>setup.sh</code> sets ffmpeg
+            and Node to the copies it installs, so neither needs them installed on the machine.
             See the environment contract in <code class="path">macapp/README.md</code>.</td>
         </tr>
       </tbody>
