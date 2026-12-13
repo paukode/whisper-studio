@@ -399,8 +399,24 @@ cp "$MACAPP_DIR/icon/AppIcon.icns" "$RES_DIR/AppIcon.icns"
 # runtime .pyc writes to WHISPER_HOME via PYTHONPYCACHEPREFIX (a post-signing
 # write inside Resources/ would break the bundle seal), and with that prefix
 # set Python ignores in-tree __pycache__ anyway, they'd be dead weight.
+# Also left out, because nothing in the app uses them at run time:
+#   - the packages' own test folders (tests/ and test/ directories, which only
+#     site-packages has; a module file named tests.py, such as jinja2's,
+#     stays). The patterns avoid "**", which macOS's openrsync does not match;
+#   - C and C++ headers (python/include, torch/include, mlx/include): the app
+#     builds no extension and calls no torch.compile;
+#   - torch's protoc compiler;
+#   - pytest, a test-only pin in requirements.txt (with its iniconfig).
 substep "copying python runtime"
 rsync -a --delete --exclude '__pycache__/' --exclude '*.pyc' \
+    --exclude 'tests/' --exclude 'test/' \
+    --exclude '/include/' \
+    --exclude 'site-packages/torch/include/' --exclude 'site-packages/mlx/include/' \
+    --exclude 'site-packages/torch/bin/protoc*' \
+    --exclude 'site-packages/pytest/' --exclude 'site-packages/_pytest/' \
+    --exclude 'site-packages/pytest-*.dist-info/' --exclude 'site-packages/py.py' \
+    --exclude 'site-packages/iniconfig/' --exclude 'site-packages/iniconfig-*.dist-info/' \
+    --exclude '/bin/pytest' --exclude '/bin/py.test' \
     "$PY_DIR/" "$RES_DIR/python/"
 rm -f "$RES_DIR/python/.requirements.sha256"
 # Playwright ships its own node to run its driver. The bundle already has
@@ -418,12 +434,14 @@ rm -f "$RES_DIR/python/bin/magika"
 substep "copying playwright browsers (pw-browsers)"
 rsync -a --delete "$PW_BROWSERS_DIR/" "$RES_DIR/pw-browsers/"
 
-# f.5: backend tree.
+# f.5: backend tree. The frontend's source maps (static/dist/**/*.map) stay
+# out: only a debugger reads them, and a source checkout keeps them.
 substep "copying backend (server/, static/, skills/, plugins/, docs/, configs)"
 mkdir -p "$RES_DIR/backend"
 rsync -a --delete \
     --exclude '__pycache__/' \
     --exclude '*.pyc' \
+    --exclude '*.map' \
     --exclude '.git' \
     --exclude 'tests/' \
     --exclude 'venv/' \
