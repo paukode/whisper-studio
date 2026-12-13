@@ -251,10 +251,10 @@ def test_every_pressure_trigger_goes_to_the_summary(monkeypatch):
 def test_too_many_tool_pictures_are_cleared_in_one_large_step():
     data = picture(64, 64)
     under = screenshot_turn(data, pairs=compaction.MAX_TOOL_PICTURES)
-    assert compaction.limit_tool_pictures(under) is under
+    assert compaction.limit_tool_pictures(under, None) is under
     over = screenshot_turn(data, pairs=compaction.MAX_TOOL_PICTURES + 1)
     original = deepcopy(over)
-    out = compaction.limit_tool_pictures(over)
+    out = compaction.limit_tool_pictures(over, None)
     assert over == original
     left = compaction._tool_picture_slots(out)
     assert len(left) == compaction.KEEP_TOOL_PICTURES
@@ -262,7 +262,7 @@ def test_too_many_tool_pictures_are_cleared_in_one_large_step():
     assert out[-1] == over[-1] and out[0] == over[0]
     assert compaction.sanitize_tool_pairs(out) == out
     # The next rounds do not change the history again until the limit.
-    assert compaction.limit_tool_pictures(out) is out
+    assert compaction.limit_tool_pictures(out, None) is out
 
 
 def test_a_held_summary_leaves_the_history_untouched_in_later_rounds(monkeypatch):

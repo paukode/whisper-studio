@@ -14,6 +14,7 @@ the gate with no change here.
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 
@@ -318,8 +319,34 @@ def shard_filenames(filename: str) -> list[str]:
 
 
 def is_mmproj(filename: str) -> bool:
-    """A vision projector (mmproj) file, not a chat model on its own, hidden."""
+    """A vision projector (mmproj) file. It is not a chat model on its own, so
+    the quant picker hides it; an install fetches it next to the weights
+    (pick_mmproj) so llama-server can load it with ``--mmproj``."""
     return "mmproj" in filename.lower()
+
+
+# The projector precision to prefer when a repo ships several. The projector
+# is small next to the weights, and a quantized projector reads images worse.
+_MMPROJ_ORDER = ("F16", "BF16", "F32", "Q8_0")
+
+
+def pick_mmproj(files: list[tuple[str, int]] | list[str]) -> str | None:
+    """The vision projector to install with a GGUF model of this repo, or None
+    when the repo ships none. ``files`` is the repo's listing, as
+    ``[(filename, size)]`` or plain filenames. F16 first, then BF16, F32 and
+    Q8_0; with none of those, the largest projector."""
+    found: list[tuple[str, int]] = []
+    for f in files:
+        name, size = (f, 0) if isinstance(f, str) else (f[0], int(f[1] or 0))
+        if name.lower().endswith(".gguf") and is_mmproj(name):
+            found.append((name, size))
+    if not found:
+        return None
+    for tag in _MMPROJ_ORDER:
+        for name, _size in sorted(found):
+            if re.search(rf"(?:^|[-_.]){tag}(?=[-_.])", os.path.basename(name), re.IGNORECASE):
+                return name
+    return max(found, key=lambda f: (f[1], f[0]))[0]
 
 
 # An "mtp" token bounded by a delimiter or a path separator: Unsloth ships the

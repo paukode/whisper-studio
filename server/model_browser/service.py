@@ -275,6 +275,7 @@ def install_model(
         label=label,
         n_ctx=n_ctx,
         header_ctx=meta.context_length,
+        mmproj=compat.pick_mmproj(hf_client.repo_files(repo_id)),
     )
     return _finalize_install(key, entry)
 
@@ -320,7 +321,10 @@ def install_recommended(key: str) -> dict:
 
     if key not in RECOMMENDED_LOCAL_MODELS:
         raise InstallError(f"{key!r} is not a recommended model.")
-    reg_key, entry = install.build_recommended_entry(key)
+    rec = RECOMMENDED_LOCAL_MODELS[key]
+    reg_key, entry = install.build_recommended_entry(
+        key, mmproj=compat.pick_mmproj(hf_client.repo_files(rec["repo_id"]))
+    )
     return _finalize_install(reg_key, entry)
 
 

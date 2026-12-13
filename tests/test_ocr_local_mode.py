@@ -99,12 +99,16 @@ def test_local_mode_image_attachment_says_why_it_has_no_text(set_mode, cloud_rea
     assert A.attachments[aid]["ocr_text"] == ""
     assert attachment_store.get_attachment(aid)["ocr_text"] == ""
 
-    texts, images = render_attachment_blocks([aid])
-    assert images and texts == [f"[Image: photo.png]\n{ocr.local_mode_note()}"]
+    # The note is for a text-only model: one that sees images gets the picture.
+    from server.local import vision
+
+    monkeypatch.setattr(vision, "model_sees_images", lambda key: False)
+    texts, images = render_attachment_blocks([aid], model_key="local_text")
+    assert not images and texts == [f"[Image: photo.png]\n{ocr.local_mode_note()}"]
     assert "transcribed text" not in texts[0]
     # The note belongs to the mode, not the image: gone once cloud is allowed.
     set_mode("hybrid")
-    assert render_attachment_blocks([aid])[0] == ["[Image: photo.png]"]
+    assert render_attachment_blocks([aid], model_key="local_text")[0] == ["[Image: photo.png]"]
 
 
 @pytest.mark.parametrize("mode", MODES)

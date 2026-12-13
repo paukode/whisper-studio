@@ -126,15 +126,19 @@ def _tool_picture_slots(messages: list) -> list[tuple[list, int]]:
     return slots
 
 
-def limit_tool_pictures(messages: list) -> list:
-    """The history with at most MAX_TOOL_PICTURES pictures from tools. Under
-    the limit the same list comes back; over it, a copy whose oldest tool
-    pictures are markers. Pictures the user attached stay."""
-    if len(_tool_picture_slots(messages)) <= MAX_TOOL_PICTURES:
+def limit_tool_pictures(messages: list, model_key: str | None) -> list:
+    """The history with at most MAX_TOOL_PICTURES pictures from tools (half
+    of it, and half kept, for an on-device model: server/local/vision.py).
+    Under the limit the same list comes back; over it, a copy whose oldest
+    tool pictures are markers. Pictures the user attached stay."""
+    from server.local.vision import local_share
+
+    if len(_tool_picture_slots(messages)) <= local_share(model_key, MAX_TOOL_PICTURES):
         return messages
+    keep = local_share(model_key, KEEP_TOOL_PICTURES)
     messages = deepcopy(messages)
     slots = _tool_picture_slots(messages)
-    for parts, i in slots[: len(slots) - KEEP_TOOL_PICTURES]:
+    for parts, i in slots[: len(slots) - keep]:
         parts[i] = {"type": "text", "text": PICTURE_CLEARED}
     return messages
 

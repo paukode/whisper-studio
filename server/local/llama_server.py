@@ -73,7 +73,9 @@ _lock = threading.Lock()
 # coalesce: the first loads, the rest re-check and reuse it.
 _load_lock = threading.Lock()
 _proc: subprocess.Popen | None = None
-_state: dict = {"key": None, "port": None, "n_ctx": None}
+# ``vision``: what the running server said about images in /props, or None
+# before it answered (server/local/vision.py reads it).
+_state: dict = {"key": None, "port": None, "n_ctx": None, "vision": None}
 _log_path: str | None = None
 
 
@@ -187,6 +189,33 @@ def base_url() -> str | None:
         return f"http://{_HOST}:{_state['port']}"
 
 
+def resident_vision() -> tuple[str, bool] | None:
+    """(key, sees images) for the running server once /props answered, else None."""
+    with _lock:
+        if _proc is None or _proc.poll() is not None or _state["vision"] is None:
+            return None
+        return _state["key"], bool(_state["vision"])
+
+
+def _probe_vision(port: int) -> bool:
+    """Whether the server at ``port`` takes images: ``modalities.vision`` in
+    its /props answer, which is true only when a projector loaded. An answer
+    that cannot be read counts as no vision, so no image is sent to a server
+    that would reject it."""
+    import json
+    import urllib.error
+    import urllib.request
+
+    try:
+        with urllib.request.urlopen(f"http://{_HOST}:{port}/props", timeout=10) as r:
+            props = json.loads(r.read().decode("utf-8", errors="replace"))
+    except (urllib.error.URLError, OSError, TimeoutError, ValueError) as e:
+        log.warning("llama-server /props could not be read (%s); images are not sent.", e)
+        return False
+    modalities = props.get("modalities") if isinstance(props, dict) else None
+    return bool(isinstance(modalities, dict) and modalities.get("vision"))
+
+
 def log_tail(lines: int = 40) -> str:
     """Last lines of the subprocess log, used to explain a failed start."""
     if not _log_path or not os.path.exists(_log_path):
@@ -203,7 +232,7 @@ def stop() -> None:
     global _proc
     with _lock:
         proc, _proc = _proc, None
-        _state.update(key=None, port=None, n_ctx=None)
+        _state.update(key=None, port=None, n_ctx=None, vision=None)
     if proc is None or proc.poll() is not None:
         return
     log.info("Stopping llama-server (pid %s).", proc.pid)
@@ -353,6 +382,9 @@ def ensure_serving(key: str, n_ctx: int | None = None) -> str:
         os.makedirs(os.path.join(MODELS_DIR, ".logs"), exist_ok=True)
         log_path = os.path.join(MODELS_DIR, ".logs", f"llama-server-{key}.log")
         caps = _cache_cap_args(model_path, target_ctx)
+        from server.local.vision import projector_to_load
+
+        projector = projector_to_load(key)
         cmd = [
             exe,
             "--model",
@@ -382,6 +414,9 @@ def ensure_serving(key: str, n_ctx: int | None = None) -> str:
             "auto",
             # Prompt cache and checkpoints sized to the fit budget (see cache_caps).
             *caps,
+            # The vision projector, when the entry has one on disk and the
+            # user did not turn vision off (server/local/vision.py).
+            *(["--mmproj", projector] if projector else []),
         ]
         # Last, so an override in the environment wins over the flags above.
         extra = os.environ.get("WHISPER_LLAMA_SERVER_ARGS", "").split()
@@ -420,7 +455,11 @@ def ensure_serving(key: str, n_ctx: int | None = None) -> str:
             raise RuntimeError(
                 f"llama-server failed to become ready for {key}. Last log lines:\n{tail}"
             )
-        log.info("llama-server ready for %s on port %d.", key, port)
+        vision = _probe_vision(port)
+        with _lock:
+            if _proc is proc:
+                _state["vision"] = vision
+        log.info("llama-server ready for %s on port %d (vision: %s).", key, port, vision)
         return f"http://{_HOST}:{port}"
 
 

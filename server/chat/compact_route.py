@@ -34,7 +34,9 @@ async def compact_session(session_id: str, request: Request):
         raise HTTPException(400, "history (a list) and model are required.")
     if not isinstance(note, str) or len(note) > MAX_NOTE_CHARS:
         raise HTTPException(400, f"The note must be text of at most {MAX_NOTE_CHARS} characters.")
-    messages = [rebuild_history_message(m) for m in visible_chat_history(history)]
+    messages = [
+        rebuild_history_message(m, model_key=model_key) for m in visible_chat_history(history)
+    ]
     if not messages:
         raise HTTPException(400, "There is nothing to compact yet.")
     try:

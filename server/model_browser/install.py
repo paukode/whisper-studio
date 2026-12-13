@@ -85,8 +85,14 @@ def build_entry(
     label: str | None,
     n_ctx: int | None,
     header_ctx: int | None,
+    mmproj: str | None = None,
 ) -> tuple[str, dict]:
     """(key, chat_models entry) for a browsed model, the exact hand-config shape.
+
+    ``mmproj`` is the repo's vision projector (compat.pick_mmproj), or None. An
+    entry with one is downloaded with it and served with ``--mmproj``; whether
+    the model then sees images is read from the running server
+    (server/local/vision.py).
 
     Defaults, all overridable in the config editor afterwards:
       * ``supports_tools`` True only at or above ``AGENTIC_MIN_PARAMS_B`` (or when
@@ -108,6 +114,8 @@ def build_entry(
         "dir": _dir_name(repo_id),
         "ctx": resolve_ctx(n_ctx, header_ctx),
     }
+    if mmproj:
+        entry["mmproj"] = mmproj
     return key, entry
 
 
@@ -176,7 +184,7 @@ def is_local_model(key: str) -> bool:
     return isinstance(meta.get(key), dict) and bool(meta[key].get("is_local"))
 
 
-def build_recommended_entry(key: str) -> tuple[str, dict]:
+def build_recommended_entry(key: str, mmproj: str | None = None) -> tuple[str, dict]:
     """(key, chat_models entry) for a curated Discover recommendation. Keyed by
     its canonical registry key (``local_gemma`` etc.) so the summarization
     defaults that reference that key keep working once it is installed. Raises
@@ -194,6 +202,8 @@ def build_recommended_entry(key: str) -> tuple[str, dict]:
         "dir": rec["dir"],
         "ctx": int(rec.get("ctx") or 32768),
     }
+    if mmproj:
+        entry["mmproj"] = mmproj
     return key, entry
 
 

@@ -52,6 +52,10 @@ VIDEO_EXTENSIONS = {".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v"}
 
 _SR = 16000  # mlx-whisper / ECAPA both expect 16 kHz mono
 _FRAME_INTERVAL_SEC = 10  # baseline cadence: one frame every N seconds (short clips)
+# The heading of the frames' OCR section, always the last section of a video's
+# text. A model that sees the frames gets the text without it
+# (server/chat/attachment_context.py).
+FRAME_TEXT_HEADING = "# On-screen text from sampled frames"
 _MAX_FRAMES = 20  # never retain/OCR more than this many frames per video
 # Retained frames are sized for readable OCR: 1288px long edge at JPEG q82 keeps
 # on-screen text legible to the model while staying well under the per-image cap.
@@ -93,7 +97,7 @@ def extract_media(content: bytes, ext: str, filename: str) -> tuple[str, list[di
                 log.warning("frame sampling failed for %s: %s", filename, e)
                 notes, frames = f"[On-screen text unavailable: {e}]", []
             if notes:
-                sections.append("# On-screen text from sampled frames\n\n" + notes)
+                sections.append(f"{FRAME_TEXT_HEADING}\n\n{notes}")
         return "\n\n".join(sections), frames
     except Exception as e:
         log.warning("media extraction failed for %s: %s", filename, e)
