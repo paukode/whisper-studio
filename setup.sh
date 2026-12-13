@@ -444,10 +444,13 @@ install_llama_server() {
     tar -xzf "$tmp/$LLAMA_ASSET" -C "$tmp/src" || { rm -rf "$tmp"; return 1; }
     rm -rf "$LLAMA_HOME"
     mkdir -p "$LLAMA_HOME/bin"
-    # llama-server plus every dylib/metallib travel together (@rpath-relative);
-    # cp -RP keeps the versioned-symlink chains the loader resolves.
+    # llama-server plus its dylibs/metallib travel together (@rpath-relative);
+    # cp -RP keeps the versioned-symlink chains the loader resolves. The other
+    # tools' libllama-*-impl.dylib files (bench, cli, quantize...) stay out:
+    # llama-server links only its own.
     find "$tmp/src" \( -type f -o -type l \) \
-        \( -name 'llama-server' -o -name '*.dylib' -o -name '*.metallib' \) \
+        \( -name 'llama-server' -o -name 'libllama-server-impl.dylib' -o -name '*.metallib' \
+           -o \( -name '*.dylib' ! -name '*-impl.dylib' \) \) \
         -exec cp -RP {} "$LLAMA_HOME/bin/" \;
     rm -rf "$tmp"
     [ "$(llama_server_build "$LLAMA_HOME/bin/llama-server")" = "${LLAMA_TAG#b}" ]

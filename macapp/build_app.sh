@@ -294,26 +294,30 @@ log "[c] llama-server ($LLAMA_TAG)"
 LLAMA_DIR="$BUILD_DIR/llama"
 LLAMA_BIN_DIR="$LLAMA_DIR/bin"
 download "$LLAMA_URL" "$DL_DIR/$LLAMA_ASSET" "$LLAMA_SHA256"
-# The stamp names the build in bin/, so a new pin re-extracts instead of
-# reusing the previous build's binary.
-if [[ -x "$LLAMA_BIN_DIR/llama-server" && "$(cat "$LLAMA_DIR/.tag" 2>/dev/null)" == "$LLAMA_TAG" ]]; then
+# The stamp names the build in bin/ and the rule for which files it keeps, so
+# a new pin (or a new rule) re-extracts instead of reusing the previous files.
+LLAMA_STAMP="$LLAMA_TAG llama-server files only"
+if [[ -x "$LLAMA_BIN_DIR/llama-server" && "$(cat "$LLAMA_DIR/.tag" 2>/dev/null)" == "$LLAMA_STAMP" ]]; then
     substep "already extracted: $LLAMA_BIN_DIR"
 else
     rm -rf "$LLAMA_DIR"
     mkdir -p "$LLAMA_DIR/src" "$LLAMA_BIN_DIR"
     tar -xzf "$DL_DIR/$LLAMA_ASSET" -C "$LLAMA_DIR/src"
-    # llama-server plus every dylib/metallib travel together (@rpath-relative).
+    # llama-server plus its dylibs/metallib travel together (@rpath-relative).
     # cp -RP keeps the versioned-symlink chains (libggml.dylib -> libggml.0.dylib
     # -> libggml.0.18.0.dylib) that the loader resolves; a plain -type f copy
-    # drops them and llama-server fails at dyld time.
+    # drops them and llama-server fails at dyld time. The other tools'
+    # libllama-*-impl.dylib files (bench, cli, quantize...) stay out:
+    # llama-server links only its own (setup.sh keeps the same files).
     find "$LLAMA_DIR/src" \( -type f -o -type l \) \
-        \( -name 'llama-server' -o -name '*.dylib' -o -name '*.metallib' \) \
+        \( -name 'llama-server' -o -name 'libllama-server-impl.dylib' -o -name '*.metallib' \
+           -o \( -name '*.dylib' ! -name '*-impl.dylib' \) \) \
         -exec cp -RP {} "$LLAMA_BIN_DIR/" \;
     [[ -f "$LLAMA_BIN_DIR/llama-server" ]] \
         || die "llama-server not found inside $LLAMA_ASSET"
     chmod +x "$LLAMA_BIN_DIR/llama-server"
     rm -rf "$LLAMA_DIR/src"
-    echo "$LLAMA_TAG" > "$LLAMA_DIR/.tag"
+    echo "$LLAMA_STAMP" > "$LLAMA_DIR/.tag"
 fi
 
 # ---------------------------------------------------------------------------
@@ -529,7 +533,9 @@ fi
 # language server (server/code_tools; setup.sh parity: nodeenv puts node in
 # the venv).
 substep "copying bin/ (llama-server + dylibs/metallib, ffmpeg, ffprobe, node)"
-cp "$LLAMA_BIN_DIR"/* "$RES_DIR/bin/"
+# -RP keeps the dylib symlinks as links: a plain cp follows them and ships each
+# library three times.
+cp -RP "$LLAMA_BIN_DIR"/ "$RES_DIR/bin/"
 cp "$FFMPEG_DIR/ffmpeg" "$FFMPEG_DIR/ffprobe" "$NODE_DIR/node" "$RES_DIR/bin/"
 chmod +x "$RES_DIR/bin/llama-server" "$RES_DIR/bin/ffmpeg" \
          "$RES_DIR/bin/ffprobe" "$RES_DIR/bin/node"
