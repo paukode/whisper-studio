@@ -297,7 +297,7 @@ def _install_mlx_model(repo_id: str, label: str | None = None, n_ctx: int | None
     if not compat.mlx_arch_supported(model_type):
         raise InstallError(
             f"{repo_id} reports model_type {model_type!r}, which the bundled "
-            "mlx-lm engine cannot run. It was not installed."
+            "mlx-lm and mlx-vlm engines cannot run. It was not installed."
         )
 
     key, entry = install.build_mlx_entry(

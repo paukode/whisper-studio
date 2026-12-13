@@ -182,9 +182,91 @@ def test_the_loaded_server_answer_wins(monkeypatch, tmp_path):
     assert vision.model_sees_images("k") is False
 
 
-def test_mlx_models_read_text_only(monkeypatch, tmp_path):
-    _models(monkeypatch, tmp_path, {"dir": "d", "engine": "mlx", "vision": True})
+def _mlx_snapshot(monkeypatch, tmp_path, config: dict, entry=None):
+    import json
+
+    from server.local import mlx_server
+
+    _models(monkeypatch, tmp_path, {"dir": "d", "engine": "mlx", **(entry or {})})
+    (tmp_path / "d").mkdir(exist_ok=True)
+    (tmp_path / "d" / "config.json").write_text(json.dumps(config))
+    monkeypatch.setattr(runtime, "is_downloaded", lambda key: True)
+    monkeypatch.setattr(runtime, "mlx_dir", lambda key: str(tmp_path / "d"))
+    monkeypatch.setattr(mlx_server, "vlm_available", lambda: True)
+    monkeypatch.setattr(mlx_server, "resident_vision", lambda: None)
+    return mlx_server
+
+
+def test_mlx_vision_snapshot_sees_images(monkeypatch, tmp_path):
+    _mlx_snapshot(monkeypatch, tmp_path, {"model_type": "gemma4", "vision_config": {}})
+    assert vision.model_sees_images("k") is True
+
+
+def test_mlx_text_snapshot_reads_text_only(monkeypatch, tmp_path):
+    _mlx_snapshot(monkeypatch, tmp_path, {"model_type": "qwen3"})
     assert vision.model_sees_images("k") is False
+
+
+def test_mlx_vision_needs_mlx_vlm_and_the_flag(monkeypatch, tmp_path):
+    mlx_server = _mlx_snapshot(
+        monkeypatch, tmp_path, {"vision_config": {}}, entry={"vision": False}
+    )
+    assert vision.model_sees_images("k") is False
+    _mlx_snapshot(monkeypatch, tmp_path, {"vision_config": {}})
+    monkeypatch.setattr(mlx_server, "vlm_available", lambda: False)
+    assert vision.model_sees_images("k") is False
+
+
+def test_mlx_loaded_server_answer_wins(monkeypatch, tmp_path):
+    mlx_server = _mlx_snapshot(monkeypatch, tmp_path, {"vision_config": {}})
+    monkeypatch.setattr(mlx_server, "resident_vision", lambda: ("k", False))
+    assert vision.model_sees_images("k") is False
+
+
+def test_mlx_vision_model_starts_mlx_vlm_and_sends_its_path(monkeypatch, tmp_path):
+    import subprocess
+
+    mlx_server = _mlx_snapshot(monkeypatch, tmp_path, {"vision_config": {}})
+    from server.local import registry
+    from server.local import runtime as rt
+
+    monkeypatch.setattr(registry, "local_models", lambda: {"k": {"ctx": 4096}})
+    monkeypatch.setattr(rt, "ensure_downloaded", lambda key: str(tmp_path / "d"))
+    monkeypatch.setattr(rt, "requested_n_ctx", lambda: None)
+    monkeypatch.setattr(mlx_server, "ensure_available", lambda: None)
+    started, warmed = [], []
+
+    class _Proc:
+        pid = 1
+
+        def poll(self):
+            return None
+
+    monkeypatch.setattr(subprocess, "Popen", lambda cmd, **kw: started.append(cmd) or _Proc())
+    monkeypatch.setattr(mlx_server, "_wait_healthy", lambda *a: True)
+    monkeypatch.setattr(mlx_server, "_wait_vlm_ready", lambda *a: None)
+    monkeypatch.setattr(mlx_server, "_warmup", lambda port, dl, model: warmed.append(model))
+    monkeypatch.setattr(mlx_server, "stop", lambda: None)
+    monkeypatch.setattr(mlx_server, "_proc", None)
+    mlx_server.ensure_serving("k")
+    try:
+        assert started[0][1:3] == ["-m", "mlx_vlm.server"]
+        assert warmed == [str(tmp_path / "d")]
+        assert mlx_server.wire_model() == str(tmp_path / "d")
+        assert mlx_server._state["vision"] is True and mlx_server._state["key"] == "k"
+    finally:
+        mlx_server._state.update(key=None, port=None, vlm=False, vision=False, model_dir=None)
+        mlx_server._proc = None
+
+
+def test_mlx_vision_model_types_are_offered_in_discover(monkeypatch):
+    from server.model_browser import engine_archs
+
+    monkeypatch.setattr(engine_archs, "mlx_archs", lambda: frozenset({"qwen3"}))
+    monkeypatch.setattr(engine_archs, "vlm_archs", lambda: frozenset({"qwen2_5_vl"}))
+    assert compat.mlx_arch_supported("qwen2_5_vl")
+    assert compat.mlx_arch_supported("qwen3")
+    assert not compat.mlx_arch_supported("unknown")
 
 
 @pytest.mark.parametrize(
@@ -265,3 +347,16 @@ def test_download_fetches_the_projector_before_the_weights(monkeypatch, tmp_path
     order.clear()
     runtime._ensure_downloaded("k")
     assert order == ["mmproj.gguf"]
+
+
+def test_text_type_only_mlx_vlm_knows_is_served_by_it_without_vision(monkeypatch, tmp_path):
+    from server.model_browser import engine_archs
+
+    _mlx_snapshot(monkeypatch, tmp_path, {"model_type": "deepseek_v41"})
+    monkeypatch.setattr(engine_archs, "mlx_archs", lambda: frozenset({"qwen3"}))
+    monkeypatch.setattr(engine_archs, "vlm_archs", lambda: frozenset({"deepseek_v41"}))
+    d = str(tmp_path / "d")
+    assert vision.mlx_uses_vlm("k", d) is True
+    assert vision.model_sees_images("k") is False
+    _mlx_snapshot(monkeypatch, tmp_path, {"model_type": "qwen3"})
+    assert vision.mlx_uses_vlm("k", d) is False

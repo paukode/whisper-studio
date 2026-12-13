@@ -11,8 +11,10 @@ when three signals agree:
   3. the load: once that server is up, its /props ``modalities.vision``
      answer wins over the file check (llama_server.resident_vision).
 
-MLX models are served by ``mlx_lm server``, which reads text only, so they
-never see images.
+An MLX model sees images when its snapshot is a vision model (config.json has
+``vision_config``) and mlx-vlm is installed: it is then served by
+``mlx_vlm.server`` instead of ``mlx_lm server`` (mlx_sees_images). Once
+loaded, what it was started as decides (mlx_server.resident_vision).
 """
 
 from __future__ import annotations
@@ -36,14 +38,52 @@ def projector_to_load(key: str) -> str | None:
 def local_sees_images(key: str) -> bool:
     """Whether on-device model ``key`` reads the pictures it is sent."""
     entry = _entry(key)
-    if entry.get("engine") == "mlx" or entry.get("vision") is False:
+    if entry.get("vision") is False:
         return False
+    if entry.get("engine") == "mlx":
+        from server.local import mlx_server
+
+        resident = mlx_server.resident_vision()
+        if resident is not None and resident[0] == key:
+            return resident[1]
+        from server.local.runtime import is_downloaded, mlx_dir
+
+        return is_downloaded(key) and mlx_sees_images(key, mlx_dir(key))
     from server.local import llama_server
 
     probed = llama_server.resident_vision()
     if probed is not None and probed[0] == key:
         return probed[1]
     return projector_to_load(key) is not None
+
+
+def mlx_sees_images(key: str, model_dir: str) -> bool:
+    """Whether MLX model ``key`` reads pictures: a vision snapshot, mlx-vlm
+    installed, and vision not turned off in its entry."""
+    from server.local import mlx_server
+
+    return (
+        _entry(key).get("vision") is not False
+        and mlx_server.vlm_available()
+        and mlx_server.is_vision_snapshot(model_dir)
+    )
+
+
+def mlx_uses_vlm(key: str, model_dir: str) -> bool:
+    """Whether MLX model ``key`` is served by mlx_vlm: it reads pictures, or
+    its model type is one only mlx-vlm serves (Discover offers both kinds)."""
+    if mlx_sees_images(key, model_dir):
+        return True
+    from server.local import mlx_server
+    from server.model_browser import engine_archs
+
+    kind = mlx_server.model_type(model_dir)
+    return (
+        bool(kind)
+        and mlx_server.vlm_available()
+        and kind not in engine_archs.mlx_archs()
+        and kind in engine_archs.vlm_archs()
+    )
 
 
 def model_sees_images(model_key: str | None) -> bool:

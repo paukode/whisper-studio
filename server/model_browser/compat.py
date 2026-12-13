@@ -247,9 +247,12 @@ _MLX_QUANT_RE = re.compile(
 
 
 def mlx_arch_supported(model_type: str | None) -> bool:
-    """True when a repo's config ``model_type`` is one the installed mlx-lm
-    serves."""
-    return bool(model_type) and model_type.strip().lower() in engine_archs.mlx_archs()
+    """True when a repo's config ``model_type`` is one the installed mlx-lm or
+    mlx-vlm (vision models) serves."""
+    if not model_type:
+        return False
+    kind = model_type.strip().lower()
+    return kind in engine_archs.mlx_archs() or kind in engine_archs.vlm_archs()
 
 
 def parse_mlx_quant(repo_id: str) -> str | None:
