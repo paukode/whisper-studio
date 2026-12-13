@@ -14,6 +14,7 @@ import { openEventChannel, useActiveChatStore } from '@/stores/sessionRuntimes';
 import { initRecordingControllerEvents } from '@/services/recordingController';
 import { syncWorkspaceStatus } from '@/services/workspaceConnection';
 import { Sidebar } from './Sidebar';
+import { SidebarResizeHandle } from './SidebarResizeHandle';
 import { Header } from './Header';
 import { AppStatusBar } from './AppStatusBar';
 import { Splitter } from './Splitter';
@@ -316,6 +317,7 @@ const AppShell: React.FC = () => {
     <div className="app">
       {/* Sessions Sidebar */}
       <Sidebar collapsed={sidebarCollapsed} />
+      <SidebarResizeHandle collapsed={sidebarCollapsed} />
 
       {/* Mobile drawer scrim. Below ~900px the sidebar floats over the app as
         * a drawer instead of taking a fixed column; this dims and captures

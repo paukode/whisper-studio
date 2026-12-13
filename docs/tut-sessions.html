@@ -213,19 +213,43 @@
     <p>To move a session to a different folder, or to no folder, open the row menu of the session
       and click <b>Move to</b>.</p>
 
-    <h3 id="dates">The two dates of a session</h3>
-    <p>Each session row shows two dates, for example "Last message Today 4:43 PM" and "Created
-      Dec 9, 9:00 AM":</p>
+    <h3 id="dates">The session row and its dates</h3>
+    <p>Each session row has one line: the title and a short date, for example "4:43 PM",
+      "Yesterday" or "Dec 9". The short date is the date that the list sorts by. When you sort by
+      Name, the row shows the Last message date. A pin icon shows before the title of a pinned
+      session.</p>
+    <p>Put the pointer on a row to see all the data of the session:</p>
     <ul>
       <li><b>Last message</b> is the date and time of the newest message from you or from the
         assistant. Only a new message changes it. A rename, a pin, a model change, an archive or
         a click on the session does not change it.</li>
       <li><b>Created</b> is the date and time when the session started. It does not change.</li>
+      <li>The number of messages in the session.</li>
     </ul>
-    <p>The date that the list sorts by shows in the normal text color. The other date is gray. When
-      you sort by Name, the two dates are gray. A session with no message from you or from the
-      assistant shows "No messages yet". A session with only other entries, for example the
-      results of scheduled runs, shows "No chat messages yet".</p>
+    <p>A session with no message from you or from the assistant shows "No messages yet". A session
+      with only other entries, for example the results of scheduled runs, shows "No chat messages
+      yet". These sessions show the Created date in the row.</p>
+
+    <h3 id="pane-width">Change the width of the session pane</h3>
+    <ol class="steps">
+      <li>
+        <h4>Increase or decrease the width</h4>
+        <p>Drag the right edge of the session pane. The width is 200 px to 480 px. The edge stops
+          at 200 px.</p>
+      </li>
+      <li>
+        <h4>Close the pane</h4>
+        <p>Continue to drag the edge to the left. When the pointer is less than 100 px from the
+          left side of the pane, the pane closes. This is the same as <kbd>Cmd</kbd> <kbd>B</kbd>.
+          To open the pane again in the same drag, move the pointer back to the right.</p>
+      </li>
+      <li>
+        <h4>Open the pane</h4>
+        <p>Drag from the left edge of the window to the right, or press <kbd>Cmd</kbd>
+          <kbd>B</kbd>. The pane opens at the width that you selected last.</p>
+      </li>
+    </ol>
+    <p>The app keeps the width of the pane when you restart it.</p>
 
     <h3 id="sort">Sort the list</h3>
     <p>The sort button is next to the <b>Conversations</b> heading. The button shows the sort key

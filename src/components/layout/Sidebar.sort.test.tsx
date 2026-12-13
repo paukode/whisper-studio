@@ -5,6 +5,7 @@ import { useSessionStore } from '@/stores/sessionStore';
 import { DEFAULT_DIRECTIONS, useSessionPaneStore } from '@/stores/sessionPaneStore';
 import { useUIStore } from '@/stores/uiStore';
 import { Sidebar } from './Sidebar';
+import { formatSessionShortTime } from '@/utils/sessionDates';
 
 vi.mock('@/api/cron', () => ({ fetchRecentRuns: vi.fn(() => Promise.resolve({ runs: [] })) }));
 
@@ -62,32 +63,45 @@ beforeEach(() => {
 });
 
 describe('Sidebar rows', () => {
-  it('shows Last message and Created on every row, the sort key in the normal color', () => {
+  const row = (container: HTMLElement) => container.querySelector<HTMLElement>('.session-item')!;
+  const time = (container: HTMLElement) => row(container).querySelector('.session-item-time')!.textContent;
+
+  it('is one line that ends with the short date the list sorts by', () => {
     const { container } = renderSidebar();
-    const row = container.querySelector('.session-item')!;
-    const dates = [...row.querySelectorAll('.session-item-date')];
-    expect(dates.map((d) => d.textContent)).toEqual([
+    // beta: last message today, created 30 days ago.
+    expect(row(container).querySelectorAll('.session-item-line')).toHaveLength(1);
+    expect(time(container)).toBe(formatSessionShortTime(ago(0)));
+    act(() => useSessionPaneStore.getState().setSortKey('created'));
+    const first = row(container).querySelector('.session-item-title')!.textContent!;
+    const created = useSessionStore.getState().sessions.find((s) => s.id === first)!.createdAt;
+    expect(time(container)).toBe(formatSessionShortTime(created));
+    act(() => useSessionPaneStore.getState().setSortKey('name'));
+    expect(time(container)).toBe(formatSessionShortTime(ago(5)));
+  });
+
+  it('keeps both dates and the count in the tooltip', () => {
+    const { container } = renderSidebar();
+    expect(row(container).title.split('\n')).toEqual([
       expect.stringMatching(/^Last message Today /),
       expect.stringMatching(/^Created /),
+      '2 messages',
     ]);
-    expect(dates.map((d) => d.classList.contains('is-key'))).toEqual([true, false]);
-    act(() => useSessionPaneStore.getState().setSortKey('created'));
-    const after = [...container.querySelector('.session-item')!.querySelectorAll('.session-item-date')];
-    expect(after.map((d) => d.classList.contains('is-key'))).toEqual([false, true]);
   });
 
-  it('says so when a session has no message', () => {
+  it('says so when a session has no message, and shows its Created date', () => {
     useSessionStore.setState({ sessions: [summary('quiet', { chatCount: 0, lastMessageAt: '' })] });
     const { container } = renderSidebar();
-    expect(container.querySelector('.session-item-meta')!.textContent).toContain('No messages yet');
+    expect(row(container).title.split('\n')[0]).toBe('No messages yet');
+    expect(time(container)).toBe(formatSessionShortTime(ago(10)));
   });
 
-  it('shows both dates when the session has rows but no chat message (the cron inbox)', () => {
+  it('marks a pinned session that has rows but no chat message (the cron inbox)', () => {
     useSessionStore.setState({ sessions: [summary('inbox', { chatCount: 12, lastMessageAt: '', pinned: true })] });
     const { container } = renderSidebar();
-    const dates = [...container.querySelector('.session-item')!.querySelectorAll('.session-item-date')];
-    expect(dates.map((d) => d.textContent)).toEqual(['No chat messages yet', expect.stringMatching(/^Created /)]);
-    expect(dates[0].classList.contains('is-key')).toBe(true);
+    expect(row(container).querySelector('.session-item-pin')).not.toBeNull();
+    expect(row(container).title.split('\n')).toEqual([
+      'Pinned', 'No chat messages yet', expect.stringMatching(/^Created /), '12 messages',
+    ]);
   });
 });
 
