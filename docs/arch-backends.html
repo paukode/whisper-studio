@@ -179,7 +179,14 @@
       <li><b>MLX</b> for MLX-format weights, served by <code>mlx_lm server</code> running inside the
         app's own Python interpreter. mlx-lm ships with both installs, so availability is an import
         check. If the import fails, the error says to run <code>bash setup.sh</code> (a source
-        checkout) or reinstall the app.</li>
+        checkout) or reinstall the app. A vision snapshot (its <code>config.json</code> has
+        <code>vision_config</code>), or a model type that only mlx-vlm knows, is served by
+        <code>python -m mlx_vlm.server</code> instead. That server takes pictures.</li>
+      <li><b>Vision.</b> A GGUF model whose entry names a projector (<code>mmproj</code>) starts with
+        <code>--mmproj</code>, and its <code>/props</code> answer says if it reads pictures. A model
+        that reads pictures gets them as <code>image_url</code> parts and no OCR text. A text-only
+        model gets the OCR text. Set <code>"vision": false</code> in the entry to turn vision off
+        (<code class="path">server/local/vision.py</code>).</li>
     </ul>
     <p>The subprocess is the point. Each server owns the chat template plus the tool-call and
       reasoning parsers for the model families it supports, so a model added to config gets parsed
