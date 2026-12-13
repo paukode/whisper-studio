@@ -47,6 +47,10 @@ export interface ContextMenuProps {
    *  them; on a first-letter collision the earlier item wins and the later one
    *  shows no keycap. Mutually exclusive with per-item `shortcut` hints. */
   letterShortcuts?: boolean;
+  /** 'end': `position.x` is the menu's right edge, so the menu opens toward
+   *  the left, under the button that opened it. Default 'start': `position.x`
+   *  is the left edge. */
+  align?: 'start' | 'end';
 }
 
 /**
@@ -54,11 +58,16 @@ export interface ContextMenuProps {
  * Uses the ws-ctx-* CSS classes from modules/context-menu.css.
  * Supports keyboard navigation, submenus, danger items, shortcuts.
  */
-export const ContextMenu: React.FC<ContextMenuProps> = ({ items, position, onClose, className, letterShortcuts }) => {
+export const ContextMenu: React.FC<ContextMenuProps> = ({
+  items, position, onClose, className, letterShortcuts, align = 'start',
+}) => {
   const menuRef = useRef<HTMLDivElement>(null);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [submenuIndex, setSubmenuIndex] = useState(-1);
   const [adjustedPos, setAdjustedPos] = useState(position);
+  // An end-aligned menu needs its width before it can be placed: it stays
+  // hidden for the one frame that measures it.
+  const [placed, setPlaced] = useState(align === 'start');
 
   // Get actionable (non-separator) item indices
   const actionableIndices = items.reduce<number[]>((acc, item, i) => {
@@ -74,15 +83,20 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ items, position, onClo
     requestAnimationFrame(() => {
       const el = menuRef.current;
       if (!el) return;
-      const rect = el.getBoundingClientRect();
+      // The layout size, not the bounding box: the menu's open animation
+      // scales it, so its box is smaller than the menu in the first frame.
+      const width = el.offsetWidth;
+      const height = el.offsetHeight;
       let { x, y } = position;
-      if (rect.right > window.innerWidth) x = window.innerWidth - rect.width - 4;
-      if (rect.bottom > window.innerHeight) y = window.innerHeight - rect.height - 4;
+      if (align === 'end') x -= width;
+      if (x + width > window.innerWidth) x = window.innerWidth - width - 4;
+      if (y + height > window.innerHeight) y = window.innerHeight - height - 4;
       if (x < 0) x = 4;
       if (y < 0) y = 4;
       setAdjustedPos({ x, y });
+      setPlaced(true);
     });
-  }, [position]);
+  }, [position, align]);
 
   // Outside-click dismiss via the shared hook. Escape lives in the keyboard
   // handler below (alongside arrow/enter nav), so disable it here to avoid a
@@ -196,7 +210,10 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ items, position, onClo
     <div
       ref={menuRef}
       className={`ws-context-menu${className ? ` ${className}` : ''}`}
-      style={{ position: 'fixed', top: adjustedPos.y, left: adjustedPos.x }}
+      style={{
+        position: 'fixed', top: adjustedPos.y, left: adjustedPos.x,
+        ...(placed ? {} : { visibility: 'hidden' as const }),
+      }}
       role="menu"
     >
       {items.map((item, index) => {

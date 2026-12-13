@@ -301,7 +301,7 @@ async def run_tool_round(
         # Too many pictures from tools in one request: the oldest go. This is
         # the one step that changes earlier results while a turn runs, and
         # only once the request holds more than MAX_TOOL_PICTURES of them.
-        messages = limit_tool_pictures(messages)
+        messages = limit_tool_pictures(messages, ctx.model_key)
 
         # Proactive compaction: char estimate, supplemented by TOKEN truth
         # (the per-round usage crossed COMPACT_NUDGE_FRACTION of the window).
@@ -335,7 +335,7 @@ async def run_tool_round(
             # path (the prompt-too-long rescue in runner.py) deliberately
             # does not re-inject (it must shrink; AnalyzeDocument has
             # session-wide access as the fallback).
-            messages = ensure_attachments_present(messages, session_id)
+            messages = ensure_attachments_present(messages, session_id, model_key=ctx.model_key)
         outcome.messages = messages
     finally:
         # Torn down mid-phase (Stop / tab-close): cancel a tool batch still

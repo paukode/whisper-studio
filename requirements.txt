@@ -14,14 +14,19 @@ urllib3==2.8.0
 numpy==2.4.6
 python-multipart==0.0.33
 Pillow==12.2.0
-markitdown[all]==0.1.9
+# Only the converters the app reaches: attachments and workspace documents
+# (server/attachments.py, server/workspace/routes/file_ops.py) are files, never
+# URLs, and audio goes to the app's own engines (server/extract/media.py). So
+# no audio-transcription, Azure or YouTube extras; outlook reads a .msg inside
+# a .zip.
+markitdown[pdf,docx,pptx,xlsx,xls,outlook]==0.1.9
 # Attachment extraction: scanned-PDF rasterization (BSD/Apache) + native macOS OCR (MIT).
 pypdfium2==5.14.0
 ocrmac==1.0.1
 # Document-creation tools (create_pdf): pure Python, no system libraries needed.
 reportlab==5.1.0
 # create_pptx/create_xlsx, office_script and inspect_document import these
-# directly; markitdown[all] also pulls them in, pinned here so the document
+# directly; markitdown's extras also pull them in, pinned here so the document
 # tools do not depend on that extra's tree.
 python-pptx==1.0.2
 openpyxl==3.1.5
@@ -89,6 +94,13 @@ huggingface_hub==1.18.0
 # chromium` to fetch the build this pinned version expects (playwright 1.61.0 →
 # chromium v1228). Keep this pin and that download step in lockstep.
 playwright==1.61.0
+
+# MLX vision models (config.json with vision_config) are served by
+# `python -m mlx_vlm.server` instead of mlx_lm (server/local/mlx_server.py).
+mlx-vlm==0.8.4
+# transformers builds a vision model's image processor only with torchvision
+# beside torch; without it mlx_vlm cannot load the model.
+torchvision==0.29.2
 
 # mlx-lm needs the transformers runtime (mlx-lm 0.32 requires
 # transformers >= 5.7).

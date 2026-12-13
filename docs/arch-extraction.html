@@ -138,8 +138,9 @@
       uploaded image:</p>
     <ul>
       <li><b>OCR to text.</b> <code>ocr_image_bytes</code> (<code class="path">server/extract/image.py</code>)
-        runs the same OCR path as scanned PDFs, so a text-only on-device model gets readable
-        text pulled out of the image. Vision-capable models still receive the raw image block alongside it.</li>
+        runs the same OCR path as scanned PDFs. Only a text-only on-device model reads this text. A model
+        that sees images (every cloud model, and an on-device model with a vision projector) gets the
+        picture alone, because the OCR text would repeat it. The OCR text also feeds session search.</li>
       <li><b>Sizing for vision.</b> <code>_prepare_image</code> in
         <code class="path">server/attachments.py</code> caps the image's long edge and re-encodes it once, at
         high quality, so fine text stays legible.</li>
@@ -180,7 +181,7 @@
         directly</b> (not the escalating engine, so a text-free video never fans out into a Haiku call per
         frame) and merged into the transcript as timestamped notes. The frames themselves are retained as
         downscaled JPEGs (<code>1288</code>px long edge, quality <code>82</code>) so vision-capable models can
-        see what was on screen, while text-only models still get the transcript plus the OCR'd notes. If
+        see what was on screen. A model that sees them gets the transcript without the OCR notes; a text-only model gets the transcript plus the notes and no frames. An on-device vision model gets at most 10 frames, spread over the video. If
         frame sampling fails, the transcript is kept with an <code>[On-screen text unavailable: ...]</code>
         line.</li>
     </ul>

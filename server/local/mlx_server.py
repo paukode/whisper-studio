@@ -43,7 +43,17 @@ _lock = threading.Lock()
 # concurrent loads of one model must coalesce instead of killing each other.
 _load_lock = threading.Lock()
 _proc: subprocess.Popen | None = None
-_state: dict = {"key": None, "port": None, "n_ctx": None}
+# ``vlm``: the server is ``mlx_vlm.server``, not ``mlx_lm``. ``vision``: the
+# model reads pictures (a vlm server may also serve a text model).
+# ``model_dir``: its --model path, the wire model name mlx_vlm maps to it.
+_state: dict = {
+    "key": None,
+    "port": None,
+    "n_ctx": None,
+    "vlm": False,
+    "vision": False,
+    "model_dir": None,
+}
 _log_path: str | None = None
 
 # The model name mlx_lm maps to its --model path. Any other name would be
@@ -129,7 +139,7 @@ def stop() -> None:
     global _proc
     with _lock:
         proc, _proc = _proc, None
-        _state.update(key=None, port=None, n_ctx=None)
+        _state.update(key=None, port=None, n_ctx=None, vlm=False, vision=False, model_dir=None)
     if proc is None or proc.poll() is not None:
         return
     log.info("Stopping mlx_lm server (pid %s).", proc.pid)
@@ -143,6 +153,80 @@ def stop() -> None:
             proc.wait(timeout=10)
         except subprocess.TimeoutExpired:  # pragma: no cover - defensive
             log.error("mlx_lm server pid %s would not die.", proc.pid)
+
+
+def vlm_available() -> bool:
+    import importlib.util
+
+    return importlib.util.find_spec("mlx_vlm") is not None
+
+
+def _snapshot_config(model_dir: str) -> dict:
+    import json
+
+    try:
+        with open(os.path.join(model_dir, "config.json")) as f:
+            config = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return config if isinstance(config, dict) else {}
+
+
+def is_vision_snapshot(model_dir: str) -> bool:
+    """Whether the MLX snapshot in ``model_dir`` is a vision model: its
+    config.json carries a ``vision_config`` section."""
+    return isinstance(_snapshot_config(model_dir).get("vision_config"), dict)
+
+
+def model_type(model_dir: str) -> str | None:
+    """The snapshot's config ``model_type``, lower case, or None."""
+    kind = _snapshot_config(model_dir).get("model_type")
+    return kind.strip().lower() if isinstance(kind, str) and kind.strip() else None
+
+
+def resident_vision() -> tuple[str, bool] | None:
+    """(key, reads pictures) for the running server, else None."""
+    with _lock:
+        if _proc is None or _proc.poll() is not None:
+            return None
+        return _state["key"], bool(_state["vision"])
+
+
+def wire_model(key: str) -> str:
+    """The ``model`` field for ``key`` on the running server: mlx_lm maps
+    ``default_model`` to its --model path; mlx_vlm loads the path it is sent,
+    so it gets its own --model path (already loaded, so nothing is fetched).
+    Raises when mlx_vlm serves another model: its path would load that one."""
+    with _lock:
+        if _state["vlm"]:
+            if _state["key"] != key or not _state["model_dir"]:
+                raise RuntimeError(f"{key} is not the model mlx_vlm is serving.")
+            return _state["model_dir"]
+    return WIRE_MODEL
+
+
+def _wait_vlm_ready(port: int, proc: subprocess.Popen, deadline: float) -> str | None:
+    """Wait until mlx_vlm reports the preloaded model ready. Its /health
+    answers while the weights still load. Returns an error string, or None."""
+    import json
+    import urllib.error
+    import urllib.request
+
+    url = f"http://{_HOST}:{port}/health"
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            return "the server exited"
+        try:
+            with urllib.request.urlopen(url, timeout=5) as r:
+                health = json.loads(r.read().decode("utf-8", errors="replace"))
+            if health.get("model_ready"):
+                return None
+            if health.get("preload_failures"):
+                return f"model load failed: {health['preload_failures']}"
+        except (urllib.error.URLError, OSError, TimeoutError, ValueError):
+            pass
+        time.sleep(0.5)
+    return "timed out"
 
 
 def _wait_healthy(port: int, proc: subprocess.Popen, deadline: float) -> bool:
@@ -163,7 +247,7 @@ def _wait_healthy(port: int, proc: subprocess.Popen, deadline: float) -> bool:
     return False
 
 
-def _warmup(port: int, deadline: float) -> str | None:
+def _warmup(port: int, deadline: float, model: str = WIRE_MODEL) -> str | None:
     """Force the lazy weight load with a one-token request. Returns an error
     string on failure, None on success.
 
@@ -178,7 +262,7 @@ def _warmup(port: int, deadline: float) -> str | None:
         r = httpx.post(
             f"http://{_HOST}:{port}/v1/chat/completions",
             json={
-                "model": WIRE_MODEL,
+                "model": model,
                 "messages": [{"role": "user", "content": WARMUP_MESSAGE}],
                 "max_tokens": 1,
                 "stream": False,
@@ -230,14 +314,20 @@ def ensure_serving(key: str, n_ctx: int | None = None) -> str:
 
         stop()  # one resident model at a time (within this engine)
 
+        from server.local.vision import mlx_sees_images, mlx_uses_vlm
+
+        vlm = mlx_uses_vlm(key, model_dir)
+        vision = vlm and mlx_sees_images(key, model_dir)
+        engine = "mlx_vlm server" if vlm else "mlx_lm server"
         port = _free_port()
         os.makedirs(os.path.join(MODELS_DIR, ".logs"), exist_ok=True)
         log_path = os.path.join(MODELS_DIR, ".logs", f"mlx-server-{key}.log")
+        # mlx_vlm serves a vision model with an OpenAI-compatible API that
+        # takes image_url parts; mlx_lm reads text only.
+        module = ["-m", "mlx_vlm.server"] if vlm else ["-m", "mlx_lm", "server"]
         cmd = [
             sys.executable,
-            "-m",
-            "mlx_lm",
-            "server",
+            *module,
             "--model",
             model_dir,
             "--host",
@@ -248,7 +338,7 @@ def ensure_serving(key: str, n_ctx: int | None = None) -> str:
         extra = os.environ.get("WHISPER_MLX_SERVER_ARGS", "").split()
         cmd.extend(extra)
 
-        log.info("Starting mlx_lm server for %s on port %d; log -> %s", key, port, log_path)
+        log.info("Starting %s for %s on port %d; log -> %s", engine, key, port, log_path)
         logfile = open(log_path, "w")
         try:
             proc = subprocess.Popen(
@@ -261,28 +351,31 @@ def ensure_serving(key: str, n_ctx: int | None = None) -> str:
             )
         except Exception as e:
             logfile.close()
-            raise RuntimeError(f"Could not start mlx_lm server: {e}") from e
+            raise RuntimeError(f"Could not start {engine}: {e}") from e
 
         with _lock:
             _proc = proc
             _log_path = log_path
-            _state.update(key=key, port=port, n_ctx=target_ctx)
+            _state.update(
+                key=key, port=port, n_ctx=target_ctx, vlm=vlm, vision=vision, model_dir=model_dir
+            )
 
         deadline = time.monotonic() + _STARTUP_TIMEOUT
         if not _wait_healthy(port, proc, deadline):
             tail = log_tail()
             stop()
             raise RuntimeError(
-                f"mlx_lm server failed to become ready for {key}. Last log lines:\n{tail}"
+                f"{engine} failed to become ready for {key}. Last log lines:\n{tail}"
             )
-        warmup_error = _warmup(port, deadline)
+        load_error = _wait_vlm_ready(port, proc, deadline) if vlm else None
+        warmup_error = load_error or _warmup(port, deadline, model_dir if vlm else WIRE_MODEL)
         if warmup_error:
             tail = log_tail()
             stop()
             raise RuntimeError(
-                f"mlx_lm server could not load {key} ({warmup_error}). Last log lines:\n{tail}"
+                f"{engine} could not load {key} ({warmup_error}). Last log lines:\n{tail}"
             )
-        log.info("mlx_lm server ready for %s on port %d.", key, port)
+        log.info("%s ready for %s on port %d.", engine, key, port)
         return f"http://{_HOST}:{port}"
 
 
@@ -307,7 +400,7 @@ def reap_orphans() -> int:
     killed = 0
     for line in out.splitlines():
         line = line.strip()
-        if not line or "mlx_lm" not in line:
+        if not line or ("mlx_lm" not in line and "mlx_vlm" not in line):
             continue
         pid_str, _, args = line.partition(" ")
         if not pid_str.isdigit() or not any(m in args for m in markers):

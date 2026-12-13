@@ -810,7 +810,9 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                     messages = await compact_messages_with_claude(
                         messages, ctx.model_id, session_id=session_id, model_key=ctx.model_key
                     )
-                    messages = ensure_attachments_present(messages, session_id)
+                    messages = ensure_attachments_present(
+                        messages, session_id, model_key=ctx.model_key
+                    )
                 continue
 
             if stop_reason == "pause_turn" and result_content:

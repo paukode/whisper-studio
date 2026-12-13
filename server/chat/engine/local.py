@@ -6,8 +6,10 @@ Owns everything local-specific:
   - canonical messages → OpenAI chat messages with native tool fidelity
     (assistant ``tool_use`` blocks become ``tool_calls``, tool_result user
     messages become ``role: tool`` messages — the chat template then renders
-    them as real tool traffic instead of user text). Images are dropped
-    (vision is not wired locally); thinking blocks are not replayable.
+    them as real tool traffic instead of user text). A model that sees images
+    (server/local/vision.py) gets each picture as an ``image_url`` data-URL
+    part, a picture a tool returned in a user message right after the tool
+    message; a text-only model gets none. Thinking blocks are not replayable.
   - loose-argument coercion against the declared schema before a call reaches
     an executor (small models emit "5" for 5 etc.).
   - context-overflow detection: llama-server rejections raise
@@ -70,11 +72,60 @@ def _joined_text(content: list) -> str:
 
 
 def _is_plain(m: dict) -> bool:
+    content = m.get("content")
     return (
         m.get("role") in ("user", "assistant")
-        and isinstance(m.get("content"), str)
+        and (isinstance(content, str) or (m.get("role") == "user" and isinstance(content, list)))
         and not m.get("tool_calls")
     )
+
+
+def _merged_content(a, b):
+    """Two neighbours' contents as one: text joined by a blank line, or a part
+    list when either carries pictures."""
+    if isinstance(a, str) and isinstance(b, str):
+        return f"{a}\n\n{b}"
+
+    def parts(c):
+        return c if isinstance(c, list) else [{"type": "text", "text": c}]
+
+    return parts(a) + parts(b)
+
+
+# What an on-device model reads in place of a picture over its request limit.
+PICTURE_OVER_LIMIT = "[Older picture removed: this model takes a limited number of pictures.]"
+# The tool message's note for a picture sent in the user message after it.
+PICTURE_FOLLOWS = "[Picture: shown in the next message.]"
+
+
+def _image_part(block: dict) -> dict | None:
+    """An Anthropic base64 image block as an OpenAI ``image_url`` part."""
+    source = block.get("source")
+    if not isinstance(source, dict) or source.get("type") != "base64" or not source.get("data"):
+        return None
+    media_type = source.get("media_type") or "image/jpeg"
+    return {
+        "type": "image_url",
+        "image_url": {"url": f"data:{media_type};base64,{source['data']}"},
+    }
+
+
+def _limit_pictures(out: list[dict], cap: int) -> list[dict]:
+    """``out`` with at most ``cap`` pictures: the oldest over it become a
+    short text note. Under the cap the same list comes back."""
+    slots = [
+        (m, i)
+        for m in out
+        if isinstance(m.get("content"), list)
+        for i, part in enumerate(m["content"])
+        if isinstance(part, dict) and part.get("type") == "image_url"
+    ]
+    if len(slots) <= cap:
+        return out
+    for m, i in slots[: len(slots) - cap]:
+        m["content"] = list(m["content"])
+        m["content"][i] = {"type": "text", "text": PICTURE_OVER_LIMIT}
+    return out
 
 
 def _alternating(out: list[dict]) -> list[dict]:
@@ -93,7 +144,7 @@ def _alternating(out: list[dict]) -> list[dict]:
     for m in out:
         prev = merged[-1] if merged else None
         if prev is not None and _is_plain(prev) and _is_plain(m) and prev["role"] == m["role"]:
-            merged[-1] = {**prev, "content": f"{prev['content']}\n\n{m['content']}"}
+            merged[-1] = {**prev, "content": _merged_content(prev["content"], m["content"])}
             continue
         merged.append(m)
     first = 1 if merged and merged[0].get("role") == "system" else 0
@@ -315,7 +366,9 @@ class LocalAdapter:
 
     def to_openai_messages(self, messages: list[dict]) -> list[dict]:
         from server.local.server_stream import _tool_results_to_messages
+        from server.local.vision import local_sees_images, request_picture_cap
 
+        sees_images = local_sees_images(self.model_key)
         out: list[dict] = []
         if self.system_prompt:
             out.append({"role": "system", "content": self.system_prompt})
@@ -354,27 +407,75 @@ class LocalAdapter:
                 and isinstance(content, list)
                 and any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content)
             ):
-                results = [
-                    {"tool_use_id": b.get("tool_use_id", ""), "content": b.get("content", "")}
-                    for b in content
-                    if isinstance(b, dict) and b.get("type") == "tool_result"
-                ]
+                results = []
+                pictures: list[dict] = []
+                for b in content:
+                    if not isinstance(b, dict) or b.get("type") != "tool_result":
+                        continue
+                    result = b.get("content", "")
+                    if sees_images and isinstance(result, list):
+                        # A tool message is text in the chat templates: each
+                        # picture leaves a note there and goes in a user
+                        # message after the tool messages.
+                        kept = []
+                        for part in result:
+                            image = (
+                                _image_part(part)
+                                if isinstance(part, dict) and part.get("type") == "image"
+                                else None
+                            )
+                            if image is None:
+                                kept.append(part)
+                            else:
+                                pictures.append(image)
+                                kept.append({"type": "text", "text": PICTURE_FOLLOWS})
+                        result = kept
+                    results.append({"tool_use_id": b.get("tool_use_id", ""), "content": result})
                 out.extend(_tool_results_to_messages(results, names_by_id))
                 extra = _joined_text(content)
-                if extra.strip():
+                if pictures:
+                    out.append(
+                        {
+                            "role": "user",
+                            "content": [
+                                {"type": "text", "text": "[Pictures from the tool results above]"},
+                                *pictures,
+                                *([{"type": "text", "text": extra}] if extra.strip() else []),
+                            ],
+                        }
+                    )
+                elif extra.strip():
                     out.append({"role": "user", "content": extra})
                 continue
-            # Plain turn: string content, or text blocks (images dropped —
-            # vision is not wired here).
+            # Plain turn: string content, or text and image blocks. A text-only
+            # model gets the text alone; the attachment renderer gave it the
+            # OCR text of each picture (server/chat/attachment_context.py).
             if isinstance(content, str):
                 text = content
             elif isinstance(content, list):
                 text = _joined_text(content)
             else:
                 text = ""
-            if text.strip():
+            images = []
+            if sees_images and role == "user" and isinstance(content, list):
+                images = [
+                    p
+                    for p in (
+                        _image_part(b)
+                        for b in content
+                        if isinstance(b, dict) and b.get("type") == "image"
+                    )
+                    if p is not None
+                ]
+            if images:
+                parts = [*images, *([{"type": "text", "text": text}] if text.strip() else [])]
+                out.append({"role": role, "content": parts})
+            elif text.strip():
                 out.append({"role": role, "content": text})
-        return _alternating(out)
+        out = _alternating(out)
+        if sees_images:
+            out = _limit_pictures(out, request_picture_cap(self.model_key))
+        return out
 
     # ── One streamed round ────────────────────────────────────────────────────
 

@@ -199,6 +199,50 @@ def test_a_speaker_labelling_failure_keeps_the_transcript(monkeypatch):
     ]
 
 
+def test_video_duration_reads_ffmpegs_input_summary(monkeypatch):
+    summaries = {
+        "clip.mp4": "Input #0, mov,mp4\n  Duration: 01:02:03.50, start: 0.000000, bitrate: 1 kb/s\n",
+        "live.ts": "Input #0, mpegts\n  Duration: N/A, start: 1.4, bitrate: N/A\n",
+        "bad.mp4": "bad.mp4: Invalid data found when processing input\n",
+    }
+
+    def fake_ffmpeg(cmd, **kw):
+        assert cmd[0] == "ffmpeg" and cmd[-2:] == ["-i", cmd[-1]]
+        return types.SimpleNamespace(returncode=1, stdout="", stderr=summaries[cmd[-1]])
+
+    monkeypatch.setattr(media, "_required_binary", lambda name, env: name)
+    monkeypatch.setattr(media.subprocess, "run", fake_ffmpeg)
+    assert media._video_duration("clip.mp4") == 3723.5
+    assert media._video_duration("live.ts") == 0.0
+    assert media._video_duration("bad.mp4") == 0.0
+
+
+def test_video_duration_matches_a_real_clip(tmp_path):
+    """The pinned ffmpeg prints the summary the parser reads."""
+    import subprocess
+
+    ffmpeg = media.resolve_binary("ffmpeg", "WHISPER_FFMPEG_PATH")
+    if not ffmpeg:
+        pytest.skip("no ffmpeg on this machine")
+    clip = tmp_path / "clip.mp4"
+    subprocess.run(
+        [
+            ffmpeg,
+            "-nostdin",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=64x64:d=3",
+            "-pix_fmt",
+            "yuv420p",
+            str(clip),
+        ],
+        capture_output=True,
+        check=True,
+    )
+    assert media._video_duration(str(clip)) == pytest.approx(3.0, abs=0.1)
+
+
 def test_a_failed_frame_is_noted_and_the_rest_kept(monkeypatch):
     from PIL import Image
 
@@ -226,6 +270,39 @@ def test_a_failed_frame_is_noted_and_the_rest_kept(monkeypatch):
     assert "[frame at 00:00: OCR failed: vision busy]" in notes
     assert "[00:10] slide title" in notes
     assert len(frames) == 2
+
+
+def test_real_frames_land_on_their_timestamps(tmp_path, monkeypatch):
+    """A clip shorter than one interval still gets its frame at 00:00, and a
+    frame is taken at each labelled time up to the end of the clip."""
+    import subprocess
+
+    import server.extract.ocr as ocr
+
+    ffmpeg = media.resolve_binary("ffmpeg", "WHISPER_FFMPEG_PATH")
+    if not ffmpeg:
+        pytest.skip("no ffmpeg on this machine")
+    monkeypatch.setattr(ocr, "_ocr_with_apple_vision", lambda imgs: "")
+    for seconds, expected in ((3, [0.0]), (12, [0.0, 10.0])):
+        clip = tmp_path / f"clip{seconds}.mp4"
+        subprocess.run(
+            [
+                ffmpeg,
+                "-nostdin",
+                "-f",
+                "lavfi",
+                "-i",
+                f"color=c=black:s=64x64:r=5:d={seconds}",
+                "-pix_fmt",
+                "yuv420p",
+                str(clip),
+            ],
+            capture_output=True,
+            check=True,
+        )
+        notes, frames = media._sample_video_frames(str(clip))
+        assert notes == ""
+        assert [f["timestamp"] for f in frames] == expected
 
 
 def test_a_failed_ffmpeg_pass_is_noted_and_written_frames_kept(monkeypatch):

@@ -28,6 +28,7 @@ asyncio.to_thread.
 import glob
 import logging
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -52,6 +53,10 @@ VIDEO_EXTENSIONS = {".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v"}
 
 _SR = 16000  # mlx-whisper / ECAPA both expect 16 kHz mono
 _FRAME_INTERVAL_SEC = 10  # baseline cadence: one frame every N seconds (short clips)
+# The heading of the frames' OCR section, always the last section of a video's
+# text. A model that sees the frames gets the text without it
+# (server/chat/attachment_context.py).
+FRAME_TEXT_HEADING = "# On-screen text from sampled frames"
 _MAX_FRAMES = 20  # never retain/OCR more than this many frames per video
 # Retained frames are sized for readable OCR: 1288px long edge at JPEG q82 keeps
 # on-screen text legible to the model while staying well under the per-image cap.
@@ -85,7 +90,7 @@ def extract_media(content: bytes, ext: str, filename: str) -> tuple[str, list[di
         ]
         frames: list[dict] = []
         if ext in VIDEO_EXTENSIONS:
-            # A failed frame pass (no ffmpeg or ffprobe, the OCR module) never
+            # A failed frame pass (no ffmpeg, the OCR module) never
             # costs the transcript that was already decoded: it is noted.
             try:
                 notes, frames = _sample_video_frames(tmp_path)
@@ -93,7 +98,7 @@ def extract_media(content: bytes, ext: str, filename: str) -> tuple[str, list[di
                 log.warning("frame sampling failed for %s: %s", filename, e)
                 notes, frames = f"[On-screen text unavailable: {e}]", []
             if notes:
-                sections.append("# On-screen text from sampled frames\n\n" + notes)
+                sections.append(f"{FRAME_TEXT_HEADING}\n\n{notes}")
         return "\n\n".join(sections), frames
     except Exception as e:
         log.warning("media extraction failed for %s: %s", filename, e)
@@ -229,27 +234,27 @@ def _required_binary(name: str, env_var: str) -> str:
     return path
 
 
+# The container duration in ffmpeg's input summary: "Duration: 00:01:23.45,".
+# A container with none prints "Duration: N/A", which does not match.
+_DURATION_RE = re.compile(r"Duration: (\d+):(\d{2}):(\d{2}(?:\.\d+)?)")
+
+
 def _video_duration(path: str) -> float:
-    """Video length in seconds via ffprobe, or 0.0 when ffprobe reports none."""
+    """Video length in seconds from ffmpeg's input summary, or 0.0 when the
+    container reports none. ``ffmpeg -i`` with no output prints the summary
+    to stderr and exits 1, so the exit code says nothing here."""
     out = subprocess.run(
-        [
-            _required_binary("ffprobe", "WHISPER_FFPROBE_PATH"),
-            "-v",
-            "error",
-            "-show_entries",
-            "format=duration",
-            "-of",
-            "default=noprint_wrappers=1:nokey=1",
-            path,
-        ],
+        [_required_binary("ffmpeg", "WHISPER_FFMPEG_PATH"), "-hide_banner", "-nostdin", "-i", path],
         capture_output=True,
         text=True,
+        errors="replace",
         check=False,
     )
-    try:
-        return float((out.stdout or "").strip() or 0)
-    except ValueError:  # "N/A": no duration in the container
+    match = _DURATION_RE.search(out.stderr or "")
+    if not match:
         return 0.0
+    hours, minutes, seconds = match.groups()
+    return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
 
 
 def _encode_frame(img) -> str:
@@ -283,13 +288,19 @@ def _sample_video_frames(path: str) -> tuple[str, list[dict]]:
     interval = _frame_interval(_video_duration(path))
     tmpdir = tempfile.mkdtemp(prefix="frames_")
     try:
+        # round=up puts frame i at the last input frame at or before
+        # i * interval, so its timestamp below is exact and the frame at t=0
+        # always exists. The default (round=near) takes the frame half an
+        # interval later and writes none for a clip shorter than half an
+        # interval. start_time=0 keeps slot 0 at t=0 when the video stream
+        # starts after the audio.
         cmd = [
             _required_binary("ffmpeg", "WHISPER_FFMPEG_PATH"),
             "-nostdin",
             "-i",
             path,
             "-vf",
-            f"fps=1/{interval}",
+            f"fps=1/{interval}:round=up:start_time=0",
             "-frames:v",
             str(_MAX_FRAMES),
             os.path.join(tmpdir, "f%03d.png"),

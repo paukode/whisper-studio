@@ -219,8 +219,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         procEnv["WHISPER_BIN_DIR"] = binDir.path
         procEnv["WHISPER_LLAMA_SERVER_PATH"] = binDir.appendingPathComponent("llama-server").path
         procEnv["WHISPER_FFMPEG_PATH"] = binDir.appendingPathComponent("ffmpeg").path
-        procEnv["WHISPER_FFPROBE_PATH"] = binDir.appendingPathComponent("ffprobe").path
         procEnv["WHISPER_NODE_PATH"] = binDir.appendingPathComponent("node").path
+        // Live Preview: the Playwright driver runs on the bundled node, the
+        // one copy the bundle ships (build_app.sh removes playwright's own).
+        procEnv["PLAYWRIGHT_NODEJS_PATH"] = binDir.appendingPathComponent("node").path
         // Live Preview: Playwright resolves its Chromium builds from this
         // directory (bundled at Resources/pw-browsers by build_app.sh), so the
         // feature needs no runtime download. Subprocesses inherit it.
