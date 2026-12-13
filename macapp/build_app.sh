@@ -411,6 +411,10 @@ rm -f "$RES_DIR/python/.requirements.sha256"
 # bin/node, and the shell points PLAYWRIGHT_NODEJS_PATH at it, so the second
 # copy stays out.
 rm -f "$RES_DIR"/python/lib/python3*/site-packages/playwright/driver/node
+# magika (markitdown's file-type detector) installs a 27 MB command-line
+# binary next to the interpreter. markitdown uses the Python package and its
+# onnx model, never this binary.
+rm -f "$RES_DIR/python/bin/magika"
 
 # f.4b: Playwright browsers for Live Preview. The shell points the backend at
 # this directory via PLAYWRIGHT_BROWSERS_PATH, so the preview feature works
