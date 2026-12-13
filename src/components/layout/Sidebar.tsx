@@ -418,19 +418,25 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
     [addToast],
   );
 
-  // Remove from list: the pane forgets the folder; its sessions stay on disk
-  // and come back when a session starts in the folder again.
+  // Remove from list: after the user confirms, the pane forgets the folder.
+  // Its sessions stay on disk and come back when a session starts in the
+  // folder again.
   const handleRemoveFolder = useCallback(
     (path: string) => {
-      hideFolder(path);
       const name = path.split('/').pop() || path;
-      addToast({
-        type: 'info',
-        message: `${name} removed from the list. Its sessions stay on disk: choose the folder again to bring them back.`,
-        duration: 5000,
-      });
+      void (async () => {
+        const ok = await dialogConfirm({
+          title: `Remove ${name} from the list?`,
+          message:
+            'The folder and its sessions leave the session pane. Nothing is deleted: the folder and its '
+            + 'sessions stay on disk. To show them again, click the arrow of New session, then '
+            + `Choose folder…, and select ${name}.`,
+          confirmText: 'Remove',
+        });
+        if (ok === true) hideFolder(path);
+      })();
     },
-    [hideFolder, addToast],
+    [hideFolder],
   );
 
   const handleMoveToChosen = useCallback(
