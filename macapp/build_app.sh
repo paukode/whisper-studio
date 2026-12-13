@@ -402,13 +402,16 @@ cp "$MACAPP_DIR/icon/AppIcon.icns" "$RES_DIR/AppIcon.icns"
 # Also left out, because nothing in the app uses them at run time:
 #   - the packages' own test folders (tests/ and test/ directories, which only
 #     site-packages has; a module file named tests.py, such as jinja2's,
-#     stays). The patterns avoid "**", which macOS's openrsync does not match;
+#     stays; two folders of type stubs named test, which the code editor's
+#     Python completion reads, are kept). The patterns avoid "**", which
+#     macOS's openrsync does not match;
 #   - C and C++ headers (python/include, torch/include, mlx/include): the app
 #     builds no extension and calls no torch.compile;
 #   - torch's protoc compiler;
 #   - pytest, a test-only pin in requirements.txt (with its iniconfig).
 substep "copying python runtime"
 rsync -a --delete --exclude '__pycache__/' --exclude '*.pyc' \
+    --include 'django-stubs/django-stubs/test/' --include 'braintree/braintree/test/' \
     --exclude 'tests/' --exclude 'test/' \
     --exclude '/include/' \
     --exclude 'site-packages/torch/include/' --exclude 'site-packages/mlx/include/' \
