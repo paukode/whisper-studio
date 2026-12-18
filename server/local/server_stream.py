@@ -15,8 +15,14 @@ work:
   * ``tool_calls`` arrive already parsed into OpenAI shape (name + JSON
     arguments), for every family upstream supports, so a new GGUF in config gets
     tool calling with no marker constants here.
-  * reasoning arrives on ``reasoning_content``, so the thinking channel needs no
-    marker splitter and can never leak raw markers into the answer.
+  * reasoning usually arrives on its own field (``reasoning_content`` on
+    llama-server, ``reasoning`` on mlx_lm), so the thinking channel needs no
+    marker work. The one exception: mlx_lm reports ``has_thinking`` False for
+    many Qwen MLX finetunes, so it does NOT claim their thought channel and the
+    whole block leaks inline in ``content`` as ``<think>...</think>``. A small
+    streaming splitter (``_ThinkSplitter``) catches that one leading block and
+    routes it to the thinking channel; otherwise the UI only ever shows
+    "Generating...". It never touches a response that has no leading tag.
   * real token counts arrive on ``usage`` (with ``stream_options.include_usage``),
     so the counter and context meter report measured tokens.
 
@@ -33,6 +39,92 @@ import uuid
 log = logging.getLogger("whisper-studio")
 
 _REQUEST_TIMEOUT = 900.0
+
+# A server that does not separate reasoning leaks the thought block inline in
+# ``content`` as these tags (mlx_lm with has_thinking False, a llama-server
+# whose reasoning parser did not claim the channel). The splitter below
+# recognizes ONE leading block, the only place a thinking model puts it, so a
+# later literal "<think>" in prose is left in the answer untouched.
+_THINK_OPEN = "<think>"
+_THINK_CLOSE = "</think>"
+# How far to read for a leading tag before calling the content a plain answer. A
+# thinking model opens within the first token or two, so this only adds a tiny
+# start-of-answer hold for a non-thinking response.
+_THINK_LEAD_SCAN = 64
+
+
+def _partial_tail_len(text: str, tags: tuple[str, ...]) -> int:
+    """Length of the longest suffix of ``text`` that is a proper prefix of one
+    of ``tags``, so a tag split across two SSE chunks is held, not missed."""
+    longest = 0
+    for tag in tags:
+        for n in range(min(len(tag) - 1, len(text)), 0, -1):
+            if text.endswith(tag[:n]):
+                longest = max(longest, n)
+                break
+    return longest
+
+
+class _ThinkSplitter:
+    """Split an inline-reasoning content stream into ``("text"|"thinking",
+    piece)``. States: ``lead`` (undecided), ``think`` (inside the block),
+    ``text`` (answer; no further tag search). Fed ``content`` deltas; call
+    ``flush`` at end of stream to drain a block with no closing tag."""
+
+    __slots__ = ("_buf", "_state")
+
+    def __init__(self) -> None:
+        self._buf = ""
+        self._state = "lead"
+
+    def feed(self, text: str) -> list[tuple[str, str]]:
+        self._buf += text
+        out: list[tuple[str, str]] = []
+        while self._buf:
+            if self._state == "text":
+                out.append(("text", self._buf))
+                self._buf = ""
+                break
+            if self._state == "think":
+                idx = self._buf.find(_THINK_CLOSE)
+                if idx == -1:
+                    keep = _partial_tail_len(self._buf, (_THINK_CLOSE,))
+                    if len(self._buf) > keep:
+                        out.append(("thinking", self._buf[: len(self._buf) - keep]))
+                        self._buf = self._buf[len(self._buf) - keep :]
+                    break
+                if idx:
+                    out.append(("thinking", self._buf[:idx]))
+                self._buf = self._buf[idx + len(_THINK_CLOSE) :]
+                self._state = "text"
+                continue
+            # lead: a thought block is recognized ONLY when <think> opens the
+            # content (after optional whitespace). A <think> that appears after
+            # real answer text is prose, so a plain answer is never mis-split.
+            stripped = self._buf.lstrip()
+            if stripped.startswith(_THINK_OPEN):
+                self._buf = stripped[len(_THINK_OPEN) :]
+                self._state = "think"
+                continue
+            # Keep waiting only while what we have could still grow into a
+            # leading <think> (all whitespace, or a prefix of the tag); once it
+            # cannot, or the scan window is used up, it is a plain answer.
+            if (not stripped or _THINK_OPEN.startswith(stripped)) and len(
+                self._buf
+            ) < _THINK_LEAD_SCAN:
+                break
+            out.append(("text", self._buf))
+            self._buf = ""
+            self._state = "text"
+            break
+        return out
+
+    def flush(self) -> list[tuple[str, str]]:
+        if not self._buf:
+            return []
+        out = [("thinking" if self._state == "think" else "text", self._buf)]
+        self._buf = ""
+        return out
 
 
 def _tool_results_to_messages(tool_results: list[dict], names_by_id: dict[str, str]) -> list[dict]:
@@ -167,6 +259,10 @@ async def _stream_round(base_url: str, payload: dict):
     from server.local import serving
 
     acc = _CallAccumulator()
+    think = _ThinkSplitter()
+    # Once the server has sent reasoning on its own field, content is the clean
+    # answer and the inline splitter is bypassed (no start-of-answer hold).
+    saw_reasoning = False
     finish_reason = None
     usage: dict = {}
     completed = False
@@ -213,13 +309,25 @@ async def _stream_round(base_url: str, payload: dict):
                     # server puts it on `reasoning`. Same channel either way.
                     reasoning = delta.get("reasoning_content") or delta.get("reasoning")
                     if reasoning:
+                        saw_reasoning = True
                         yield ("thinking", reasoning)
-                    if delta.get("content"):
-                        yield ("text", delta["content"])
+                    content = delta.get("content")
+                    if content:
+                        if saw_reasoning:
+                            yield ("text", content)
+                        else:
+                            # The server did not claim the thought channel, so a
+                            # leading <think> block (if any) is split out here.
+                            for kind, piece in think.feed(content):
+                                yield (kind, piece)
                     if delta.get("tool_calls"):
                         acc.feed(delta["tool_calls"])
                     if choice.get("finish_reason"):
                         finish_reason = choice["finish_reason"]
+                if not saw_reasoning:
+                    # Drain a thought block the stream ended without closing.
+                    for kind, piece in think.flush():
+                        yield (kind, piece)
     if not completed and finish_reason is None:
         # Both engines end a successful stream with a finish_reason chunk and
         # then [DONE]. mlx_lm's HTTP/1.0 body is close-delimited, so a
