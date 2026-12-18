@@ -32,7 +32,7 @@ log = logging.getLogger("whisper-studio")
 # The build in llama_pin.env, which both installers fetch. A binary older than
 # the pin lacks architectures and flags the app relies on, so refusing early
 # with the fix beats a confusing "unknown model architecture" at load.
-MIN_BUILD = 11851
+MIN_BUILD = 13465
 
 # Where setup.sh installs the pinned build for a source checkout.
 _VENDOR_BINARY = Path(__file__).resolve().parents[2] / "vendor" / "llama" / "bin" / "llama-server"
