@@ -278,12 +278,15 @@ _SAME_REPLY = "When you say what you are about to do, make that tool call in the
 
 def _tools_identity() -> str:
     """The tools-on identity plus the multi-step rule the cloud prompt carries
-    (server/prompts/base.py KEEP_WORKING), so a local model follows the same
-    tool-calling instruction as the cloud models. Imported here, not at module
-    level: server.prompts pulls in the whole prompt registry."""
+    (server/prompts/base.py KEEP_WORKING) and its progress-line rule
+    (server/prompts/reply_style.py PROGRESS_LINES), so a local model follows
+    the same tool-calling and progress instructions as the cloud models.
+    Imported here, not at module level: server.prompts pulls in the whole
+    prompt registry."""
     from server.prompts.base import KEEP_WORKING, OUTSIDE_CONTENT
+    from server.prompts.reply_style import PROGRESS_LINES
 
-    return f"{_LOCAL_SYSTEM_TOOLS} {KEEP_WORKING}{OUTSIDE_CONTENT}{_SAME_REPLY}"
+    return f"{_LOCAL_SYSTEM_TOOLS} {KEEP_WORKING}{OUTSIDE_CONTENT}{_SAME_REPLY} {PROGRESS_LINES}"
 
 
 def _local_workspace_note(ws_path: str) -> str:

@@ -268,7 +268,8 @@ source ~/.zshrc</code></pre></div>
     <h3 id="reply-style">Reply length and format</h3>
     <p>The app has no control for the length of a reply. By default, a cloud model does these things:</p>
     <ul>
-      <li>It writes no text between tool calls. The chat shows each tool call as an activity row.</li>
+      <li>It writes one short line when it completes a step or when it finds something that changes the plan. The chat shows each tool call as an activity row, so the model does not tell you about each call.</li>
+      <li>If the model does three rounds of tool calls without a line, the app tells it to write one. This applies to on-device models too.</li>
       <li>It gives one final reply that starts with the result.</li>
       <li>It uses short paragraphs, bullets, headings, tables, and bold text when they help the reader.</li>
       <li>It adds a short table of the files that the turn changed.</li>
