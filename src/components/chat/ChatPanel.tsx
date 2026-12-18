@@ -18,7 +18,6 @@ import { GoalBanner } from './GoalBanner';
 import { ApprovalBanner } from './ApprovalBanner';
 import { AgentApprovalBanner } from './AgentApprovalBanner';
 import { AutoModeBreakerBanner } from './AutoModeBreakerBanner';
-import { CodeChecksBanner } from './CodeChecksBanner';
 import { formatMessageTimestamp, formatSegmentTimestamp } from '@/utils/formatTimestamp';
 import { downloadFile } from '@/utils/downloadFile';
 import { usageLine } from '@/utils/usageLine';
@@ -425,11 +424,6 @@ export const ChatPanel: React.FC = () => {
         {/* A background agent's card: the agent waits, no turn is paused */}
         <ErrorBoundary label="AgentApprovalBanner">
           <AgentApprovalBanner />
-        </ErrorBoundary>
-
-        {/* Offer to run the code checks on the files the last turn changed */}
-        <ErrorBoundary label="CodeChecksBanner">
-          <CodeChecksBanner />
         </ErrorBoundary>
 
         {/* Auto-mode circuit breaker, shown after repeated confirmations */}

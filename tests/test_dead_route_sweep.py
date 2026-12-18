@@ -25,9 +25,9 @@ def test_flags_registry_holds_only_live_flags():
         "companion",
         # Live preview is always on: no flag, no Settings toggle.
         "preview_tools",
-        # The verify-on-stop nudge is gone: a turn that changed code offers the checks.
+        # The verify-on-stop nudge is gone: ruff and ESLint run on every write.
         "verify_on_stop",
-        # The code checks are always on: no switch.
+        # The code checks are always on, per write, with no switch and no prompt.
         "code_checks",
     }
     live = {
