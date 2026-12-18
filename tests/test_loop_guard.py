@@ -157,3 +157,47 @@ def test_executor_without_guard_scope_is_unchanged(monkeypatch):
     for _ in range(4):
         st = _run_batch(monkeypatch, "Grep", {"pattern": "x"}, guard_scope="")
         assert st.status == "completed" and st.output == "same"
+
+
+# ── argument-only streak ──────────────────────────────────────────────────
+# A call approved through a card never reaches after_call with a real result
+# (the gate skips it for the request), so the result-based streak stays blind.
+# before_call runs in every mode, so the args-only streak still stops the loop.
+
+
+def test_args_streak_blocks_when_no_result_is_ever_recorded():
+    for i in range(lg.ARGS_STREAK_LIMIT - 1):
+        assert lg.before_call(SCOPE, "Bash", {"command": "echo hi"}).allow, f"call {i + 1}"
+    d = lg.before_call(SCOPE, "Bash", {"command": "echo hi"})
+    assert d.allow is False and d.reason == "repeated_args"
+    assert "Bash" in d.message and "in a row" in d.message
+
+
+def test_args_streak_resets_when_arguments_change():
+    for i in range(lg.ARGS_STREAK_LIMIT + 2):
+        assert lg.before_call(SCOPE, "Bash", {"command": f"echo {i}"}).allow
+
+
+def test_args_streak_exempts_pollers():
+    for _ in range(lg.ARGS_STREAK_LIMIT + 4):
+        assert lg.before_call(SCOPE, "Job.status", {"task_id": "t"}).allow
+
+
+def test_result_streak_is_preferred_when_results_are_recorded():
+    # Bypass path: after_call records, so the lower result-based limit fires
+    # first and its message still points at the repeated result.
+    assert _cycle("Grep", {"pattern": "x"}, "same").allow
+    assert _cycle("Grep", {"pattern": "x"}, "same").allow
+    d = lg.before_call(SCOPE, "Grep", {"pattern": "x"})
+    assert d.allow is False and d.reason == "identical_streak"
+
+
+def test_executor_stops_an_approval_path_loop(monkeypatch):
+    from server.approval.markers import APPROVAL, AppRequest
+
+    req = AppRequest(APPROVAL + "{}")
+    for _ in range(lg.ARGS_STREAK_LIMIT - 1):
+        st = _run_batch(monkeypatch, "Grep", {"pattern": "x"}, output=req)
+        assert st.status == "completed"
+    st = _run_batch(monkeypatch, "Grep", {"pattern": "x"}, output=req)
+    assert st.status == "skipped" and st.output.startswith("[Loop guard]")

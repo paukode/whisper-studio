@@ -12,10 +12,19 @@ and answers two questions:
 ``before_call``
     May this call run? It is refused (a synthetic tool result, no dispatch)
     when the same call with the same arguments already returned the same
-    result twice in a row, when the same call already failed three times
-    unchanged, when the last rounds repeated a fixed cycle of calls with
-    identical results, or when a per-turn cap for a runaway-prone tool
-    (web search, delegation) is exhausted.
+    result twice in a row, when the same call with the same arguments has been
+    attempted several times in a row even if its result was never recorded,
+    when the same call already failed three times unchanged, when the last
+    rounds repeated a fixed cycle of calls with identical results, or when a
+    per-turn cap for a runaway-prone tool (web search, delegation) is exhausted.
+
+    The result-based checks (identical streak, cycle) rely on ``after_call``
+    recording each outcome. A call approved through a card does not reach
+    ``after_call`` with a real result (the gate skips it for the request, and
+    the approved execution does not record), so on its own that check never
+    fires outside Bypass. The argument-only streak needs only ``before_call``,
+    which runs before every dispatch in every permission mode, so it stops a
+    same-command loop that the result-based check would miss.
 
 ``after_call``
     Record the outcome. The second identical result in a row gets a short
@@ -35,6 +44,10 @@ import threading
 from dataclasses import dataclass, field
 
 IDENTICAL_STREAK_LIMIT = 3  # the Nth consecutive identical (tool, args, result) call is refused
+# the Nth consecutive same (tool, args) call is refused even when the result is
+# never recorded (an approval-path call: after_call is skipped for its request).
+# Looser than the result-based limit so a legitimate identical retry is tolerated.
+ARGS_STREAK_LIMIT = 4
 FAILURE_STREAK_LIMIT = 3  # the Nth consecutive identical FAILING call is refused
 MAX_CYCLE_PERIOD = 4  # A,B,A,B... up to four distinct calls per cycle
 CYCLE_REPEATS = 3  # how many full cycles before the next repeat is refused
@@ -80,7 +93,8 @@ REPEATABLE_TOOLS: frozenset[str] = frozenset(
 @dataclass
 class GuardDecision:
     allow: bool = True
-    reason: str = ""  # "identical_streak" | "repeated_failure" | "cycle" | "cap" | ""
+    # "identical_streak" | "repeated_args" | "repeated_failure" | "cycle" | "cap" | ""
+    reason: str = ""
     message: str = ""
 
 
@@ -95,6 +109,10 @@ class _Call:
 @dataclass
 class _TurnState:
     calls: list[_Call] = field(default_factory=list)
+    # Every (name, args) dispatched is ATTEMPTED here, recorded by before_call
+    # in every permission mode, so a same-args loop is caught even when calls[]
+    # (fed by after_call) never records an approval-path call's result.
+    attempts: list[tuple[str, str]] = field(default_factory=list)
     failures: dict[tuple[str, str], int] = field(default_factory=dict)
     counts: dict[str, int] = field(default_factory=dict)
     # (name, args) -> the previous byte-identical result hash, for stubbing.
@@ -178,6 +196,18 @@ def _trailing_identical(calls: list[_Call], name: str, args: str) -> int:
     return n
 
 
+def _trailing_same_args(attempts: list[tuple[str, str]], name: str, args: str) -> int:
+    """Length of the trailing run of attempts equal to (name, args), ignoring
+    the result (which an approval-path call never records). Counts the current
+    attempt, already appended by the caller."""
+    n = 0
+    for nm, ar in reversed(attempts):
+        if nm != name or ar != args:
+            break
+        n += 1
+    return n
+
+
 def _cycle_period(calls: list[_Call], name: str, args: str) -> int | None:
     """If the upcoming call continues a cycle of period p (2..MAX_CYCLE_PERIOD)
     that has already repeated CYCLE_REPEATS times with identical results,
@@ -213,6 +243,11 @@ def before_call(scope: str, tool_name: str, tool_input: dict | None) -> GuardDec
     args = canonical_args(tool_input)
     with _lock:
         st = _state(scope)
+        # Recorded in every mode, before any early return, so the args-only
+        # streak below sees the full run even for approval-path calls.
+        st.attempts.append((tool_name, args))
+        if len(st.attempts) > _HISTORY_LIMIT:
+            del st.attempts[: len(st.attempts) - _HISTORY_LIMIT]
         st.counts[tool_name] = st.counts.get(tool_name, 0) + 1
         cap = caps().get(tool_name, 0)
         if cap and st.counts[tool_name] > cap:
@@ -264,6 +299,30 @@ def before_call(scope: str, tool_name: str, tool_input: dict | None) -> GuardDec
                     f"calls repeated the same cycle of {period} calls with identical arguments and "
                     "identical results. Repeating the batch unchanged is not progress; change "
                     "the approach or report what blocks you."
+                ),
+            )
+        # Result-independent net for a same-command loop whose results the gate
+        # never recorded (an approval-path call: after_call is skipped). Only
+        # attempts NOT backed by a recorded result count, so a call that returns
+        # a DIFFERENT result each time (real progress) is never caught here, and
+        # a recorded identical loop is left to the result-based check above
+        # (lower limit, better message). Runs last.
+        same_args = _trailing_same_args(st.attempts, tool_name, args)
+        recorded = 0
+        for c in reversed(st.calls):
+            if c.name != tool_name or c.args != args:
+                break
+            recorded += 1
+        unrecorded = same_args - recorded
+        if unrecorded >= ARGS_STREAK_LIMIT:
+            return GuardDecision(
+                allow=False,
+                reason="repeated_args",
+                message=(
+                    f"[Loop guard] Stopped {tool_name}: the same call with identical arguments "
+                    f"has run {unrecorded - 1} times in a row already with no new result. "
+                    "Repeating it is not making progress; use what it returned, change the "
+                    "arguments, or change strategy instead of calling it again."
                 ),
             )
     return GuardDecision()
@@ -324,6 +383,7 @@ def after_call(
 
 
 __all__ = [
+    "ARGS_STREAK_LIMIT",
     "CYCLE_REPEATS",
     "DEFAULT_CAPS",
     "FAILURE_STREAK_LIMIT",
