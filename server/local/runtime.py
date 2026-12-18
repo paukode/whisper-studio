@@ -198,7 +198,12 @@ def model_max_ctx(key: str | None) -> int | None:
     if not is_downloaded(key):
         return None
     mlx = is_mlx_model(key)
-    probe = os.path.join(mlx_dir(key), "config.json") if mlx else gguf_path(key)
+    try:
+        probe = os.path.join(mlx_dir(key), "config.json") if mlx else gguf_path(key)
+    except KeyError:
+        # A registry entry with no on-disk path (an incomplete or stub entry):
+        # the weights cannot be read, so the caller keeps its own default.
+        return None
     try:
         mtime = os.path.getmtime(probe)
     except OSError:
