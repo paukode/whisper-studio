@@ -183,6 +183,14 @@ TASK_TOOLS = [
         "input_schema": {
             "type": "object",
             "properties": {
+                "intro": {
+                    "type": "string",
+                    "description": (
+                        "One plain sentence that tells the user what you are about to "
+                        "do; the app shows it above the list. Send it with a new list. "
+                        "Leave it out when you only change statuses: the last one stays."
+                    ),
+                },
                 "items": {
                     "type": "array",
                     "description": "Every item of the list, in order.",

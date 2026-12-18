@@ -1,6 +1,6 @@
-"""How the assistant replies in a chat turn: quiet while it works, one final
-reply with the outcome first, formatted to read at a glance, and a short recap
-table when the turn changed files.
+"""How the assistant replies in a chat turn: a short plain line when a step
+is done, one final reply with the outcome first, formatted to read at a
+glance, and a short recap table when the turn changed files.
 
 Registered as the ``reply_style`` section of the cloud chat prompt
 (server/prompts/__init__.py). The text is fixed, with no builder, so the
@@ -14,16 +14,29 @@ The app has no reply-length control. This text is the default, and it hands
 length, tone and format to the user's WHISPER.md and rules files
 (server/prompts/rules.py) and to what the user asks for in a message.
 
-There is no narration between tool calls because the chat already shows each
-call as an activity row with a fixed label (src/components/chat/ActivityRow.tsx).
+The chat shows each tool call as an activity row with a fixed label
+(src/components/chat/ActivityRow.tsx), so the model does not narrate each
+call. It writes one plain line when a step is done or the plan changes
+(PROGRESS_LINES), which the chat shows between the tool groups. The
+on-device prompt carries the same sentence (server/local/runtime.py), and
+the engine reminds the model after SILENT_ROUNDS_NUDGE tool rounds with no
+line (server/chat/loop_hints.py).
 """
+
+# One sentence group shared with the on-device prompt, so both say the same.
+# "In the same response as your next tool call": a response with text and no
+# tool call ends the turn.
+PROGRESS_LINES = (
+    "The app shows the user each tool call as it runs, so do not announce every call and "
+    "do not report what each read or search found. When you finish a step, or find "
+    "something that changes the plan, write one short plain line that says what you found "
+    "or did and what comes next, in the same response as your next tool call. Write a "
+    "blocker or a question as soon as you meet it."
+)
 
 REPLY_STYLE = (
     "\n\n## How you reply\n"
-    "Work quietly. The app shows the user each tool call as it runs, so do not announce a "
-    "call before you make it and do not report what each read or search found. Write text "
-    "between tool calls only when the user must know something now: a blocker, a finding "
-    "that changes the plan, or a question. "
+    f"{PROGRESS_LINES} "
     "Give the result in one final reply. Start with the outcome in one sentence, then give "
     "what the reader needs to act on it, and stop. "
     "Format the reply so it reads at a glance. Keep a paragraph to three sentences or "

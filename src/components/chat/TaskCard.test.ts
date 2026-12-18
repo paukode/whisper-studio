@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { placeTaskCards, writtenList } from './TaskCard';
+import { placeTaskCards, writtenIntro, writtenList } from './TaskCard';
 import { turnEntries } from './turnEntries';
 import { taskProgress, type SessionTask } from '@/stores/taskStore';
 import type { ChatMessage, ToolUseEvent } from '@/types/chat';
@@ -8,10 +8,10 @@ type Item = [content: string, status: string];
 
 let seq = 0;
 /** One Tasks call: the whole list. */
-const write = (items: Item[], result: string | undefined = 'Task list saved.'): ToolUseEvent => ({
+const write = (items: Item[], result: string | undefined = 'Task list saved.', intro?: string): ToolUseEvent => ({
   toolId: `tasks-${seq++}`,
   toolName: 'Tasks',
-  input: { items: items.map(([content, status]) => ({ content, status })) },
+  input: { ...(intro !== undefined ? { intro } : {}), items: items.map(([content, status]) => ({ content, status })) },
   result,
   status: 'complete',
 });
@@ -54,7 +54,38 @@ describe('writtenList', () => {
   });
 });
 
+describe('writtenIntro', () => {
+  it('keeps the newest intro when a later call only changes statuses', () => {
+    expect(writtenIntro([
+      write([['A', 'in_progress']], undefined, 'Old plan.'),
+      write([['A', 'in_progress']], undefined, '  I will fix it.  '),
+      write([['A', 'completed']]),
+    ])).toBe('I will fix it.');
+  });
+
+  it('skips a refused call and a blank intro, and is null with none', () => {
+    expect(writtenIntro([
+      write([['A', 'in_progress']], undefined, 'Kept.'),
+      write([['A', 'in_progress'], ['B', 'in_progress']], 'Error: At most one item can be in_progress.', 'Refused.'),
+      write([['A', 'completed']], undefined, '   '),
+    ])).toBe('Kept.');
+    expect(writtenIntro([write([['A', 'pending']])])).toBeNull();
+  });
+});
+
 describe('placeTaskCards', () => {
+  it('gives each card the intro its own section wrote', () => {
+    const messages = [
+      user('first'),
+      reply('One.', [write([['A', 'in_progress']], undefined, 'First plan.')]),
+      user('second'),
+      reply('Two.', [write([['B', 'in_progress']])]),
+    ];
+    const { pinned, open } = placeTaskCards(turnEntries(messages));
+    expect([...pinned.values()].map((c) => c.intro)).toEqual(['First plan.']);
+    expect(open?.intro).toBeNull();
+  });
+
   it('pins a closed section card right above the user message that closed it', () => {
     const messages = [
       user('plan it'),
@@ -70,7 +101,7 @@ describe('placeTaskCards', () => {
     const userAt = entries.findIndex((e) => e.kind === 'message' && e.message.content === 'thanks');
     expect([...pinned.keys()]).toEqual([userAt - 1]);
     // It shows the list as the section left it.
-    expect(pairs(pinned.get(userAt - 1))).toEqual([['A', 'completed'], ['B', 'in_progress']]);
+    expect(pairs(pinned.get(userAt - 1)?.tasks)).toEqual([['A', 'completed'], ['B', 'in_progress']]);
     // The open section wrote no list: no live card.
     expect(open).toBeNull();
   });
@@ -85,8 +116,8 @@ describe('placeTaskCards', () => {
       reply('Three.', [write([['A', 'completed'], ['B', 'completed']])]),
     ];
     const { pinned, open } = placeTaskCards(turnEntries(messages));
-    expect([...pinned.values()].map((l) => taskProgress(l).done)).toEqual([0, 1]);
-    expect(taskProgress(open!)).toMatchObject({ done: 2, total: 2 });
+    expect([...pinned.values()].map((c) => taskProgress(c.tasks).done)).toEqual([0, 1]);
+    expect(taskProgress(open!.tasks)).toMatchObject({ done: 2, total: 2 });
   });
 
   it('a section with no Tasks call adds no card', () => {
@@ -113,7 +144,7 @@ describe('placeTaskCards', () => {
     ];
     const { pinned, open } = placeTaskCards(turnEntries(messages));
     expect(pinned.size).toBe(0);
-    expect(pairs(open)).toEqual([['A', 'completed']]);
+    expect(pairs(open?.tasks)).toEqual([['A', 'completed']]);
   });
 
   it('keeps a section card when the model cleared the list at the end', () => {
@@ -124,6 +155,6 @@ describe('placeTaskCards', () => {
     ];
     const entries = turnEntries(messages);
     const { pinned } = placeTaskCards(entries);
-    expect(pairs(pinned.get(entries.length - 2))).toEqual([['A', 'completed']]);
+    expect(pairs(pinned.get(entries.length - 2)?.tasks)).toEqual([['A', 'completed']]);
   });
 });

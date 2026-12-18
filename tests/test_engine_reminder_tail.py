@@ -172,3 +172,39 @@ def test_a_message_sent_during_a_paused_round_reaches_the_resumed_one():
     assert "use the 2025 figures" in _text(resumed[-1:])
     assert midturn_inbox.has_pending(sid) is False
     midturn_inbox.clear(sid)
+
+
+def _silent_rounds(n):
+    out = [{"role": "user", "content": "fix the calendar button"}]
+    for i in range(n):
+        out.append(
+            {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": f"t{i}", "name": "Read", "input": {}}],
+            }
+        )
+        out.append(
+            {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": f"t{i}", "content": "ok"}],
+            }
+        )
+    return out
+
+
+def test_the_chat_turn_is_reminded_to_write_a_progress_line():
+    from server.chat.loop_hints import PROGRESS_LINE_REMINDER, SILENT_ROUNDS_NUDGE
+
+    for nudge, expected in ((True, True), (False, False)):
+        adapter = _Scripted()
+        ctx = _ctx(
+            "tail-progress",
+            adapter,
+            TurnPolicy(max_rounds=5, completion_gate=False),
+            progress_nudge=nudge,
+        )
+        ctx.messages = _silent_rounds(SILENT_ROUNDS_NUDGE)
+        _run(ctx)
+        assert (PROGRESS_LINE_REMINDER in _text(adapter.calls[0])) is expected
+        # Persisted on the tool results, not sent for one request only.
+        assert (PROGRESS_LINE_REMINDER in _text(ctx.messages)) is expected

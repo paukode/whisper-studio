@@ -389,7 +389,7 @@ export const ChatPanel: React.FC = () => {
                     && (entry.index === lastUserIndex || (!!entry.message.id && !!forks[entry.message.id]))
                   }
                 />
-                {pinned && <TaskCard tasks={pinned} />}
+                {pinned && <TaskCard tasks={pinned.tasks} intro={pinned.intro} />}
               </React.Fragment>
             );
           }
@@ -404,7 +404,7 @@ export const ChatPanel: React.FC = () => {
                 isLastTurn={entry === lastTurn}
                 versionsBusy={entry === lastTurn && versionsBusy}
               />
-              {pinned && <TaskCard tasks={pinned} />}
+              {pinned && <TaskCard tasks={pinned.tasks} intro={pinned.intro} />}
             </React.Fragment>
           );
         })}

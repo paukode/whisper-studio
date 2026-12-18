@@ -392,7 +392,7 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
         ctx.wait_deadline = _soft_deadline
         is_last_round = round_num == cap - 1 or deadline_hit
 
-        from server.chat.loop_hints import FINAL_ROUND_AT, near_cap_reminder
+        from server.chat.loop_hints import FINAL_ROUND_AT, near_cap_reminder, progress_line_reminder
 
         # What reached this turn WHILE it was running (see
         # server/chat/engine/midturn_inbox.py): a message the user sent, or
@@ -417,6 +417,14 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
         if ctx.agent_inbox is not None:
             for _text in ctx.agent_inbox(round_num):
                 _remind(messages, _text)
+
+        # Progress line: the chat turn the user watches gets a reminder after
+        # a few tool rounds in a row with no text for the user.
+        if ctx.progress_nudge and not is_last_round:
+            _progress = progress_line_reminder(messages)
+            if _progress:
+                _remind(messages, _progress)
+                log.info("Injected progress-line reminder (session %s)", session_id)
 
         # Wind-down: tell the model when the round cap is near so it
         # consolidates instead of getting cut off mid-plan. Persisted into
