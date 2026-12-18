@@ -1,9 +1,9 @@
 /**
- * A message still reaches the running turn while one is streaming.
+ * A message composed while a turn streams is QUEUED, not folded into the turn.
  *
- * The button row keeps one button with one meaning: Stop while a turn runs,
- * Send otherwise. Sending mid-turn is Enter, and the placeholder says so,
- * which is what was missing when this read as a locked composer.
+ * Enter queues (it sends when the current turn, and anything queued before it,
+ * ends); Cmd+Enter is the push send (it stops the current turn and sends now).
+ * The button row keeps one button: Stop while a turn runs, Send otherwise.
  */
 import { render, act, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -24,6 +24,7 @@ import { ChatInput } from './ChatInput';
 import { ThemeProvider } from '@/providers/ThemeProvider';
 import { useSessionStore } from '@/stores/sessionStore';
 import { getChatStore } from '@/stores/sessionRuntimes';
+import { useSendQueueStore } from '@/stores/sendQueueStore';
 import { pressKey, typeInto } from '@/test/composer';
 
 const renderChatInput = () => {
@@ -53,6 +54,7 @@ describe('ChatInput while a turn is streaming', () => {
     h.send.mockClear();
     h.sendMidTurn.mockClear();
     h.abort.mockClear();
+    useSendQueueStore.setState({ bySession: {} });
   });
 
   it('shows one button, Stop, and no Send', async () => {
@@ -73,23 +75,49 @@ describe('ChatInput while a turn is streaming', () => {
     expect(h.sendMidTurn).not.toHaveBeenCalled();
   });
 
-  it('Enter goes into the running turn, not a second turn', async () => {
+  it('Enter queues the message instead of folding it into the running turn', async () => {
     streaming(true);
-    renderChatInput();
+    const { container } = renderChatInput();
     typeInto('hold on, check the yml first');
     expect(pressKey('Enter')).toBe(true);
     await act(async () => {});
-    expect(h.sendMidTurn).toHaveBeenCalledTimes(1);
-    expect(h.sendMidTurn.mock.calls[0][0]).toBe('hold on, check the yml first');
+    // Queued, not sent yet, and never folded into the running turn.
+    expect(h.sendMidTurn).not.toHaveBeenCalled();
     expect(h.send).not.toHaveBeenCalled();
+    expect(container.querySelector('.send-queue-item')?.textContent).toContain(
+      'hold on, check the yml first',
+    );
   });
 
-  it('says in the placeholder where a typed message will go', async () => {
-    // The only cue that Enter still works while a turn runs, so it is a
-    // contract, not decoration.
+  it('a queued message sends as a new turn when the current one ends', async () => {
     streaming(true);
     const { container } = renderChatInput();
-    expect(placeholderOf(container)).toMatch(/running turn/i);
+    typeInto('run the tests next');
+    pressKey('Enter');
+    await act(async () => {});
+    await act(async () => { streaming(false); });
+    expect(h.send).toHaveBeenCalledTimes(1);
+    expect(h.send.mock.calls[0][0]).toBe('run the tests next');
+    expect(container.querySelector('.send-queue-item')).toBeNull();
+  });
+
+  it('Cmd+Enter is a push send: it stops the current turn, then sends', async () => {
+    streaming(true);
+    renderChatInput();
+    typeInto('stop and do this instead');
+    expect(pressKey('Enter', { metaKey: true })).toBe(true);
+    await act(async () => {});
+    expect(h.abort).toHaveBeenCalledTimes(1);
+    // The pushed message runs once the stopped turn ends (the drain).
+    await act(async () => { streaming(false); });
+    expect(h.send).toHaveBeenCalledTimes(1);
+    expect(h.send.mock.calls[0][0]).toBe('stop and do this instead');
+  });
+
+  it('says in the placeholder that a typed message will queue', async () => {
+    streaming(true);
+    const { container } = renderChatInput();
+    expect(placeholderOf(container)).toMatch(/queue/i);
   });
 
   it('typing does not conjure a Send button next to Stop', async () => {

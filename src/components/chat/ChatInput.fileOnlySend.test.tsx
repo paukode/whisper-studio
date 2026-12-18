@@ -3,8 +3,8 @@
  *
  * The files are the message: the Send button is live as soon as a file is
  * attached, and the send carries the files with an empty question. With no
- * text and no file there is still nothing to send, and files alone do not
- * join a turn that is already running (they stay in the composer).
+ * text and no file there is still nothing to send. A file submitted while a
+ * turn runs is QUEUED (it leaves the composer) and sends when the turn ends.
  */
 import { render, act, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -27,6 +27,7 @@ import { useComposerAttachmentsStore } from '@/stores/composerAttachmentsStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { getChatStore } from '@/stores/sessionRuntimes';
+import { useSendQueueStore } from '@/stores/sendQueueStore';
 
 const SESSION = 'fileonly';
 
@@ -53,6 +54,7 @@ describe('ChatInput with files and no text', () => {
   beforeEach(() => {
     h.send.mockClear();
     h.sendMidTurn.mockClear();
+    useSendQueueStore.setState({ bySession: {} });
     useSessionStore.setState({ currentSessionId: SESSION, liveSessions: {}, sessions: [] });
     getChatStore(SESSION).getState().finishStream();
     useComposerAttachmentsStore.getState().clearSession(SESSION);
@@ -86,14 +88,23 @@ describe('ChatInput with files and no text', () => {
     expect(useComposerAttachmentsStore.getState().bySession[SESSION]).toEqual([]);
   });
 
-  it('keeps the files in the composer while a turn is running', async () => {
+  it('queues an attached file while a turn is running, then sends it when the turn ends', async () => {
     const { container } = renderChatInput();
     await attach([{ id: 'att-1', filename: 'report.pdf' }]);
     await act(async () => { getChatStore(SESSION).getState().startTurn('streaming'); });
     await act(async () => { fireEvent.submit(container.querySelector('#chatForm') as HTMLFormElement); });
 
+    // Queued: the file left the composer and nothing is sent yet.
     expect(h.send).not.toHaveBeenCalled();
     expect(h.sendMidTurn).not.toHaveBeenCalled();
-    expect(useComposerAttachmentsStore.getState().bySession[SESSION]).toHaveLength(1);
+    expect(useComposerAttachmentsStore.getState().bySession[SESSION] ?? []).toEqual([]);
+    expect(container.querySelector('.send-queue-item')).toBeTruthy();
+
+    // The turn ends: the queued file sends with an empty message.
+    await act(async () => { getChatStore(SESSION).getState().finishStream(); });
+    expect(h.send).toHaveBeenCalledTimes(1);
+    const [question, opts] = h.send.mock.calls[0] as [string, { attachmentIds: string[] }];
+    expect(question).toBe('');
+    expect(opts.attachmentIds).toEqual(['att-1']);
   });
 });

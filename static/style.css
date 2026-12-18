@@ -1688,6 +1688,34 @@ input.segment-speaker {
     white-space: nowrap;
 }
 
+/* Queued messages: sends composed while a turn streams. Each is a pending chip
+ * above the composer and runs when the turn (and the ones before it) end. The
+ * accent left bar and faint tint mark it as waiting, not sent. */
+.send-queue {
+    display: flex; flex-wrap: wrap; gap: 6px;
+    padding-bottom: 8px;
+}
+.send-queue-item {
+    display: inline-flex; align-items: center; gap: 6px;
+    max-width: 100%; min-width: 0;
+    background: color-mix(in srgb, var(--accent) 13%, transparent);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    border-radius: var(--radius-sm);
+    padding: 4px 8px;
+    font-size: var(--fs-caption); color: var(--text-secondary);
+}
+.send-queue-text {
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    max-width: 40ch; min-width: 0;
+}
+.send-queue-remove {
+    background: none; border: none; color: var(--text-muted);
+    cursor: pointer; font-size: var(--fs-content); padding: 0 2px;
+    line-height: 1; transition: color 0.15s; flex-shrink: 0;
+}
+.send-queue-remove:hover { color: var(--accent-record); }
+
 /* The column the tool traces of a turn's row stack in: activity rows, agent
    rows and cards (each row's own rules live in modules/activity.css). One
    spacing rule between rows: no gap here, so activity rows stack edge to
