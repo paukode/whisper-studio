@@ -121,7 +121,7 @@ describe('ChatPanel: Tasks cards', () => {
     expect(column(container).slice(0, 5)).toEqual([
       'msg: plan it',
       'turn: Planning.',
-      'tasks 1/2', // the list as the section left it, not the store's 2/2
+      'tasks 1 of 2 done', // the list as the section left it, not the store's 2/2
       'msg: thanks',
       'turn: Welcome.',
     ]);
@@ -138,7 +138,7 @@ describe('ChatPanel: Tasks cards', () => {
     expect(col.slice(0, 5)).toEqual([
       'msg: plan it',
       'turn: Planning.',
-      'tasks 1/2', // the streamed call is the newest list
+      'tasks 1 of 2 done', // the streamed call is the newest list
       'queued: also this',
       'approval: approval',
     ]);
@@ -149,7 +149,7 @@ describe('ChatPanel: Tasks cards', () => {
     shared.tasksBySession = { 'sess-1': [] }; // the model cleared the list
     const { container } = render(<ChatPanel />);
     const col = column(container);
-    expect(col.slice(0, 3)).toEqual(['msg: plan it', 'turn: All done.', 'tasks 1/1']);
-    expect(container.textContent).toContain('all done');
+    expect(col.slice(0, 3)).toEqual(['msg: plan it', 'turn: All done.', 'tasks 1 of 1 done']);
+    expect(container.textContent).toContain('1 of 1 done');
   });
 });

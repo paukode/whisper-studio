@@ -122,3 +122,18 @@ def test_resume_prompt_shows_the_list(sid, monkeypatch):
     assert "[completed] Read the config" in text
     assert "[in_progress] Edit it" in text
     assert "whole list" in text
+
+
+def test_the_intro_is_optional_and_saves_the_list(sid):
+    # The intro is for the chat card (it reads the call's input); the list
+    # saves the same with or without it.
+    schema = tt.TASK_TOOLS[0]["input_schema"]
+    assert schema["properties"]["intro"]["type"] == "string"
+    assert "intro" not in schema["required"]
+
+    text = tt.execute_task_tool(
+        {"intro": "I will fix the button.", "items": _items(("A", "in_progress"))}, sid
+    )
+
+    assert text.startswith("Task list saved")
+    assert _view(tt.get_session_tasks(sid)) == [("A", "in_progress")]

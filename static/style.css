@@ -5016,154 +5016,99 @@ button.ws-git-status-badge:hover {
 
 /* ---- Tasks card (TaskCard.tsx) ----
    The whole task list, in the chat: one card per section of the chat (the
-   rows between two user messages) that wrote a list. It sits outside the
-   turn's bubble, and it is as wide as the chat column, like the composer. */
+   rows between two user messages) that wrote a list. An open checklist with
+   no box: the model's intro sentence, round status icons, done items struck
+   through, and the count under the list. It sits outside the turn's bubble,
+   as wide as the chat column. */
 .chat-msg-wrap.task-card-wrap { width: 100%; }
 
-.task-card {
-    width: 100%;
-    background: var(--bg-surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    color: var(--text-secondary);
-}
+.task-card { width: 100%; color: var(--text-primary); }
 .task-card.live { animation: menuIn 0.22s var(--ease-spring); }
-.task-card.active { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
-.task-card.done { border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
 
-.task-card-head {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    padding: 9px var(--space-3);
-}
-
-.task-card-head-icon { flex-shrink: 0; color: var(--accent); }
-.task-card.done .task-card-head-icon { color: var(--accent); }
-
-.task-card-label {
-    font-family: var(--font-mono);
-    font-size: 10px;
-    font-weight: 500;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
+.task-card-intro {
+    margin: 0 0 6px;
+    font-size: var(--fs-body);
+    line-height: 1.5;
     color: var(--text-primary);
 }
 
-.task-card-count {
-    font-family: var(--font-mono);
-    font-size: var(--fs-caption);
-    color: var(--text-muted);
-    font-variant-numeric: tabular-nums;
-}
-
-.task-card-bar {
-    flex: 1;
-    height: 4px;
-    border-radius: 999px;
-    background: var(--bg-inset);
-    overflow: hidden;
-}
-
-.task-card-bar-fill {
-    display: block;
-    height: 100%;
-    border-radius: 999px;
-    background: var(--accent);
-    transition: width 0.45s ease;
-}
-
-.task-card-status {
-    font-family: var(--font-mono);
-    font-size: 10px;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    padding: 2px 7px;
-    border-radius: 4px;
-    background: color-mix(in srgb, var(--accent) 13%, transparent);
-    color: var(--accent);
-    white-space: nowrap;
-}
-
-/* The list has its own box inside the card: a hairline frame on the inset
-   panel, a divider between tasks. */
-.task-card-list {
-    list-style: none;
-    margin: 0 var(--space-3) var(--space-3);
-    padding: 0;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--bg-inset);
-    overflow: hidden;
-}
+.task-card-list { list-style: none; margin: 0; padding: 0; }
 
 .task-card-item {
     display: flex;
     align-items: flex-start;
     gap: 10px;
-    padding: 8px var(--space-3);
-    font-size: var(--fs-small);
+    padding: 3px 0;
+    font-size: var(--fs-body);
     line-height: 1.45;
-    color: var(--text-primary);
-    transition: color 0.4s ease 0.4s;
 }
-.task-card-item + .task-card-item { border-top: 1px solid var(--border); }
 
 /* Take the remaining width and break long unbroken tokens (paths, URLs,
-   branch names) instead of overflowing the card. */
+   branch names) instead of overflowing the column. */
 .task-card-subject {
     flex: 1;
     min-width: 0;
     overflow-wrap: anywhere;
+    transition: color 0.4s ease 0.4s;
+}
+.task-card-item.status-completed .task-card-subject {
+    color: var(--text-muted);
+    text-decoration: line-through;
+    text-decoration-color: color-mix(in srgb, var(--text-muted) 60%, transparent);
+}
+.task-card-item.status-in_progress .task-card-subject {
+    color: var(--text-heading);
+    font-weight: 500;
 }
 
-/* A finished task only turns muted: no strike-through. */
-.task-card-item.status-completed { color: var(--text-muted); }
-.task-card-item.status-in_progress {
-    background: color-mix(in srgb, var(--accent) 13%, transparent);
+.task-card-count {
+    margin-top: 6px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
 }
 
-/* Status icons: a rounded box (TaskCard StatusIcon). */
+/* Status icons: a circle (TaskCard StatusIcon). */
 .task-card-icon { flex-shrink: 0; margin-top: 2px; }
-.task-card-box { stroke: var(--accent); stroke-width: 2; }
-.task-card-icon.pending .task-card-box { stroke: var(--border-strong); }
-.task-card-icon.running.spin .task-card-box.track {
-    stroke: color-mix(in srgb, var(--accent) 22%, transparent);
+.task-card-ring { stroke: var(--border-strong); stroke-width: 2; }
+.task-card-icon.running .task-card-ring { stroke: var(--accent); }
+.task-card-icon.running.spin .task-card-ring {
+    stroke: color-mix(in srgb, var(--accent) 25%, transparent);
 }
-/* Two comets race round the edge: a dash of 8 and a gap of 24 on a path
-   of 64, so a shift of one period (32) loops without a jump. */
-.task-card-comets {
+.task-card-dot { fill: var(--accent); }
+.task-card-arc {
     stroke: var(--accent);
-    stroke-width: 2;
+    stroke-width: 2.2;
     stroke-linecap: round;
-    stroke-dasharray: 8 24;
-    animation: taskComets 1.2s linear infinite;
+    transform-origin: 12px 12px;
+    animation: taskArc 0.9s linear infinite;
 }
-.task-card-box-fill { fill: var(--accent); }
+.task-card-dot-fill { fill: var(--accent); }
 .task-card-tick {
     stroke: var(--on-accent);
-    stroke-width: 3;
+    stroke-width: 2.6;
     stroke-linecap: round;
     stroke-linejoin: round;
 }
-/* Finish: the fill rises from the bottom, then the tick draws in. */
-.task-card-icon.done.fresh .task-card-box-fill {
+/* Finish: the circle grows in, then the tick draws in. */
+.task-card-icon.done.fresh .task-card-dot-fill {
     transform-box: fill-box;
-    transform-origin: 50% 100%;
-    animation: taskFill 0.35s ease both;
+    transform-origin: 50% 50%;
+    animation: taskFill 0.3s ease both;
 }
 .task-card-icon.done.fresh .task-card-tick {
     stroke-dasharray: 24;
-    animation: taskTick 0.3s ease 0.3s both;
+    animation: taskTick 0.3s ease 0.25s both;
 }
-@keyframes taskComets { to { stroke-dashoffset: -32; } }
-@keyframes taskFill { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes taskArc { to { transform: rotate(360deg); } }
+@keyframes taskFill { from { transform: scale(0); } to { transform: scale(1); } }
 @keyframes taskTick { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
 @media (prefers-reduced-motion: reduce) {
-    .task-card-comets { animation: none; stroke-dasharray: none; }
-    .task-card-icon.done.fresh .task-card-box-fill,
+    .task-card-arc { animation: none; }
+    .task-card-icon.done.fresh .task-card-dot-fill,
     .task-card-icon.done.fresh .task-card-tick { animation: none; }
-    .task-card-item { transition: none; }
+    .task-card-subject { transition: none; }
 }
 
 /* Visually-hidden but screen-reader-available (the Tasks card's polite

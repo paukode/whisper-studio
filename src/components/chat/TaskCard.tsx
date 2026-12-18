@@ -7,8 +7,10 @@ import { useActiveChatStore } from '@/stores/sessionRuntimes';
 import { NOT_RUN_RESULT } from '@/hooks/chatStream/notRun';
 
 /**
- * The Tasks card: the whole task list, in the chat, with a status icon per
- * task. The chat is cut into sections by the user's messages. A section in
+ * The Tasks card: the whole task list, in the chat, as an open checklist with
+ * no box: the model's intro sentence (the Tasks call's optional `intro`), a
+ * round status icon per task, and a "2 of 5 done" line under the list. The
+ * chat is cut into sections by the user's messages. A section in
  * which the model wrote a task list gets one card, after the last thing the
  * section shows:
  *
@@ -57,13 +59,35 @@ export function writtenList(tools: readonly ToolUseEvent[]): SessionTask[] | nul
   return null;
 }
 
+/** The newest intro sentence that these calls wrote, or null. A call that
+ *  only changes statuses leaves the intro out, so the one before it stays.
+ *  A refused call or one that never ran wrote nothing. */
+export function writtenIntro(tools: readonly ToolUseEvent[]): string | null {
+  for (let i = tools.length - 1; i >= 0; i -= 1) {
+    if (!isTaskTool(tools[i]) || !listOf(tools[i])) continue;
+    const intro = (tools[i].input as { intro?: unknown } | undefined)?.intro;
+    if (typeof intro === 'string' && intro.trim()) return intro.trim();
+  }
+  return null;
+}
+
+/** What one card shows: the list and the intro sentence above it. */
+export interface WrittenCard {
+  tasks: SessionTask[];
+  intro: string | null;
+}
+
+function writtenCard(tools: readonly ToolUseEvent[]): WrittenCard | null {
+  const tasks = writtenList(tools);
+  return tasks ? { tasks, intro: writtenIntro(tools) } : null;
+}
+
 export interface TaskCardPlacement {
-  /** Closed sections: display entry position -> the list the card after
-   *  that entry shows. */
-  pinned: Map<number, SessionTask[]>;
-  /** The last list the open section wrote in its committed rows, or null.
+  /** Closed sections: display entry position -> the card after that entry. */
+  pinned: Map<number, WrittenCard>;
+  /** The last card the open section wrote in its committed rows, or null.
    *  LiveTaskCard adds the calls that are still streaming. */
-  open: SessionTask[] | null;
+  open: WrittenCard | null;
 }
 
 /**
@@ -73,13 +97,13 @@ export interface TaskCardPlacement {
  * event) do not close a section. Pure: reads the rows, never changes them.
  */
 export function placeTaskCards(entries: readonly DisplayEntry[]): TaskCardPlacement {
-  const pinned = new Map<number, SessionTask[]>();
+  const pinned = new Map<number, WrittenCard>();
   let section: ToolUseEvent[] = [];
   entries.forEach((entry, n) => {
     if (entry.kind === 'message') {
       if (entry.message.role !== 'user') return;
-      const list = writtenList(section);
-      if (list && n > 0) pinned.set(n - 1, list);
+      const card = writtenCard(section);
+      if (card && n > 0) pinned.set(n - 1, card);
       section = [];
       return;
     }
@@ -87,43 +111,38 @@ export function placeTaskCards(entries: readonly DisplayEntry[]): TaskCardPlacem
       for (const t of row.toolUse ?? []) if (isTaskTool(t)) section.push(t);
     }
   });
-  return { pinned, open: writtenList(section) };
+  return { pinned, open: writtenCard(section) };
 }
 
-/** The rounded box every status icon draws. pathLength 64 makes the dash
- *  pattern of the twin comets loop exactly once around the edge. */
-const BOX = { x: 3, y: 3, width: 18, height: 18, rx: 4 } as const;
-
 /**
- * The status icon of one task, a rounded box:
- *  - pending: an empty box;
- *  - in progress: a faint box with two comets racing round its edge while
- *    the turn runs (a still accent outline when it does not);
- *  - completed: the box filled with the accent and a tick. `fresh` is a task
- *    that completed while this card was on screen: the fill rises from the
- *    bottom and the tick draws in. A list that loads done shows it still.
+ * The status icon of one task, a circle:
+ *  - pending: an empty ring;
+ *  - in progress: a faint ring with an arc turning round it while the turn
+ *    runs (an accent ring with a dot when it does not);
+ *  - completed: a filled accent circle with a tick. `fresh` is a task that
+ *    completed while this card was on screen: the circle grows in and the
+ *    tick draws in. A list that loads done shows it still.
  */
 function StatusIcon({ status, spin, fresh }: { status: string; spin: boolean; fresh: boolean }) {
   if (status === 'completed') {
     return (
       <svg className={`task-card-icon done${fresh ? ' fresh' : ''}`} width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <rect {...BOX} className="task-card-box" />
-        <rect {...BOX} className="task-card-box-fill" />
-        <path className="task-card-tick" d="M7.5 12.5l3 3 6-6.5" pathLength={24} />
+        <circle cx="12" cy="12" r="9" className="task-card-dot-fill" />
+        <path className="task-card-tick" d="M8 12.5l2.6 2.6L16.2 9.5" pathLength={24} />
       </svg>
     );
   }
   if (status === 'in_progress') {
     return (
       <svg className={`task-card-icon running${spin ? ' spin' : ''}`} width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <rect {...BOX} className="task-card-box track" />
-        {spin && <rect {...BOX} className="task-card-comets" pathLength={64} />}
+        <circle cx="12" cy="12" r="9" className="task-card-ring" />
+        {spin ? <path className="task-card-arc" d="M12 3a9 9 0 0 1 9 9" /> : <circle cx="12" cy="12" r="3.5" className="task-card-dot" />}
       </svg>
     );
   }
   return (
     <svg className="task-card-icon pending" width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <rect {...BOX} className="task-card-box" />
+      <circle cx="12" cy="12" r="9" className="task-card-ring" />
     </svg>
   );
 }
@@ -153,6 +172,8 @@ function TaskRow({ task, spin }: { task: SessionTask; spin: boolean }) {
 
 export interface TaskCardProps {
   tasks: SessionTask[];
+  /** The model's sentence above the list (the Tasks call's `intro`). */
+  intro?: string | null;
   /** The open section's card (LiveTaskCard). It comes in with a short
    *  entrance; a pinned card takes the live card's place without one. */
   live?: boolean;
@@ -162,34 +183,23 @@ export interface TaskCardProps {
   running?: boolean;
 }
 
-/** One Tasks card: a header with the count and a bar, then every task. */
-export const TaskCard: React.FC<TaskCardProps> = ({ tasks, live = false, running = false }) => {
+/** One Tasks card: the intro sentence, every task, then the count. */
+export const TaskCard: React.FC<TaskCardProps> = ({ tasks, intro = null, live = false, running = false }) => {
   if (tasks.length === 0) return null;
   const { done, total, active } = taskProgress(tasks);
-  const pct = total ? Math.round((done / total) * 100) : 0;
-  const allDone = done === total;
   const spin = running && active;
 
   return (
     <div className="chat-msg-wrap assistant-wrap task-card-wrap">
       <section
-        className={`task-card${live ? ' live' : ''}${spin ? ' active' : ''}${allDone ? ' done' : ''}`}
+        className={`task-card${live ? ' live' : ''}${spin ? ' active' : ''}${done === total ? ' done' : ''}`}
         aria-label={`Tasks: ${done} of ${total} done`}
       >
-        <div className="task-card-head">
-          <svg className="task-card-head-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <polyline points="9 11 12 14 22 4" />
-            <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
-          </svg>
-          <span className="task-card-label">Tasks</span>
-          <span className="task-card-count">{done}/{total}</span>
-          <span className="task-card-bar" aria-hidden="true"><span className="task-card-bar-fill" style={{ width: `${pct}%` }} /></span>
-          {allDone && <span className="task-card-status done">all done</span>}
-          {!allDone && spin && <span className="task-card-status">in progress</span>}
-        </div>
+        {intro && <p className="task-card-intro">{intro}</p>}
         <ul className="task-card-list">
           {tasks.map((t) => <TaskRow key={t.id} task={t} spin={spin} />)}
         </ul>
+        <div className="task-card-count">{`${done} of ${total} done`}</div>
         {running && <div className="sr-only" aria-live="polite">{`${done} of ${total} tasks done`}</div>}
       </section>
     </div>
@@ -203,14 +213,16 @@ export const TaskCard: React.FC<TaskCardProps> = ({ tasks, live = false, running
  * load), so the card reads it, and falls back to the written list when the
  * store is empty (the model cleared the list) or not loaded yet.
  */
-export const LiveTaskCard: React.FC<{ committed: SessionTask[] | null }> = ({ committed }) => {
+export const LiveTaskCard: React.FC<{ committed: WrittenCard | null }> = ({ committed }) => {
   const sessionId = useSessionStore((s) => s.currentSessionId);
   const storeTasks = useTaskStore((s) => (sessionId ? s.tasksBySession[sessionId] : undefined));
   const isStreaming = useActiveChatStore((s) => s.isStreaming);
   const streamTools = useActiveChatStore((s) => s.currentStreamToolUse);
-  const streamed = useMemo(() => (isStreaming ? writtenList(streamTools) : null), [isStreaming, streamTools]);
+  const streamed = useMemo(() => (isStreaming ? writtenCard(streamTools) : null), [isStreaming, streamTools]);
   const written = streamed ?? committed;
   if (!written) return null;
-  const tasks = storeTasks && storeTasks.length > 0 ? storeTasks : written;
-  return <TaskCard tasks={tasks} live running={isStreaming} />;
+  const tasks = storeTasks && storeTasks.length > 0 ? storeTasks : written.tasks;
+  // A status-only call in the stream carries no intro: keep the committed one.
+  const intro = written.intro ?? committed?.intro ?? null;
+  return <TaskCard tasks={tasks} intro={intro} live running={isStreaming} />;
 };
