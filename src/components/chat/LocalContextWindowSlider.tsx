@@ -1,110 +1,62 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { sessionModelView, useSessionModelSettings } from '@/stores/sessionModelSettings';
-import { useUIStore, dialogConfirm } from '@/stores/uiStore';
+import { useUIStore } from '@/stores/uiStore';
 import { useDismiss } from '@/hooks/useDismiss';
 import { useTheme } from '@/providers/ThemeProvider';
 import { loadLocalModel } from '@/api/localModel';
 import { StardustSlider, parseColor, type RGB } from '@/components/chat/StardustSlider';
-import { ICON } from '@/components/chat/activityIcons';
 
-// Context-window sizes (tokens), 32K up to Gemma's 256K maximum. 32K is the
-// default and the floor: the full tool pool is always advertised and its
-// prompt alone is ~12K tokens, so a smaller window leaves no room for the
-// transcript and conversation. Anything above 32K requires confirmation,
-// because the KV cache grows fast with context length.
-const MARKS = [32768, 65536, 131072, 262144];
+// 32K is the default and the floor: the full tool pool is always advertised and
+// its prompt alone is ~12K tokens, so a smaller window leaves no room for the
+// transcript and conversation. The CEILING is the model's own maximum, read
+// from its weights (ModelEntry.max_ctx), so the slider follows the model instead
+// of a fixed cap.
+const FLOOR = 32768;
+const FALLBACK_MAX = 262144; // used only until a model's real max is readable
 const fmt = (n: number) => `${Math.round(n / 1024)}K`;
 
-// Orb colours per size (index-aligned with MARKS). Context size maps to
-// MEMORY COST: teal is comfortable, warming
-// through amber to red as the KV cache grows. Separate light/dark ramps keep the
-// orb legible on both the cream and the dark composer.
+// Orb colours (teal to red) sampled across the marks, so the orb warms as the
+// window grows. Separate light/dark ramps keep it legible on both composers.
 const CTX_COLORS_LIGHT = ['#1d9e75', '#ba7517', '#d85a30', '#e24b4a'];
 const CTX_COLORS_DARK = ['#5dcaa5', '#ef9f27', '#f0997b', '#f09595'];
 
-// Threshold above which we prompt for confirmation before reloading.
-const CONFIRM_ABOVE = 32768;
+const clamp = (value: number, lo: number, hi: number): number =>
+  Math.max(lo, Math.min(value, hi));
 
-// Recommended TOTAL system memory per context window. Measured from the model's
-// real allocation with the windowed (swa_full=false) KV cache: ~7.4 GB of
-// weights plus an iSWA KV cache that only grows on gemma's global-attention
-// layers, so the footprint climbs gently (8.5 GB at 16K, 9.3 GB at 64K, 12.5 GB
-// at 256K) instead of exploding. Ranges add headroom for macOS, the app, and the
-// KV-prefix cache; a guideline, not your specific machine.
-const RECOMMENDED_MEMORY: Record<number, string> = {
-  32768: '12 to 16 GB',
-  65536: '12 to 16 GB',
-  131072: '16 to 20 GB',
-  262144: '16 to 24 GB',
-};
+/** Power-of-two marks from the 32K floor up to the model's maximum, with the
+ *  real maximum always included as the last mark (so the slider can reach it
+ *  even when it is not a power-of-two step). A model whose max is below the
+ *  floor yields a single mark. */
+function buildMarks(maxCtx: number): number[] {
+  const floor = Math.min(FLOOR, maxCtx);
+  const marks: number[] = [];
+  for (let m = floor; m < maxCtx; m *= 2) marks.push(m);
+  marks.push(maxCtx);
+  return Array.from(new Set(marks)).sort((a, b) => a - b);
+}
 
-const nearestMarkIndex = (value: number): number =>
-  MARKS.reduce(
-    (best, m, i) => (Math.abs(m - value) < Math.abs(MARKS[best] - value) ? i : best),
+const nearestMarkIndex = (marks: number[], value: number): number =>
+  marks.reduce(
+    (best, m, i) => (Math.abs(m - value) < Math.abs(marks[best] - value) ? i : best),
     0,
   );
 
-const recMem = (ctx: number): string =>
-  RECOMMENDED_MEMORY[ctx] ?? RECOMMENDED_MEMORY[MARKS[nearestMarkIndex(ctx)]];
-
-/** Note shown under the slider. Above 32K it becomes a memory warning: the
- *  user keeps control, but the recommended memory is spelled out (no
- *  machine-specific reference). */
-function memoryNote(ctx: number): { text: string; warn: boolean } {
-  const rec = recMem(ctx);
-  if (ctx <= CONFIRM_ABOVE) {
-    return {
-      text: `Recommended memory: ${rec}. Changing this reloads the model.`,
-      warn: false,
-    };
-  }
-  return {
-    text: `Recommended memory: ${rec} total. If your machine has less, the model may fail to load or run slowly. Changing this reloads the model.`,
-    warn: true,
-  };
-}
-
-/** Rich body for the above-32K confirmation dialog: the cost of the chosen size
- *  plus the full recommended-memory table (chosen row highlighted). */
-const ContextWarningBody: React.FC<{ ctx: number }> = ({ ctx }) => (
-  <div className="ctx-warn-body">
-    <p>
-      Loading Gemma at <strong>{fmt(ctx)}</strong> tokens needs roughly{' '}
-      <strong>{recMem(ctx)}</strong> of total system memory.
-    </p>
-    <p>
-      These are approximate totals for the model itself (weights plus its KV
-      cache), with headroom for the rest of your system. If your machine has
-      less, the model may fail to load or run slowly. Recommended memory per size:
-    </p>
-    <table className="ctx-mem-table">
-      <thead>
-        <tr>
-          <th>Context</th>
-          <th>Recommended memory</th>
-        </tr>
-      </thead>
-      <tbody>
-        {MARKS.map((m) => (
-          <tr key={m} className={m === ctx ? 'active' : ''}>
-            <td>{fmt(m)}</td>
-            <td>{recMem(m)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  </div>
-);
-
 /**
  * Toolbar control (on-device models only) to set the local model's context
- * window: a badge that opens a slider popover. Because
- * llama.cpp fixes n_ctx at load time, committing a different size RELOADS the
- * model at that size behind the shared "loading model" banner. Above 32K, a
- * confirmation dialog (with the memory requirements) gates the reload. Hidden
- * for cloud models (of the composer's session). The chosen value is persisted
- * (localStorage) by the store.
+ * window: a badge that opens a slider popover. The slider's range comes from the
+ * model: 32K up to its own maximum.
+ *
+ * GGUF (llama-server): the slider is live. Because llama.cpp fixes n_ctx at load
+ * time, committing a different size RELOADS the model at that size behind the
+ * shared "loading model" banner.
+ *
+ * MLX (mlx_lm): there is no --ctx-size flag, so the window is the model's own and
+ * the slider cannot change it; the badge is shown read-only (grayed) at the
+ * model's value.
+ *
+ * Hidden for cloud models. The chosen value is persisted (localStorage) by the
+ * store.
  */
 export const LocalContextWindowSlider: React.FC<{ sessionId: string | null }> = ({ sessionId }) => {
   const view = useSessionModelSettings(sessionId);
@@ -115,44 +67,39 @@ export const LocalContextWindowSlider: React.FC<{ sessionId: string | null }> = 
   const { resolvedTheme } = useTheme();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+
+  const isMlx = model?.engine === 'mlx';
+  const maxCtx = model?.max_ctx ?? FALLBACK_MAX;
+  const marks = useMemo(() => buildMarks(maxCtx), [maxCtx]);
   // The size the resident model was last (re)loaded at. We reload only when the
   // committed value actually differs, so opening and closing without a change
   // never reloads.
   const appliedRef = useRef(ctx);
 
-  // Per-size orb colours, re-read on theme change so the memory-cost ramp stays
-  // legible in both themes.
-  const readColors = useCallback(
-    (): RGB[] => (resolvedTheme === 'dark' ? CTX_COLORS_DARK : CTX_COLORS_LIGHT).map(parseColor),
-    [resolvedTheme],
-  );
+  // Per-mark orb colours, re-read on theme change: sample the 4-stop ramp across
+  // however many marks the model yields.
+  const readColors = useCallback((): RGB[] => {
+    const ramp = (resolvedTheme === 'dark' ? CTX_COLORS_DARK : CTX_COLORS_LIGHT).map(parseColor);
+    const n = marks.length;
+    if (n <= 1) return [ramp[0]];
+    return marks.map((_, i) => ramp[Math.round((i / (n - 1)) * (ramp.length - 1))]);
+  }, [resolvedTheme, marks]);
 
-  // Commit on close: if the size changed, reload the model at the new size.
-  // Above 32K, confirm first (memory requirements); cancel reverts the slider.
-  // Reads live store values so a stale closure can't reload the wrong size.
+  // Commit on close: if the size changed, reload the model at the new size
+  // (clamped to the model's range). Reads live store values so a stale closure
+  // can't reload the wrong size. MLX never commits (its slider is read-only).
   const commit = async () => {
     setOpen(false);
     const st = useSettingsStore.getState();
     const own = sessionModelView(sessionId);
     const m = own.models.find((x) => x.key === own.selectedModel);
-    const liveCtx = st.localContextWindow;
-    if (!m?.is_local || liveCtx === appliedRef.current) return;
-
-    if (liveCtx > CONFIRM_ABOVE) {
-      const ok = await dialogConfirm({
-        danger: true,
-        size: 'md',
-        title: 'Large context window',
-        body: <ContextWarningBody ctx={liveCtx} />,
-        confirmText: `Load at ${fmt(liveCtx)}`,
-        cancelText: 'Cancel',
-      });
-      if (!ok) {
-        st.setLocalContextWindow(appliedRef.current); // revert; no reload
-        return;
-      }
-    }
-
+    if (!m?.is_local || m.engine === 'mlx') return;
+    const cap = m.max_ctx ?? FALLBACK_MAX;
+    const liveCtx = clamp(st.localContextWindow, Math.min(FLOOR, cap), cap);
+    // Keep the stored value inside this model's range (switching models can
+    // leave a larger value behind), so the chip and the turn agree.
+    if (liveCtx !== st.localContextWindow) st.setLocalContextWindow(liveCtx);
+    if (liveCtx === appliedRef.current) return;
     appliedRef.current = liveCtx;
     void loadLocalModel(m.key, m.name, liveCtx);
   };
@@ -161,17 +108,42 @@ export const LocalContextWindowSlider: React.FC<{ sessionId: string | null }> = 
 
   if (!model?.is_local) return null;
 
-  const idx = nearestMarkIndex(ctx);
   const busy = modelLoading !== null;
-  const note = memoryNote(ctx);
+  // Nothing to choose: MLX (the model owns the window) or a model whose maximum
+  // is at the floor. Show the value read-only.
+  const fixed = isMlx || marks.length <= 1;
+
+  if (fixed) {
+    const shown = isMlx ? maxCtx : marks[0];
+    return (
+      <div className="toolbar-dropdown-wrap">
+        <button
+          type="button"
+          className="ctx-badge"
+          id="ctxBadge"
+          disabled
+          title={
+            isMlx
+              ? 'Context window is set by the MLX model and cannot be changed here'
+              : 'This model supports a single context size'
+          }
+        >
+          {fmt(shown)} ctx
+        </button>
+      </div>
+    );
+  }
+
+  const value = clamp(ctx, Math.min(FLOOR, maxCtx), maxCtx);
+  const idx = nearestMarkIndex(marks, value);
 
   return (
     <div className="toolbar-dropdown-wrap" ref={ref}>
       <button
         type="button"
-        className={`ctx-badge${note.warn ? ' ctx-badge-warn' : ''}`}
+        className="ctx-badge"
         id="ctxBadge"
-        title={`Context window: ${fmt(ctx)} tokens. Click to change (reloads the model)`}
+        title={`Context window: ${fmt(value)} tokens (max ${fmt(maxCtx)}). Click to change (reloads the model)`}
         onClick={() => {
           if (open) {
             void commit(); // closing via the badge commits too
@@ -180,27 +152,27 @@ export const LocalContextWindowSlider: React.FC<{ sessionId: string | null }> = 
           }
         }}
       >
-        {fmt(ctx)} ctx
+        {fmt(value)} ctx
       </button>
       <div className="toolbar-dropdown effort-pop ctx-pop" style={{ display: open ? 'block' : 'none' }}>
         <div className="effort-pop-row">
           <span className="effort-pop-label">Context window</span>
-          <span className="effort-pop-val">{fmt(ctx)} tokens</span>
+          <span className="effort-pop-val">{fmt(value)} tokens</span>
         </div>
         {open && (
           <StardustSlider
-            count={MARKS.length}
+            count={marks.length}
             value={idx}
-            onChange={(i) => setCtx(MARKS[i])}
+            onChange={(i) => setCtx(marks[i])}
             readColors={readColors}
             colorKey={resolvedTheme}
             ariaLabel="Context window size"
-            valueText={(i) => `${fmt(MARKS[i])} tokens`}
+            valueText={(i) => `${fmt(marks[i])} tokens`}
             disabled={busy}
           />
         )}
         <div className="effort-pop-ticks">
-          {MARKS.map((m, i) => (
+          {marks.map((m, i) => (
             <button
               type="button"
               key={m}
@@ -212,8 +184,8 @@ export const LocalContextWindowSlider: React.FC<{ sessionId: string | null }> = 
             </button>
           ))}
         </div>
-        <div className={`effort-pop-note${note.warn ? ' ctx-pop-warn' : ''}`}>
-          {busy ? 'Reloading the model at the new size…' : <>{note.warn && <>{ICON.alert}{' '}</>}{note.text}</>}
+        <div className="effort-pop-note">
+          {busy ? 'Reloading the model at the new size…' : 'Changing this reloads the model at the new size.'}
         </div>
       </div>
     </div>

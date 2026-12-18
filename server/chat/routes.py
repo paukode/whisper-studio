@@ -170,11 +170,14 @@ async def models_endpoint():
     # models runnable in the active mode are shown, in config order. The list
     # may be empty (local mode before an on-device model is installed); the UI
     # then shows an install hint instead of a picker.
+    from server.local.runtime import is_mlx_model, model_max_ctx
+
     visible, meta, mode, default = mode_chat_catalog(load_config(get_workspace_path()))
     rows = []
     for k in visible:
         m = meta.get(k, {})
         levels = effort_levels_for(m, k)
+        is_local = m.get("is_local", False)
         rows.append(
             {
                 "key": k,
@@ -182,7 +185,15 @@ async def models_endpoint():
                 "requires_data_retention": m.get("requires_data_retention", False),
                 # On-device model: runs via the local runtime, not Bedrock. The UI
                 # badges it and routes selection through the local load flow.
-                "is_local": m.get("is_local", False),
+                "is_local": is_local,
+                # Serving engine, so the composer knows the context slider is live
+                # (gguf: llama-server applies --ctx-size) or cosmetic (mlx: the
+                # window is the model's own, no --ctx-size flag). None for cloud.
+                "engine": ("mlx" if is_mlx_model(k) else "gguf") if is_local else None,
+                # The model's own maximum context, read from its weights, so the
+                # slider's ceiling follows the model instead of a fixed cap. None
+                # when not readable (not downloaded yet); the UI keeps its default.
+                "max_ctx": model_max_ctx(k) if is_local else None,
                 # Who runs it, for grouping the composer's model menu: the same
                 # rule the turn uses (on-device, OpenAI on Bedrock, else Claude).
                 "provider": (
@@ -257,10 +268,12 @@ async def local_model_load(model: str, n_ctx: int | None = None):
         return JSONResponse({"error": "not a local model"}, status_code=400)
 
     # Clamp defensively: never trust a client-supplied context size. The upper
-    # bound is 256K tokens; the UI warns above 16K because the KV cache grows
-    # fast and large windows OOM smaller machines.
+    # bound is the model's own maximum (read from its weights), so a model that
+    # supports a larger window can use it; 262144 is only the fallback when that
+    # maximum is not yet readable.
     if n_ctx is not None:
-        n_ctx = max(2048, min(int(n_ctx), 262144))
+        ceiling = local_llm.model_max_ctx(model) or 262144
+        n_ctx = max(2048, min(int(n_ctx), ceiling))
 
     label = local_llm.local_model_meta(model).get("label", model)
     busy_stage = "downloading" if not local_llm.is_downloaded(model) else "loading"

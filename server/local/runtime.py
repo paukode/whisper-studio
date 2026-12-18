@@ -149,6 +149,68 @@ def is_downloaded(key: str) -> bool:
     return os.path.exists(gguf_path(key))
 
 
+# A model's real maximum context, keyed by registry key -> (mtime, value).
+# Reading a GGUF header or an MLX config.json on every /api/models call is
+# wasteful and the weights only change on a re-download (which moves the mtime),
+# so the first read per file is cached.
+_MAX_CTX_CACHE: dict[str, tuple[float, int | None]] = {}
+
+
+def _gguf_max_ctx(path: str) -> int | None:
+    """The context length a GGUF header declares, or None if unreadable."""
+    from server.model_browser import gguf_kv
+
+    try:
+        with open(path, "rb") as f:
+            meta = gguf_kv.read_metadata(f)
+    except Exception:  # best effort: a bad header only costs the default
+        return None
+    arch = meta.get("general.architecture")
+    value = meta.get(f"{arch}.context_length") if arch else None
+    return int(value) if isinstance(value, int) and value > 0 else None
+
+
+def _mlx_max_ctx(config_path: str) -> int | None:
+    """``max_position_embeddings`` from an MLX snapshot's config.json (top level
+    or, for a vision model, under ``text_config``), or None if unreadable."""
+    import json
+
+    try:
+        with open(config_path, encoding="utf-8") as f:
+            cfg = json.load(f)
+    except (OSError, ValueError):
+        return None
+    nested = cfg.get("text_config")
+    for src in (cfg, nested if isinstance(nested, dict) else {}):
+        value = src.get("max_position_embeddings")
+        if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+            return int(value)
+    return None
+
+
+def model_max_ctx(key: str | None) -> int | None:
+    """The largest context window a downloaded local model supports, read from
+    the weights themselves (a GGUF header's ``context_length`` or an MLX
+    config.json's ``max_position_embeddings``). None when ``key`` is not a
+    downloaded local model or the value cannot be read, so the caller keeps its
+    own default. The slider's maximum, so it follows the model instead of a
+    fixed cap. Cached per file mtime."""
+    if not is_downloaded(key):
+        return None
+    mlx = is_mlx_model(key)
+    probe = os.path.join(mlx_dir(key), "config.json") if mlx else gguf_path(key)
+    try:
+        mtime = os.path.getmtime(probe)
+    except OSError:
+        return None
+    cached = _MAX_CTX_CACHE.get(key)
+    if cached is not None and cached[0] == mtime:
+        return cached[1]
+    value = _mlx_max_ctx(probe) if mlx else _gguf_max_ctx(probe)
+    _MAX_CTX_CACHE[key] = (mtime, value)
+    return value
+
+
 def ensure_downloaded(key: str) -> str:
     """Fetch the weights into models/ if absent, returning the load path.
 
