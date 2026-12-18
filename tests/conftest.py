@@ -293,7 +293,7 @@ def _no_live_gguf_header_reads(monkeypatch):
 
 
 # Architectures a recent llama.cpp and mlx-lm load (a subset of llama.cpp
-# b11851 and mlx-lm 0.32.2), standing in for the installed engines.
+# b13465 and mlx-lm 0.32.2), standing in for the installed engines.
 ENGINE_LLAMA_ARCHS = frozenset(
     {
         "llama", "qwen2", "qwen3", "qwen3moe", "qwen35", "qwen35moe", "qwen3next",
