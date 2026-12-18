@@ -1552,6 +1552,7 @@ async def chat_endpoint(request: Request):
             heartbeat=_heartbeat,
             is_disconnected=request.is_disconnected,
             midturn_inbox=True,
+            progress_nudge=True,
             slot_token=stream_token,
             turn_source=turn_source,
             user_skill=force_skill or None,

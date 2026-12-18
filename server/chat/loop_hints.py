@@ -1,6 +1,7 @@
-"""Loop hygiene hints: near-cap wind-down and token-aware context tracking.
+"""Loop hygiene hints: near-cap wind-down, token-aware context tracking and
+the progress-line reminder.
 
-Two long-standing loop gaps close here:
+Three loop gaps close here:
 
 1. The model is told it is approaching the tool-round cap (the run limit
    from Settings): a wind-down reminder with 5 rounds left and a final-round
@@ -12,6 +13,10 @@ Two long-standing loop gaps close here:
    to the composer's context readout (TokenCounter), and recording it per
    session gives an early compaction nudge at COMPACT_NUDGE_FRACTION of the
    model's window, both at zero added cost.
+
+3. The chat turn the user watches is reminded to write one plain progress
+   line after SILENT_ROUNDS_NUDGE tool rounds in a row with no text
+   (server/prompts/reply_style.py PROGRESS_LINES is the rule it follows).
 
 Reminders are PERSISTED into history (appended to the last user message):
 injecting request-only would fork the token prefix between rounds and destroy
@@ -33,6 +38,16 @@ COMPACT_NUDGE_FRACTION = COMPACT_TRIGGER_FRACTION
 
 WIND_DOWN_AT = 5
 FINAL_ROUND_AT = 1
+# Tool rounds in a row with no text for the user before the chat turn is
+# reminded to write a progress line (user decision 2026-12-18).
+SILENT_ROUNDS_NUDGE = 3
+
+PROGRESS_LINE_REMINDER = (
+    "<system-reminder>You ran "
+    f"{SILENT_ROUNDS_NUDGE} tool rounds without a line for the user. In your next "
+    "response, before its tool calls, write one short plain line: what you found or did "
+    "so far, and what comes next.</system-reminder>"
+)
 
 _lock = threading.Lock()
 # session_id -> {"used": int, "max": int, "nudged": bool}
@@ -99,6 +114,50 @@ def near_cap_reminder(rounds_left: int) -> str | None:
             "<system-reminder>This is the final tool round. Answer now with "
             "what you have; further tool calls will not execute.</system-reminder>"
         )
+    return None
+
+
+def _blocks(message: dict) -> list:
+    content = message.get("content")
+    if isinstance(content, str):
+        return [{"type": "text", "text": content}]
+    return content if isinstance(content, list) else []
+
+
+def silent_tool_rounds(messages: list[dict]) -> int:
+    """How many of this turn's last rounds called tools with no text.
+
+    Walks back from the end. A user message that carries tool results is part
+    of the loop; any other user message (the prompt, a mid-turn message) ends
+    the walk, so rounds of an earlier turn never count. An assistant message
+    with text in it ends the walk too. Thinking blocks are not text.
+    """
+    count = 0
+    for message in reversed(messages):
+        blocks = _blocks(message)
+        if message.get("role") == "user":
+            if any(isinstance(b, dict) and b.get("type") == "tool_result" for b in blocks):
+                continue
+            break
+        if message.get("role") != "assistant":
+            break
+        if any(
+            isinstance(b, dict) and b.get("type") == "text" and str(b.get("text", "")).strip()
+            for b in blocks
+        ):
+            break
+        if not any(isinstance(b, dict) and b.get("type") == "tool_use" for b in blocks):
+            break
+        count += 1
+    return count
+
+
+def progress_line_reminder(messages: list[dict]) -> str | None:
+    """The progress-line reminder after every SILENT_ROUNDS_NUDGE tool rounds
+    with no text in a row; None otherwise."""
+    silent = silent_tool_rounds(messages)
+    if silent and silent % SILENT_ROUNDS_NUDGE == 0:
+        return PROGRESS_LINE_REMINDER
     return None
 
 

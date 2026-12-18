@@ -76,6 +76,10 @@ class TurnContext:
     # run under the same session_id, and draining there took the user's
     # message into a context nobody reads back.
     midturn_inbox: bool = False
+    # True only for the user-facing chat turn (cloud and on-device): after
+    # loop_hints.SILENT_ROUNDS_NUDGE tool rounds with no text, the engine
+    # reminds the model to write one progress line for the user.
+    progress_nudge: bool = False
     # The token the chat route claimed the session's slot with
     # (server/chat/stream_slot.py). The turn reads the inbox and leaves a
     # summary only while it holds the slot with it. None: no route started

@@ -169,6 +169,7 @@ def local_chat_response(
                 heartbeat=heartbeat,
                 is_disconnected=is_disconnected,
                 midturn_inbox=True,
+                progress_nudge=True,
                 # The slot and the source the chat route bound to this turn.
                 slot_token=slot_token,
                 turn_source=turn_source,
