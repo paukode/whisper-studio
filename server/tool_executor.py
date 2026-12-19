@@ -357,6 +357,23 @@ def partition_batches(
 # ---------------------------------------------------------------------------
 
 
+def _guard_record(scope, tool_name, tool_input, output, *, annotate):
+    """Record a tool's real result in the loop guard, returning the text to show.
+    An empty scope records nothing; the direct and inline-approved paths share it."""
+    if not scope:
+        return output
+    from server.chat import loop_guard
+
+    return loop_guard.record_result(
+        scope,
+        tool_name,
+        tool_input,
+        output,
+        is_error=tool_outcome(tool_name, output).is_error,
+        annotate=annotate,
+    )
+
+
 async def execute_tool_batch(
     tool_uses: list[dict],
     *,
@@ -662,27 +679,14 @@ async def execute_tool_batch(
             state.side_effects = side_effects
             state.status = "completed"
 
-            # An app request (an approval card, a folder picker, a screenshot)
-            # is not the call's result yet: two identical commands make two
-            # identical requests whatever they later print. Recorded as a
-            # result, the second one got the guard's note appended, which made
-            # it plain text, so the command never ran and the model read the
-            # raw request back. Neither the guard nor a hook writes onto one.
+            # An app request (approval card, folder picker, screenshot) is not the
+            # call's result yet; the guard records one only once it resolves to a
+            # real result (gate_approval's inline run), so a loop is still caught.
             request = isinstance(state.output, AppRequest)
-            if guard_scope and not request:
-                from server.chat import loop_guard
-
-                _notice, _stub = loop_guard.after_call(
-                    guard_scope,
-                    tool_name,
-                    hook_input,
-                    state.output,
-                    is_error=tool_outcome(tool_name, state.output).is_error,
+            if not request:
+                state.output = _guard_record(
+                    guard_scope, tool_name, hook_input, state.output, annotate=True
                 )
-                if _stub:
-                    state.output = _stub
-                if _notice:
-                    state.output = f"{state.output}{_notice}"
 
             # Hook: PostToolUse: additionalContext is fed back to the model by
             # appending it to the tool result the model reads next turn.
@@ -706,12 +710,7 @@ async def execute_tool_batch(
             log.error("Tool execution error (%s): %s", tool_name, e, exc_info=True)
             state.output = f"[Tool Error] {e}"
             state.status = "completed"
-            if guard_scope:
-                from server.chat import loop_guard
-
-                loop_guard.after_call(
-                    guard_scope, tool_name, hook_input, state.output, is_error=True
-                )
+            _guard_record(guard_scope, tool_name, hook_input, state.output, annotate=False)
 
             fail = await run_hooks(
                 "PostToolUseFailure",
@@ -986,6 +985,9 @@ async def _process_tool_results(
             # An inline run's result or a refusal: processed like any output.
             tool_output = step.text
             model_note = step.model_note
+            # Record the resolved result; the guard skipped it as a request.
+            _input = (getattr(state, "tool_use", None) or {}).get("input")
+            _guard_record(session_id, state.tool_name, _input, tool_output, annotate=False)
 
         # A result with pictures: a Browser call whose steps took screenshots
         # (server/preview/batch.py) is texts and images in step order. The
