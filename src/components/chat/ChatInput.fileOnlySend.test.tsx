@@ -98,7 +98,7 @@ describe('ChatInput with files and no text', () => {
     expect(h.send).not.toHaveBeenCalled();
     expect(h.sendMidTurn).not.toHaveBeenCalled();
     expect(useComposerAttachmentsStore.getState().bySession[SESSION] ?? []).toEqual([]);
-    expect(container.querySelector('.send-queue-item')).toBeTruthy();
+    expect(useSendQueueStore.getState().bySession[SESSION]?.map((m) => m.text)).toEqual(['1 attachment']);
 
     // The turn ends: the queued file sends with an empty message.
     await act(async () => { getChatStore(SESSION).getState().finishStream(); });

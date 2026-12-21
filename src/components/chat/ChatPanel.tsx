@@ -14,6 +14,7 @@ import { questionsOf } from '@/utils/questionsOf';
 import { StreamingMessage } from './StreamingMessage';
 import { ICON } from './activityIcons';
 import { ChatInput } from './ChatInput';
+import { QueuedMessages } from './QueuedMessages';
 import { GoalBanner } from './GoalBanner';
 import { ApprovalBanner } from './ApprovalBanner';
 import { AgentApprovalBanner } from './AgentApprovalBanner';
@@ -37,33 +38,6 @@ import { confirmClearChat } from '@/services/clearActions';
 const LiveReply: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
   const content = useActiveChatStore((s) => s.currentStreamContent);
   return <StreamingMessage content={content} isStreaming embedded={embedded} />;
-};
-
-/**
- * Messages the user sent into the running turn that the model has not read
- * yet, below the live reply. The stream moves each into the transcript where
- * the model reads it (the midturn_read frame), and the answer to it streams
- * below it as a reply of its own.
- */
-const PendingNotes: React.FC = () => {
-  const pending = useActiveChatStore((s) => s.pendingMidTurn);
-  return (
-    <>
-      {pending.map((note) => (
-        <div key={note.timestamp} className="chat-msg-wrap user-wrap pending-note">
-          <div className="chat-msg user">
-            <div style={{ whiteSpace: 'pre-wrap' }}>{note.content}</div>
-            <span
-              className="msg-timestamp"
-              title="The assistant reads this right away while it is still thinking, else after its current step, then answers it below."
-            >
-              Queued
-            </span>
-          </div>
-        </div>
-      ))}
-    </>
-  );
 };
 
 /**
@@ -414,8 +388,9 @@ export const ChatPanel: React.FC = () => {
         {/* The open section's Tasks card, under the running turn */}
         <LiveTaskCard committed={taskCards.open} />
 
-        {/* Messages sent into the running turn, until the model reads them */}
-        <PendingNotes />
+        {/* The user's waiting messages: sent into this turn but not read yet,
+         *  then queued for the next turns (Send now, remove) */}
+        <QueuedMessages />
 
         {/* Approval card, shown when a tool needs permission */}
         <ErrorBoundary label="ApprovalBanner">

@@ -94,7 +94,7 @@ function column(container: HTMLElement): string[] {
   return [...list.children].map((el) => {
     const card = el.querySelector('.task-card');
     if (card) return `tasks ${card.querySelector('.task-card-count')?.textContent}`;
-    if (el.classList.contains('pending-note')) return `queued: ${el.textContent?.replace('Queued', '').trim()}`;
+    if (el.classList.contains('pending-note')) return `queued: ${el.textContent?.replace('Sent to this turn', '').trim()}`;
     const kind = (el as HTMLElement).dataset.kind;
     return kind ? `${kind}: ${el.textContent}` : (el.className || el.tagName);
   });

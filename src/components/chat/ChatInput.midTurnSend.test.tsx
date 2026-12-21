@@ -77,28 +77,29 @@ describe('ChatInput while a turn is streaming', () => {
 
   it('Enter queues the message instead of folding it into the running turn', async () => {
     streaming(true);
-    const { container } = renderChatInput();
+    renderChatInput();
     typeInto('hold on, check the yml first');
     expect(pressKey('Enter')).toBe(true);
     await act(async () => {});
     // Queued, not sent yet, and never folded into the running turn.
     expect(h.sendMidTurn).not.toHaveBeenCalled();
     expect(h.send).not.toHaveBeenCalled();
-    expect(container.querySelector('.send-queue-item')?.textContent).toContain(
+    // It waits in the queue (shown as a bubble at the end of the chat).
+    expect(useSendQueueStore.getState().bySession.mid?.map((m) => m.text)).toEqual([
       'hold on, check the yml first',
-    );
+    ]);
   });
 
   it('a queued message sends as a new turn when the current one ends', async () => {
     streaming(true);
-    const { container } = renderChatInput();
+    renderChatInput();
     typeInto('run the tests next');
     pressKey('Enter');
     await act(async () => {});
     await act(async () => { streaming(false); });
     expect(h.send).toHaveBeenCalledTimes(1);
     expect(h.send.mock.calls[0][0]).toBe('run the tests next');
-    expect(container.querySelector('.send-queue-item')).toBeNull();
+    expect(useSendQueueStore.getState().bySession.mid).toEqual([]);
   });
 
   it('Cmd+Enter is a push send: it stops the current turn, then sends', async () => {

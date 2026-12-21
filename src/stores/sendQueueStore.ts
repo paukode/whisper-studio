@@ -11,7 +11,8 @@ import { create } from 'zustand';
  * the current turn so its message starts at once.
  *
  * `run` is a live closure, so this store holds runtime state only (never
- * persisted). `text` is what the composer showed, for the queued-message chips.
+ * persisted). `text` is what the composer showed, for the queued bubbles at
+ * the end of the chat (QueuedMessages), where Send now promotes one.
  */
 export interface QueuedMessage {
   id: string;
@@ -27,7 +28,9 @@ interface SendQueueState {
   enqueueFront: (sessionId: string, msg: QueuedMessage) => void;
   /** Remove and return the next message to run, or undefined when empty. */
   dequeue: (sessionId: string) => QueuedMessage | undefined;
-  /** Drop one queued message (its chip's remove button). */
+  /** Move one queued message to the front: its Send now runs it next. */
+  promote: (sessionId: string, id: string) => void;
+  /** Drop one queued message (its bubble's remove button). */
   remove: (sessionId: string, id: string) => void;
   /** Drop every queued message for a session. */
   clear: (sessionId: string) => void;
@@ -53,6 +56,14 @@ export const useSendQueueStore = create<SendQueueState>((set, get) => ({
     set((s) => ({ bySession: { ...s.bySession, [sessionId]: rest } }));
     return next;
   },
+
+  promote: (sessionId, id) =>
+    set((s) => {
+      const queue = s.bySession[sessionId] ?? [];
+      const msg = queue.find((m) => m.id === id);
+      if (!msg) return s;
+      return { bySession: { ...s.bySession, [sessionId]: [msg, ...queue.filter((m) => m !== msg)] } };
+    }),
 
   remove: (sessionId, id) =>
     set((s) => ({

@@ -1,6 +1,6 @@
 import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { DRAFT_SESSION, useActiveChatStore, getChatStore } from '@/stores/sessionRuntimes';
-import { useSendQueueStore, type QueuedMessage } from '@/stores/sendQueueStore';
+import { useSendQueueStore } from '@/stores/sendQueueStore';
 import { useComposerDraftStore } from '@/stores/composerDraftStore';
 import { useComposerAttachmentsStore } from '@/stores/composerAttachmentsStore';
 import { sessionFolder, useSessionStore } from '@/stores/sessionStore';
@@ -37,10 +37,6 @@ import { awaitRecovery } from '@/stores/reconnectRecovery';
 export interface ChatInputProps {
   sessionId: string | null;
 }
-
-// Stable empty array so the queue selector doesn't churn a new reference each
-// render for a session with nothing queued.
-const EMPTY_QUEUE: QueuedMessage[] = [];
 
 /**
  * Chat input form with slash-command and @-mention autocomplete
@@ -192,9 +188,6 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
   }, [attachWorkspacePath]);
 
   const isStreaming = useActiveChatStore((s) => s.isStreaming);
-
-  // Queued messages for this session's composer (shown as chips above the box).
-  const queued = useSendQueueStore((s) => (sessionId ? s.bySession[sessionId] : undefined) ?? EMPTY_QUEUE);
 
   // Drain the queue: when THIS session's turn ends (natural finish, ESC, or a
   // push send's stop), start the next queued message as a fresh turn, so the
@@ -643,26 +636,6 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
         accept="image/png,image/jpeg,image/gif,image/webp,audio/*,video/*,.pdf,.docx,.doc,.pptx,.ppt,.xlsx,.xls,.csv,.txt,.md,.json,.xml,.html,.epub,.zip,.py,.js,.ts,.css,.yaml,.yml,.mp3,.wav,.m4a,.flac,.ogg,.aac,.aiff,.mp4,.mov,.webm,.mkv,.avi,.m4v"
         onChange={(e) => void handleFileSelect(e)}
       />
-
-      {/* Queued messages: each waits for the running turn (and the ones before
-       *  it) to finish, then sends. × drops one before it runs. */}
-      {queued.length > 0 && (
-        <div className="send-queue" aria-label="Queued messages">
-          {queued.map((m) => (
-            <div className="send-queue-item" key={m.id} title={m.text}>
-              <span className="send-queue-text">{m.text}</span>
-              <button
-                type="button"
-                className="send-queue-remove"
-                aria-label="Remove queued message"
-                onClick={() => sessionId && useSendQueueStore.getState().remove(sessionId, m.id)}
-              >
-                ×
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
 
       {/* The composer box: attachments, the message, and one row of every
        *  control (attach, chips, dictation, send) inside one card. */}
