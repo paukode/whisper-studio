@@ -53,7 +53,7 @@ describe('ProgramArtifactCard', () => {
     await waitFor(() => expect(preview(container)).not.toBeNull());
     act(() => {
       root.style.setProperty('--accent', '#166e8c');
-      root.setAttribute('data-palette', 'harbor');
+      root.setAttribute('data-palette', 'tide');
     });
     await waitFor(() =>
       expect(preview(container)!.getAttribute('srcdoc')).toContain('--ws-accent:#166e8c'),

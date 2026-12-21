@@ -1471,15 +1471,16 @@ input.segment-speaker {
     display: flex; flex-direction: column; gap: 8px;
     width: 100%; max-width: var(--page-width, 860px); margin: 0 auto;
     padding: 14px 14px 10px;
-    /* Glass: the accent washes in from the top under a lit edge, inside a
-       faint accent ring and glow. */
+    /* Glass: a breath of the accent from the top under a lit edge, inside
+       a faint accent ring and a soft halo. Kept low so the box never glows
+       on a dark page (see static/modules/glass.css). */
     background: linear-gradient(180deg,
-        color-mix(in srgb, var(--accent) 12%, var(--bg-surface)) 0%,
+        color-mix(in srgb, var(--accent) 5%, var(--bg-surface)) 0%,
         var(--bg-surface) 60%);
     border-radius: var(--radius-xl);
     box-shadow: var(--shadow-md), inset 0 1px 0 var(--glass-edge),
-        0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent),
-        0 0 22px color-mix(in srgb, var(--accent) 16%, transparent);
+        0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent),
+        0 0 22px color-mix(in srgb, var(--accent) 6%, transparent);
 }
 /* Typing changes nothing about the box: no focus ring on it or the field. */
 .chat-input:focus, .chat-input:focus-visible { outline: none; }
