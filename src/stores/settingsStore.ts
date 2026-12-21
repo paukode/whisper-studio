@@ -158,7 +158,7 @@ export interface SettingsState {
   loadedLocalModel: string | null;
 
   /** Whether the AWS account's Bedrock data-retention mode is currently
-   *  provider_data_share. Models flagged requires_data_retention (Fable 5)
+   *  provider_data_share. Models flagged requires_data_retention (Fable 5.2, Opus 5.6)
    *  only work when this is on; the picker gates selection behind a consent
    *  screen that flips it via PUT /api/data-retention. */
   dataRetentionEnabled: boolean;

@@ -53,15 +53,18 @@ def resolve_map_engine(config: dict | None = None) -> str:
 
 
 def _is_claude_id(model_id: str) -> bool:
-    """Claude InvokeModel ids only, excluding the data-retention gated Fable."""
+    """Claude InvokeModel ids only, excluding models that need data retention
+    (Fable 5.2, Opus 5.6): a one-shot call never flips the account mode."""
     if not isinstance(model_id, str):
         return False
     mid = model_id.lower()
     if not mid or mid.startswith("local:") or mid.startswith("openai."):
         return False
-    if "fable" in mid:
+    if "claude" not in mid:
         return False
-    return "claude" in mid
+    from server.infrastructure.data_retention import model_requires_data_retention
+
+    return not model_requires_data_retention(model_id)
 
 
 def one_shot(

@@ -117,8 +117,8 @@ export function useSlashCommands(opts: UseSlashCommandsOptions): UseSlashCommand
       case 'model': {
         const validKeys = models.map((m) => m.key);
         if (arg && validKeys.includes(arg)) {
-          // Route through the data-retention gate — Mythos-class models
-          // (Fable 5) must show the consent screen on EVERY switch, no
+          // Route through the data-retention gate: models that need retention
+          // (Fable 5.2, Opus 5.6) must show the consent screen on EVERY switch, no
           // matter which surface initiates it. Only toast if the switch
           // actually happened (the user may cancel the consent dialog).
           // Confirm with the version label ("Sonnet 5.5"), matching the model

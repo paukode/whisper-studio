@@ -14,6 +14,8 @@
     "opus5.5": "Bedrock global rates from the AWS Price List (Claude Opus 5.5, us-east-1, 2026-09-23), matching Anthropic's list price: $4 / $20 / cache read $0.20 / 1-hour cache write $8 (the TTL the app sends; the 5-minute write is $5).",
     "sonnet5.5": "AWS Price List (AmazonBedrockFoundationModels, us-east-1, Claude Sonnet 5.5 (Amazon Bedrock Edition), global usagetypes, 2026-09-29): $2 / $10 / cache read $0.20 / 1-hour cache write $4 (the TTL the app sends; the 5-minute write is $2.50).",
     "haiku": "AWS Price List (AmazonBedrockFoundationModels, us-east-1, Claude Haiku 5.5, global usagetypes, 2026-11-16): $0.10 / $0.50 / cache read $0.01 / 1-hour cache write $0.20 (the TTL the app sends; the 5-minute write is $0.125). A call whose prompt is over 100K tokens bills ALL of its tokens at the long-context usagetypes: $0.50 / $2.50 / $0.05 / $1.00. The Price List names the long-context tier but not its break; 100K is Anthropic's published threshold for this model.",
+    "opus5.6": "AWS Price List (AmazonBedrockFoundationModels, us-east-1, Claude Opus 5.6, global usagetypes, 2026-12-21): $4 / $20 / cache read $0.20 / 1-hour cache write $8 (the TTL the app sends; the 5-minute write is $5).",
+    "sonnet5.6": "AWS Price List (AmazonBedrockFoundationModels, us-east-1, Claude Sonnet 5.6, global usagetypes, 2026-12-21): $2 / $10 / cache read $0.10 / 1-hour cache write $4 (the TTL the app sends; the 5-minute write is $2.50).",
     "fable5.2": "AWS Price List (AmazonBedrockFoundationModels, us-east-1, Claude Fable 5.2 (Amazon Bedrock Edition), global usagetypes, 2026-11-13): $8 / $40 / cache read $0.20 / 1-hour cache write $16 (the TTL the app sends; the 5-minute write is $10).",
     "override": "To override or add rates, create pricing.json (gitignored, in the config folder: ~/.whisper for the Mac app, the repo root for a source install) holding only the keys you change. Entries there REPLACE these per model key; models you don't list keep the defaults below. There is no silent fallback: a model with no entry bills $0 and logs loudly. Changes apply on server restart.",
     "keys_prefixed_with_underscore": "ignored by the loader (annotations only)."
@@ -22,6 +24,8 @@
   "haiku":   { "input": 0.10, "output": 0.50,  "cache_read": 0.01, "cache_write": 0.20,
                "long_context": { "above": 100000, "input": 0.50, "output": 2.50, "cache_read": 0.05, "cache_write": 1.00 } },
   "sonnet5.5": { "input": 2.00, "output": 10.00, "cache_read": 0.20, "cache_write": 4.00 },
+  "sonnet5.6": { "input": 2.00, "output": 10.00, "cache_read": 0.10, "cache_write": 4.00 },
+  "opus5.6": { "input": 4.00, "output": 20.00, "cache_read": 0.20, "cache_write": 8.00 },
   "opus5.5": { "input": 4.00, "output": 20.00, "cache_read": 0.20, "cache_write": 8.00 },
   "fable5.2": { "input": 8.00, "output": 40.00, "cache_read": 0.20, "cache_write": 16.00 },
 

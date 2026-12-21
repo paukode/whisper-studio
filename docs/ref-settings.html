@@ -194,7 +194,7 @@
             model is chosen first, then <code>default_chat_model</code>. The shipped default is
             <code>gpt6-luna</code> (set in <code class="path">config.example.json</code>, the SYSTEM
             layer every install reads, and the same key in code).
-            Fable 5.2 requires the data-retention consent flow before it can be selected.
+            Fable 5.2 and Opus 5.6 require the data-retention consent flow before it can be selected.
             Full catalog on <a href="arch-backends.html">Model backends</a>.</td>
         </tr>
         <tr>
@@ -203,8 +203,8 @@
           <td>The reasoning budget that the model gets. For a cloud model, the levels are
             <code>low</code>, <code>medium</code>, <code>high</code>, <code>extra</code> (the app
             sends it to Bedrock as <code>xhigh</code>) and <code>max</code>, from the lowest to the
-            highest. A higher level gives more reasoning, more latency and more cost. Opus 5.5,
-            Sonnet 5.5, Fable 5.2 and Haiku 5.5 have each of these levels, and the GPT-6 models do
+            highest. A higher level gives more reasoning, more latency and more cost. Opus 5.6,
+            Opus 5.5, Sonnet 5.6, Sonnet 5.5, Fable 5.2 and Haiku 5.5 have each of these levels, and the GPT-6 models do
             not have <code>extra</code>. When you select a different model, the app adjusts the
             value to the nearest level of that model. An on-device model that has thinking levels
             gets them from its chat template: Off, Low, Medium, High and Max (default Medium),

@@ -86,6 +86,14 @@ const IconRefresh = (
 
 /* ── Split-panel screens ── */
 
+/** Short brand glyph from a model label: its first letter and major version
+ *  ("Fable 5.2" gives "F5", "Opus 5.6" gives "O5"). */
+export function modelGlyph(label: string): string {
+  const letter = label.trim().charAt(0).toUpperCase();
+  const major = label.match(/\d+/)?.[0] ?? '';
+  return `${letter}${major}` || '?';
+}
+
 interface ScreenProps {
   onConfirm: () => void;
   onCancel: () => void;
@@ -100,8 +108,8 @@ function EnableScreen({
   return (
     <div className="wd-split">
       <div className="wd-split__brand">
-        <span className="wd-split__glyph">F5</span>
-        <span className="wd-split__badge">Mythos class</span>
+        <span className="wd-split__glyph">{modelGlyph(modelLabel)}</span>
+        <span className="wd-split__badge">Data retention</span>
         <div className="wd-split__model">{modelLabel}</div>
         <div className="wd-split__tagline">
           Frontier capability, gated by an explicit data-retention opt-in.
@@ -175,7 +183,7 @@ function TurnOffScreen({ modelLabel, onConfirm, onCancel }: ScreenProps & { mode
       <div className="wd-split__content">
         <h2 className="wd-split__title">Turn off data retention?</h2>
         <p className="wd-split__lede">
-          You switched away from a Mythos-class model. Turning retention off means:
+          You switched away from a model that needs data retention. Turning retention off means:
         </p>
         <ul className="wd-checklist">
           <li>
@@ -189,7 +197,7 @@ function TurnOffScreen({ modelLabel, onConfirm, onCancel }: ScreenProps & { mode
             <span className="wd-checklist__icon">{IconBan}</span>
             <span className="wd-checklist__text">
               <strong>{modelLabel} stops working</strong>
-              Mythos-class models reject requests until retention is enabled again.
+              Models that need data retention reject requests until it is enabled again.
             </span>
           </li>
           <li>

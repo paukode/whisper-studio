@@ -40,7 +40,7 @@ interface ModelDropdownProps {
  * Model picker in the composer's "How it thinks" panel: a full-width button
  * with an arrow that opens a menu over the panel, grouped by who runs the
  * model (Claude, OpenAI, on this Mac). Purely presentational: selection
- * routing (the Mythos-class data-retention consent gate, etc.) stays in the
+ * routing (the data-retention consent gate, etc.) stays in the
  * parent via `onSelect`, and closing sibling menus stays in `onToggle`.
  * On-device models carry a "Local" badge. With nothing to offer (Local mode
  * before an on-device model is installed) the menu shows where to get one
@@ -84,7 +84,7 @@ export const ModelDropdown: React.FC<ModelDropdownProps> = ({
       <div className="model-menu-text">
         <span className="model-menu-name">
           {rowName(m)}
-          {m.requires_data_retention && <span className="model-retention-badge">Mythos</span>}
+          {m.requires_data_retention && <span className="model-retention-badge">Retention</span>}
           {m.is_local && <span className="model-local-badge">Local</span>}
           {m.is_local && loadedLocalModel === m.key && (
             <span className="model-loaded-dot" title="Loaded in memory" />
