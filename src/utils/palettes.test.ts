@@ -59,8 +59,18 @@ describe('palettes', () => {
     }
   });
 
+  it.each(['light', 'dark'] as const)('themes.css holds the default palette %s tokens as generated', (mode) => {
+    // The default palette ships as themes.css itself, with no injected
+    // stylesheet, so its blocks must be exactly what the seeds produce.
+    const block = themesCss.match(new RegExp(`:root\\[data-theme="${mode}"\\]\\s*\\{([^}]*)\\}`))?.[1] ?? '';
+    const css = Object.fromEntries(
+      [...block.matchAll(/(--[a-z0-9-]+|color-scheme)\s*:\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]),
+    );
+    expect(css).toEqual(paletteTokens(findPalette(DEFAULT_PALETTE_ID)[mode], mode));
+  });
+
   it('builds a stylesheet that outranks themes.css in both modes', () => {
-    const css = paletteCss(findPalette('nord'));
+    const css = paletteCss(findPalette('frost'));
     expect(css).toContain('html:root[data-theme="dark"]');
     expect(css).toContain('html:root[data-theme="light"]');
   });

@@ -20,31 +20,18 @@ type MonacoNamespace = typeof import('monaco-editor');
  */
 const viewStateCache = new Map<string, editor.ICodeEditorViewState>();
 
-/**
- * Editor colors per mode for the default palette. They mirror the theme
- * tokens and the --hl-* syntax palette in static/modules/themes.css (Monaco
- * needs literal hex). Other palettes are built from paletteTokens.
- */
-const MONACO_PALETTES = {
-  dark: {
-    base: 'vs-dark', bg: '#1a1934', fg: '#c9c8e0', lineNo: '#5a5980', lineNoActive: '#aeadc8',
-    accent: '#9a82ff', selection: '#9a82ff38', lineHighlight: '#ffffff08', border: '#2a2950',
-    keyword: 'b49cff', string: '8fdcae', number: 'f5a25d', comment: '7d7c9e', fn: '7cb7f0',
-    type: 'f28cbc', variable: 'c9c8e0', tag: 'ff8a8a', attr: 'f3c86a',
-  },
-  light: {
-    base: 'vs', bg: '#f3f4f9', fg: '#46445e', lineNo: '#a3a2ba', lineNoActive: '#5d5b78',
-    accent: '#6a45e8', selection: '#6a45e824', lineHighlight: '#1c1a4a08', border: '#e1e3ee',
-    keyword: '6a45e8', string: '24774d', number: 'a8510a', comment: '72718c', fn: '2b62c4',
-    type: 'a8326a', variable: '46445e', tag: 'c23a40', attr: '8f5600',
-  },
-} as const;
+/** Editor colors for one mode: Monaco needs literal hex, not CSS variables.
+ *  Syntax colors are bare hex (no '#'), as Monaco token rules want them. */
+interface MonacoColors {
+  base: string; bg: string; fg: string; lineNo: string; lineNoActive: string;
+  accent: string; selection: string; lineHighlight: string; border: string;
+  keyword: string; string: string; number: string; comment: string; fn: string;
+  type: string; variable: string; tag: string; attr: string;
+}
 
-type MonacoColors = { -readonly [K in keyof (typeof MONACO_PALETTES)['dark']]: string };
-
-/** The editor colors of any palette, read from its generated tokens. */
+/** The editor colors of any palette, the default included, read from the
+ *  same generated tokens themes.css holds, so the editor matches the page. */
 function monacoColors(mode: 'light' | 'dark', paletteId: string): MonacoColors {
-  if (paletteId === DEFAULT_PALETTE_ID) return MONACO_PALETTES[mode];
   const t = paletteTokens(findPalette(paletteId)[mode], mode);
   const bare = (name: string) => t[name].replace('#', '');
   return {

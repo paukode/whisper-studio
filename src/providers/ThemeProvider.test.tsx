@@ -245,7 +245,7 @@ describe('ThemeProvider palettes', () => {
     return (
       <div>
         <span data-testid="palette">{paletteId}</span>
-        <button data-testid="set-nord" onClick={() => setPalette('nord')}>Nord</button>
+        <button data-testid="set-frost" onClick={() => setPalette('frost')}>Frost</button>
         <button data-testid="set-default" onClick={() => setPalette(DEFAULT_PALETTE_ID)}>Default</button>
       </div>
     );
@@ -268,11 +268,11 @@ describe('ThemeProvider palettes', () => {
 
   it('applies a palette, saves it and its stylesheet for the next first paint', () => {
     render(<ThemeProvider><PaletteConsumer /></ThemeProvider>);
-    fireEvent.click(screen.getByTestId('set-nord'));
+    fireEvent.click(screen.getByTestId('set-frost'));
 
-    expect(document.documentElement.getAttribute('data-palette')).toBe('nord');
+    expect(document.documentElement.getAttribute('data-palette')).toBe('frost');
     expect(paletteStyle()).toContain('html:root[data-theme="dark"]');
-    expect(localStorage.getItem(STORAGE_KEYS.PALETTE)).toBe('nord');
+    expect(localStorage.getItem(STORAGE_KEYS.PALETTE)).toBe('frost');
     expect(localStorage.getItem(STORAGE_KEYS.PALETTE_CSS)).toBe(paletteStyle());
 
     fireEvent.click(screen.getByTestId('set-default'));
@@ -281,9 +281,9 @@ describe('ThemeProvider palettes', () => {
   });
 
   it('restores a saved palette and drops an unknown one', () => {
-    localStorage.setItem(STORAGE_KEYS.PALETTE, 'gruvbox');
+    localStorage.setItem(STORAGE_KEYS.PALETTE, 'sand');
     const { unmount } = render(<ThemeProvider><PaletteConsumer /></ThemeProvider>);
-    expect(screen.getByTestId('palette').textContent).toBe('gruvbox');
+    expect(screen.getByTestId('palette').textContent).toBe('sand');
     unmount();
 
     localStorage.setItem(STORAGE_KEYS.PALETTE, 'retired-palette');
