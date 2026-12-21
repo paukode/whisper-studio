@@ -157,3 +157,90 @@ def test_executor_without_guard_scope_is_unchanged(monkeypatch):
     for _ in range(4):
         st = _run_batch(monkeypatch, "Grep", {"pattern": "x"}, guard_scope="")
         assert st.status == "completed" and st.output == "same"
+
+
+def _run_approval_round(monkeypatch, name, tool_input, *, result="uid=0(root)", gate="output"):
+    """One round of an approval-gated tool, through the real two-phase gate:
+    execute_tool_batch sees an approval request (after_call skipped there),
+    then process_tool_results resolves it with a stand-in gate_approval that
+    either runs it inline (``gate="output"``, returning ``result``) or pauses
+    on a card (``gate="pause"``). Returns the ToolState."""
+    from server.approval.markers import approval_request
+    from server.tool_approvals import OUTPUT, PAUSE, ApprovalStep
+
+    req = approval_request({"action": name, **tool_input})
+
+    async def route(tool_name, call_input, **kw):
+        return (req, [])
+
+    async def fake_gate(state, tool_output, sse_events, **kw):
+        if gate == "pause":
+            return ApprovalStep(PAUSE, card_id="c1")
+        return ApprovalStep(OUTPUT, result)
+
+    monkeypatch.setattr(te, "route_tool", route)
+    monkeypatch.setattr(te, "gate_approval", fake_gate)
+    executor = ThreadPoolExecutor(max_workers=1)
+
+    async def _go():
+        states = await te.execute_tool_batch(
+            [{"id": "t", "name": name, "input": tool_input}],
+            tool_schemas={
+                name: {
+                    "type": "object",
+                    "properties": {"command": {"type": "string"}},
+                    "required": ["command"],
+                    "additionalProperties": False,
+                }
+            },
+            is_concurrent_safe=lambda n: False,
+            loop=asyncio.get_running_loop(),
+            executor=executor,
+            transcript="",
+            attachments=None,
+            session_id="s1",
+            session_denials={},
+            model_id="",
+            plan_mode=False,
+            guard_scope=SCOPE,
+        )
+        st = states[0]
+        # A call the guard refused never reaches the gate.
+        if st.status != "skipped":
+            await te.process_tool_results(states, session_id=SCOPE)
+        return st
+
+    try:
+        return asyncio.run(_go())
+    finally:
+        executor.shutdown(wait=False)
+
+
+def test_an_inline_approved_command_that_loops_is_caught(monkeypatch):
+    # The field case: an on-device turn ran one Bash command 34 times with the
+    # same result. Each call returned an approval request first, so
+    # execute_tool_batch skipped the guard, and the request resolved to the
+    # real result inline (an allow rule / Auto mode) where nothing recorded it.
+    # The guard never built a streak and never refused. It must now.
+    cmd = {"command": "id"}
+    first = _run_approval_round(monkeypatch, "Bash", cmd)
+    assert first.status == "yielded"  # ran inline through the gate
+    # execute_tool_batch alone records nothing for a request; the resolved
+    # result is recorded in process_tool_results, so one call is now on file.
+    assert len(lg._state(SCOPE).calls) == 1
+    second = _run_approval_round(monkeypatch, "Bash", cmd)
+    assert second.status == "yielded"
+    assert len(lg._state(SCOPE).calls) == 2
+    third = _run_approval_round(monkeypatch, "Bash", cmd)
+    assert third.status == "skipped" and third.output.startswith("[Loop guard]")
+    # The refused third call never ran, so it was not recorded.
+    assert len(lg._state(SCOPE).calls) == 2
+
+
+def test_an_approval_request_that_only_pauses_is_never_recorded(monkeypatch):
+    # A request that shows a card and waits is not a result: the guard must
+    # leave it unrecorded, however many times the model re-issues it.
+    for _ in range(4):
+        st = _run_approval_round(monkeypatch, "Bash", {"command": "id"}, gate="pause")
+        assert st.status == "completed" and te.is_app_request(st.output, te.APPROVAL)
+    assert lg._state(SCOPE).calls == []

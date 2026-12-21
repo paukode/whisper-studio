@@ -7,10 +7,11 @@ import { getChatStore } from '@/stores/sessionRuntimes';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useComposerAttachmentsStore } from '@/stores/composerAttachmentsStore';
 import { awaitRecovery } from '@/stores/reconnectRecovery';
+import { useSendQueueStore } from '@/stores/sendQueueStore';
 import { editorOf, pressKey, typeInto } from '@/test/composer';
 import { ChatInput } from './ChatInput';
 
-const h = vi.hoisted(() => ({ send: vi.fn(), sendMidTurn: vi.fn(), stop: vi.fn() }));
+const h = vi.hoisted(() => ({ send: vi.fn(), sendMidTurn: vi.fn(), abort: vi.fn(), stop: vi.fn() }));
 vi.mock('@/hooks/useChatStream', () => ({ useChatStream: () => h }));
 vi.mock('@/hooks/useChatInputMic', () => ({ useChatInputMic: () => ({ stop: h.stop }) }));
 vi.mock('@/stores/reconnectRecovery', () => ({ awaitRecovery: vi.fn() }));
@@ -42,7 +43,9 @@ const addChip = (id: string, chip: typeof original) => act(() =>
 beforeEach(() => {
   h.send.mockReset().mockResolvedValue(true);
   h.sendMidTurn.mockReset();
+  h.abort.mockClear();
   h.stop.mockClear();
+  useSendQueueStore.setState({ bySession: {} });
   vi.mocked(awaitRecovery).mockReset().mockResolvedValue(true);
   vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}));
   useSessionStore.setState({ currentSessionId: A, liveSessions: {}, sessions: [] });
@@ -130,17 +133,18 @@ describe('a composer submit that waits', () => {
     expect(editorOf().getText()).toBe('next question for A');
   });
 
-  it('leaves a newer draft and unsent files when a mid-turn delivery finishes', async () => {
-    const delivery = deferred<boolean>();
-    h.sendMidTurn.mockReturnValueOnce(delivery.promise);
+  it('queues a mid-turn message and keeps a newer draft and its files', async () => {
     getChatStore(A).getState().startTurn('streaming');
     renderComposer();
     typeInto('also check this');
     pressKey('Enter');
     typeInto('next question');
     addChip(A, later);
-    await act(async () => delivery.resolve(true));
-    expect(h.sendMidTurn).toHaveBeenCalledWith('also check this');
+    await act(async () => {});
+    // The message is queued (not folded into the turn); the newer draft the user
+    // kept typing, and the file added after Enter, stay in the composer.
+    expect(h.sendMidTurn).not.toHaveBeenCalled();
+    expect(useSendQueueStore.getState().bySession[A]?.[0]?.text).toBe('also check this');
     expect(editorOf().getText()).toBe('next question');
     expect(useComposerAttachmentsStore.getState().bySession[A]).toEqual([later]);
   });

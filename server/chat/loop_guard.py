@@ -323,6 +323,30 @@ def after_call(
     return notice, stub
 
 
+def record_result(
+    scope: str,
+    tool_name: str,
+    tool_input: dict | None,
+    output: str,
+    *,
+    is_error: bool,
+    annotate: bool = True,
+) -> str:
+    """Record an executed call's real result and return the text to show.
+
+    ``after_call`` is the primitive; this is the shared wrapper the two gate
+    sites use (server/tool_executor.py). With ``annotate`` (the direct executor
+    path) the one-away notice and a byte-identical-duplicate stub are applied,
+    as ``after_call`` returns them. Without it (an approval that resolved inline)
+    the result is recorded only and ``output`` comes back unchanged, so the
+    model reads the command's own output."""
+    notice, stub = after_call(scope, tool_name, tool_input, output, is_error=is_error)
+    if not annotate:
+        return output
+    text = stub or output
+    return f"{text}{notice}" if notice else text
+
+
 __all__ = [
     "CYCLE_REPEATS",
     "DEFAULT_CAPS",
@@ -337,5 +361,6 @@ __all__ = [
     "before_call",
     "canonical_args",
     "caps",
+    "record_result",
     "reset_for_turn",
 ]

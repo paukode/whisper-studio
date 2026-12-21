@@ -37,6 +37,14 @@ export interface ModelEntry {
   /** Who runs it: Claude on Bedrock, OpenAI on Bedrock, or on this Mac.
    *  Groups the composer's model menu. */
   provider?: 'anthropic' | 'openai' | 'local';
+  /** Serving engine for a local model: 'gguf' (llama-server, the context slider
+   *  is live via --ctx-size) or 'mlx' (the window is the model's own, so the
+   *  slider is cosmetic and shown read-only). Absent for cloud models. */
+  engine?: 'gguf' | 'mlx';
+  /** The local model's own maximum context window (tokens), read from its
+   *  weights: the context slider's ceiling. Absent when not readable (not
+   *  downloaded yet) or for cloud models. */
+  max_ctx?: number;
   /** Whether this local model has a toggleable thinking/reasoning mode. */
   supports_thinking?: boolean;
   /** Whether this local model can use tools (local agentic loop). */

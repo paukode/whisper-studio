@@ -1,5 +1,6 @@
 import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { DRAFT_SESSION, useActiveChatStore, getChatStore } from '@/stores/sessionRuntimes';
+import { useSendQueueStore } from '@/stores/sendQueueStore';
 import { useComposerDraftStore } from '@/stores/composerDraftStore';
 import { useComposerAttachmentsStore } from '@/stores/composerAttachmentsStore';
 import { sessionFolder, useSessionStore } from '@/stores/sessionStore';
@@ -188,6 +189,19 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
 
   const isStreaming = useActiveChatStore((s) => s.isStreaming);
 
+  // Drain the queue: when THIS session's turn ends (natural finish, ESC, or a
+  // push send's stop), start the next queued message as a fresh turn, so the
+  // queue keeps going instead of dying with the turn. Subscribes to the bound
+  // session's store so it fires for the exact turn that ended, not a view switch.
+  useEffect(() => {
+    if (!sessionId) return;
+    return getChatStore(sessionId).subscribe((s, p) => {
+      if (p.isStreaming && !s.isStreaming) {
+        useSendQueueStore.getState().dequeue(sessionId)?.run();
+      }
+    });
+  }, [sessionId]);
+
   const wsConnected = useUIStore((s) => s.wsConnected);
   // The folder of the session in view: its project memory lives there.
   const folder = useSessionStore((s) => sessionFolder(s.currentSessionId));
@@ -311,8 +325,18 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
     return true;
   }, [inputTextRef]);
 
-  const sendSubmitted = useCallback(
-    async (owner: string, raw: string, submittedChips: ComposerAttachment[], submittedEdit: symbol | undefined) => {
+  // Prepare a send: resolve uploads, slash/MCP prompts and attachments, clear
+  // the composer, and return a `dispatch` closure that STARTS the turn (or null
+  // when there is nothing to send). Splitting prepare from dispatch lets a
+  // mid-stream send be queued: it is prepared now and dispatched when the queue
+  // drains. An immediate send runs the closure at once (sendSubmitted).
+  const prepareSend = useCallback(
+    async (
+      owner: string,
+      raw: string,
+      submittedChips: ComposerAttachment[],
+      submittedEdit: symbol | undefined,
+    ): Promise<(() => void) | null> => {
       const trimmed = raw.trim();
       // Lazy on-device load: in local/hybrid mode a selected model isn't loaded
       // until the session starts. If the chosen model is on-device and not yet
@@ -333,7 +357,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
               message: `Couldn't load ${sel.name}. Pick a model to start a session.`,
               duration: 5000,
             });
-            return;
+            return null;
           }
         }
       }
@@ -353,7 +377,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
             message: 'Still uploading your file. Try again in a moment.',
             duration: 3000,
           });
-          return;
+          return null;
         }
       }
 
@@ -368,13 +392,13 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
           promptAttachment = await runMcpPrompt(slashSend.command, slashSend.args);
         } catch (err) {
           useUIStore.getState().addToast({ type: 'error', message: toError(err).message, duration: 6000 });
-          return;
+          return null;
         }
       }
 
       // Recovery can outlast an edit to the chips. Take only the submitted
       // files still present when this send can actually leave the composer.
-      if (!(await awaitRecovery(owner))) return;
+      if (!(await awaitRecovery(owner))) return null;
       // Resolving a submitted upload changes its id. Files added since Enter,
       // even in this chat, are for the next message.
       const settled = getAttachments(owner).filter(a => !a.id.startsWith('_uploading_') && (
@@ -385,7 +409,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
       const currentAttachmentIds = uploaded.map(a => a.id);
       const currentAttachmentNames = uploaded.map(a => a.filename);
       // No text and every upload failed to settle: there is nothing to send.
-      if (!trimmed && uploaded.length === 0 && refs.length === 0) return;
+      if (!trimmed && uploaded.length === 0 && refs.length === 0) return null;
       const clearedText = clearSubmittedText(owner, submittedEdit);
       const clearedEdit = useComposerDraftStore.getState().edits[owner];
       const remainingChips = getAttachments(owner).filter(a => !settled.includes(a));
@@ -405,29 +429,43 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
         forceSkill: skill?.name,
         displayText: skill ? trimmed : undefined,
       };
-      if (refs.length > 0) {
-        sendWithWorkspaceRefs(owner, messageToSend, { refs, ...send });
-        return;
-      }
-      const accepted = await chatStream.send(messageToSend, { ...send, sessionId: owner });
-      if (accepted !== false) return;
-      // Put the refused files back in front of any added since, unless the
-      // chip list changed after the send took them. Restore the text only if
-      // it was cleared and has not been edited since.
-      const chips = useComposerAttachmentsStore.getState();
-      if (chips.bySession[owner] === remainingChips) chips.update(owner, [...settled, ...remainingChips]);
-      const drafts = useComposerDraftStore.getState();
-      if (!clearedText || drafts.edits[owner] !== clearedEdit) return;
-      if (useSessionStore.getState().currentSessionId === owner) inputTextRef.current = raw;
-      drafts.update(owner, raw);
+      // The turn start, deferred: the composer is already cleared above, so a
+      // mid-stream send can sit in the queue and this runs when it drains.
+      return () => {
+        if (refs.length > 0) {
+          sendWithWorkspaceRefs(owner, messageToSend, { refs, ...send });
+          return;
+        }
+        void (async () => {
+          const accepted = await chatStream.send(messageToSend, { ...send, sessionId: owner });
+          if (accepted !== false) return;
+          // Put the refused files back in front of any added since, unless the
+          // chip list changed after the send took them. Restore the text only
+          // if it was cleared and has not been edited since.
+          const chips = useComposerAttachmentsStore.getState();
+          if (chips.bySession[owner] === remainingChips) chips.update(owner, [...settled, ...remainingChips]);
+          const drafts = useComposerDraftStore.getState();
+          if (!clearedText || drafts.edits[owner] !== clearedEdit) return;
+          if (useSessionStore.getState().currentSessionId === owner) inputTextRef.current = raw;
+          drafts.update(owner, raw);
+        })();
+      };
     },
     [chatStream, clearSubmittedText, skills, mcpPrompts, inputTextRef, stopMic],
+  );
+
+  // The ordinary (not mid-stream) send: prepare and dispatch at once.
+  const sendSubmitted = useCallback(
+    async (owner: string, raw: string, submittedChips: ComposerAttachment[], submittedEdit: symbol | undefined) => {
+      (await prepareSend(owner, raw, submittedChips, submittedEdit))?.();
+    },
+    [prepareSend],
   );
 
   // A pending upload or recovery leaves the submitted draft editable. A
   // second Enter on that exact draft is not another send, even on welcome.
   const pendingSubmits = useRef(new Map<string, symbol | undefined>());
-  const submitMessage = useCallback(async (raw: string) => {
+  const submitMessage = useCallback(async (raw: string, push = false) => {
     const trimmed = raw.trim();
     const origin = sessionId ?? DRAFT_SESSION;
     const chips = getAttachments(origin);
@@ -463,15 +501,29 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
     pending.set(key, edit);
     try {
       if (midTurn) {
-        // Only text can join a running turn. Keep every chip for a later send.
-        if (trimmed && await chatStream.sendMidTurn(trimmed)) clearSubmittedText(owner, edit);
+        // A send while a turn streams is QUEUED, not folded into it: prepare it
+        // now (resolving uploads and attachments, clearing the composer) and run
+        // it when the turn ends. A push send jumps the queue and stops the
+        // current turn so it starts at once; ESC and natural completion drain the
+        // rest in order (the drain effect above).
+        const dispatch = await prepareSend(owner, raw, chips, edit);
+        if (!dispatch) return;
+        const q = useSendQueueStore.getState();
+        const label = trimmed || `${chips.length} attachment${chips.length === 1 ? '' : 's'}`;
+        const item = { id: crypto.randomUUID(), text: label, run: dispatch };
+        if (push) {
+          q.enqueueFront(owner, item);
+          chatStream.abort();
+        } else {
+          q.enqueue(owner, item);
+        }
       } else {
         await sendSubmitted(owner, raw, chips, edit);
       }
     } finally {
       if (pending.get(key) === edit) pending.delete(key);
     }
-  }, [sessionId, closeAc, handleSlashCommand, clearSubmittedText, approvePlan, chatStream, sendSubmitted]);
+  }, [sessionId, closeAc, handleSlashCommand, clearSubmittedText, approvePlan, chatStream, sendSubmitted, prepareSend]);
 
   const handleSubmit = useCallback(
     async (e: React.FormEvent) => {
@@ -494,11 +546,12 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
    *  nothing and the key goes no further. */
   const handleKeyDown = useCallback(
     (e: KeyboardEvent, ctx: ComposerKeyContext): boolean => {
-      // Cmd+Enter always sends, even while the autocomplete popup is up or
-      // the caret is in a list: an explicit "send now" that never gets
-      // captured as an item selection.
+      // Cmd+Enter is "send now", even while the autocomplete popup is up or the
+      // caret is in a list: never captured as an item selection. While a turn
+      // streams it is the PUSH send: it stops the current turn and starts this
+      // message at once (plain Enter queues instead).
       if (e.key === 'Enter' && e.metaKey) {
-        void submitMessage(composerRef.current?.markdown() ?? text);
+        void submitMessage(composerRef.current?.markdown() ?? text, true);
         return true;
       }
 
@@ -551,7 +604,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
   // The editable element's attributes: the id other code focuses it by, the
   // box style, and what a screen reader needs, including the open menu.
   const acOpen = acVisible && acItems.length > 0;
-  const placeholder = isStreaming ? 'Add to the running turn...' : 'Fix a bug, build a feature, ask anything...';
+  const placeholder = isStreaming ? 'Queue a message (Cmd+Enter to send now)...' : 'Fix a bug, build a feature, ask anything...';
   const editorAttributes = useMemo(() => {
     const attrs: Record<string, string> = {
       id: 'chatInput',
@@ -765,9 +818,9 @@ export const ChatInput: React.FC<ChatInputProps> = ({ sessionId }) => {
                 </svg>
               )}
             </button>
-            {/* Stop button during streaming, send button otherwise. One button,
-             *  one meaning. A message still goes into the running turn, by Enter;
-             *  the placeholder above says so. */}
+            {/* Stop button during streaming, send button otherwise. Stop ends the
+             *  current turn; any queued message then continues. Enter queues a
+             *  message while a turn streams, Cmd+Enter sends it now (stops first). */}
             {isStreaming ? (
               <button
                 className="btn btn-chat-stop"

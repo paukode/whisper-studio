@@ -74,8 +74,14 @@ def local_chat_response(
     # same size instead of bouncing the server.
     n_ctx = body.get("local_context_window")
     if n_ctx is not None:
+        # Ceiling is the model's own maximum (read from its weights), so a large
+        # window loads at the size the model actually supports instead of a fixed
+        # cap; 262144 is only the fallback when the max is not yet readable.
+        from server.local.runtime import model_max_ctx
+
+        ceiling = model_max_ctx(model_key) or 262144
         try:
-            n_ctx = max(2048, min(int(n_ctx), 262144))
+            n_ctx = max(2048, min(int(n_ctx), ceiling))
         except (TypeError, ValueError):
             n_ctx = None
     if n_ctx:

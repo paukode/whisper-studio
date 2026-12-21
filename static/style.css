@@ -1226,9 +1226,38 @@ input.segment-speaker {
     flex-shrink: 0;
 }
 .chat-msg-wrap.user-wrap { align-self: flex-end; align-items: flex-end; max-width: 75%; }
-/* Sent into the running turn, not read by the model yet (ChatPanel's
- * PendingNotes): it joins the transcript where the model reads it. */
+/* The user's waiting messages at the end of the chat (QueuedMessages): sent
+ * into this turn but not read yet, or queued for a later turn. The dashed edge
+ * marks a message that is not in the transcript yet; the bar under it says
+ * which kind it is and, for a queued one, holds Send now and remove. */
 .chat-msg-wrap.pending-note .chat-msg.user { border-style: dashed; opacity: 0.75; }
+.queued-msg-bar {
+    display: flex; align-items: center; gap: 8px;
+    margin-top: 4px;
+}
+.queued-msg-label {
+    font-family: var(--font-mono);
+    font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--text-muted);
+}
+.queued-msg-send {
+    font: inherit; font-size: var(--fs-caption);
+    color: var(--accent); background: none;
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+    border-radius: var(--radius-sm);
+    padding: 2px 8px; cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+}
+.queued-msg-send:hover {
+    background: color-mix(in srgb, var(--accent) 13%, transparent);
+    border-color: var(--accent);
+}
+.queued-msg-remove {
+    background: none; border: none; color: var(--text-muted);
+    cursor: pointer; font-size: var(--fs-content); padding: 0 2px;
+    line-height: 1; transition: color 0.15s;
+}
+.queued-msg-remove:hover { color: var(--accent-record); }
 .chat-msg-wrap.assistant-wrap { align-self: flex-start; max-width: 100%; }
 /* An assistant turn that holds activity rows (TurnBubble, and the live reply
  * that starts one) fills the page column while it streams: shrink-wrapped,

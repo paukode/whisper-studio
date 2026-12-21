@@ -27,6 +27,12 @@ export const ModelsResponseSchema = z.object({
     is_local: z.boolean().optional().default(false),
     // Who runs it (groups the composer's model menu).
     provider: z.enum(['anthropic', 'openai', 'local']).optional(),
+    // Serving engine for a local model: gguf (slider is live) or mlx (the window
+    // is the model's own, slider read-only). null for cloud models.
+    engine: z.enum(['gguf', 'mlx']).nullish(),
+    // The local model's own maximum context (tokens): the slider's ceiling.
+    // null when not readable or for cloud models.
+    max_ctx: z.number().nullish(),
     // Whether this local model has a toggleable thinking/reasoning mode.
     supports_thinking: z.boolean().optional().default(false),
     // Whether this local model can use tools (local agentic loop).

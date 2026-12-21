@@ -989,20 +989,10 @@ async def _run_rounds(ctx: TurnContext, end: _TurnEnd):
                         yield f"data: {ndjson_dumps({'text': chr(10) * 2})}\n\n"
                     continue
 
-                # A chat turn that changed code files in a project ends by
-                # offering the code checks. The app runs them itself if the
-                # user says yes; nothing here costs a round.
-                if ctx.policy.completion_gate:
-                    try:
-                        from server.code_tools.turn_checks import offer as _checks_offer
-
-                        _offer = _checks_offer(messages, ctx.ws_path)
-                    except Exception as e:  # noqa: BLE001 - an offer must never fail a turn
-                        log.warning("code checks offer failed (%s); skipping", e)
-                        _offer = None
-                    if _offer:
-                        yield f"data: {ndjson_dumps(_offer)}\n\n"
-
+                # ruff and ESLint already run on every write a turn makes
+                # (server/code_tools/after_write.py), silently, with the
+                # findings going to the model in the write's result. The turn
+                # ends with no further check and nothing for the user to answer.
                 log.info(
                     "Stream ending: stop_reason=%s, tool_uses=%d, round=%d",
                     stop_reason,

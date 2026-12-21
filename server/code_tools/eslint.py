@@ -1,7 +1,8 @@
 """JS/TS checks for the assistant with ESLint.
 
-``check`` backs ``Diagnostics`` for a JS/TS file (``check_file``) and the
-code checks a turn can end with (server/code_tools/turn_checks.py). The
+``check`` backs ``Diagnostics`` for a JS/TS file (``check_file``), and this
+module's helpers back the check after every JS/TS write
+(server/code_tools/js_format.py). The
 project's own ESLint runs when the project has it and a config it reads
 (``<the app's node> <project>/node_modules/eslint/bin/eslint.js --format
 json``, from the directory that holds it), so the project's version, config
