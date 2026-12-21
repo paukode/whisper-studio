@@ -21,7 +21,7 @@ export const ModelsResponseSchema = z.object({
   models: z.array(z.object({
     key: z.string(),
     name: z.string(),
-    // Mythos-class models (Fable 5) require account-wide Bedrock data retention.
+    // Models flagged requires_data_retention (Fable 5.2, Opus 5.6) require account-wide Bedrock data retention.
     requires_data_retention: z.boolean().optional().default(false),
     // On-device model — runs via the local runtime, not Bedrock.
     is_local: z.boolean().optional().default(false),

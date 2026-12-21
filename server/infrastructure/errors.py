@@ -119,7 +119,7 @@ class DataRetentionRequiredError(WhisperAPIError):
             error_code="DATA_RETENTION_REQUIRED",
             user_message=(
                 "This model requires enabling Bedrock data retention for your AWS "
-                "account (Mythos-class models like Fable 5). Re-select the model in "
+                "account (models such as Fable 5.2 and Opus 5.6). Re-select the model in "
                 "the UI to enable it, or set the account data-retention mode to "
                 "'provider_data_share' (bedrock:PutAccountDataRetention)."
             ),

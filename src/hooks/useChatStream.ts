@@ -271,7 +271,7 @@ export async function sendChatTurn(question: string, opts?: SendOptions): Promis
     (Array.isArray(answered) ? answered : [answered]).map((a) => a.tool_use_id),
   )) || turnModelSettings(boundSessionId);
 
-  // Gate Mythos-class models (e.g. Fable 5) behind data-retention consent.
+  // Gate models that need data retention (Fable 5.2, Opus 5.6) behind data-retention consent.
   // The gate tests the model this turn runs on: an answered card resumes on
   // its own saved model, which can differ from the picker's. A saved model
   // that is no longer in the list has no flag to test, so the gate passes

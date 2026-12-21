@@ -27,6 +27,7 @@ def models(monkeypatch):
         "chat_model_meta": {"gpt": {"provider": "openai_bedrock"}},
     }
     monkeypatch.setattr(config, "load_config", lambda *a, **k: cfg)
+    monkeypatch.setattr("server.infrastructure.data_retention.load_config", lambda *a, **k: cfg)
     monkeypatch.setattr(infra, "_get_chat_models", lambda: cfg["chat_models"])
     monkeypatch.setattr(infra, "_get_chat_model_meta", lambda: cfg["chat_model_meta"])
     monkeypatch.setattr("server.local.runtime.is_local_model", lambda k: k == "local_test")
@@ -364,7 +365,8 @@ def test_telemetry_failure_does_not_mask_original_error(monkeypatch):
     [
         ("missing", None),
         ("unsupported", "cohere.command-r-v1:0"),
-        ("fable", "global.anthropic.claude-fable-5"),
+        # Needs Bedrock data retention: refused by its flag, whatever its name.
+        ("retention_gated", "global.anthropic.claude-opus-5-6"),
         ("local_cloud", "local:test"),
     ],
 )
@@ -373,6 +375,8 @@ def test_unknown_or_unsupported_cloud_key_never_constructs_client(
 ):
     if model_id:
         models["chat_models"][key] = model_id
+    if key == "retention_gated":
+        models["chat_model_meta"][key] = {"requires_data_retention": True}
     client = Mock(side_effect=AssertionError("no client"))
     monkeypatch.setattr(infra, "_get_bedrock_client", client)
     monkeypatch.setattr("server.openai_bedrock.runtime.build_sync_client", client)

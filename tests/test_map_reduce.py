@@ -223,11 +223,11 @@ def test_char_split_handles_newline_sparse_input(monkeypatch):
 
 
 def test_is_claude_id():
+    # Retention-gated models: tests/test_retention_gated_oneshot.py (by flag, not name).
     assert oneshot._is_claude_id("global.anthropic.claude-opus-4-8")
     assert oneshot._is_claude_id("global.anthropic.claude-haiku-4-5-20251001-v1:0")
     assert not oneshot._is_claude_id("openai.gpt-5.5")
     assert not oneshot._is_claude_id("local:gemma-4-12b-it-qat-q4_0")
-    assert not oneshot._is_claude_id("global.anthropic.claude-fable-5")  # data-retention gated
     assert not oneshot._is_claude_id("")
 
 

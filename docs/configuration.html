@@ -243,7 +243,7 @@ source ~/.zshrc</code></pre></div>
     <div class="table-wrap"><table>
       <thead><tr><th>Control</th><th>Values</th><th>What it does</th></tr></thead>
       <tbody>
-        <tr><td>Model</td><td>the models your mode exposes</td><td>The model that answers. Rows carry a <b>Local</b> badge for on-device models and a <b>Mythos</b> badge for models that need the data-retention consent flow (Fable 5.2). Starting default: <code>default_chat_model</code>.</td></tr>
+        <tr><td>Model</td><td>the models your mode exposes</td><td>The model that answers. Rows carry a <b>Local</b> badge for on-device models and a <b>Retention</b> badge for models that need the data-retention consent flow (Fable 5.2, Opus 5.6). Starting default: <code>default_chat_model</code>.</td></tr>
         <tr><td>Thinking</td><td><code>none</code> / <code>low</code> / <code>medium</code> / <code>high</code> / <code>extra</code> (alias <code>xhigh</code>) / <code>max</code></td><td>The reasoning budget for a turn (<code>effort_level</code>, shipped default <code>medium</code>). Levels are per-model and the value is clamped to the nearest supported one when you switch. See the table below.</td></tr>
         <tr><td>Ultracode</td><td>on / off</td><td>Workflow orchestration for a turn (<code>ultracode</code>, default <code>false</code>). The switch is directly below the Thinking row, and it operates at each thinking level. The workflow agents use the selected thinking level, unless the script sets <code>effort</code> for an agent. See <a href="arch-ultracode.html#the-switch">The Ultracode switch</a>.</td></tr>
       </tbody>
@@ -256,7 +256,7 @@ source ~/.zshrc</code></pre></div>
     <div class="table-wrap"><table>
       <thead><tr><th>Models</th><th>Levels offered</th><th>Ultracode switch</th></tr></thead>
       <tbody>
-        <tr><td>Opus 5.5, Sonnet 5.5, Fable 5.2</td><td>low, medium, high, extra, max</td><td>Available</td></tr>
+        <tr><td>Opus 5.6, Opus 5.5, Sonnet 5.6, Sonnet 5.5, Fable 5.2</td><td>low, medium, high, extra, max</td><td>Available</td></tr>
         <tr><td>GPT-6.3 Astra, GPT-6.2 Astra / Sol, GPT-6.1 Terra, GPT-6 Luna</td><td>low, medium, high, max</td><td>Available</td></tr>
         <tr><td>Haiku 5.5</td><td>low, medium, high, extra, max</td><td>Disabled</td></tr>
         <tr><td>On-device models that can think</td><td>Off to Max, default Medium (their own level, kept apart from the cloud one)</td><td>Disabled</td></tr>
